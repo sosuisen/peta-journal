@@ -29,6 +29,13 @@
 // either button moves the view, the wheel scales it, and a click on a label opens its page.
 // The right button on a card opens View Text, when the page has set onText. A card whose label
 // is hidden (`masked`) shows a softened blob only, and opens nothing.
+// A card shows the whole body of its item as HTML, drawn with HTMLText as the body of a page is
+// drawn (#1306). HTMLText is one picture, so no part of it takes a click of its own: a click on
+// the text opens the link of the body only when the body is that one link and nothing else.
+// Any other link shows in the color of a link, and the menu of the card opens it, as the menu
+// opens each link of the body, on any canvas. The title of a blob is the plain text of the first
+// block of the body of its item, drawn with Text; it opens its link by the same rule, and the
+// menu of the blob opens each link of the body.
 // The wheel scales that container around the point under the pointer. With Ctrl, it scales
 // the selected cards instead, each around its own center.
 //
@@ -76,6 +83,9 @@ const ICON_ALPHA = 0.5;
 const GROUP_HOLD_COLOR = 0x1d4ed8;
 // The space between the label of a card and its sides
 const CARD_PADDING = 12;
+// The space between the text of a card and its top and bottom, when the text makes the card
+// taller than its stored height
+const CARD_TEXT_MARGIN = 4;
 // The narrowest and the widest a card grows to fit its label
 const CARD_MIN_WIDTH = 40;
 const CARD_MAX_WIDTH = 320;
@@ -110,8 +120,31 @@ const BUBBLE_GAP = 6;
 // points of that line are
 const BUBBLE_WOBBLE = 1.2;
 const BUBBLE_STEP = 8;
-// The label of a link card, in the color of a link
+// The label of a link card, and every link in the text of a card, in the color of a link
 const LINK_LABEL_COLOR = 0x1d4ed8;
+// The size of the letters of the text of a card
+const CARD_FONT_SIZE = 13;
+// How the HTML of the body of a card is laid out on the card: the blocks without the room the
+// browser leaves around them, the headings a little larger than the text, and a link only in
+// its color. The rules are named by a class of their own: HTMLText measures the text in the
+// page, which the rules would reach otherwise.
+const CARD_TEXT_CLASS = 'peta-atlas-card-text';
+const CARD_TEXT_CSS = [
+  `.${CARD_TEXT_CLASS} :is(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) { margin: 0; }`,
+  `.${CARD_TEXT_CLASS} :is(ul, ol) { padding-left: 1.2em; text-align: left; }`,
+  `.${CARD_TEXT_CLASS} blockquote { padding-left: 0.6em; border-left: 2px solid #cccccc; }`,
+  `.${CARD_TEXT_CLASS} :is(h1, h2, h3, h4, h5, h6) { font-size: 1.15em; }`,
+  `.${CARD_TEXT_CLASS} a { text-decoration: none; }`,
+].join(' ');
+// A white edge around the letters keeps the text readable over the icon and the groups behind
+// it, as a stroke of a Text does. HTMLText would draw a stroke over the letters, so a shadow.
+const CARD_TEXT_EDGE = 'text-shadow: 0 0 2px #ffffff, 0 0 2px #ffffff, 0 0 2px #ffffff';
+// The width of a menu: as wide as its longest item, between these
+const MENU_MIN_WIDTH = 140;
+const MENU_MAX_WIDTH = 320;
+// The space at the left and the right of the name of an item of a menu
+const MENU_ITEM_PADDING = 12;
+const MENU_ITEM_HEIGHT = 30;
 // The handwritten font of the group titles and the callouts, copied to the root of the site by
 // index.html. From the root: a relative path would be read from the folder of the page.
 const TITLE_FONT = { family: '851 Tegaki Zatsu', url: '/851tegaki_zatsu_normal_0883.ttf' };
@@ -229,10 +262,14 @@ window.AtlasCanvas = class AtlasCanvas {
 
   // The fonts of the labels and of the titles, each followed by the font of the page for the
   // characters it does not have
+  // The text of a card takes a list of names: HTMLText finds a font that Assets loaded by its
+  // name, and would not find it in one string of them all.
   fonts() {
     const page = uiFont();
+    const label = this.labelFont ? [this.labelFont.family] : [];
     return {
       label: this.labelFont ? `"${this.labelFont.family}", ${page}` : page,
+      cardText: [...label, ...fontNames(page)],
       title: `"${this.titleFont.family}", ${page}`,
     };
   }
@@ -399,11 +436,8 @@ window.AtlasCanvas = class AtlasCanvas {
   sharpenText() {
     for (const view of this.cardViews()) {
       const resolution = this.textResolution(view.scale.x);
-      // The label, or each part of a row of them
-      for (const text of view.cardLabel.anchor ? [view.cardLabel] : view.cardLabel.children) {
-        if (text.resolution !== resolution) {
-          text.resolution = resolution;
-        }
+      if (view.cardLabel.resolution !== resolution) {
+        view.cardLabel.resolution = resolution;
       }
     }
     for (const view of this.extras()) {
@@ -457,7 +491,7 @@ window.AtlasCanvas = class AtlasCanvas {
       area: e.target?.groupArea ? e.target : null,
       extra: extraOf(e.target),
       point: this.world.toLocal(e.global),
-      titlePath: titlePathOf(e.target),
+      titleLink: titleLinkOf(e.target),
     };
     this.showHand();
   }
@@ -474,9 +508,9 @@ window.AtlasCanvas = class AtlasCanvas {
       origin: { x: this.pan.x, y: this.pan.y },
       moved: false,
       card,
+      area: e.target?.groupArea ? e.target : null,
       onLabel: Boolean(card) && e.target === card.cardLabel,
-      runLink: runLinkOf(e.target),
-      titlePath: titlePathOf(e.target),
+      titleLink: titleLinkOf(e.target),
     };
     this.showHand();
   }
@@ -516,22 +550,24 @@ window.AtlasCanvas = class AtlasCanvas {
     this.showHand();
     if (panning.moved) {
       this.keepView();
-    } else if (panning.button === 0 && panning.titlePath) {
-      this.onOpen(panning.titlePath, e.ctrlKey || e.metaKey, e.shiftKey);
+    } else if (panning.button === 0 && panning.titleLink) {
+      this.openLink(panning.titleLink, e.ctrlKey || e.metaKey, e.shiftKey);
     } else if (!this.editable) {
       const data = panning.card?.cardData;
-      if (panning.button === 0 && panning.runLink && !data?.masked) {
-        this.onFollow?.(panning.runLink, e.ctrlKey || e.metaKey, e.shiftKey);
-      } else if (panning.button === 0 && panning.onLabel && opens(data)) {
-        this.onOpen(data.path, e.ctrlKey || e.metaKey, e.shiftKey);
-      } else if (panning.button === 2 && data && !data.masked && this.onText && !panning.card.destroyed) {
+      const link = textLink(data);
+      if (panning.button === 0 && panning.onLabel && link) {
+        this.openLink(link, e.ctrlKey || e.metaKey, e.shiftKey);
+      } else if (panning.button === 2 && data && !data.masked && !panning.card.destroyed) {
         // Only a page that can show the dialog offers View Text
+        const names = this.onText ? cardMenu(data, false) : [];
         const actions = { 'View Text': () => this.openViewDialog(data) };
         this.openMenu(
-          cardMenu(data, false).map(name => [name, actions[name]]),
+          [...names.map(name => [name, actions[name]]), ...this.linkItems(data.links)],
           e.global.x,
           e.global.y,
         );
+      } else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
+        this.openMenu(this.linkItems(this.groupData(panning.area.label)?.links), e.global.x, e.global.y);
       }
     } else if (panning.button === 2 && panning.card && !panning.card.destroyed) {
       const data = panning.card.cardData;
@@ -541,7 +577,7 @@ window.AtlasCanvas = class AtlasCanvas {
         'Delete Card': () => this.onRemoveLink?.(data.id),
       };
       this.openMenu(
-        cardMenu(data, true).map(name => [name, actions[name]]),
+        [...cardMenu(data, true).map(name => [name, actions[name]]), ...this.linkItems(data.links)],
         e.global.x,
         e.global.y,
       );
@@ -550,7 +586,11 @@ window.AtlasCanvas = class AtlasCanvas {
       this.openMenu([['Edit', () => this.openCalloutDialog(data)]], e.global.x, e.global.y);
     } else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
       const group = panning.area.label;
-      this.openMenu([['Edit', () => this.openTitleDialog(group)]], e.global.x, e.global.y);
+      this.openMenu(
+        [['Edit', () => this.openTitleDialog(group)], ...this.linkItems(this.groupData(group)?.links)],
+        e.global.x,
+        e.global.y,
+      );
     } else if (panning.button === 2) {
       const { x, y } = panning.point;
       const actions = {
@@ -580,47 +620,77 @@ window.AtlasCanvas = class AtlasCanvas {
       .catch(e => console.warn('atlas: cannot load the font of the group titles', e));
   }
 
+  // The items of a menu that open the links of a body, each as a click on it would: in a new tab
+  // with Ctrl or Command, and in a window with Shift
+  linkItems(links) {
+    return linkMenu(links).map(([name, link]) => [
+      name,
+      e => this.openLink(link, e.ctrlKey || e.metaKey, e.shiftKey),
+    ]);
+  }
+
+  // Opens a link of the body of a card or a group: a page by the path that its card opens, any
+  // other link as a page follows it
+  openLink(link, newTab, newWindow) {
+    if (link.path !== undefined) {
+      this.onOpen(link.path, newTab, newWindow);
+    } else {
+      this.onFollow?.(link.link, newTab, newWindow);
+    }
+  }
+
   // A menu at a point of the screen, for a group, a callout, a link card or the canvas. Its items
-  // are [name, action] pairs.
+  // are [name, action] pairs; an action is given the event of the click. A menu without items
+  // does not open. It is as wide as its longest name, which is cut short beyond the widest menu.
   openMenu(items, x, y) {
     this.closeMenu();
-    const height = 8 + items.length * 30;
+    if (items.length === 0) {
+      return;
+    }
+    const labels = items.map(([name]) => uiText(name));
+    const width = Math.ceil(
+      Math.min(MENU_MAX_WIDTH, Math.max(MENU_MIN_WIDTH, ...labels.map(l => l.width + 2 * MENU_ITEM_PADDING))),
+    );
+    for (const label of labels) {
+      shorten(label, width - 2 * MENU_ITEM_PADDING);
+    }
+    const height = 8 + items.length * MENU_ITEM_HEIGHT;
     const menu = new PIXI.Container();
     menu.addChild(
       new PIXI.Graphics()
-        .roundRect(0, 0, 140, height, 6)
+        .roundRect(0, 0, width, height, 6)
         .fill(0xffffff)
         .stroke({ color: 0xdddddd, width: 1 }),
     );
-    items.forEach(([name, action], i) => {
+    items.forEach(([, action], i) => {
       // Drawn with PixiJS alone, so a page that loads no more than it, as a static site, has it
       const item = new PIXI.Container();
-      const back = new PIXI.Graphics().rect(0, 0, 140, 30).fill(0xffffff);
-      const label = uiText(name);
+      const back = new PIXI.Graphics().rect(0, 0, width, MENU_ITEM_HEIGHT).fill(0xffffff);
+      const label = labels[i];
       // The text at the left, as in the other menus of the app
       label.anchor.set(0, 0.5);
-      label.position.set(12, 15);
+      label.position.set(MENU_ITEM_PADDING, MENU_ITEM_HEIGHT / 2);
       item.addChild(back, label);
       item.eventMode = 'static';
       item.cursor = 'pointer';
-      item.hitArea = new PIXI.Rectangle(0, 0, 140, 30);
+      item.hitArea = new PIXI.Rectangle(0, 0, width, MENU_ITEM_HEIGHT);
       item.on('pointerover', () => {
         back.tint = 0xf0f0f0;
       });
       item.on('pointerout', () => {
         back.tint = 0xffffff;
       });
-      item.on('pointertap', () => {
+      item.on('pointertap', e => {
         this.closeMenu();
-        action();
+        action(e);
       });
       // An item lies with its top left at its position
-      item.position.set(0, 4 + i * 30);
+      item.position.set(0, 4 + i * MENU_ITEM_HEIGHT);
       menu.addChild(item);
     });
     // Kept on the screen near its right and bottom edges
     menu.position.set(
-      Math.min(x, this.app.screen.width - 144),
+      Math.min(x, this.app.screen.width - width - 4),
       Math.min(y, this.app.screen.height - height - 4),
     );
     this.menu = menu;
@@ -656,9 +726,9 @@ window.AtlasCanvas = class AtlasCanvas {
     });
   }
 
-  // A group as the cards in it carry it
+  // A group as the cards or the callouts in it carry it
   groupData(group) {
-    for (const data of this.data) {
+    for (const data of [...this.data, ...this.calloutList]) {
       const found = groupsOf(data).find(g => g.id === group);
       if (found) {
         return found;
@@ -1134,16 +1204,21 @@ window.AtlasCanvas = class AtlasCanvas {
     this.onRemove = onRemove;
   }
 
-  // The placed cards as JSON: [{ id, label, path, isDir, isLink, isPlain, tone, runs, x, y,
-  // width, height, scale, group, groups, icon, blob, iconSize, iconDrawSize, masked }],
+  // The placed cards as JSON: [{ id, label, html, links, linkOnly, isDir, isLink, isPlain, tone,
+  // x, y, width, height, scale, group, groups, icon, blob, iconSize, iconDrawSize, masked }],
   // where x and y are the center of the card, counted from the group it is right under, or from
   // the center of the canvas in no group. groups are the groups a card is in, the outermost
-  // first: [{ id, color, title, titleSide, path, icon, character, drawSize, x, y }], where x and
-  // y are the place of the item of the group, counted from the group above it; group is the id
-  // of the last of them. runs are the parts of the first line of a plain card: [{ text, link }],
-  // where link is { kind, url } or null. A card with a null path opens nothing. A masked
-  // card has its label hidden: its width is set, and only its blob shows, softened. The id of a link card is the id of its item, and its
-  // path is the page it links to. width and height are its size as scaled, and a width of 0
+  // first: [{ id, color, title, titleSide, opens, links, icon, character, drawSize, x, y }],
+  // where x and y are the place of the item of the group, counted from the group above it; group
+  // is the id of the last of them. html is the whole body of the item of a card as HTML, drawn as
+  // the body of a page is; a card without it shows its label. links are the links of the body,
+  // in their order: [{ text, path }] for a page that a click on a page card opens, or
+  // [{ text, link }] for a link that the page follows, where link is { kind, url }. linkOnly is
+  // true when the body is its one link and nothing else: then a click on the text opens
+  // links[0]. opens of a group is what a click on its title opens, { path } or { link }, or
+  // null; links of a group are the links of the body of its item. A masked card has its label
+  // hidden: its width is set, and only its blob shows, softened. The id of a link card is the
+  // id of its item. width and height are its size as scaled, and a width of 0
   // leaves it to the label. icon and blob are SVGs or null, and iconDrawSize is the size of the
   // SVG, which is shown at iconSize. The core gives the color of each group, so it is the same
   // as on the tag icons. A card may also have `text`, the body of its item as Markdown, which
@@ -1177,7 +1252,7 @@ window.AtlasCanvas = class AtlasCanvas {
         data,
         this.textResolution(data.scale),
         this.iconResolution() * Math.max(1, data.scale),
-        this.fonts().label,
+        this.fonts().cardText,
       );
       view.position.set(data.x, data.y);
       if (data.isLink) {
@@ -1338,10 +1413,10 @@ window.AtlasCanvas = class AtlasCanvas {
       // One Text a character, made once; a drag only lays them again along the new outline
       if (groupTitle && !area.titleChars) {
         area.titleChars = new PIXI.Container();
-        // The title of a page card opens its page, as the label of the card does
-        area.titleChars.eventMode = data.path ? 'static' : 'none';
-        area.titleChars.cursor = data.path ? 'pointer' : 'default';
-        area.titleChars.titlePath = data.path ?? null;
+        // The title opens the link that the first block of the body is, and only then
+        area.titleChars.eventMode = data.opens ? 'static' : 'none';
+        area.titleChars.cursor = data.opens ? 'pointer' : 'default';
+        area.titleChars.titleLink = data.opens ?? null;
         area.titleChars.alpha = TITLE_ALPHA;
         const style = new PIXI.TextStyle({
           fontFamily: this.fonts().title,
@@ -1374,8 +1449,8 @@ window.AtlasCanvas = class AtlasCanvas {
         chars.forEach((char, i) => {
           const upTo = PIXI.CanvasTextMetrics.measureText(chars.slice(0, i + 1).join(''), style).width;
           const text = new PIXI.Text({ text: char, resolution: this.textResolution(), style });
-          // A press on a character of a title that opens a page is a press on the title
-          text.eventMode = data.path ? 'static' : 'none';
+          // A press on a character of a title that opens a link is a press on the title
+          text.eventMode = data.opens ? 'static' : 'none';
           text.advance = upTo - before;
           before = upTo;
           area.titleChars.addChild(text);
@@ -1513,7 +1588,6 @@ window.AtlasCanvas = class AtlasCanvas {
         ctrl,
         wasSelected,
         onLabel: Boolean(view.cardLabel) && e.target === view.cardLabel,
-        runLink: runLinkOf(e.target),
       };
       // On top of the others of their frame while they move
       for (const v of [...views, ...extras]) {
@@ -1579,23 +1653,20 @@ window.AtlasCanvas = class AtlasCanvas {
           }),
           pieces,
         );
-      } else if (drag.runLink && !data.masked) {
-        // A link in the text of a card opens as a link of a page does
-        this.onFollow?.(drag.runLink, drag.ctrl, e.shiftKey);
-      } else if (drag.onLabel && opens(data)) {
-        // A link, as it always was: Ctrl opens it in a new tab and leaves the selection
-        // as it was before the press
+      } else if (drag.onLabel && textLink(data)) {
+        // The text of a card whose body is one link: Ctrl opens it in a new tab and leaves the
+        // selection as it was before the press
         if (drag.ctrl && !drag.wasSelected) {
           this.selected.delete(id);
           this.showSelection();
         }
-        this.onOpen(data.path, drag.ctrl, e.shiftKey);
+        this.openLink(textLink(data), drag.ctrl, e.shiftKey);
       } else if (drag.ctrl && drag.wasSelected) {
         this.selected.delete(id);
         this.showSelection();
       } else if ((view.calloutData || view.linkData) && !drag.ctrl) {
-        // A double click on a callout, a link card or a plain card opens its Edit. The label of a
-        // link card opens its page instead, as the label of a card does.
+        // A double click on a callout, a link card or a plain card opens its Edit. The text of a
+        // card whose body is one link opens the link instead.
         const last = this.lastExtraClick;
         if (last && last.id === id && e.timeStamp - last.time < DOUBLE_CLICK_TIME) {
           this.lastExtraClick = null;
@@ -1813,20 +1884,60 @@ function dataOf(view) {
   return view.cardData ?? view.calloutData;
 }
 
-// The page a press on the title of a group opens, from a character of the title; none for a
-// title that opens nothing
-function titlePathOf(target) {
+// What a press on the title of a group opens, from a character of the title; none for a title
+// that opens nothing
+function titleLinkOf(target) {
   for (let node = target; node; node = node.parent) {
-    if (node.titlePath !== undefined) {
-      return node.titlePath;
+    if (node.titleLink !== undefined) {
+      return node.titleLink;
     }
   }
   return null;
 }
 
-// The link of the part of the text of a card that a press landed on; none off a link
-function runLinkOf(target) {
-  return target?.runLink ?? null;
+// The items of a menu that open the links of a body, as [name, link]: one for each link, also
+// for one link alone
+function linkMenu(links) {
+  return (links ?? []).map(link => [`Open ${link.text}`, link]);
+}
+
+// The link a click on the text of a card opens: only when its body is that one link and nothing
+// else (#1306). None for a card whose label is hidden, and for a link to a page that is not
+// there, which the core leaves out of the links.
+function textLink(data) {
+  if (!data?.linkOnly || data.masked || data.links?.length !== 1) {
+    return null;
+  }
+  return data.links[0];
+}
+
+// The HTML a card shows: the body of its item as the core drew it, or else its label as text
+function cardHtml(data) {
+  return data.html ?? escapeHtml(data.label ?? '');
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// The names of a list of fonts as CSS writes it, without their quotes
+function fontNames(css) {
+  return css
+    .split(',')
+    .map(name => name.trim().replace(/^["']|["']$/g, ''))
+    .filter(name => name !== '');
+}
+
+// Cuts the text of a Text short with an ellipsis until it is no wider than `width`
+function shorten(text, width) {
+  if (text.width <= width) {
+    return;
+  }
+  const chars = Array.from(text.text);
+  while (chars.length > 0 && text.width > width) {
+    chars.pop();
+    text.text = `${chars.join('')}…`;
+  }
 }
 
 // The card a press landed on, from the label or the frame inside it
@@ -1871,48 +1982,37 @@ function uiText(text, fontSize = UI_FONT_SIZE) {
 // a page that is not there in gray
 const LABEL_COLORS = { link: LINK_LABEL_COLOR, missing: 0x888888 };
 
-// The label of a card: its text in one Text, wrapped to the width of the card. The text of a
-// plain card with links in it is a row of its parts instead, each link a part of its own that a
-// click follows. That row does not wrap: a long first line is for the user to shorten.
-function cardText(data, resolution, fontFamily, setWidth) {
-  const style = fill => ({
-    fontFamily,
-    fontSize: 13,
-    fill,
-    // A white edge keeps the label readable over the icon and the groups behind it. The
-    // padding keeps the edge from being cut off at the sides of the text.
-    stroke: { color: 0xffffff, width: 3, join: 'round' },
-    padding: 2,
-  });
+// The text of a card: the HTML of the body of its item, in one HTMLText wrapped to the width of
+// the card. The text takes the color of the tone of the card. A link in it takes the color of a
+// link; a body that is only the link of a page card or a link card keeps the color of its tone,
+// as its label always had. fonts is the list of the names of the fonts; HTMLText draws only a
+// font that Assets loaded.
+function cardText(data, resolution, fonts, setWidth) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
-  const runs = data.runs ?? [];
-  if (!runs.some(run => run.link)) {
-    return new PIXI.Text({
-      text: data.label,
-      resolution,
-      style: {
-        ...style(color),
-        wordWrap: true,
-        wordWrapWidth: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
-        breakWords: true,
-        align: 'center',
-      },
-    });
-  }
-  const row = new PIXI.Container();
-  let x = 0;
-  for (const run of runs) {
-    const part = new PIXI.Text({ text: run.text, resolution, style: style(run.link ? LINK_LABEL_COLOR : color) });
-    part.position.set(x, 0);
-    if (run.link) {
-      part.eventMode = 'static';
-      part.cursor = 'pointer';
-      part.runLink = run.link;
-    }
-    x += part.width;
-    row.addChild(part);
-  }
-  return row;
+  const link = data.linkOnly && data.tone !== 'plain' ? color : LINK_LABEL_COLOR;
+  const css = `${CARD_TEXT_CSS} .${CARD_TEXT_CLASS} a { color: ${cssColor(link)}; }`;
+  const text = new PIXI.HTMLText({
+    text: `<style>${css}</style><div class="${CARD_TEXT_CLASS}">${cardHtml(data)}</div>`,
+    resolution,
+    style: {
+      fontFamily: fonts,
+      fontSize: CARD_FONT_SIZE,
+      fill: color,
+      // Room for the white edge at the sides of the text
+      padding: 2,
+      wordWrap: true,
+      wordWrapWidth: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
+      breakWords: true,
+      align: 'center',
+    },
+  });
+  text.style.addOverride(CARD_TEXT_EDGE);
+  return text;
+}
+
+// A color of PixiJS as CSS writes it
+function cssColor(color) {
+  return `#${color.toString(16).padStart(6, '0')}`;
 }
 
 // A group title stands on the outline, one character after another, each turned with the
@@ -2101,11 +2201,6 @@ function iconSprite(svg, width, height, resolution, x, y, alpha) {
 // A callout: its character centered at its point, and a speech bubble on one side of it with
 // the tail toward the character. The character faces the other way when its bubble is on the
 // left or below it.
-// Whether a click on the label of a card opens a page
-function opens(data) {
-  return Boolean(data?.path) && !data.masked;
-}
-
 function callout(data, resolution, iconResolution, fonts) {
   const { x, y, side, text, character, drawSize } = data;
   const view = new PIXI.Container();
@@ -2297,16 +2392,18 @@ function cross() {
 
 // A card with a stored width of 0 is as wide as its label, between the width of its icon and
 // CARD_MAX_WIDTH; a longer name wraps. Any other stored width is the width of the card, and the
-// name wraps to fit it. The card is drawn at its unscaled size and then scaled as a whole. The
-// width it takes on the canvas is written back into the data, which the outlines of the
-// groups read.
-function card(data, resolution, iconResolution, fontFamily) {
+// name wraps to fit it. A card is as tall as its stored height, or taller when the whole text
+// of its body needs it: the stored height gives its scale. The card is drawn at its unscaled
+// size and then scaled as a whole. The width and the height it takes on the canvas are written
+// back into the data, which the outlines of the groups read.
+function card(data, resolution, iconResolution, fonts) {
   const { icon, blob, iconSize, iconDrawSize, masked } = data;
   const scale = data.scale > 0 ? data.scale : 1;
-  const height = data.height / scale;
   const setWidth = data.width > 0 ? data.width / scale : null;
-  const text = cardText(data, resolution, fontFamily, setWidth);
-  // A canvas Text knows its size as soon as it is made
+  const text = cardText(data, resolution, fonts, setWidth);
+  const height = Math.max(data.height / scale, Math.ceil(text.height + 2 * CARD_TEXT_MARGIN));
+  data.height = height * scale;
+  // HTMLText knows its size as soon as it is made; its pixels come a few frames later
   const width =
     setWidth ??
     Math.ceil(Math.max(icon ? iconSize : 0, text.width + 2 * CARD_PADDING, CARD_MIN_WIDTH));
@@ -2352,15 +2449,11 @@ function card(data, resolution, iconResolution, fontFamily) {
       iconSprite(icon, iconSize, iconSize, rasterResolution, width / 2, height / 2, ICON_ALPHA),
     );
   }
-  if (text.anchor) {
-    text.anchor.set(0.5);
-  } else {
-    text.pivot.set(text.width / 2, text.height / 2);
-  }
+  text.anchor.set(0.5);
   text.position.set(width / 2, height / 2);
-  // The card handles the press; the label only shows that it opens the page
+  // The card handles the press; the text only shows that it opens its link
   text.eventMode = 'static';
-  text.cursor = opens(data) ? 'pointer' : 'default';
+  text.cursor = textLink(data) ? 'pointer' : 'default';
   c.cardLabel = text;
   inside.addChild(text);
   return c;
