@@ -179,3 +179,30 @@ fn atlas_true_set_by_hand_keeps_the_outline_and_shows_the_switch() {
     assert_eq!(switch(&h), AtlasSwitch::Outline);
     assert_eq!(kept_views(&h), None);
 }
+
+// atlasがtrueでないページを開くと、そのページのviewの記録は消えて保存される。ほかのページの記録は残る。そのあと手で`atlas: true`を足すと、アウトラインで開く。
+#[test]
+fn opening_a_page_that_is_no_atlas_drops_its_view_record_and_atlas_true_by_hand_then_shows_its_outline(
+) {
+    let page = doc("a/b/", "sample");
+    let mut h = showing_atlas(page.clone());
+    h.model
+        .saved_views
+        .insert("a/b/other".into(), SavedView::Atlas);
+
+    h.send(Event::PageLoaded {
+        page,
+        created: false,
+    });
+    h.send(Event::SetPageProperty {
+        key: "atlas".into(),
+        value_type: "checkbox".into(),
+        value: "true".into(),
+    });
+
+    assert_eq!(
+        kept_views(&h),
+        Some(HashMap::from([("a/b/other".into(), SavedView::Atlas)]))
+    );
+    assert_eq!(switch(&h), AtlasSwitch::Outline);
+}
