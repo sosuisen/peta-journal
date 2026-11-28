@@ -158,14 +158,24 @@ function sdk(...path) {
 
 const adbPath = () => sdk('platform-tools', `adb${EXE}`);
 
-/** Runs adb on the device `serial`, and returns its output. Binary output stays a Buffer. */
+/**
+ * Runs adb on the device `serial`, and resolves to its output. Binary output stays a Buffer. It
+ * does not wait in this process, so that the shards on other devices go on meanwhile.
+ */
 function adb(serial, args, { binary = false, check = true } = {}) {
-  const ran = spawnSync(adbPath(), serial ? ['-s', serial, ...args] : args, {
-    encoding: binary ? 'buffer' : 'utf8',
-    maxBuffer: 1 << 28,
+  return new Promise((done) => {
+    const child = spawn(adbPath(), serial ? ['-s', serial, ...args] : args);
+    const out = [];
+    const err = [];
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.on('error', (e) => err.push(Buffer.from(String(e))));
+    child.on('close', (status) => {
+      const stdout = binary ? Buffer.concat(out) : Buffer.concat(out).toString('utf8');
+      if (check && status !== 0) fail(`adb ${args.join(' ')} failed:\n${stdout}${Buffer.concat(err)}`);
+      done(stdout);
+    });
   });
-  if (check && ran.status !== 0) fail(`adb ${args.join(' ')} failed:\n${ran.stdout}${ran.stderr}`);
-  return ran.stdout;
 }
 
 function gradle(args) {
@@ -175,8 +185,8 @@ function gradle(args) {
 }
 
 /** The devices that adb sees, ready to use. */
-const devices = () =>
-  adb(undefined, ['devices'])
+const devices = async () =>
+  (await adb(undefined, ['devices']))
     .split('\n')
     .slice(1)
     .map((l) => l.trim().split(/\s+/))
@@ -184,8 +194,8 @@ const devices = () =>
     .map(([serial]) => serial);
 
 /** The kind of the device or of the emulator, such as x86_64, for `-Pabi` of the build. */
-function abiOf({ serial, avd }) {
-  if (serial) return adb(serial, ['shell', 'getprop', 'ro.product.cpu.abi']).trim();
+async function abiOf({ serial, avd }) {
+  if (serial) return (await adb(serial, ['shell', 'getprop', 'ro.product.cpu.abi'])).trim();
   const home = process.env.ANDROID_AVD_HOME ?? join(homedir(), '.android', 'avd');
   const config = join(home, `${avd}.avd`, 'config.ini');
   return existsSync(config) ? readFileSync(config, 'utf8').match(/^abi\.type\s*=\s*(\S+)/m)?.[1] : undefined;
@@ -216,7 +226,7 @@ const freePort = (port) =>
  * the AVD read only. Resolves to their serials, once they are started; they stop when this ends.
  */
 async function startEmulators(avd, count) {
-  const taken = new Set(devices());
+  const taken = new Set(await devices());
   const serials = [];
   for (let port = 5554; serials.length < count && port < 5682; port += 2) {
     const serial = `emulator-${port}`;
@@ -231,7 +241,7 @@ async function startEmulators(avd, count) {
     const child = spawn(sdk('emulator', `emulator${EXE}`), args, { stdio: ['ignore', openSync(log, 'w'), openSync(log, 'a')] });
     child.exited = false;
     child.on('exit', () => (child.exited = true));
-    return { serial, log, child };
+    return { serial, log, child, start: Date.now() };
   });
   const stop = () => started.forEach(({ child }) => child.exited || child.kill());
   process.on('exit', stop);
@@ -242,9 +252,8 @@ async function startEmulators(avd, count) {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Waits until the emulator has started, and readies it for the tests. */
-async function ready({ serial, log, child }) {
-  const start = Date.now();
-  while (adb(serial, ['shell', 'getprop', 'sys.boot_completed'], { check: false })?.trim() !== '1') {
+async function ready({ serial, log, child, start }) {
+  while ((await adb(serial, ['shell', 'getprop', 'sys.boot_completed'], { check: false })).trim() !== '1') {
     if (child.exited || Date.now() - start > 600_000) {
       console.log(readFileSync(log, 'utf8').split('\n').slice(-30).join('\n'));
       fail(`The emulator ${serial} did not start. The whole log is in ${log}`);
@@ -253,16 +262,16 @@ async function ready({ serial, log, child }) {
   }
   console.log(`The emulator ${serial} started in ${Math.round((Date.now() - start) / 1000)} s`);
   // A new emulator may show its lock screen, and no app can start under it
-  adb(serial, ['shell', 'input', 'keyevent', '82']);
+  await adb(serial, ['shell', 'input', 'keyevent', '82']);
   // A slow start makes the launcher not answer in time, and Android asks about it in a dialog.
   // The dialog takes the focus from the app, and Android lets only the app with the focus read
   // the clipboard: every test of the paste failed on a runner of the CI with that dialog up
-  adb(serial, ['shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1']);
+  await adb(serial, ['shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1']);
   // Keeps the log of the whole run, to read after a test failed
-  adb(serial, ['logcat', '-G', '16M']);
+  await adb(serial, ['logcat', '-G', '16M']);
   // No animations: a test waits for each one to end, and the emulator draws them without a GPU
   for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']) {
-    adb(serial, ['shell', 'settings', 'put', 'global', scale, '0']);
+    await adb(serial, ['shell', 'settings', 'put', 'global', scale, '0']);
   }
 }
 
@@ -308,9 +317,9 @@ async function listed(serial, args, out) {
 }
 
 /** Takes the counts of the lines that the app wrote, and leaves none on the device. */
-function takeCounts(serial, to) {
-  const counts = adb(serial, ['exec-out', 'run-as', APP, 'cat', COUNTS], { binary: true, check: false });
-  adb(serial, ['shell', 'run-as', APP, 'rm', '-f', COUNTS], { check: false });
+async function takeCounts(serial, to) {
+  const counts = await adb(serial, ['exec-out', 'run-as', APP, 'cat', COUNTS], { binary: true, check: false });
+  await adb(serial, ['shell', 'run-as', APP, 'rm', '-f', COUNTS], { check: false });
   if (!counts || counts.length === 0) return false;
   writeFileSync(to, counts);
   return true;
@@ -321,16 +330,16 @@ function takeCounts(serial, to) {
  * clipboard and which window has the focus: Android lets only the app with the focus read the
  * clipboard. The whole log of the device goes to logcat-<try>.txt, which the CI keeps (#1279)
  */
-function showFailures(serial, run, dir, attempt) {
-  writeFileSync(join(dir, `logcat-${attempt}.txt`), adb(serial, ['logcat', '-d'], { check: false }) ?? '');
+async function showFailures(serial, run, dir, attempt) {
+  writeFileSync(join(dir, `logcat-${attempt}.txt`), await adb(serial, ['logcat', '-d'], { check: false }));
   for (const t of run.tests.values()) {
     if (t.status !== 'failed' && t.status !== 'running') continue;
     console.log(`${t.name} ${t.status === 'running' ? '(did not end)' : ''}`);
     if (t.stack) console.log(t.stack.split('\n').slice(0, 6).join('\n'));
   }
-  const logcat = adb(serial, ['logcat', '-d'], { check: false }) ?? '';
+  const logcat = await adb(serial, ['logcat', '-d'], { check: false });
   console.log(logcat.split('\n').filter((l) => /clipboard/i.test(l)).slice(-20).join('\n'));
-  const windows = adb(serial, ['shell', 'dumpsys', 'window'], { check: false }) ?? '';
+  const windows = await adb(serial, ['shell', 'dumpsys', 'window'], { check: false });
   console.log(windows.split('\n').filter((l) => /mCurrentFocus|mFocusedApp/.test(l)).join('\n'));
 }
 
@@ -347,8 +356,8 @@ async function runShard(serial, shard, shards) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   // A clean app, as the Android Gradle plugin installs it for its tests
-  for (const pkg of [APP, `${APP}.test`]) adb(serial, ['uninstall', pkg], { check: false });
-  for (const apk of APKS) adb(serial, ['install', '-r', '-t', join(HERE, apk)]);
+  for (const pkg of [APP, `${APP}.test`]) await adb(serial, ['uninstall', pkg], { check: false });
+  for (const apk of APKS) await adb(serial, ['install', '-r', '-t', join(HERE, apk)]);
 
   const sharding = shards > 1 ? ['-e', 'numShards', String(shards), '-e', 'shardIndex', String(shard)] : [];
   const all = await listed(serial, [], join(dir, 'all.txt'));
@@ -358,7 +367,7 @@ async function runShard(serial, shard, shards) {
   const counting = ['-e', 'coverage', 'true', '-e', 'coverageFile', `/data/data/${APP}/${COUNTS}`];
   const first = await instrument(serial, [...counting, ...sharding], join(dir, 'first-try.txt'), name);
   writeFileSync(join(dir, 'first-try.tsv'), timesOf(first));
-  const wrote = takeCounts(serial, join(dir, 'coverage-first-try.ec'));
+  const wrote = await takeCounts(serial, join(dir, 'coverage-first-try.ec'));
   // An ignored test, or one whose assumption did not hold, does not fail the run, as in JUnit
   const passed = (run) => [...run.tests.values()].filter((t) => t.status !== 'failed' && t.status !== 'running').map((t) => t.name);
   const result = { shard, shards, all, mine, passed: passed(first), flaky: [] };
@@ -372,7 +381,7 @@ async function runShard(serial, shard, shards) {
     return result;
   }
   console.log(`=== ${name} The first try failed ===`);
-  showFailures(serial, first, dir, 'first-try');
+  await showFailures(serial, first, dir, 'first-try');
   // A run that ended early left tests that never ran. A second try of the failed ones alone would
   // pass without them
   if (broken) fail(`${name} The first try is not whole (${broken}), and is not tried again`);
@@ -384,11 +393,11 @@ async function runShard(serial, shard, shards) {
   console.log(failed.join('\n'));
   const second = await instrument(serial, [...counting, '-e', 'class', failed.join(',')], join(dir, 'second-try.txt'), name);
   writeFileSync(join(dir, 'second-try.tsv'), timesOf(second));
-  takeCounts(serial, join(dir, 'coverage-second-try.ec'));
+  await takeCounts(serial, join(dir, 'coverage-second-try.ec'));
   const stillBroken = second.broken() ?? (second.tests.size !== failed.length ? `${second.tests.size} of ${failed.length} tests ran` : undefined);
   if (stillBroken || second.failed().length > 0) {
     console.log(`=== ${name} The second try failed too ===`);
-    showFailures(serial, second, dir, 'second-try');
+    await showFailures(serial, second, dir, 'second-try');
     fail(`${name} The second try failed${stillBroken ? `: ${stillBroken}` : ''}`);
   }
   result.passed = [...new Set([...result.passed, ...passed(second)])];
@@ -428,11 +437,11 @@ function shardsHere() {
  * Resolves to { abi, serials }: `serials` resolves once the devices are ready.
  */
 async function devicesFor(count) {
-  const seen = devices();
+  const seen = await devices();
   if (seen.length > 0) {
     if (seen.length < count) fail(`${count} shards need ${count} devices, and adb sees ${seen.length}`);
     const serials = seen.slice(0, count);
-    return { abi: abiOf({ serial: serials[0] }), serials: Promise.resolve(serials) };
+    return { abi: await abiOf({ serial: serials[0] }), serials: Promise.resolve(serials) };
   }
   const avd =
     process.env.PETA_ANDROID_AVD ||
@@ -448,7 +457,7 @@ async function devicesFor(count) {
     for (const emulator of started) await ready(emulator);
     return started.map((e) => e.serial);
   })();
-  return { abi: abiOf({ avd }), serials };
+  return { abi: await abiOf({ avd }), serials };
 }
 
 async function device(serials, { here, shards }) {
