@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App';
 import {
   atlasSwitchNoAtlas,
+  atlasSwitchOutline,
   BacklinkGroup,
   BacklinkItem,
   CalendarDay,
@@ -804,6 +805,29 @@ describe('a document page', () => {
 
     fireEvent.click(screen.getByTitle('Atlas'));
 
+    expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
+  });
+
+  // atlasがtrueのページは、アウトラインとして見ているとき、左上に押されていない切り替えボタンを持ち、項目を出す。押すと、コアに切り替えを頼む。
+  test('an atlas page seen as its outline has the switch at the top left, and shows its items', () => {
+    const { wasm, container } = page(
+      docPage('sample', 'work/', {
+        atlas: atlasSwitchOutline(),
+        dir_segments: [new DirSegment('work', 'work/', 'work/index')],
+      }),
+    );
+
+    fireEvent.click(screen.getByTitle('Atlas'));
+
+    expect(screen.getByTitle('Atlas').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    expect(
+      container.querySelector('.title-row .atlas-btn + .dir-path-breadcrumb'),
+    ).not.toBeNull();
+    expect(pageHeading()).toBe('sample');
+    expect(container.querySelector('app-outline')).not.toBeNull();
+    expect(container.querySelector('app-page .atlas')).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
