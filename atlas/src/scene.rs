@@ -24,13 +24,18 @@ pub const ICON_DRAW_SIZE: i32 = 100;
 pub const CALLOUT_DRAW_SIZE: i32 = 100;
 
 /// A group a card is in: the id of its item, its title, if it has one, how the title is
-/// drawn, and where its item lies.
+/// drawn, what its links open, and where its item lies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupRef {
     pub id: String,
     /// The text of the title and the side of the outline it lies along
     pub title: Option<(String, String)>,
     pub look: GroupLook,
+    /// What a click on the title opens: only when the first block of the body is one link and
+    /// nothing else (#1306)
+    pub opens: Option<Opens>,
+    /// The links of the whole body, which the menu of the group opens
+    pub links: Vec<CardLink>,
     /// Where the item of the group lies, counted from the group it is right under: the `x`
     /// and `y` of its `atlas_bounds`
     pub x: f64,
@@ -42,12 +47,8 @@ pub struct GroupRef {
 pub enum GroupLook {
     /// The text of the title, character by character along the outline
     Text,
-    /// The label of a page card: a click on it opens `path`, none for a page that is not
-    /// there. The icon of the tags stands before it.
-    Page {
-        path: Option<String>,
-        icon_tags: Vec<String>,
-    },
+    /// The label of a page card, with the icon of the tags before it
+    Page { icon_tags: Vec<String> },
     /// The character of a callout beside the outline, with the title in its bubble
     Callout,
 }
@@ -61,8 +62,10 @@ pub struct Group {
     pub color: String,
     pub title: Option<String>,
     pub title_side: Option<String>,
-    /// The page a click on the title opens; none for a title that opens nothing
-    pub path: Option<String>,
+    /// What a click on the title opens; none for a title that opens nothing
+    pub opens: Option<Opens>,
+    /// The links of the body of the item, which the menu of the group opens
+    pub links: Vec<CardLink>,
     /// The icon of the page before the title, as SVG
     pub icon: Option<String>,
     /// The character of a callout that stands in place of the title, as SVG of `draw_size`
@@ -77,19 +80,19 @@ pub struct Group {
 impl Group {
     fn of(group: &GroupRef) -> Group {
         let title = group.title.as_ref();
-        let (path, icon) = match &group.look {
-            GroupLook::Page { path, icon_tags } => (
-                path.clone(),
-                (!icon_tags.is_empty()).then(|| tag_icon_svg(icon_tags, ICON_DRAW_SIZE)),
-            ),
-            _ => (None, None),
+        let icon = match &group.look {
+            GroupLook::Page { icon_tags } => {
+                (!icon_tags.is_empty()).then(|| tag_icon_svg(icon_tags, ICON_DRAW_SIZE))
+            }
+            GroupLook::Text | GroupLook::Callout => None,
         };
         Group {
             id: group.id.clone(),
             color: group_color(&group.id),
             title: title.map(|(text, _)| text.clone()),
             title_side: title.map(|(_, side)| side.clone()),
-            path,
+            opens: group.opens.clone(),
+            links: group.links.clone(),
             icon,
             character: (group.look == GroupLook::Callout)
                 .then(|| title.map(|(text, _)| callout_face_svg(text, CALLOUT_DRAW_SIZE)))
@@ -106,8 +109,6 @@ impl Group {
 pub struct Page<'a> {
     pub id: &'a str,
     pub label: &'a str,
-    /// The path that a click on the label opens
-    pub path: &'a str,
     pub is_dir: bool,
     /// The tags the icon of the card is drawn from; none for no icon
     pub icon_tags: &'a [String],
@@ -123,16 +124,15 @@ pub struct Card {
     /// The id of the page of a page card, or of the item of a link card
     pub id: String,
     pub label: String,
-    /// The page that a click on the label opens; none for a card that opens nothing
-    pub path: Option<String>,
+    /// What the card shows of the body of its item
+    #[serde(flatten)]
+    pub body: Body,
     pub is_dir: bool,
     /// True for a card named by its item and not by a page: a link card or a plain card
     pub is_link: bool,
     /// True for a plain card, whose first line is no link
     pub is_plain: bool,
     pub tone: Tone,
-    /// The parts of the first line of a plain card, each with its link if it is one
-    pub runs: Vec<Run>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -164,11 +164,33 @@ pub enum Tone {
     Plain,
 }
 
-/// A part of the first line of a card: its letters, and where a click on them leads.
+/// The body of the item of a card as the card shows it: the HTML of the whole body, drawn as
+/// the body of a page is, its links, and whether it is one link and nothing else. Only then
+/// does a click on the text of the card open that link (#1306).
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Body {
+    pub html: String,
+    /// Each link of the body, in its order, which the menu of the card opens
+    pub links: Vec<CardLink>,
+    pub link_only: bool,
+}
+
+/// A link of the body of a card or a group: the letters it shows and what it opens.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Run {
+pub struct CardLink {
     pub text: String,
-    pub link: Option<RunLink>,
+    #[serde(flatten)]
+    pub opens: Opens,
+}
+
+/// What a link of a card or a group opens: a page by the path that a click on a page card
+/// opens (`{ path }`), or a link as a page follows it (`{ link }`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Opens {
+    Path(String),
+    Link(RunLink),
 }
 
 /// Where a link of a card leads: `kind` is `Page`, `Web` or `File`, as the core names the links
@@ -183,7 +205,7 @@ impl Card {
     /// The card of a page. The icon is drawn from the icon tags of the page, and the blob from
     /// the first of them, or from the label when there are none, so every card has a blob. The
     /// blob of a published page has a line around it.
-    pub fn page(page: &Page, bounds: Bounds, groups: &[GroupRef]) -> Card {
+    pub fn page(body: Body, page: &Page, bounds: Bounds, groups: &[GroupRef]) -> Card {
         let blob_name = page
             .icon_tags
             .first()
@@ -196,7 +218,7 @@ impl Card {
             ..Card::new(
                 page.id,
                 page.label,
-                page.path,
+                body,
                 bounds,
                 groups,
                 page.is_dir,
@@ -206,13 +228,12 @@ impl Card {
     }
 
     /// A link card: named by the last part of the path it links to, its blob drawn from that
-    /// path in a color of its own.
-    /// A link card: named by its target, in the color of `tone`. A card to a page that is not
-    /// there opens nothing.
+    /// path in the color of `tone`.
     pub fn link(
         item_id: &str,
         target: &str,
         tone: Tone,
+        body: Body,
         bounds: Bounds,
         groups: &[GroupRef],
     ) -> Card {
@@ -221,53 +242,47 @@ impl Card {
             Tone::Missing => missing_blob_svg(target, ICON_DRAW_SIZE),
             Tone::Link | Tone::Plain => link_blob_svg(target, ICON_DRAW_SIZE),
         };
-        let card = Card::new(
-            item_id,
-            &card_label(target),
-            target,
-            bounds,
-            groups,
-            false,
-            true,
-        );
         Card {
             blob,
             tone,
-            path: (tone != Tone::Missing)
-                .then_some(card.path.clone())
-                .flatten(),
-            ..card
+            ..Card::new(
+                item_id,
+                &card_label(target),
+                body,
+                bounds,
+                groups,
+                false,
+                true,
+            )
         }
     }
 
-    /// A plain card: its label is its first line, which `runs` holds part by part. It opens no
-    /// page; a link in it does. Its blob is drawn from the label in a color of its own.
+    /// A plain card, whose first line is no link: its label is the text of that line. Its blob
+    /// is drawn from the label in a color of its own.
     pub fn plain(
         item_id: &str,
         label: &str,
-        runs: Vec<Run>,
+        body: Body,
         bounds: Bounds,
         groups: &[GroupRef],
     ) -> Card {
         Card {
-            path: None,
             is_plain: true,
             tone: Tone::Plain,
-            runs,
             blob: plain_blob_svg(label, ICON_DRAW_SIZE),
-            ..Card::new(item_id, label, "", bounds, groups, false, true)
+            ..Card::new(item_id, label, body, bounds, groups, false, true)
         }
     }
 
     /// The card with its label hidden, as a site shows a page it does not publish. The label,
-    /// the page it opens and the icon go, so none of them reaches the scene. The card keeps its
+    /// the body with its links and the icon go, so none of them reaches the scene. The card keeps its
     /// place, its group and the shape of its blob, which turns white. `label_width` is the width
     /// of the card at scale 1 that the label gave it, as [`crate::measure`] measures it, so the
     /// card keeps its size.
     pub fn hide_label(self, label_width: f64) -> Card {
         Card {
             label: String::new(),
-            path: None,
+            body: Body::default(),
             icon: None,
             width: label_width * self.scale,
             blob: hidden_blob_svg(&self.blob),
@@ -279,7 +294,7 @@ impl Card {
     fn new(
         id: &str,
         label: &str,
-        path: &str,
+        body: Body,
         bounds: Bounds,
         groups: &[GroupRef],
         is_dir: bool,
@@ -288,12 +303,11 @@ impl Card {
         Card {
             id: id.to_string(),
             label: label.to_string(),
-            path: Some(path.to_string()),
+            body,
             is_dir,
             is_link,
             is_plain: false,
             tone: Tone::Page,
-            runs: Vec::new(),
             x: bounds.x,
             y: bounds.y,
             width: bounds.width,
@@ -495,7 +509,10 @@ mod tests {
     #[test]
     fn a_group_of_a_page_has_its_links_and_icon_and_one_of_a_callout_its_character() {
         let tags = vec!["sun".to_string()];
-        let links = vec![page_link("One", "d/One"), web_link("site", "https://example.com/")];
+        let links = vec![
+            page_link("One", "d/One"),
+            web_link("site", "https://example.com/"),
+        ];
         let of_page = GroupRef {
             id: "G1".to_string(),
             title: Some(("One".to_string(), "top".to_string())),
@@ -542,7 +559,10 @@ mod tests {
         );
         let json: serde_json::Value = serde_json::from_str(&cards_json(&[card.clone()])).unwrap();
         assert_eq!(json[0]["groups"][0]["opens"]["path"], "d/One");
-        assert_eq!(json[0]["groups"][0]["links"][1]["link"]["url"], "https://example.com/");
+        assert_eq!(
+            json[0]["groups"][0]["links"][1]["link"]["url"],
+            "https://example.com/"
+        );
         assert_eq!(
             (
                 &callout_group.opens,
@@ -561,7 +581,13 @@ mod tests {
     #[test]
     fn a_plain_card_has_its_own_blob_and_the_html_and_links_of_its_body() {
         let body = body_of(vec![web_link("site", "https://example.com/")], false);
-        let card = Card::plain("I1", "see site", body.clone(), bounds(0.0, 0.0, 0.0, 40.0), &[]);
+        let card = Card::plain(
+            "I1",
+            "see site",
+            body.clone(),
+            bounds(0.0, 0.0, 0.0, 40.0),
+            &[],
+        );
 
         assert_eq!(
             (card.is_plain, card.is_link, card.tone, &card.body),
