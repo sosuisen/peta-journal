@@ -29,8 +29,9 @@
 // either button moves the view, the wheel scales it, and a click on a label opens its page.
 // The right button on a card opens View Text, when the page has set onText. A card whose label
 // is hidden (`masked`) shows a softened blob only, and opens nothing.
-// A card shows the whole body of its item as HTML, drawn with HTMLText as the body of a page is
-// drawn (#1306). HTMLText is one picture, so no part of it takes a click of its own: a click on
+// A card shows the whole body of its item, laid out from the HTML that a page draws from its
+// Markdown as blocks of Text (#1306, #1334; mdText at the end of this file). The text is one
+// target, so no part of it takes a click of its own: a click on
 // the text opens the link of the body only when the body is that one link and nothing else.
 // Any other link shows in the color of a link, and the menu of the card opens it, as the menu
 // opens each link of the body, on any canvas. The title of a blob is the plain text of the first
@@ -124,21 +125,11 @@ const BUBBLE_STEP = 8;
 const LINK_LABEL_COLOR = 0x1d4ed8;
 // The size of the letters of the text of a card
 const CARD_FONT_SIZE = 13;
-// How the HTML of the body of a card is laid out on the card: the blocks without the room the
-// browser leaves around them, the headings a little larger than the text, and a link only in
-// its color. The rules are named by a class of their own: HTMLText measures the text in the
-// page, which the rules would reach otherwise.
-const CARD_TEXT_CLASS = 'peta-atlas-card-text';
-const CARD_TEXT_CSS = [
-  `.${CARD_TEXT_CLASS} :is(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) { margin: 0; }`,
-  `.${CARD_TEXT_CLASS} :is(ul, ol) { padding-left: 1.2em; text-align: left; }`,
-  `.${CARD_TEXT_CLASS} blockquote { padding-left: 0.6em; border-left: 2px solid #cccccc; }`,
-  `.${CARD_TEXT_CLASS} :is(h1, h2, h3, h4, h5, h6) { font-size: 1.15em; }`,
-  `.${CARD_TEXT_CLASS} a { text-decoration: none; }`,
-].join(' ');
 // A white edge around the letters keeps the text readable over the icon and the groups behind
-// it, as a stroke of a Text does. HTMLText would draw a stroke over the letters, so a shadow.
-const CARD_TEXT_EDGE = 'text-shadow: 0 0 2px #ffffff, 0 0 2px #ffffff, 0 0 2px #ffffff';
+// it
+const CARD_TEXT_EDGE = { color: 0xffffff, width: 3, join: 'round' };
+// The color of struck text, which a Text cannot strike through
+const CARD_STRUCK_COLOR = 0x888888;
 // The width of a menu: as wide as its longest item, between these
 const MENU_MIN_WIDTH = 140;
 const MENU_MAX_WIDTH = 320;
@@ -262,14 +253,10 @@ window.AtlasCanvas = class AtlasCanvas {
 
   // The fonts of the labels and of the titles, each followed by the font of the page for the
   // characters it does not have
-  // The text of a card takes a list of names: HTMLText finds a font that Assets loaded by its
-  // name, and would not find it in one string of them all.
   fonts() {
     const page = uiFont();
-    const label = this.labelFont ? [this.labelFont.family] : [];
     return {
       label: this.labelFont ? `"${this.labelFont.family}", ${page}` : page,
-      cardText: [...label, ...fontNames(page)],
       title: `"${this.titleFont.family}", ${page}`,
     };
   }
@@ -436,8 +423,11 @@ window.AtlasCanvas = class AtlasCanvas {
   sharpenText() {
     for (const view of this.cardViews()) {
       const resolution = this.textResolution(view.scale.x);
-      if (view.cardLabel.resolution !== resolution) {
-        view.cardLabel.resolution = resolution;
+      // Each Text of the body of the card
+      for (const text of view.cardLabel.texts) {
+        if (text.resolution !== resolution) {
+          text.resolution = resolution;
+        }
       }
     }
     for (const view of this.extras()) {
@@ -1252,7 +1242,7 @@ window.AtlasCanvas = class AtlasCanvas {
         data,
         this.textResolution(data.scale),
         this.iconResolution() * Math.max(1, data.scale),
-        this.fonts().cardText,
+        this.fonts().label,
       );
       view.position.set(data.x, data.y);
       if (data.isLink) {
@@ -1920,14 +1910,6 @@ function escapeHtml(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// The names of a list of fonts as CSS writes it, without their quotes
-function fontNames(css) {
-  return css
-    .split(',')
-    .map(name => name.trim().replace(/^["']|["']$/g, ''))
-    .filter(name => name !== '');
-}
-
 // Cuts the text of a Text short with an ellipsis until it is no wider than `width`
 function shorten(text, width) {
   if (text.width <= width) {
@@ -1982,37 +1964,23 @@ function uiText(text, fontSize = UI_FONT_SIZE) {
 // a page that is not there in gray
 const LABEL_COLORS = { link: LINK_LABEL_COLOR, missing: 0x888888 };
 
-// The text of a card: the HTML of the body of its item, in one HTMLText wrapped to the width of
-// the card. The text takes the color of the tone of the card. A link in it takes the color of a
-// link; a body that is only the link of a page card or a link card keeps the color of its tone,
-// as its label always had. fonts is the list of the names of the fonts; HTMLText draws only a
-// font that Assets loaded.
-function cardText(data, resolution, fonts, setWidth) {
+// The text of a card: the body of its item, laid out from its HTML as blocks of Text, wrapped
+// to the width of the card (mdText). The text takes the color of the tone of the card. A link in
+// it takes the color of a link; a body that is only the link of a page card or a link card keeps
+// the color of its tone, as its label always had.
+function cardText(data, resolution, fontFamily, setWidth) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
-  const link = data.linkOnly && data.tone !== 'plain' ? color : LINK_LABEL_COLOR;
-  const css = `${CARD_TEXT_CSS} .${CARD_TEXT_CLASS} a { color: ${cssColor(link)}; }`;
-  const text = new PIXI.HTMLText({
-    text: `<style>${css}</style><div class="${CARD_TEXT_CLASS}">${cardHtml(data)}</div>`,
+  const root = new DOMParser().parseFromString(cardHtml(data), 'text/html').body;
+  return mdText(mdBlocks(root), {
+    width: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
+    fontFamily,
+    fontSize: CARD_FONT_SIZE,
+    fill: color,
+    linkFill: data.linkOnly && data.tone !== 'plain' ? color : LINK_LABEL_COLOR,
+    fadedFill: CARD_STRUCK_COLOR,
+    edge: CARD_TEXT_EDGE,
     resolution,
-    style: {
-      fontFamily: fonts,
-      fontSize: CARD_FONT_SIZE,
-      fill: color,
-      // Room for the white edge at the sides of the text
-      padding: 2,
-      wordWrap: true,
-      wordWrapWidth: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
-      breakWords: true,
-      align: 'center',
-    },
   });
-  text.style.addOverride(CARD_TEXT_EDGE);
-  return text;
-}
-
-// A color of PixiJS as CSS writes it
-function cssColor(color) {
-  return `#${color.toString(16).padStart(6, '0')}`;
 }
 
 // A group title stands on the outline, one character after another, each turned with the
@@ -2396,17 +2364,16 @@ function cross() {
 // of its body needs it: the stored height gives its scale. The card is drawn at its unscaled
 // size and then scaled as a whole. The width and the height it takes on the canvas are written
 // back into the data, which the outlines of the groups read.
-function card(data, resolution, iconResolution, fonts) {
+function card(data, resolution, iconResolution, fontFamily) {
   const { icon, blob, iconSize, iconDrawSize, masked } = data;
   const scale = data.scale > 0 ? data.scale : 1;
   const setWidth = data.width > 0 ? data.width / scale : null;
-  const text = cardText(data, resolution, fonts, setWidth);
-  const height = Math.max(data.height / scale, Math.ceil(text.height + 2 * CARD_TEXT_MARGIN));
+  const text = cardText(data, resolution, fontFamily, setWidth);
+  const height = Math.max(data.height / scale, Math.ceil(text.textHeight + 2 * CARD_TEXT_MARGIN));
   data.height = height * scale;
-  // HTMLText knows its size as soon as it is made; its pixels come a few frames later
   const width =
     setWidth ??
-    Math.ceil(Math.max(icon ? iconSize : 0, text.width + 2 * CARD_PADDING, CARD_MIN_WIDTH));
+    Math.ceil(Math.max(icon ? iconSize : 0, text.textWidth + 2 * CARD_PADDING, CARD_MIN_WIDTH));
   data.width = width * scale;
   const c = new PIXI.Container();
   c.scale.set(scale);
@@ -2449,12 +2416,350 @@ function card(data, resolution, iconResolution, fonts) {
       iconSprite(icon, iconSize, iconSize, rasterResolution, width / 2, height / 2, ICON_ALPHA),
     );
   }
-  text.anchor.set(0.5);
+  text.pivot.set(text.textWidth / 2, text.textHeight / 2);
   text.position.set(width / 2, height / 2);
-  // The card handles the press; the text only shows that it opens its link
+  // The card handles the press; the text only shows that it opens its link. The text is one
+  // target over all its blocks, the Text of each block none of its own.
+  text.hitArea = new PIXI.Rectangle(0, 0, text.textWidth, text.textHeight);
+  text.interactiveChildren = false;
   text.eventMode = 'static';
   text.cursor = textLink(data) ? 'pointer' : 'default';
   c.cardLabel = text;
   inside.addChild(text);
   return c;
+}
+
+// Markdown drawn with Text
+//
+// The body of an item, as the HTML that a page draws from its Markdown, drawn with PixiJS Text
+// alone: no HTMLText, which draws each text as an SVG picture with every font it uses inlined,
+// and draws it again on each change of its resolution. Nothing here knows of the atlas: it
+// takes HTML and a style, and gives a Container of Text and Graphics with its size.
+//
+// It goes in three steps, each with plain values between them:
+//   mdBlocks(root) reads the blocks of the HTML under a DOM node: paragraphs, headings, items of
+//     lists, quotes, code, rules and tables. The text of a block is a string with the tags of its
+//     looks, as tagStyles of a Text read them: <b>, <i>, <s> (struck), <code> and <a>.
+//   mdLayout(blocks, { width, fontSize }, measure) places them down a column `width` wide,
+//     measured by `measure(piece, wrap)`: it knows nothing of PixiJS, so it is tested in Node.
+//   mdText(blocks, style) makes the Text and the Graphics of that layout.
+// A block is one Text, which PixiJS wraps with its looks mixed in it. A Text cannot strike a
+// line through its letters: struck text takes a faded color instead. Underlines, marks,
+// superscripts and subscripts show as plain text, an image as its alt text, a checkbox of a task
+// as a character. Lines break where PixiJS breaks them: at spaces, and between any two
+// characters of a word too long for the line, as of Japanese, with no rules of where a line may
+// not start.
+//
+// A block: { kind: 'text', look, text, nest, marker }, { kind: 'rule', nest } or
+// { kind: 'table', nest, rows }. look is 'body', 'heading' or 'code'. nest is what the block
+// lies in, outermost first: 'list' for an item of a list, 'quote' for a quote. marker is the
+// bullet or the number of the first block of an item, { text, at }, where at is the place in
+// nest of the list it is of. rows are the rows of the table, each a list of cells
+// { text, header }.
+
+// The space between two blocks, in ems of the size of the text
+const MD_BLOCK_GAP = 0.25;
+// How far an item of a list is indented; its marker stands at the start of that room
+const MD_LIST_INDENT = 1.6;
+// How far a quote is indented, with its bar at the start of that room, and the width of the bar
+const MD_QUOTE_INDENT = 0.8;
+const MD_BAR_WIDTH = 2;
+// How high a rule is, with its line in the middle
+const MD_RULE_HEIGHT = 0.8;
+// The space between two columns of a table, and between two of its rows, in ems
+const MD_CELL_GAP = 0.8;
+const MD_ROW_GAP = 0.15;
+// How much larger a heading is than the text
+const MD_HEADING_SCALE = 1.15;
+// A column of a table shrinks to no narrower than this, in ems
+const MD_MIN_COLUMN = 1;
+// The width a piece of text is measured at when it is not to wrap
+const MD_NO_WRAP = 100000;
+// The color of the bars of the quotes and of the rules
+const MD_LINE_COLOR = 0xcccccc;
+// The font of code, followed by the font of the text for what it has not
+const MD_CODE_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+// The elements that are blocks of their own; any other is a part of the text of a block
+const MD_BLOCK_NAMES = new Set([
+  'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'ul', 'ol', 'li', 'table', 'hr', 'div',
+]);
+// The tags of the looks of the text, by the elements that give them
+const MD_LOOK_TAGS = { strong: 'b', b: 'b', em: 'i', i: 'i', del: 's', s: 's', strike: 's', code: 'code', a: 'a' };
+
+// The blocks of the HTML under a node, as the browser parsed it
+function mdBlocks(root) {
+  const blocks = [];
+  mdBlocksIn(root, [], blocks);
+  return blocks;
+}
+
+// The children of a node as blocks: each run of text between the blocks of its own is a
+// paragraph
+function mdBlocksIn(node, nest, blocks) {
+  let run = [];
+  const endRun = () => {
+    const text = mdInline(run);
+    run = [];
+    if (text !== '') {
+      blocks.push({ kind: 'text', look: 'body', text, nest });
+    }
+  };
+  for (const child of node.childNodes) {
+    if (child.nodeType === 1 && MD_BLOCK_NAMES.has(child.localName)) {
+      endRun();
+      mdBlock(child, nest, blocks);
+    } else {
+      run.push(child);
+    }
+  }
+  endRun();
+}
+
+function mdBlock(node, nest, blocks) {
+  const name = node.localName;
+  if (name === 'p' || /^h[1-6]$/.test(name)) {
+    const text = mdInline([...node.childNodes]);
+    if (text !== '') {
+      blocks.push({ kind: 'text', look: name === 'p' ? 'body' : 'heading', text, nest });
+    }
+  } else if (name === 'pre') {
+    blocks.push({ kind: 'text', look: 'code', text: mdEscape(node.textContent.replace(/\n$/, '')), nest });
+  } else if (name === 'blockquote') {
+    mdBlocksIn(node, [...nest, 'quote'], blocks);
+  } else if (name === 'ul' || name === 'ol') {
+    const start = Number.parseInt(node.getAttribute('start') ?? '1', 10);
+    let number = Number.isFinite(start) ? start : 1;
+    for (const item of node.children) {
+      const marker = { text: name === 'ol' ? `${number}.` : '•', at: nest.length };
+      number += 1;
+      const first = blocks.length;
+      mdBlocksIn(item, [...nest, 'list'], blocks);
+      if (blocks.length === first) {
+        blocks.push({ kind: 'text', look: 'body', text: '', nest: [...nest, 'list'] });
+      }
+      blocks[first].marker = marker;
+    }
+  } else if (name === 'table') {
+    const rows = [...node.querySelectorAll('tr')].map(row =>
+      [...row.children].map(cell => ({ text: mdInline([...cell.childNodes]), header: cell.localName === 'th' })),
+    );
+    blocks.push({ kind: 'table', nest, rows });
+  } else if (name === 'hr') {
+    blocks.push({ kind: 'rule', nest });
+  } else {
+    // A div, or an item outside a list
+    mdBlocksIn(node, nest, blocks);
+  }
+}
+
+// The text of a run of nodes, with the tags of its looks. White space runs together into one
+// space, as in HTML; a line break stays.
+function mdInline(nodes) {
+  return nodes
+    .map(mdInlineOf)
+    .join('')
+    .replace(/[ \t\r\f]*\n[ \t\r\f]*/g, '\n')
+    .trim();
+}
+
+function mdInlineOf(node) {
+  if (node.nodeType === 3) {
+    return mdEscape(node.data.replace(/\s+/g, ' '));
+  }
+  if (node.nodeType !== 1) {
+    return '';
+  }
+  const name = node.localName;
+  if (name === 'br') {
+    return '\n';
+  }
+  if (name === 'img') {
+    return mdEscape(node.getAttribute('alt') ?? '');
+  }
+  if (name === 'input') {
+    return node.hasAttribute('checked') ? '☑ ' : '☐ ';
+  }
+  const inner = [...node.childNodes].map(mdInlineOf).join('');
+  const tag = MD_LOOK_TAGS[name];
+  return tag && inner !== '' ? `<${tag}>${inner}</${tag}>` : inner;
+}
+
+// Text as a Text with tagStyles reads it: a < followed by the name of a look would start that
+// look, so a character of no width keeps the two apart. PixiJS has no other escape for it.
+function mdEscape(text) {
+  return text.replace(/</g, '<​');
+}
+
+// Where each block goes: the pieces of text, each { text, look, header, align, wrap, x, y,
+// width, height } to be drawn wrapped at `wrap`, the bars of the quotes { x, y, height } and the
+// rules { x, y, width }, and the width and the height of them all. measure(piece, wrap) gives
+// the { width, height } of a piece of text wrapped at a width. A paragraph or a heading in
+// nothing is centered in the width of the whole; anything else lies at the left of its indent.
+// The whole is no wider than its widest piece, so a body laid out again at the width it took
+// breaks its lines as before.
+function mdLayout(blocks, { width, fontSize }, measure) {
+  const em = value => value * fontSize;
+  const room = kind => em(kind === 'list' ? MD_LIST_INDENT : MD_QUOTE_INDENT);
+  const leftOf = (nest, upTo = nest.length) => nest.slice(0, upTo).reduce((sum, kind) => sum + room(kind), 0);
+  const texts = [];
+  const bars = [];
+  const rules = [];
+  let right = 0;
+  let y = 0;
+  const place = (piece, wrap, x) => {
+    const size = measure(piece, wrap);
+    const placed = { ...piece, wrap, x, y, width: size.width, height: size.height };
+    texts.push(placed);
+    right = Math.max(right, x + size.width);
+    return placed;
+  };
+  blocks.forEach((block, i) => {
+    if (i > 0) {
+      y += em(MD_BLOCK_GAP);
+    }
+    const left = leftOf(block.nest);
+    const wrap = Math.max(1, width - left);
+    let height;
+    if (block.kind === 'rule') {
+      rules.push({ x: left, y: y + em(MD_RULE_HEIGHT) / 2, width: null });
+      height = em(MD_RULE_HEIGHT);
+    } else if (block.kind === 'table') {
+      height = mdTable(block.rows, left, wrap, em, measure, (piece, w, x, dy) => {
+        const top = y;
+        y += dy;
+        place(piece, w, x);
+        y = top;
+      });
+      right = Math.max(right, left + mdColumns(block.rows, wrap, em, measure).reduce((a, b) => a + b, 0) + em(MD_CELL_GAP) * (Math.max(1, block.rows[0]?.length ?? 1) - 1));
+    } else {
+      const centered = block.nest.length === 0 && block.look !== 'code';
+      const placed = place({ text: block.text, look: block.look, align: centered ? 'center' : 'left' }, wrap, left);
+      height = placed.height;
+      if (block.marker) {
+        place({ text: block.marker.text, look: 'body', align: 'left' }, MD_NO_WRAP, leftOf(block.nest, block.marker.at));
+      }
+    }
+    block.nest.forEach((kind, k) => {
+      if (kind === 'quote') {
+        const next = blocks[i + 1];
+        const goesOn = next && next.nest.length > k && next.nest.slice(0, k + 1).every((n, j) => n === block.nest[j]);
+        bars.push({ x: leftOf(block.nest, k), y, height: height + (goesOn ? em(MD_BLOCK_GAP) : 0) });
+      }
+    });
+    y += height;
+  });
+  for (const placed of texts) {
+    if (placed.align === 'center') {
+      placed.x = (right - placed.width) / 2;
+    }
+  }
+  for (const rule of rules) {
+    rule.width = right - rule.x;
+  }
+  return { width: right, height: y, texts, bars, rules };
+}
+
+// The widths of the columns of a table: each as wide as its widest cell, or, when they do not
+// fit in `wrap` together, each shrunk by the share its cells take
+function mdColumns(rows, wrap, em, measure) {
+  const count = Math.max(0, ...rows.map(row => row.length));
+  const natural = Array.from({ length: count }, (_, j) =>
+    Math.max(0, ...rows.map(row => (row[j] ? measure(mdCell(row[j]), MD_NO_WRAP).width : 0))),
+  );
+  const free = wrap - em(MD_CELL_GAP) * Math.max(0, count - 1);
+  const sum = natural.reduce((a, b) => a + b, 0);
+  if (sum <= free) {
+    return natural;
+  }
+  return natural.map(w => Math.max(em(MD_MIN_COLUMN), (free * w) / sum));
+}
+
+function mdCell(cell) {
+  return { text: cell.text, look: 'body', header: cell.header, align: 'left' };
+}
+
+// Places the cells of a table, row by row, through place(piece, wrap, x, dy), and gives its height
+function mdTable(rows, left, wrap, em, measure, place) {
+  const columns = mdColumns(rows, wrap, em, measure);
+  let dy = 0;
+  rows.forEach((row, r) => {
+    if (r > 0) {
+      dy += em(MD_ROW_GAP);
+    }
+    let x = left;
+    let tallest = 0;
+    row.forEach((cell, j) => {
+      const piece = mdCell(cell);
+      tallest = Math.max(tallest, measure(piece, columns[j]).height);
+      place(piece, columns[j], x, dy);
+      x += columns[j] + em(MD_CELL_GAP);
+    });
+    dy += tallest;
+  });
+  return dy;
+}
+
+// The blocks drawn: a Container of a Text for each piece of text and one Graphics for the bars
+// and the rules, its top left at (0, 0). style is { width, fontFamily, fontSize, fill, linkFill,
+// fadedFill, edge, resolution }: the width the text wraps at, the color of the text, of its
+// links and of its struck text, and the stroke around the letters, or null. The Container
+// carries its texts as `texts`, and its size as `textWidth` and `textHeight`.
+function mdText(blocks, style) {
+  const { fontFamily, fontSize, fill, linkFill, fadedFill, edge, resolution } = style;
+  const codeFont = `${MD_CODE_FONT}, ${fontFamily}`;
+  const tagStyles = {
+    b: { fontWeight: 'bold' },
+    i: { fontStyle: 'italic' },
+    s: { fill: fadedFill },
+    code: { fontFamily: codeFont },
+    a: { fill: linkFill },
+  };
+  // One TextStyle for each look of a piece, shared by the pieces of that look
+  const styles = new Map();
+  const textStyle = (piece, wrap) => {
+    const key = `${piece.look} ${piece.header ? 'th' : ''} ${piece.align} ${wrap}`;
+    if (!styles.has(key)) {
+      styles.set(
+        key,
+        new PIXI.TextStyle({
+          fontFamily: piece.look === 'code' ? codeFont : fontFamily,
+          fontSize: piece.look === 'heading' ? fontSize * MD_HEADING_SCALE : fontSize,
+          fontWeight: piece.look === 'heading' || piece.header ? 'bold' : 'normal',
+          fill,
+          ...(edge ? { stroke: edge, padding: Math.ceil(edge.width / 2) + 1 } : {}),
+          wordWrap: true,
+          wordWrapWidth: wrap,
+          breakWords: true,
+          whiteSpace: piece.look === 'code' ? 'pre' : 'pre-line',
+          align: piece.align,
+          tagStyles,
+        }),
+      );
+    }
+    return styles.get(key);
+  };
+  const layout = mdLayout(blocks, { width: style.width, fontSize }, (piece, wrap) => {
+    const metrics = PIXI.CanvasTextMetrics.measureText(piece.text, textStyle(piece, wrap));
+    return { width: metrics.width, height: metrics.height };
+  });
+  const view = new PIXI.Container();
+  if (layout.bars.length > 0 || layout.rules.length > 0) {
+    const lines = new PIXI.Graphics();
+    for (const bar of layout.bars) {
+      lines.rect(bar.x, bar.y, MD_BAR_WIDTH, bar.height);
+    }
+    for (const rule of layout.rules) {
+      lines.rect(rule.x, rule.y - 0.5, rule.width, 1);
+    }
+    view.addChild(lines.fill(MD_LINE_COLOR));
+  }
+  view.texts = layout.texts.map(piece => {
+    const text = new PIXI.Text({ text: piece.text, resolution, style: textStyle(piece, piece.wrap) });
+    text.position.set(piece.x, piece.y);
+    return view.addChild(text);
+  });
+  view.textWidth = layout.width;
+  view.textHeight = layout.height;
+  return view;
 }

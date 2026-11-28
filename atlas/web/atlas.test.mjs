@@ -137,12 +137,6 @@ test('the text of a card is the html of its body, or its label as text without o
   assert.equal(atlas.cardHtml({}), '');
 });
 
-// ページのフォントの並びは、引用符を外した名前の並びになる
-test('the fonts of the page are read as a list of names without their quotes', () => {
-  assert.deepEqual(plain(atlas.fontNames('"Noto Sans JP", system-ui, \'A B\'')), ['Noto Sans JP', 'system-ui', 'A B']);
-  assert.deepEqual(plain(atlas.fontNames('')), []);
-});
-
 // Markdown を Text で描く組み立て
 // A measure of a piece of text as the tests take it: each character 10 wide, wrapped at the
 // width, 15 high a line. The tags of the looks take no room.
