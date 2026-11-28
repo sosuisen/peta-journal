@@ -26,3 +26,14 @@ fn an_atlas_page_without_a_view_record_shows_its_outline_with_the_switch() {
 
     assert_eq!(switch(&h), AtlasSwitch::Outline);
 }
+
+// atlasのないページと、atlasがfalseのページは、名前がindex_atlasでも、切り替えボタンを持たない。
+#[test]
+fn a_page_without_atlas_true_has_no_switch_whatever_its_name() {
+    let mut not_true = doc("a/b/", "sample");
+    not_true.properties.insert("atlas".into(), "false".into());
+
+    for page in [doc("a/b/", ATLAS_NAME), doc("a/b/", "index"), not_true] {
+        assert_eq!(switch(&showing(page)), AtlasSwitch::NoAtlas);
+    }
+}
