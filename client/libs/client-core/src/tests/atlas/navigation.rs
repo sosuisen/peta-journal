@@ -2,11 +2,15 @@
 
 use super::*;
 
-// アトラスページのタイトルは、そのディレクトリ名から付けられる。ルートのアトラスでは "(root)/" と表される。
+// index_atlasのページも、アトラスのページも、ほかのページと同じく、名前を題名にする。
 #[test]
-fn an_atlas_page_is_titled_by_its_directory() {
-    assert_eq!(page_title(&doc("a/b/", ATLAS_NAME)), "Atlas of a/b/");
-    assert_eq!(page_title(&doc("", ATLAS_NAME)), "Atlas of (root)/");
+fn an_index_atlas_page_and_an_atlas_page_are_titled_by_their_names() {
+    use crate::screens::page::full_page_title;
+    for page in [doc("a/b/", ATLAS_NAME), atlas_doc("a/b/")] {
+        assert_eq!(page_title(&page), "index_atlas");
+        assert_eq!(full_page_title(&page), "a/b/index_atlas");
+    }
+    assert_eq!(page_title(&atlas_doc("")), "index_atlas");
 }
 
 fn index_with_atlas() -> Harness {
