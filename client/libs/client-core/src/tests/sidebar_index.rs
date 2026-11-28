@@ -70,7 +70,7 @@ fn asked_for(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-// フォルダの index ページを開くと、そのフォルダの子ページが並ぶ。サブフォルダはフォルダとして先に並び、地図のページは出ない。
+// フォルダの index ページを開くと、そのフォルダの子ページが並ぶ。サブフォルダはフォルダとして先に並び、index_atlasのページもほかのページと同じく並ぶ。
 #[test]
 fn an_index_page_lists_the_pages_of_its_folder() {
     let mut h = Harness::new();
@@ -87,7 +87,7 @@ fn an_index_page_lists_the_pages_of_its_folder() {
     assert_eq!(asked_for(&h), ["notes/index", "notes/index"]);
     assert_eq!(h.view().index_pages.header, "notes/");
     assert_eq!(h.view().index_pages.parent_path.as_deref(), Some("index"));
-    assert_eq!(listed(&h), ["sub/", "Idea"]);
+    assert_eq!(listed(&h), ["sub/", "Idea", "index_atlas"]);
     assert!(h.view().index_pages.pages[0].is_dir);
 }
 
