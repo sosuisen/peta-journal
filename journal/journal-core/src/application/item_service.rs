@@ -1444,7 +1444,7 @@ impl ItemService {
         };
         let page = self
             .page_service
-            .rename_page(page_id, title, dir_path, overwrite)?;
+            .update_page(page_id, title, dir_path, overwrite)?;
         let changed = match rename {
             Some((old, new)) => self.rename_tag(&old, &new)?,
             None => Vec::new(),

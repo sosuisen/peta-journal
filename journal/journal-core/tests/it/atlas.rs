@@ -74,10 +74,15 @@ fn an_index_atlas_page_can_be_renamed_and_moved() {
     let atlas_id = notes.atlas_of("atlas-rename/");
 
     notes.move_page(&atlas_id, Some("map"), None).unwrap();
-    notes.move_page(&atlas_id, None, Some("elsewhere/")).unwrap();
+    notes
+        .move_page(&atlas_id, None, Some("elsewhere/"))
+        .unwrap();
 
     assert_eq!(notes.page(&atlas_id)["page"]["name"], json!("map"));
-    assert_eq!(notes.page(&atlas_id)["page"]["dirPath"], json!("elsewhere/"));
+    assert_eq!(
+        notes.page(&atlas_id)["page"]["dirPath"],
+        json!("elsewhere/")
+    );
 }
 
 // ほかのページも、index_atlasの名前を取れる。普通のページの名前だからである。

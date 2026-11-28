@@ -253,17 +253,6 @@ impl PageService {
         dir_path: Option<&str>,
         overwrite: bool,
     ) -> Result<Page, AppError> {
-        self.rename_page(page_id, title, dir_path, overwrite)
-    }
-
-    /// Updates a page's metadata as [`Self::update_page`] does.
-    pub(crate) fn rename_page(
-        &self,
-        page_id: &Hmtid,
-        title: Option<&str>,
-        dir_path: Option<&str>,
-        overwrite: bool,
-    ) -> Result<Page, AppError> {
         let existing = self.require_page(page_id)?;
 
         let mut file_name = existing.name.clone();
