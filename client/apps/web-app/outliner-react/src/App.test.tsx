@@ -337,6 +337,24 @@ describe('the page menu', () => {
     expect(wasm.events).toEqual([{ kind: 'MakeAtlas' }]);
   });
 
+  // atlasがtrueのページは、「このアトラスをページに戻す」を持ち、選ぶとコアに頼む。「このページをアトラスにする」は、ない。
+  test('an atlas page can be turned back into a page, and cannot be made an atlas again', () => {
+    for (const atlas of [atlasSwitchOutline(), atlasSwitchAtlas()]) {
+      const { wasm, unmount } = app({
+        kind: 'Screen',
+        value: { kind: 'Page', value: docPage('notes', '', { atlas }) },
+      });
+      fireEvent.click(button('⋮'));
+      const again = screen.queryByText('Make this page an atlas');
+
+      fireEvent.click(button('Turn this atlas back into a page'));
+
+      expect(again).toBeNull();
+      expect(wasm.events).toEqual([{ kind: 'TurnAtlasIntoPage' }]);
+      unmount();
+    }
+  });
+
   // 開けなかったページにも、プロパティの編集はない。
   test('a page that did not open cannot edit its properties', () => {
     app({ kind: 'Screen', value: { kind: 'Page', value: null } });
