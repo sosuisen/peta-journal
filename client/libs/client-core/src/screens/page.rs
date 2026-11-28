@@ -225,20 +225,16 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     .into()
 }
 
-/// True when the page is the atlas page of its directory.
+/// True when the page is an atlas: its `atlas` property is true (ADR 093). Its name does not
+/// count.
 pub fn is_atlas(p: &Page) -> bool {
-    p.page_type == "doc" && p.name == ATLAS_NAME
-}
-
-/// True when the `atlas` property of the page is true (ADR 093).
-pub fn has_atlas_property(p: &Page) -> bool {
     p.properties.get("atlas").and_then(PropertyValue::as_text) == Some("true")
 }
 
 /// The switch of a page: none for a page that is no atlas, else the side it was last seen at,
 /// its outline when the shell keeps no view of it (ADR 093).
 pub fn atlas_switch(model: &Model, p: &Page) -> AtlasSwitch {
-    if !has_atlas_property(p) {
+    if !is_atlas(p) {
         return AtlasSwitch::NoAtlas;
     }
     match model.saved_views.get(&p.id) {
@@ -250,7 +246,7 @@ pub fn atlas_switch(model: &Model, p: &Page) -> AtlasSwitch {
 /// Switches the shown atlas page between its outline and its atlas, on the same page, and
 /// has the shell keep the side it shows (ADR 093). A page that is no atlas has no switch.
 pub fn toggle_atlas(model: &mut Model) -> Cmd {
-    let Some(p) = shown_doc_page(model).filter(|p| has_atlas_property(p)) else {
+    let Some(p) = shown_doc_page(model).filter(|p| is_atlas(p)) else {
         return done();
     };
     let id = p.id.clone();
@@ -264,7 +260,7 @@ pub fn toggle_atlas(model: &mut Model) -> Cmd {
 /// `view: atlas` for it, so it is drawn as an atlas at once (ADR 093).
 pub fn make_atlas(model: &mut Model) -> Cmd {
     let Some(id) = shown_doc_page(model)
-        .filter(|p| !has_atlas_property(p))
+        .filter(|p| !is_atlas(p))
         .map(|p| p.id.clone())
     else {
         return done();
@@ -279,7 +275,7 @@ pub fn make_atlas(model: &mut Model) -> Cmd {
 /// shell forget its view, so its outline is shown at once (ADR 093).
 pub fn turn_atlas_into_page(model: &mut Model) -> Cmd {
     let Some(id) = shown_doc_page(model)
-        .filter(|p| has_atlas_property(p))
+        .filter(|p| is_atlas(p))
         .map(|p| p.id.clone())
     else {
         return done();
@@ -297,7 +293,7 @@ pub fn atlas_up(model: &mut Model) -> Cmd {
         return done();
     };
     let dir = p.dir_path.trim_end_matches('/');
-    if !has_atlas_property(p) || dir.is_empty() {
+    if !is_atlas(p) || dir.is_empty() {
         return done();
     }
     let parent = match dir.rsplit_once('/') {

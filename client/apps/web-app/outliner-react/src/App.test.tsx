@@ -53,7 +53,6 @@ function docPage(
     [],
     false,
     false,
-    false,
     atlasSwitchNoAtlas(),
     false,
     '',
@@ -880,7 +879,7 @@ describe('a document page', () => {
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
-  // 文書のページには、地図のボタンがない。アトラスは、フォルダの目次のものだからである。
+  // atlasのない文書のページには、切り替えボタンがない。
   test('a document page has no map button', () => {
     page(
       docPage('plan', 'work/', {

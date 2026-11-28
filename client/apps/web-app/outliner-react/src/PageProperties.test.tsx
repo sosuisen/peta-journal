@@ -45,7 +45,6 @@ function pageWith(
     [],
     false,
     false,
-    false,
     atlasSwitchNoAtlas(),
     false,
     '',

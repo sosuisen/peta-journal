@@ -213,7 +213,6 @@ pub struct PageView {
     pub dir_segments: Vec<DirSegment>,
     pub is_index: bool,
     pub is_root_index: bool,
-    pub is_atlas: bool,
     /// Whether the page has the switch between its outline and its atlas, and which side it
     /// shows (ADR 093).
     pub atlas: AtlasSwitch,
@@ -585,7 +584,6 @@ fn screen(model: &Model) -> ScreenView {
                 dir_segments: page::dir_path_segments(&pg.dir_path),
                 is_index: pg.name == "index",
                 is_root_index: pg.name == "index" && pg.dir_path.is_empty(),
-                is_atlas: page::is_atlas(pg),
                 atlas: page::atlas_switch(model, pg),
                 can_demote: p.can_demote_index,
                 demote_name: page::demote_name(pg),
