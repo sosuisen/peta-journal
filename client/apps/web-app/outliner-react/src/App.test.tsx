@@ -320,19 +320,24 @@ describe('the page menu', () => {
     expect(wasm.events).toEqual([{ kind: 'EditPageProperties' }]);
   });
 
-  // atlasがtrueでない文書のページは、「このページをアトラスにする」を持ち、選ぶとコアに頼む。日誌には、ない。
-  test('a document page that is no atlas can be made an atlas, and a journal cannot', () => {
+  // atlasがtrueでない文書のページは、「このページをアトラスにする」を持ち、選ぶとコアに頼む。「このアトラスをページに戻す」は、ない。日誌には、どちらもない。
+  test('a document page that is no atlas can be made an atlas and not turned back, and a journal can do neither', () => {
     const { wasm, show } = app({
       kind: 'Screen',
       value: { kind: 'Journal', value: journal('Daily') },
     });
     fireEvent.click(button('⋮'));
-    const inJournal = screen.queryByText('Make this page an atlas');
+    const inJournal = [
+      screen.queryByText('Make this page an atlas'),
+      screen.queryByText('Turn this atlas back into a page'),
+    ];
     show({ kind: 'Screen', value: { kind: 'Page', value: docPage('notes') } });
+    const back = screen.queryByText('Turn this atlas back into a page');
 
     fireEvent.click(button('Make this page an atlas'));
 
-    expect(inJournal).toBeNull();
+    expect(inJournal).toEqual([null, null]);
+    expect(back).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'MakeAtlas' }]);
   });
 
