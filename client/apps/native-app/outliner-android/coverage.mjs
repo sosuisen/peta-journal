@@ -260,6 +260,10 @@ async function ready({ serial, log, child }) {
   adb(serial, ['shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1']);
   // Keeps the log of the whole run, to read after a test failed
   adb(serial, ['logcat', '-G', '16M']);
+  // No animations: a test waits for each one to end, and the emulator draws them without a GPU
+  for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']) {
+    adb(serial, ['shell', 'settings', 'put', 'global', scale, '0']);
+  }
 }
 
 /**
