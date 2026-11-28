@@ -177,6 +177,27 @@ test('a card drawn again takes a right click at once, before the next frame is d
   expect(asked).toEqual(['Edit']);
 });
 
+// 書き戻した幅で描き直したカードも、文字の折り返しが変わらず、同じ高さである
+test('a card drawn again from the width it wrote back wraps its text as before', async ({
+  page,
+}) => {
+  await canvasWithCard(page, {
+    ...plainCard('c', 'a note of the week'),
+    height: 20,
+  });
+
+  const heights = await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.canvas.setCards(JSON.stringify([w.testCard]));
+    const first = w.canvas.data[0].height;
+    // The data as the first drawing wrote its size back, as a site keeps it and draws it again
+    w.canvas.setCards(JSON.stringify(w.canvas.data));
+    return [first, w.canvas.data[0].height];
+  });
+
+  expect(heights[1]).toBe(heights[0]);
+});
+
 /** Presses at a point of the canvas, counted from its middle, with a button, at once */
 async function pressAt(page: Page, dx: number, dy: number, button: number) {
   await page.evaluate(
