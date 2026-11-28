@@ -2,7 +2,9 @@
 //! when its `atlas` property is true, and the browser keeps which side each page was seen at.
 
 use super::*;
+use crate::model::SavedView;
 use crate::view::{AtlasSwitch, ScreenView};
+use std::collections::HashMap;
 
 /// A doc page whose `atlas` property is true
 fn atlas_page(dir_path: &str, name: &str) -> Page {
@@ -36,4 +38,27 @@ fn a_page_without_atlas_true_has_no_switch_whatever_its_name() {
     for page in [doc("a/b/", ATLAS_NAME), doc("a/b/", "index"), not_true] {
         assert_eq!(switch(&showing(page)), AtlasSwitch::NoAtlas);
     }
+}
+
+/// The views of the pages that the shell was told to keep last
+fn kept_views(h: &Harness) -> Option<HashMap<String, SavedView>> {
+    h.ui.iter().rev().find_map(|op| match op {
+        UiOp::SaveViews(views) => Some(views.clone()),
+        _ => None,
+    })
+}
+
+// アトラスのページの切り替えボタンは、別のページへ移らずに、同じページをアトラスとして描き、そのページの`view: atlas`を記録させる。
+#[test]
+fn the_switch_draws_the_same_page_as_an_atlas_and_keeps_its_view() {
+    let mut h = showing(atlas_page("a/b/", "sample"));
+
+    h.send(Event::ToggleAtlas);
+
+    assert_eq!(switch(&h), AtlasSwitch::Atlas);
+    assert!(h.navigations.is_empty());
+    assert_eq!(
+        kept_views(&h),
+        Some(HashMap::from([("a/b/sample".to_string(), SavedView::Atlas)]))
+    );
 }
