@@ -1632,7 +1632,8 @@ pub fn cards(model: &Model) -> Vec<PageCard> {
 
 /// What waits beside the canvas of the shown atlas page: the pages not added, then the items
 /// without a place (ADR 053).
-/// A page not added waits among the pages: a page of the directory that no card links to, or
+/// A page not added waits among the pages: a page of the directory but the atlas page itself,
+/// other atlas pages too (ADR 093), that no card links to, or
 /// one whose page card has no `atlas_bounds` of its own, in the order the pages are listed. A
 /// page card always goes back to the pages, so the shell names it by its page and its item is
 /// placed again. The link of a parent counts as a link, so no page waits in both lists.
@@ -1640,9 +1641,9 @@ pub fn cards(model: &Model) -> Vec<PageCard> {
 /// `atlas_bounds`, a parent too, and every item under such a parent, whatever its own
 /// `atlas_bounds`. They wait in the order of the items.
 pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
-    if shown_atlas_page(model).is_none() {
+    let Some(atlas_id) = shown_atlas_page(model).map(|atlas| atlas.id.as_str()) else {
         return Vec::new();
-    }
+    };
     let entries = entries(model);
     let linked: Vec<&str> = entries
         .iter()
@@ -1659,6 +1660,8 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         .collect();
     let not_added = sorted_dir_pages(model)
         .into_iter()
+        // The atlas page itself is no card of its own (ADR 093)
+        .filter(|page| page.id != atlas_id)
         .filter(|page| {
             !linked.contains(&page.id.as_str())
                 || back
