@@ -116,10 +116,15 @@ pub fn show_page(model: &mut Model, page: Page, created: bool) -> Cmd {
     let mut cmds = vec![
         navigate::set_title(model, full_page_title(&page)),
         sidebar::set_current_page(model, Some(page.clone())),
-        load_backlinks(page.id),
+        load_backlinks(page.id.clone()),
     ];
     if created {
         cmds.push(sidebar::refresh_recent_pages());
+    }
+    // A page that is no atlas keeps no view: `atlas: true` added by hand later shows its
+    // outline (ADR 093)
+    if !is_atlas(&page) && model.saved_views.remove(&page.id).is_some() {
+        cmds.push(Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into());
     }
     Command::all(cmds)
 }
