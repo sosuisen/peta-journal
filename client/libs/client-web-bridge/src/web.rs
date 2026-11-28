@@ -562,10 +562,11 @@ impl WebShell {
     }
 
     /// The placed cards of an atlas, the link cards among them, as `setCards` of `atlas.js`
-    /// takes them. The cards and the links are given as JSON.
+    /// takes them. The cards and the links are given as JSON; `tagsDir` is the folder of the
+    /// tags, which the links of the bodies of the cards lead into.
     #[wasm_bindgen(js_name = atlasCards)]
-    pub fn atlas_cards(&self, cards: &str, links: &str) -> Result<String, JsError> {
-        crate::atlas::placed_json(cards, links).map_err(|e| JsError::new(&e))
+    pub fn atlas_cards(&self, cards: &str, links: &str, tags_dir: &str) -> Result<String, JsError> {
+        crate::atlas::placed_json(cards, links, tags_dir).map_err(|e| JsError::new(&e))
     }
 
     /// The whole text of a card of an atlas as HTML, drawn as the body of a row of a page is.
@@ -577,10 +578,10 @@ impl WebShell {
     }
 
     /// The callouts of an atlas as `setCallouts` of `atlas.js` takes them. The callouts are
-    /// given as JSON.
+    /// given as JSON; `tagsDir` is the folder of the tags.
     #[wasm_bindgen(js_name = atlasCallouts)]
-    pub fn atlas_callouts(&self, callouts: &str) -> Result<String, JsError> {
-        crate::atlas::callouts_json(callouts).map_err(|e| JsError::new(&e))
+    pub fn atlas_callouts(&self, callouts: &str, tags_dir: &str) -> Result<String, JsError> {
+        crate::atlas::callouts_json(callouts, tags_dir).map_err(|e| JsError::new(&e))
     }
 
     /// How far the outline scrolls in one step while a drag selects items, with the mouse at

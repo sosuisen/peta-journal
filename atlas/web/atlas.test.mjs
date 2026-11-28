@@ -105,6 +105,44 @@ test('on a canvas that is not editable, the menu of any card has View Text alone
   }
 });
 
+// カードのメニューには、本文のリンクごとに、そのリンクを開く項目がある。リンクが1つでもある
+test('the menu of a card has an item to open each link of its body, also for one link', () => {
+  const site = { text: 'site', link: { kind: 'Web', url: 'https://example.com/' } };
+  const page = { text: 'A', path: 'm/a' };
+  assert.deepEqual(plain(atlas.linkMenu([page, site])), [
+    ['Open A', page],
+    ['Open site', site],
+  ]);
+  assert.deepEqual(plain(atlas.linkMenu([site])), [['Open site', site]]);
+  assert.deepEqual(plain(atlas.linkMenu(undefined)), []);
+});
+
+// 本文が1つのリンクだけのときに限り、カードの文字をクリックするとそのリンクを開く
+test('a click on the text of a card opens its link only when the body is that one link alone', () => {
+  const site = { text: 'site', link: { kind: 'Web', url: 'https://example.com/' } };
+  assert.deepEqual(plain(atlas.textLink({ linkOnly: true, links: [site] })), site);
+  assert.equal(atlas.textLink({ linkOnly: false, links: [site] }), null);
+  assert.equal(atlas.textLink({ linkOnly: false, links: [site, site] }), null);
+  // A card to a page that is not there has its link and nothing to open
+  assert.equal(atlas.textLink({ linkOnly: true, links: [] }), null);
+  // A card whose label is hidden opens nothing
+  assert.equal(atlas.textLink({ linkOnly: true, links: [site], masked: true }), null);
+  assert.equal(atlas.textLink(null), null);
+});
+
+// カードの文字は、本文のHTMLである。HTMLのないカードは、ラベルを文字として出す
+test('the text of a card is the html of its body, or its label as text without one', () => {
+  assert.equal(atlas.cardHtml({ html: '<p><b>a</b></p>', label: 'a' }), '<p><b>a</b></p>');
+  assert.equal(atlas.cardHtml({ label: 'a < b & "c"' }), 'a &lt; b &amp; &quot;c&quot;');
+  assert.equal(atlas.cardHtml({}), '');
+});
+
+// ページのフォントの並びは、引用符を外した名前の並びになる
+test('the fonts of the page are read as a list of names without their quotes', () => {
+  assert.deepEqual(plain(atlas.fontNames('"Noto Sans JP", system-ui, \'A B\'')), ['Noto Sans JP', 'system-ui', 'A B']);
+  assert.deepEqual(plain(atlas.fontNames('')), []);
+});
+
 // キャンバスの何もない所のメニューは、Add CardとAdd Calloutである
 test('the menu of the canvas has Add Card and Add Callout', () => {
   assert.deepEqual(plain(atlas.canvasMenu()), ['Add Card', 'Add Callout']);

@@ -178,11 +178,19 @@ export class Core {
     return this.shell.userValueTypes();
   }
 
-  /** The placed cards of an atlas and its link cards, as `setCards` of `atlas.js` takes them. */
-  atlasCards(cards: readonly AtlasCard[], links: readonly LinkCard[]): string {
+  /**
+   * The placed cards of an atlas and its link cards, as `setCards` of `atlas.js` takes them.
+   * The links of their bodies lead into the folder of the tags `tagsDir`.
+   */
+  atlasCards(
+    cards: readonly AtlasCard[],
+    links: readonly LinkCard[],
+    tagsDir: string,
+  ): string {
     return this.shell.atlasCards(
       json.stringify(cards.map(c => AtlasCard.toJson(c))),
       json.stringify(links.map(l => LinkCard.toJson(l))),
+      tagsDir,
     );
   }
 
@@ -191,10 +199,14 @@ export class Core {
     return this.shell.bodyHtml(text, tagsDir);
   }
 
-  /** The callouts of an atlas, as `setCallouts` of `atlas.js` takes them. */
-  atlasCallouts(callouts: readonly Callout[]): string {
+  /**
+   * The callouts of an atlas, as `setCallouts` of `atlas.js` takes them. The links of the
+   * bodies of their groups lead into the folder of the tags `tagsDir`.
+   */
+  atlasCallouts(callouts: readonly Callout[], tagsDir: string): string {
     return this.shell.atlasCallouts(
       json.stringify(callouts.map(c => Callout.toJson(c))),
+      tagsDir,
     );
   }
 

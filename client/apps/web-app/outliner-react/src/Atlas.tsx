@@ -206,6 +206,7 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
   const links = usePanel('AtlasLinks') ?? NONE;
   const waiting = usePanel('AtlasUnplaced') ?? NONE;
   const callouts = usePanel('AtlasCallouts') ?? NONE;
+  const tagsDir = usePanel('Config')?.tags_dir ?? '';
   const host = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<AtlasCanvas | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -241,12 +242,13 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
   }, [core, dirPath]);
 
   // Apart, so a change of a callout does not draw every card again
+  // The links of the bodies of the cards and of the groups lead into the folder of the tags
   useEffect(() => {
-    canvas?.setCards(core.atlasCards(cards, links));
-  }, [canvas, core, cards, links]);
+    canvas?.setCards(core.atlasCards(cards, links, tagsDir));
+  }, [canvas, core, cards, links, tagsDir]);
   useEffect(() => {
-    canvas?.setCallouts(core.atlasCallouts(callouts));
-  }, [canvas, core, callouts]);
+    canvas?.setCallouts(core.atlasCallouts(callouts, tagsDir));
+  }, [canvas, core, callouts, tagsDir]);
 
   const dropped = (event: DragEvent) => {
     event.preventDefault();

@@ -7,16 +7,27 @@ import { resolve } from 'node:path';
 const web = (name: string) =>
   resolve(__dirname, '../../../../../../atlas/web', name);
 
-/** A plain card of the text `label`, its center at the middle of the canvas */
-const plainCard = (id: string, label: string) => ({
+/** A link of the body of a card that leads to a site */
+const site = {
+  text: 'site',
+  link: { kind: 'Web', url: 'https://example.com/' },
+};
+
+/**
+ * A plain card of the text `label`, its center at the middle of the canvas, with the HTML,
+ * the links and the one link alone of its body as `body` gives them
+ */
+const plainCard = (id: string, label: string, body = {}) => ({
   id,
   label,
-  path: null,
+  html: `<p>${label}</p>`,
+  links: [],
+  linkOnly: false,
+  ...body,
   isDir: false,
   isLink: true,
   isPlain: true,
   tone: 'plain',
-  runs: [{ text: label, link: null }],
   x: 0,
   y: 0,
   width: 0,
@@ -31,8 +42,14 @@ const plainCard = (id: string, label: string) => ({
   masked: false,
 });
 
-/** An editable canvas over the whole page, with one card drawn, that keeps what it asks */
-async function canvasWithCard(page: Page): Promise<void> {
+/**
+ * An editable canvas over the whole page, with one card drawn, that keeps what it asks, the
+ * links it follows and the pages it opens
+ */
+async function canvasWithCard(
+  page: Page,
+  card = plainCard('c', 'note'),
+): Promise<void> {
   await page.route('**/atlas-alone', route =>
     route.fulfill({
       contentType: 'text/html',
@@ -42,39 +59,39 @@ async function canvasWithCard(page: Page): Promise<void> {
   await page.goto('/atlas-alone');
   await page.addScriptTag({ path: web('pixi.min.js') });
   await page.addScriptTag({ path: web('atlas.js') });
-  await page.evaluate(
-    async card => {
-      const w = window as unknown as Record<string, any>;
-      const host = document.getElementById('host') as HTMLElement;
-      const canvas = new w.AtlasCanvas(
-        host,
-        () => {},
-        () => {},
-        () => {},
-        () => {},
-        0,
-        0,
-        1,
-        {
-          // No font to wait for: the titles take the font of the page
-          titleFont: { family: 'none', url: 'data:,' },
-        },
-      );
-      w.asked = [];
-      canvas.setOnText((asked: { name: string }) => w.asked.push(asked.name));
-      canvas.setOnCard(
-        () => {},
-        () => {},
-        () => {},
-        () => 'note',
-      );
-      await canvas.ready;
-      canvas.setCards(JSON.stringify([card]));
-      w.canvas = canvas;
-      w.testCard = card;
-    },
-    plainCard('c', 'note'),
-  );
+  await page.evaluate(async card => {
+    const w = window as unknown as Record<string, any>;
+    const host = document.getElementById('host') as HTMLElement;
+    w.opened = [];
+    w.followed = [];
+    const canvas = new w.AtlasCanvas(
+      host,
+      (path: string) => w.opened.push(path),
+      () => {},
+      () => {},
+      () => {},
+      0,
+      0,
+      1,
+      {
+        // No font to wait for: the titles take the font of the page
+        titleFont: { family: 'none', url: 'data:,' },
+      },
+    );
+    w.asked = [];
+    canvas.setOnFollow((link: unknown) => w.followed.push(link));
+    canvas.setOnText((asked: { name: string }) => w.asked.push(asked.name));
+    canvas.setOnCard(
+      () => {},
+      () => {},
+      () => {},
+      () => 'note',
+    );
+    await canvas.ready;
+    canvas.setCards(JSON.stringify([card]));
+    w.canvas = canvas;
+    w.testCard = card;
+  }, card);
   // The first frames are drawn, and the font of the titles has failed
   await page.waitForTimeout(300);
 }
@@ -158,4 +175,98 @@ test('a card drawn again takes a right click at once, before the next frame is d
   });
 
   expect(asked).toEqual(['Edit']);
+});
+
+/** Presses at a point of the canvas, counted from its middle, with a button, at once */
+async function pressAt(page: Page, dx: number, dy: number, button: number) {
+  await page.evaluate(
+    ([dx, dy, button]) => {
+      const w = window as unknown as Record<string, any>;
+      const element = w.canvas.app.canvas as HTMLCanvasElement;
+      const box = element.getBoundingClientRect();
+      const [x, y] = [
+        box.left + box.width / 2 + dx,
+        box.top + box.height / 2 + dy,
+      ];
+      for (const type of ['pointerdown', 'pointerup']) {
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            clientX: x,
+            clientY: y,
+            button,
+            buttons: type === 'pointerdown' ? (button === 2 ? 2 : 1) : 0,
+            pointerId: 1,
+            pointerType: 'mouse',
+            isPrimary: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    },
+    [dx, dy, button],
+  );
+}
+
+const kept = (page: Page, name: string) =>
+  page.evaluate(
+    name => (window as unknown as Record<string, unknown>)[name],
+    name,
+  );
+
+// 本文が1つのリンクだけのカードは、文字のクリックでそのリンクを開く
+test('a click on the text of a card whose body is one link alone follows the link', async ({
+  page,
+}) => {
+  await canvasWithCard(
+    page,
+    plainCard('c', 'site', {
+      html: '<p><a href="https://example.com/">site</a></p>',
+      links: [site],
+      linkOnly: true,
+    }),
+  );
+
+  await pressAt(page, 0, 0, 0);
+
+  expect(await kept(page, 'followed')).toEqual([site.link]);
+});
+
+// リンクのほかに文字もあるカードは、文字をクリックしても、リンクを開かない
+test('a click on the text of a card with more than its link follows nothing', async ({
+  page,
+}) => {
+  await canvasWithCard(
+    page,
+    plainCard('c', 'see site', {
+      html: '<p>see <a href="https://example.com/">site</a></p>',
+      links: [site],
+    }),
+  );
+
+  await pressAt(page, 0, 0, 0);
+
+  expect(await kept(page, 'followed')).toEqual([]);
+});
+
+// カードのメニューの、リンクを開く項目は、ページへのリンクならそのページを、ほかはリンクを開く
+test('the items of the menu of a card open each link of its body', async ({
+  page,
+}) => {
+  await canvasWithCard(
+    page,
+    plainCard('c', 'see A and site', {
+      html: '<p>see <a>A</a> and <a href="https://example.com/">site</a></p>',
+      links: [{ text: 'A', path: 'm/a' }, site],
+    }),
+  );
+
+  // Edit, Remove from Atlas and Delete Card come first, each 30 pixels high below a margin of 4
+  await pressAt(page, 0, 0, 2);
+  await pressAt(page, 70, 4 + 3 * 30 + 15, 0);
+  await pressAt(page, 0, 0, 2);
+  await pressAt(page, 70, 4 + 4 * 30 + 15, 0);
+
+  expect(await kept(page, 'opened')).toEqual(['m/a']);
+  expect(await kept(page, 'followed')).toEqual([site.link]);
 });

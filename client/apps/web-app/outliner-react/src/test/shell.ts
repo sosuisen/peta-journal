@@ -107,6 +107,8 @@ export class WebShell {
   readonly closes: [string, string, number][] = [];
   /** What `wikiPicked` was asked, in order. */
   readonly picks: [string, number, string][] = [];
+  /** The folders of the tags that each `atlasCards` and `atlasCallouts` was given, in order. */
+  readonly atlasTagDirs: string[] = [];
   /** The folders of the tags that each `bodyHtml` was given, in order. */
   readonly tagDirs: string[] = [];
   /** The changes the next call answers, once. */
@@ -197,7 +199,8 @@ export class WebShell {
   }
 
   // The ids alone, so a test sees which cards and callouts were given
-  atlasCards(cards: string, links: string): string {
+  atlasCards(cards: string, links: string, tagsDir: string): string {
+    this.atlasTagDirs.push(tagsDir);
     const ids = (text: string, id: string) =>
       (json.parse(text) as Record<string, string>[]).map(c => c[id]);
     return JSON.stringify({
@@ -206,7 +209,8 @@ export class WebShell {
     });
   }
 
-  atlasCallouts(callouts: string): string {
+  atlasCallouts(callouts: string, tagsDir: string): string {
+    this.atlasTagDirs.push(tagsDir);
     return JSON.stringify(
       (json.parse(callouts) as { key: string }[]).map(c => c.key),
     );
