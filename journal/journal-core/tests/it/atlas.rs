@@ -66,17 +66,18 @@ fn an_index_atlas_page_is_found_by_its_name() {
     }
 }
 
-// アトラスページは改名も移動もできない。
+// index_atlasのページも、ほかのページと同じく、改名も移動もできる。
 #[test]
-fn the_atlas_page_cannot_be_renamed_or_moved() {
+fn an_index_atlas_page_can_be_renamed_and_moved() {
     let notes = Core::new();
     notes.new_doc_page("atlas-rename");
     let atlas_id = notes.atlas_of("atlas-rename/");
 
-    let renamed = notes.move_page(&atlas_id, Some("map"), None);
-    assert!(is_bad_request(&renamed), "{renamed:?}");
-    let moved = notes.move_page(&atlas_id, None, Some("elsewhere/"));
-    assert!(is_bad_request(&moved), "{moved:?}");
+    notes.move_page(&atlas_id, Some("map"), None).unwrap();
+    notes.move_page(&atlas_id, None, Some("elsewhere/")).unwrap();
+
+    assert_eq!(notes.page(&atlas_id)["page"]["name"], json!("map"));
+    assert_eq!(notes.page(&atlas_id)["page"]["dirPath"], json!("elsewhere/"));
 }
 
 // 他のページはアトラスの名前を取れない。
