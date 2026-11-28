@@ -4,10 +4,12 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PageState, Screen};
 use crate::effects::{Api, ApiError, PageUpdate, UiOp};
 use crate::model::PageExt;
-use crate::model::{list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue};
+use crate::model::{
+    list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue, SavedView,
+};
 use crate::screens::{navigate, sidebar};
 use crate::util::filename::validate_file_name;
-use crate::view::{DirSegment, LoadState};
+use crate::view::{AtlasSwitch, DirSegment, LoadState};
 use crux_core::Command;
 use std::collections::BTreeMap;
 
@@ -241,6 +243,18 @@ pub fn has_atlas_property(p: &Page) -> bool {
     p.properties.get("atlas").and_then(PropertyValue::as_text) == Some("true")
 }
 
+/// The switch of a page: none for a page that is no atlas, else the side it was last seen at,
+/// its outline when the shell keeps no view of it (ADR 093).
+pub fn atlas_switch(model: &Model, p: &Page) -> AtlasSwitch {
+    if !has_atlas_property(p) {
+        return AtlasSwitch::NoAtlas;
+    }
+    match model.saved_views.get(&p.id) {
+        Some(SavedView::Atlas) => AtlasSwitch::Atlas,
+        None => AtlasSwitch::Outline,
+    }
+}
+
 /// The fixed title of an atlas page: `Atlas of a/b/`.
 pub fn atlas_title(p: &Page) -> String {
     let dir = if p.dir_path.is_empty() {
@@ -251,20 +265,17 @@ pub fn atlas_title(p: &Page) -> String {
     format!("Atlas of {dir}")
 }
 
-/// Opens the atlas page of the directory of the shown index page, or the index page of the
-/// shown atlas page. The atlas page is created when it is opened for the first time.
+/// Switches the shown atlas page between its outline and its atlas, on the same page, and
+/// has the shell keep the side it shows (ADR 093). A page that is no atlas has no switch.
 pub fn toggle_atlas(model: &mut Model) -> Cmd {
-    let Some(p) = shown_doc_page(model) else {
+    let Some(p) = shown_doc_page(model).filter(|p| has_atlas_property(p)) else {
         return done();
     };
-    let target = if p.name == "index" {
-        ATLAS_NAME
-    } else if is_atlas(p) {
-        "index"
-    } else {
-        return done();
-    };
-    navigate::open_page(&format!("{}{target}", p.dir_path))
+    let id = p.id.clone();
+    if model.saved_views.remove(&id).is_none() {
+        model.saved_views.insert(id, SavedView::Atlas);
+    }
+    Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into()
 }
 
 /// Opens the atlas page of the directory above the shown atlas page. The map stays a map

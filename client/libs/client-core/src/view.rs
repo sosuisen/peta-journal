@@ -586,11 +586,7 @@ fn screen(model: &Model) -> ScreenView {
                 is_index: pg.name == "index",
                 is_root_index: pg.name == "index" && pg.dir_path.is_empty(),
                 is_atlas: page::is_atlas(pg),
-                atlas: if page::has_atlas_property(pg) {
-                    AtlasSwitch::Outline
-                } else {
-                    AtlasSwitch::NoAtlas
-                },
+                atlas: page::atlas_switch(model, pg),
                 can_demote: p.can_demote_index,
                 demote_name: page::demote_name(pg),
                 focus_item_id: p.focus_item_id.clone(),

@@ -647,6 +647,7 @@ impl<H: Host> Shell<H> {
             // Emacs sends no keys with a click, so the core asks for no new view (ADR 083)
             UiOp::OpenNewView { .. }
             | UiOp::SaveAtlasDirs(_)
+            | UiOp::SaveViews(_)
             | UiOp::CopyFailed
             | UiOp::Prompt(_)
             | UiOp::ReadClipboardText => {}

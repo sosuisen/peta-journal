@@ -1118,6 +1118,8 @@ pub struct Model {
     /// Whether the items of the page on screen arrived, which the headings are made from.
     pub headings_state: crate::view::LoadState,
     pub sidebar: SidebarState,
+    /// How each page was last seen, by its id (ADR 093). The shell keeps them.
+    pub saved_views: HashMap<String, SavedView>,
     pub search: SearchState,
     pub wiki: WikiState,
     pub config: ConfigState,
@@ -1165,6 +1167,7 @@ impl Default for Model {
             recent_pages_state: crate::view::LoadState::Loading,
             headings_state: crate::view::LoadState::Loading,
             sidebar: SidebarState::default(),
+            saved_views: HashMap::new(),
             search: SearchState::default(),
             wiki: WikiState::default(),
             config: ConfigState::default(),

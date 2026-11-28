@@ -2,33 +2,6 @@
 
 use super::*;
 
-// インデックスページのマップボタンは、そのディレクトリのアトラスを開く。
-#[test]
-fn the_map_button_of_an_index_page_opens_the_atlas_of_its_directory() {
-    let mut h = showing(doc("a/b/", "index"));
-    h.send(Event::ToggleAtlas);
-
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/a/b/index_atlas");
-}
-
-// ルートのインデックスページのマップボタンは、ルートのアトラスを開く。
-#[test]
-fn the_map_button_of_the_root_index_opens_the_root_atlas() {
-    let mut h = showing(doc("", "index"));
-    h.send(Event::ToggleAtlas);
-
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/index_atlas");
-}
-
-// アトラスページのマップボタンは、インデックスページに戻る。
-#[test]
-fn the_map_button_of_an_atlas_page_goes_back_to_the_index_page() {
-    let mut h = showing(doc("a/b/", ATLAS_NAME));
-    h.send(Event::ToggleAtlas);
-
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/a/b/index");
-}
-
 // アトラスページのタイトルは、そのディレクトリ名から付けられる。ルートのアトラスでは "(root)/" と表される。
 #[test]
 fn an_atlas_page_is_titled_by_its_directory() {
@@ -230,21 +203,6 @@ fn the_root_and_the_tags_folder_open_as_they_were_last_seen() {
     assert_eq!(h.navigations.last().unwrap().url, "/pages/index_atlas");
     h.send(Event::NavigateToTags);
     assert_eq!(h.navigations.last().unwrap().url, "/pages/tags/index_atlas");
-}
-
-// フォルダをマップとして見た後でも、マップボタンはインデックスページに戻る。
-#[test]
-fn the_map_button_still_goes_back_to_the_index_page() {
-    let mut h = Harness::new();
-    visit(&mut h, "a/b/index_atlas");
-    h.model.screen = Screen::Page(PageState {
-        page_name: "a/b/index_atlas".into(),
-        page: Some(doc("a/b/", ATLAS_NAME)),
-        ..PageState::default()
-    });
-    h.send(Event::ToggleAtlas);
-
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/a/b/index");
 }
 
 // マップとして見たフォルダの一覧はシェルに保存され、復元されるとそのフォルダはアトラスとして開かれる。

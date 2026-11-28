@@ -529,7 +529,7 @@ public final class Shell: ObservableObject {
         case .scrollToItem:
             break
         // The app has no atlas, so it keeps no folders seen as their atlas
-        case .saveAtlasDirs:
+        case .saveAtlasDirs, .saveViews:
             break
         // The app writes the clipboard only for CopyMarkdown, so it began no write to give up
         case .copyFailed:

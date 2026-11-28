@@ -4,7 +4,7 @@
 use crate::model::{
     BacklinkEntry, BatchOpInput, Batched, DeferredKey, DocPage, Item, ItemPosition, JournalBefore,
     JournalPage, MovedToJournal, Page, PageWithItems, PasteMode, Pasted, PropertyDefinition,
-    SearchResult, ServerConfig, Split, Stashed, TreeExport, Uploaded,
+    SavedView, SearchResult, ServerConfig, Split, Stashed, TreeExport, Uploaded,
 };
 use crate::screens::page::split_doc_path;
 use crate::util::date::LocalDateTime;
@@ -13,6 +13,7 @@ use crux_core::capability::Operation;
 use crux_core::command::CommandContext;
 use crux_core::render::RenderOperation;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 // ---- API ----
 
@@ -367,6 +368,9 @@ pub enum UiOp {
     SetTitle(String),
     /// Keeps the folders last seen as their atlas, so a reload opens them the same way.
     SaveAtlasDirs(Vec<String>),
+    /// Keeps how each page was last seen, by its id, so a reload shows it the same way
+    /// (ADR 093).
+    SaveViews(HashMap<String, SavedView>),
     /// Copies tree markdown as text and, rendered to HTML, as rich text. The shell may have
     /// begun the clipboard write on the user's key already and only fills it in here.
     ///

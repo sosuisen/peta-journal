@@ -32,6 +32,10 @@ pub const INDEX_SORTS_KEY: &str = "sidebar-index-sort";
 /// The key of the local storage that keeps the folders last seen as their atlas.
 pub const ATLAS_DIRS_KEY: &str = "atlas-dirs";
 
+/// The key of the local storage that keeps how each page was last seen, by its id: `atlas`
+/// for `view: atlas` (ADR 093).
+pub const VIEWS_KEY: &str = "page-views";
+
 /// What the browser calls once it has the answer.
 pub type Done<T> = Box<dyn FnOnce(T)>;
 

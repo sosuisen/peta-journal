@@ -26,6 +26,7 @@ pub fn lane_of(op: &UiOp) -> Lane {
         UiOp::LocalNow
         | UiOp::SetTitle(_)
         | UiOp::SaveAtlasDirs(_)
+        | UiOp::SaveViews(_)
         | UiOp::CopyMarkdown { .. }
         | UiOp::CopyFailed
         | UiOp::ReadClipboardText
@@ -49,6 +50,7 @@ mod tests {
             UiOp::LocalNow,
             UiOp::SetTitle("notes".into()),
             UiOp::SaveAtlasDirs(vec!["maps/".into()]),
+            UiOp::SaveViews(Default::default()),
             UiOp::CopyFailed,
             UiOp::ReadClipboardText,
             UiOp::Alert("done".into()),

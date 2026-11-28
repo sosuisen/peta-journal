@@ -350,6 +350,7 @@ public sealed partial class Shell : IDisposable
             UiOp.SetTitle => Nothing,
             // No view of this app draws an atlas, so there are no folders of one to keep
             UiOp.SaveAtlasDirs => Nothing,
+            UiOp.SaveViews => Nothing,
             UiOp.CopyMarkdown { Markdown: var markdown, Ast: var ast } => () =>
             {
                 // The HTML is for other apps (ADR 027). Its links to pages open the web
