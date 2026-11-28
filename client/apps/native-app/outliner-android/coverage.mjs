@@ -240,14 +240,23 @@ async function startEmulators(avd, count) {
     if (count > 1) args.push('-read-only');
     const child = spawn(sdk('emulator', `emulator${EXE}`), args, { stdio: ['ignore', openSync(log, 'w'), openSync(log, 'a')] });
     child.exited = false;
-    child.on('exit', () => (child.exited = true));
+    child.gone = new Promise((done) => child.on('exit', () => done((child.exited = true))));
     return { serial, log, child, start: Date.now() };
   });
   const stop = () => started.forEach(({ child }) => child.exited || child.kill());
   process.on('exit', stop);
+  stopping.push(async () => {
+    stop();
+    await Promise.all(started.map(({ child }) => child.gone));
+  });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
   return started;
 }
+
+// Stops the emulators that this started, and resolves once they are gone: adb would still see one
+// for a moment, and the next run would take it
+const stopping = [];
+const stopEmulators = () => Promise.all(stopping.map((stop) => stop()));
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -493,6 +502,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { abi, serials } = await devicesFor(plan.here.length);
     if (step === 'all') build(abi);
     await device(await serials, plan);
+    await stopEmulators();
     if (step === 'all') report();
     process.exit(0);
   }
