@@ -84,22 +84,24 @@ fn a_refused_demotion_is_told_and_the_page_stays() {
     assert!(h.navigations.is_empty());
 }
 
-// アトラスの上へボタンは、一つ上のディレクトリのアトラスを開く。
+// アトラスの上へボタンは、一つ上のフォルダのindexを、ページとして開く。フォルダのカードと同じである。
 #[test]
-fn the_up_button_of_an_atlas_opens_the_atlas_of_the_directory_above() {
+fn the_up_button_of_an_atlas_opens_the_index_of_the_folder_above() {
     let mut h = showing(atlas_doc("a/b/"));
     h.send(Event::AtlasUp);
 
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/a/index_atlas");
+    assert_eq!(h.navigations.len(), 1);
+    assert_eq!(h.navigations[0].url, "/pages/a/index");
 }
 
-// 最上位ディレクトリの上へボタンは、ルートのアトラスを開く。
+// 最上位のフォルダの上へボタンは、ルートのindexを開く。
 #[test]
-fn the_up_button_of_a_top_directory_opens_the_root_atlas() {
+fn the_up_button_of_a_top_folder_opens_the_root_index() {
     let mut h = showing(atlas_doc("a/"));
     h.send(Event::AtlasUp);
 
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/index_atlas");
+    assert_eq!(h.navigations.len(), 1);
+    assert_eq!(h.navigations[0].url, "/pages/index");
 }
 
 // ルートのアトラスには上のディレクトリがなく、上へボタンでは遷移しない。
