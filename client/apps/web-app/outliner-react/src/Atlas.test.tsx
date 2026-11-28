@@ -9,6 +9,7 @@ import {
   cardTonePlain,
   Bounds,
   Callout,
+  ConfigView,
   eventLinkClicked,
   groupLookText,
   LinkCard,
@@ -297,6 +298,30 @@ describe('the canvas of an atlas', () => {
       ['callouts', []],
       ['callouts', ['k']],
     ]);
+  });
+
+  // カードと吹き出しは、本文のリンクが入るタグのフォルダーとともに、wasmに描いてもらう。
+  test('the cards and the callouts are drawn by wasm with the folder of the tags', async () => {
+    const { wasm } = await atlas(
+      'm/',
+      {
+        kind: 'Config',
+        value: new ConfigView(
+          '',
+          { kind: 'Iso' },
+          false,
+          'tags/',
+          '',
+          [],
+          null,
+          0,
+        ),
+      },
+      { kind: 'AtlasCards', value: [card('a', true)] },
+      { kind: 'AtlasCallouts', value: [] },
+    );
+
+    expect(wasm.atlasTagDirs).toEqual(['tags/', 'tags/']);
   });
 
   // 部品がなくなると、キャンバスを壊す。キャンバスができる前になくなれば、作らない。
