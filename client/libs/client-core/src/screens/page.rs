@@ -85,12 +85,7 @@ pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
         });
         // A non-root index page can be demoted when it has no children
         if p.name == "index" && !p.dir_path.is_empty() {
-            // The atlas page does not stop the demotion: it is deleted on demoting
-            let can_demote = api
-                .get_child_pages(&p.id)
-                .await
-                .map(|c| c.iter().all(is_atlas))
-                .unwrap_or(false);
+            let can_demote = api.get_child_pages(&p.id).await.is_ok_and(|c| c.is_empty());
             api.send_event(Event::CanDemoteLoaded {
                 page_id: p.id.clone(),
                 can_demote,
@@ -657,30 +652,14 @@ pub fn demote_index(model: &mut Model) -> Cmd {
     };
     let path = format!("{parent_dir}{name}");
     run(move |api| async move {
-        // Asked again here: an atlas page may have been made since the button was shown
-        let has_atlas = match api.get_child_pages(&p.id).await {
-            Ok(children) => children.iter().any(is_atlas),
-            Err(e) => return api.alert(e.0),
-        };
-        if has_atlas
-            && !api
-                .confirm(&format!(
-                    "Rename to \"{name}\" and delete the atlas page of {}?",
-                    p.dir_path
-                ))
-                .await
-        {
-            return;
-        }
         if demote_page(&api, &p.id, &path).await {
             api.send_event(Event::Demoted { path });
         }
     })
 }
 
-/// Demotes the page with one request: the server deletes the atlas page and renames the
-/// page in one write. Asks before overwriting a page that has the new name. True when the
-/// page was demoted.
+/// Demotes the page with one request. Asks before overwriting a page that has the new name.
+/// True when the page was demoted.
 async fn demote_page(api: &Api<Event>, page_id: &str, new_path: &str) -> bool {
     let mut overwrite = false;
     loop {

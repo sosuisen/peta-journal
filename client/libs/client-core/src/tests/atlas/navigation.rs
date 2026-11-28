@@ -13,15 +13,6 @@ fn an_index_atlas_page_and_an_atlas_page_are_titled_by_their_names() {
     assert_eq!(page_title(&atlas_doc("")), "index_atlas");
 }
 
-fn index_with_atlas() -> Harness {
-    let mut h = showing(doc("a/b/", "index"));
-    h.api.answer_next(
-        "GetChildPages",
-        Ok(ApiOutput::Pages(vec![doc("a/b/", ATLAS_NAME)])),
-    );
-    h
-}
-
 /// The demotions sent, each the page and whether it may overwrite
 fn demotions(h: &Harness) -> Vec<(String, bool)> {
     h.api
@@ -34,36 +25,9 @@ fn demotions(h: &Harness) -> Vec<(String, bool)> {
         .collect()
 }
 
-// アトラスを持つインデックスページの降格では、まず確認が求められ、承諾後に降格が1つの要求で送られる。
-// アトラスの削除と改名は別には送らない。降格したページが開く。
+// インデックスページの降格は、確認なしに1つの要求で送られる。
 #[test]
-fn demoting_an_index_page_with_an_atlas_asks_first_then_sends_one_request() {
-    let mut h = index_with_atlas();
-    h.confirm = true;
-    h.send(Event::DemoteIndex);
-
-    assert!(h.ui.iter().any(|op| matches!(op, UiOp::Confirm(_))));
-    assert_eq!(demotions(&h), [("a/b/index".to_string(), false)]);
-    assert!(!h.api.called("DeletePage"));
-    assert!(!h.api.called("UpdatePage"));
-    assert!(h.api.called("GetRecentPages"));
-    assert_eq!(h.navigations.last().unwrap().url, "/pages/a/b");
-}
-
-// 確認に「いいえ」と答えると、降格は送られない。
-#[test]
-fn a_no_to_the_question_keeps_the_atlas_and_the_index_page() {
-    let mut h = index_with_atlas();
-    h.confirm = false;
-    h.send(Event::DemoteIndex);
-
-    assert!(demotions(&h).is_empty());
-    assert!(h.navigations.is_empty());
-}
-
-// アトラスを持たないインデックスページは、確認なしに降格が送られる。
-#[test]
-fn an_index_page_without_an_atlas_is_demoted_without_a_question() {
+fn an_index_page_is_demoted_with_one_request_without_a_question() {
     let mut h = showing(doc("a/b/", "index"));
     h.send(Event::DemoteIndex);
 
