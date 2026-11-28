@@ -291,3 +291,123 @@ test('the items of the menu of a card open each link of its body', async ({
   expect(await kept(page, 'opened')).toEqual(['m/a']);
   expect(await kept(page, 'followed')).toEqual([site.link]);
 });
+
+// 本文のHTMLから、ブロックを、その文字の見た目の印とともに読む
+test('the blocks of a body are read from its HTML, with the looks of their text', async ({
+  page,
+}) => {
+  await canvasWithCard(page);
+  const html = [
+    '<h2>Plan <em>soon</em></h2>',
+    '<p>see <strong>bold</strong>, <del>old</del>, <code>x &lt;b&gt; y</code> and <a href="https://example.com/">site</a><br />',
+    'next line</p>',
+    '<ul>',
+    '<li>one</li>',
+    '<li><input type="checkbox" checked disabled>done',
+    '<ol start="3">',
+    '<li>deep</li>',
+    '</ol>',
+    '</li>',
+    '</ul>',
+    '<blockquote>',
+    '<p>quoted <img src="/a.png" alt="a cat" /></p>',
+    '</blockquote>',
+    '<pre><code>let a = 1;',
+    'let b = 2;',
+    '</code></pre>',
+    '<hr />',
+    '<table>',
+    '<thead>',
+    '<tr><th>k</th><th>v</th></tr>',
+    '</thead>',
+    '<tbody>',
+    '<tr><td>a</td><td><strong>1</strong></td></tr>',
+    '</tbody>',
+    '</table>',
+  ].join('\n');
+
+  const blocks = await page.evaluate(html => {
+    const w = window as unknown as Record<string, any>;
+    return w.mdBlocks(new DOMParser().parseFromString(html, 'text/html').body);
+  }, html);
+
+  const text = (text: string, more = {}) => ({
+    kind: 'text',
+    look: 'body',
+    text,
+    nest: [],
+    ...more,
+  });
+  const cell = (text: string, header: boolean) => ({ text, header });
+  expect(blocks).toEqual([
+    text('Plan <i>soon</i>', { look: 'heading' }),
+    text(
+      'see <b>bold</b>, <s>old</s>, <code>x <​b> y</code> and <a>site</a>\nnext line',
+    ),
+    text('one', { nest: ['list'], marker: { text: '•', at: 0 } }),
+    text('☑ done', { nest: ['list'], marker: { text: '•', at: 0 } }),
+    text('deep', { nest: ['list', 'list'], marker: { text: '3.', at: 1 } }),
+    text('quoted a cat', { nest: ['quote'] }),
+    text('let a = 1;\nlet b = 2;', { look: 'code' }),
+    { kind: 'rule', nest: [] },
+    {
+      kind: 'table',
+      nest: [],
+      rows: [
+        [cell('k', true), cell('v', true)],
+        [cell('a', false), cell('<b>1</b>', false)],
+      ],
+    },
+  ]);
+});
+
+/** The texts of the card drawn, each with what draws its edge and its links */
+const cardTexts = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const label = w.canvas.cardViews()[0].cardLabel;
+    return label.texts.map((t: any) => ({
+      text: t.text,
+      plainText: t.constructor === w.PIXI.Text,
+      edge: { color: t.style.stroke.color, width: t.style.stroke.width },
+      link: t.style.tagStyles.a.fill,
+    }));
+  });
+
+// カードの本文は、ブロックごとの Text で描き、文字には白い縁があり、リンクはリンクの色である
+test('the body of a card is drawn as a Text a block, with a white edge and links in their color', async ({
+  page,
+}) => {
+  await canvasWithCard(
+    page,
+    plainCard('c', 'Plan', {
+      html: '<h2>Plan</h2>\n<p>see <a href="https://example.com/">site</a></p>\n',
+      links: [site],
+    }),
+  );
+
+  expect(await cardTexts(page)).toEqual(
+    ['Plan', 'see <a>site</a>'].map(text => ({
+      text,
+      plainText: true,
+      edge: { color: 0xffffff, width: 3 },
+      link: 0x1d4ed8,
+    })),
+  );
+});
+
+// 本文がカード自身のリンクだけのカードは、リンクもカードの色調の色である
+test('a body that is only the own link of a card keeps the color of its tone', async ({
+  page,
+}) => {
+  await canvasWithCard(page, {
+    ...plainCard('c', 'gone', {
+      html: '<p><a>gone</a></p>\n',
+      linkOnly: true,
+    }),
+    isPlain: false,
+    tone: 'missing',
+  });
+
+  expect((await cardTexts(page)).map(t => t.link)).toEqual([0x888888]);
+});
