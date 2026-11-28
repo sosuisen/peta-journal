@@ -324,6 +324,17 @@ describe('the canvas of an atlas', () => {
     expect(wasm.atlasTagDirs).toEqual(['tags/', 'tags/']);
   });
 
+  // 設定が届く前は、タグのフォルダーなしで、カードと吹き出しを描いてもらう。
+  test('before the config arrives, the cards and the callouts are drawn with no folder of the tags', async () => {
+    const { wasm } = await atlas(
+      'm/',
+      { kind: 'AtlasCards', value: [card('a', true)] },
+      { kind: 'AtlasCallouts', value: [] },
+    );
+
+    expect(wasm.atlasTagDirs).toEqual(['', '']);
+  });
+
   // 部品がなくなると、キャンバスを壊す。キャンバスができる前になくなれば、作らない。
   test('the canvas is destroyed with the atlas, and not made when the atlas is gone first', async () => {
     const { canvas, unmount } = await atlas('m/');
