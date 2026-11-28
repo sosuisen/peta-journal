@@ -32,7 +32,7 @@ use crate::ops::file_reload;
 use crate::rich_text::{RichBlock, RichRun, RichText};
 use crate::screens::page::ATLAS_NAME;
 use crate::screens::sidebar;
-use crate::view::UnplacedCard;
+use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
 use peta_atlas::plain::{self, Kind};
 
@@ -1526,8 +1526,10 @@ fn first_line_runs(body: &str, tags_dir: &str) -> Vec<RichRun> {
         .unwrap_or_default()
 }
 
+/// The shown page, when it is drawn as an atlas (ADR 093).
 fn shown_atlas_page(model: &Model) -> Option<&Page> {
-    super::page::shown_doc_page(model).filter(|p| super::page::is_atlas(p))
+    super::page::shown_doc_page(model)
+        .filter(|p| super::page::atlas_switch(model, p) == AtlasSwitch::Atlas)
 }
 
 /// Writes the Markdown of the Edit of a card as the body of its item. An empty text or the

@@ -38,8 +38,11 @@ fn waiting(id: &str, label: &str, path: Option<&str>, is_dir: bool) -> UnplacedC
 #[test]
 fn the_index_of_the_folder_itself_waits_to_be_added_before_the_other_pages() {
     let mut h = Harness::new();
-    let mut atlas = doc("a/b/", ATLAS_NAME);
+    let mut atlas = atlas_doc("a/b/");
     atlas.parent_id = "a/b/index".into();
+    h.model
+        .saved_views
+        .insert(atlas.id.clone(), SavedView::Atlas);
     h.api.answer_next(
         "GetOrCreateDoc",
         Ok(ApiOutput::DocPage(DocPage {

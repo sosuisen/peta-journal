@@ -2,15 +2,16 @@
 //! when its `atlas` property is true, and the browser keeps which side each page was seen at.
 
 use super::*;
-use crate::model::SavedView;
 use crate::view::{AtlasSwitch, ScreenView};
 use std::collections::HashMap;
 
 /// A doc page whose `atlas` property is true
 fn atlas_page(dir_path: &str, name: &str) -> Page {
-    let mut page = doc(dir_path, name);
-    page.properties.insert("atlas".into(), "true".into());
-    page
+    Page {
+        name: name.into(),
+        id: format!("{dir_path}{name}"),
+        ..atlas_doc(dir_path)
+    }
 }
 
 /// The switch of the shown page

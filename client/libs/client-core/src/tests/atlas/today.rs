@@ -17,7 +17,7 @@ fn root_item(id: &str, level: i32, body: &str, bounds: Option<&str>) -> Item {
 
 /// The root atlas with the items of its outline, after the list of its pages is in
 fn root_atlas_of(items: Vec<Item>) -> Harness {
-    let mut h = showing(doc("", ATLAS_NAME));
+    let mut h = showing_atlas(atlas_doc(""));
     h.model.sidebar.index_pages = vec![doc("", "one")];
     h.model.sidebar.index_state = LoadState::Loaded;
     h.model.state.set_items(items);
