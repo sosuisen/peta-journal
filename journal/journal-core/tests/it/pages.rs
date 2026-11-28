@@ -308,20 +308,21 @@ fn an_index_page_with_children_is_neither_renamed_to_a_plain_page_nor_deleted() 
     );
 }
 
-// 降格は、1つの要求で、アトラスページを消し、indexページをディレクトリの名前のページに変える。
+// index_atlasのページがあるindexページの降格は、ほかの子のページがあるときと同じく断られ、index_atlasのページも残る。
 #[test]
-fn demoting_an_index_page_deletes_its_atlas_and_renames_it_in_one_request() {
+fn demoting_an_index_page_with_an_index_atlas_page_is_refused_and_keeps_it() {
     let notes = Core::new();
     let root = notes.new_doc_page("pages-demote");
     let atlas_id = notes.atlas_of("pages-demote/");
+
+    let demoted = notes.demote(&root, false);
+
+    assert!(
+        matches!(demoted, Err(AppError::BadRequest(_))),
+        "{demoted:?}"
+    );
+    assert!(notes.is_there(&atlas_id));
     assert_eq!(notes.page(&root)["page"]["name"], json!("index"));
-
-    let demoted = page_of(notes.demote(&root, false));
-
-    assert_eq!(demoted["id"], json!(root));
-    assert_eq!(demoted["name"], json!("pages-demote"));
-    assert_eq!(demoted["dirPath"], json!(""));
-    assert!(!notes.is_there(&atlas_id));
 }
 
 // 入れ子のディレクトリのindexページは、親のディレクトリの中の、ディレクトリの名前のページになる。
