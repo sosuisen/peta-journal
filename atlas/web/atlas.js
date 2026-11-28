@@ -2607,9 +2607,9 @@ function mdLayout(blocks, { width, fontSize }, measure) {
   const rules = [];
   let right = 0;
   let y = 0;
-  const place = (piece, wrap, x) => {
+  const place = (piece, wrap, x, dy = 0) => {
     const size = measure(piece, wrap);
-    const placed = { ...piece, wrap, x, y, width: size.width, height: size.height };
+    const placed = { ...piece, wrap, x, y: y + dy, width: size.width, height: size.height };
     texts.push(placed);
     right = Math.max(right, x + size.width);
     return placed;
@@ -2625,25 +2625,26 @@ function mdLayout(blocks, { width, fontSize }, measure) {
       rules.push({ x: left, y: y + em(MD_RULE_HEIGHT) / 2, width: null });
       height = em(MD_RULE_HEIGHT);
     } else if (block.kind === 'table') {
-      height = mdTable(block.rows, left, wrap, em, measure, (piece, w, x, dy) => {
-        const top = y;
-        y += dy;
-        place(piece, w, x);
-        y = top;
-      });
-      right = Math.max(right, left + mdColumns(block.rows, wrap, em, measure).reduce((a, b) => a + b, 0) + em(MD_CELL_GAP) * (Math.max(1, block.rows[0]?.length ?? 1) - 1));
+      const table = mdTable(block.rows, wrap, em, measure);
+      for (const cell of table.cells) {
+        place(cell.piece, cell.wrap, left + cell.x, cell.y);
+      }
+      right = Math.max(right, left + table.width);
+      height = table.height;
     } else {
       const centered = block.nest.length === 0 && block.look !== 'code';
       const placed = place({ text: block.text, look: block.look, align: centered ? 'center' : 'left' }, wrap, left);
       height = placed.height;
       if (block.marker) {
-        place({ text: block.marker.text, look: 'body', align: 'left' }, MD_NO_WRAP, leftOf(block.nest, block.marker.at));
+        const marker = { text: block.marker.text, look: 'body', align: 'left' };
+        place(marker, MD_NO_WRAP, leftOf(block.nest, block.marker.at));
       }
     }
+    // The bar of each quote the block is in runs on over the gap to the next block in it
+    const next = blocks[i + 1]?.nest ?? [];
     block.nest.forEach((kind, k) => {
       if (kind === 'quote') {
-        const next = blocks[i + 1];
-        const goesOn = next && next.nest.length > k && next.nest.slice(0, k + 1).every((n, j) => n === block.nest[j]);
+        const goesOn = next.length > k && block.nest.slice(0, k + 1).every((n, j) => n === next[j]);
         bars.push({ x: leftOf(block.nest, k), y, height: height + (goesOn ? em(MD_BLOCK_GAP) : 0) });
       }
     });
@@ -2660,44 +2661,41 @@ function mdLayout(blocks, { width, fontSize }, measure) {
   return { width: right, height: y, texts, bars, rules };
 }
 
-// The widths of the columns of a table: each as wide as its widest cell, or, when they do not
-// fit in `wrap` together, each shrunk by the share its cells take
-function mdColumns(rows, wrap, em, measure) {
+// The cells of a table, each { piece, wrap, x, y } from its top left, and its width and height.
+// A column is as wide as its widest cell, or, when the columns do not fit in `wrap` together,
+// each shrinks by the share its cells take.
+function mdTable(rows, wrap, em, measure) {
+  const gap = em(MD_CELL_GAP);
   const count = Math.max(0, ...rows.map(row => row.length));
   const natural = Array.from({ length: count }, (_, j) =>
     Math.max(0, ...rows.map(row => (row[j] ? measure(mdCell(row[j]), MD_NO_WRAP).width : 0))),
   );
-  const free = wrap - em(MD_CELL_GAP) * Math.max(0, count - 1);
+  const free = wrap - gap * Math.max(0, count - 1);
   const sum = natural.reduce((a, b) => a + b, 0);
-  if (sum <= free) {
-    return natural;
-  }
-  return natural.map(w => Math.max(em(MD_MIN_COLUMN), (free * w) / sum));
-}
-
-function mdCell(cell) {
-  return { text: cell.text, look: 'body', header: cell.header, align: 'left' };
-}
-
-// Places the cells of a table, row by row, through place(piece, wrap, x, dy), and gives its height
-function mdTable(rows, left, wrap, em, measure, place) {
-  const columns = mdColumns(rows, wrap, em, measure);
-  let dy = 0;
+  const columns = sum <= free ? natural : natural.map(w => Math.max(em(MD_MIN_COLUMN), (free * w) / sum));
+  const cells = [];
+  let y = 0;
   rows.forEach((row, r) => {
     if (r > 0) {
-      dy += em(MD_ROW_GAP);
+      y += em(MD_ROW_GAP);
     }
-    let x = left;
+    let x = 0;
     let tallest = 0;
     row.forEach((cell, j) => {
       const piece = mdCell(cell);
       tallest = Math.max(tallest, measure(piece, columns[j]).height);
-      place(piece, columns[j], x, dy);
-      x += columns[j] + em(MD_CELL_GAP);
+      cells.push({ piece, wrap: columns[j], x, y });
+      x += columns[j] + gap;
     });
-    dy += tallest;
+    y += tallest;
   });
-  return dy;
+  const width = columns.reduce((a, b) => a + b, 0) + gap * Math.max(0, count - 1);
+  return { cells, width, height: y };
+}
+
+// A cell of a table as a piece of text
+function mdCell(cell) {
+  return { text: cell.text, look: 'body', header: cell.header, align: 'left' };
 }
 
 // The blocks drawn: a Container of a Text for each piece of text and one Graphics for the bars
