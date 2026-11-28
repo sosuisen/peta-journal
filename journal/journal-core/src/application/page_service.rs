@@ -10,7 +10,7 @@ use super::config_service::ConfigService;
 use super::markdown_parser::MarkdownParser;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::journal_name;
-use crate::domain::model::{BacklinkEntry, Item, Page, ATLAS_NAME};
+use crate::domain::model::{BacklinkEntry, Item, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::PropertyKey;
 use crate::domain::search::SearchIndex;
@@ -273,12 +273,6 @@ impl PageService {
         if let Some(title) = title {
             validate_title(title)?;
             file_name = title.to_string();
-        }
-
-        if !existing.is_atlas() && file_name == ATLAS_NAME && existing.page_type == "doc" {
-            return Err(AppError::bad_request(format!(
-                "'{ATLAS_NAME}' is a reserved page name"
-            )));
         }
 
         let mut conn = self.items.db().conn()?;
