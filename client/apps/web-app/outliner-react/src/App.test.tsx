@@ -805,14 +805,21 @@ describe('a document page', () => {
     expect(container.querySelector('.dir-path-breadcrumb')).toBeNull();
   });
 
-  // 一番上の目次にも、地図のボタンがある。
-  test('the index at the top has the map button too', () => {
-    const { wasm } = page(
-      docPage('index', 'x/', { is_index: true, is_root_index: true }),
-    );
+  // 一番上の目次にも、切り替えボタンはない。atlasがtrueなら、ボタンを持ち、押すとコアに切り替えを頼む。
+  test('the index at the top has no switch unless its atlas property is true', () => {
+    const top = (changes: Partial<PageView>) =>
+      docPage('index', '', { is_index: true, is_root_index: true, ...changes });
+    const { wasm, show } = page(top({}));
+    const plain = screen.queryByTitle('Atlas');
 
+    show({
+      kind: 'Screen',
+      value: { kind: 'Page', value: top({ atlas: atlasSwitchOutline() }) },
+    });
     fireEvent.click(screen.getByTitle('Atlas'));
 
+    expect(plain).toBeNull();
+    expect(pageHeading()).toBe('(root)/');
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
