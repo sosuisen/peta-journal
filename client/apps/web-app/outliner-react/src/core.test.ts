@@ -198,11 +198,11 @@ describe('the core in wasm', () => {
     );
     const callout = new Callout('k', 1, 2, 1, 'left', 'hi', []);
 
-    expect(JSON.parse(core.atlasCards([card], [link]))).toEqual({
+    expect(JSON.parse(core.atlasCards([card], [link], 'tags/'))).toEqual({
       cards: ['a'],
       links: ['l'],
     });
-    expect(JSON.parse(core.atlasCallouts([callout]))).toEqual(['k']);
+    expect(JSON.parse(core.atlasCallouts([callout], 'tags/'))).toEqual(['k']);
     expect(core.parentDirLabel('a/b/')).toBe('above a/b/');
   });
 
