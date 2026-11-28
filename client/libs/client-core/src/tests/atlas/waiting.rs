@@ -301,3 +301,36 @@ fn the_card_of_the_index_of_the_folder_itself_names_the_index_page() {
         ]
     );
 }
+
+// 右サイドバーのPagesは、アトラスのページ自身だけを外す。同じフォルダーのほかのアトラスのページや、index_atlasの名前のページは出す。
+#[test]
+fn pages_leave_out_only_the_atlas_page_itself() {
+    let mut other_atlas = child("other");
+    other_atlas.properties.insert("atlas".into(), "true".into());
+    let pages = vec![
+        child("one"),
+        other_atlas,
+        atlas_doc("a/b/"),
+        child("sample"),
+    ];
+    let mut h = atlas_with_index(pages, vec![]);
+    let index = h.model.sidebar.index_page.clone().unwrap();
+    assert_eq!(
+        not_added(&h),
+        ["a/b/index", "a/b/one", "a/b/other", "a/b/sample"]
+    );
+
+    // An index page that is the atlas leaves out itself, and shows the page named index_atlas
+    let mut index_atlas = index.clone();
+    index_atlas.properties.insert("atlas".into(), "true".into());
+    h.model
+        .saved_views
+        .insert(index.id.clone(), SavedView::Atlas);
+    h.model.screen = Screen::Page(PageState {
+        page_name: index.canonical_path(),
+        page: Some(index_atlas),
+        ..PageState::default()
+    });
+    h.model.sidebar.index_pages = vec![child("one"), doc("a/b/", ATLAS_NAME)];
+    assert_eq!(not_added(&h), ["a/b/index_atlas", "a/b/one"]);
+}
