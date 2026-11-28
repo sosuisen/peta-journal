@@ -113,3 +113,16 @@ fn a_page_whose_view_the_shell_kept_shows_as_an_atlas() {
         AtlasSwitch::Outline
     );
 }
+
+// atlasのないindex_atlasのページは、カードを描かない。名前ではアトラスにならないからである。
+#[test]
+fn a_page_named_index_atlas_without_the_property_draws_no_card() {
+    let mut h = showing(doc("a/b/", ATLAS_NAME));
+    h.model.sidebar.index_pages = vec![child("a")];
+    h.model
+        .state
+        .set_items(vec![card_item("a", 1, Some("0,0,0,40"))]);
+
+    assert!(crate::screens::atlas::cards(&h.model).is_empty());
+    assert!(crate::screens::atlas::unplaced(&h.model).is_empty());
+}
