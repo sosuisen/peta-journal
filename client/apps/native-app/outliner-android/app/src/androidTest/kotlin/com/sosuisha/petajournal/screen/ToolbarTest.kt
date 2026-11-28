@@ -213,6 +213,9 @@ class ToolbarTest : JournalScreenFixture() {
         tool("Cut")
 
         waitForItems("1 one", "1 three")
+        // The page changes at once, and the core asks for the clipboard a turn of the main thread
+        // later
+        compose.waitUntil(WAIT_MS) { copied.isNotEmpty() }
         assertEquals(listOf("- two"), copied)
     }
 
