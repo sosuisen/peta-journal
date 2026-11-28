@@ -236,6 +236,11 @@ pub fn is_atlas(p: &Page) -> bool {
     p.page_type == "doc" && p.name == ATLAS_NAME
 }
 
+/// True when the `atlas` property of the page is true (ADR 093).
+pub fn has_atlas_property(p: &Page) -> bool {
+    p.properties.get("atlas").and_then(PropertyValue::as_text) == Some("true")
+}
+
 /// The fixed title of an atlas page: `Atlas of a/b/`.
 pub fn atlas_title(p: &Page) -> String {
     let dir = if p.dir_path.is_empty() {
