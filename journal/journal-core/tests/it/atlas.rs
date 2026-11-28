@@ -51,9 +51,9 @@ fn value(value_type: &str, value: &str) -> Value {
     json!({ "valueType": value_type, "value": value })
 }
 
-// アトラスページは、名前で検索しても見つからない。
+// index_atlasのページも、ほかのページと同じく、名前で検索すると見つかる。
 #[test]
-fn an_atlas_page_is_not_found_by_its_name() {
+fn an_index_atlas_page_is_found_by_its_name() {
     let notes = Core::new();
     notes.new_doc_page("atlas-search");
     let dir = "atlas-search/";
@@ -62,7 +62,7 @@ fn an_atlas_page_is_not_found_by_its_name() {
     for query in [format!("{dir}index_atlas"), "index_atlas".to_string()] {
         let found = notes.search_pages(&query);
         let ids = field_of_each(&found, "results", "pageId");
-        assert!(!ids.contains(&json!(atlas_id)), "{query}: {ids:?}");
+        assert!(ids.contains(&json!(atlas_id)), "{query}: {ids:?}");
     }
 }
 
