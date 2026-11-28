@@ -721,21 +721,28 @@ describe('a document page', () => {
     expect(wasm.events).toEqual([{ kind: 'DemoteIndex' }]);
   });
 
-  // 目次のページには、見出しの行に地図のボタンがある。押すと、そのフォルダのアトラスに切り替わる。
-  test('an index has the map button in its header, which switches to the atlas', () => {
-    const { wasm } = page(
-      docPage('index', 'work/', {
-        is_index: true,
-        dir_segments: [new DirSegment('work', 'work/', 'work/index')],
-      }),
+  // 目次のページには、切り替えボタンがない。atlasを持たないからである。atlasがtrueの目次は、ほかのページと同じくボタンを持つ。
+  test('an index has no switch unless its atlas property is true', () => {
+    const dir_segments = [new DirSegment('work', 'work/', 'work/index')];
+    const { show } = page(
+      docPage('index', 'work/', { is_index: true, dir_segments }),
     );
+    const plain = screen.queryByTitle('Atlas');
 
-    fireEvent.click(screen.getByTitle('Atlas'));
+    show({
+      kind: 'Screen',
+      value: {
+        kind: 'Page',
+        value: docPage('index', 'work/', {
+          is_index: true,
+          dir_segments,
+          atlas: atlasSwitchOutline(),
+        }),
+      },
+    });
 
-    expect(screen.getByTitle('Atlas').getAttribute('aria-pressed')).toBe(
-      'false',
-    );
-    expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
+    expect(plain).toBeNull();
+    expect(screen.getAllByTitle('Atlas')).toHaveLength(1);
   });
 
   // アトラスとして描いているページでは、同じボタンが押された形である。題名はページの名前で、道筋も出し、項目の代わりにキャンバスを出す。押すと、コアに切り替えを頼む。
