@@ -1,6 +1,7 @@
 package com.sosuisha.petajournal
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -44,11 +45,16 @@ class MainActivityTest {
      */
     @After
     fun close() {
+        val start = SystemClock.elapsedRealtime()
         scenario?.close()
+        val took = SystemClock.elapsedRealtime() - start
         JournalModel.make = ::JournalModel
-        val model = JournalModel.forget() ?: return
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { model.close() }
-        check(model.awaitClosed(CLOSE_MS)) { "the core did not close in $CLOSE_MS ms" }
+        JournalModel.forget()?.let { model ->
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { model.close() }
+            check(model.awaitClosed(CLOSE_MS)) { "the core did not close in $CLOSE_MS ms" }
+        }
+        // A close that waits for a time out makes the whole run slower, and its test passes still
+        check(took < CLOSE_MS) { "the activity took $took ms to close" }
     }
 
     /** Opens the app with the account, and brings it to the front. */
@@ -137,7 +143,7 @@ class MainActivityTest {
         /** Longer than a test runs: no edit syncs. */
         const val NEVER_MS = 600_000L
 
-        /** How long a closed core may take to let go of the journal. */
+        /** How long the activity may take to close, and a closed core to let go of the journal. */
         const val CLOSE_MS = 10_000L
     }
 }
