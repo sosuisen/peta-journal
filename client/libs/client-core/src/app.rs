@@ -637,8 +637,12 @@ pub enum Event {
     Demoted {
         path: String,
     },
-    /// The map button: switches between the index page and the atlas page of a directory.
+    /// The switch of an atlas page: shows the page as its atlas, or as its outline again
+    /// (ADR 093).
     ToggleAtlas,
+    /// "Make this page an atlas" of the page menu: the page gets `atlas: true` and is drawn
+    /// as an atlas at once (ADR 093).
+    MakeAtlas,
     /// The up button of an atlas page: opens the atlas of the directory above.
     AtlasUp,
     /// A card dropped on the atlas canvas: the card is placed with its center there. A page
@@ -1572,6 +1576,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             screens::page::put_properties_back(model, &page_id, before)
         }
         ToggleAtlas => screens::page::toggle_atlas(model),
+        MakeAtlas => screens::page::make_atlas(model),
         AtlasUp => screens::page::atlas_up(model),
         PlaceAtlasCard { card_id, x, y } => screens::atlas::place_card(model, card_id, x, y),
         DropAtlasCard {

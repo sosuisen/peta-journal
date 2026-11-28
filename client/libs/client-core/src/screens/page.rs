@@ -275,6 +275,21 @@ pub fn toggle_atlas(model: &mut Model) -> Cmd {
     Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into()
 }
 
+/// Makes the shown page an atlas: sets its `atlas` property to true, and has the shell keep
+/// `view: atlas` for it, so it is drawn as an atlas at once (ADR 093).
+pub fn make_atlas(model: &mut Model) -> Cmd {
+    let Some(id) = shown_doc_page(model)
+        .filter(|p| !has_atlas_property(p))
+        .map(|p| p.id.clone())
+    else {
+        return done();
+    };
+    model.saved_views.insert(id, SavedView::Atlas);
+    let save = Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into();
+    let set = set_property(model, "atlas".into(), "checkbox".into(), "true".into());
+    Command::all([save, set])
+}
+
 /// Opens the atlas page of the directory above the shown atlas page. The map stays a map
 /// on the way up. The root atlas has no directory above.
 pub fn atlas_up(model: &mut Model) -> Cmd {

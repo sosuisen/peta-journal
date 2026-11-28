@@ -143,6 +143,9 @@ fn making_a_page_an_atlas_sets_atlas_true_and_draws_it_as_an_atlas_at_once() {
     assert_eq!(switch(&h), AtlasSwitch::Atlas);
     assert_eq!(
         kept_views(&h),
-        Some(HashMap::from([("a/b/sample".to_string(), SavedView::Atlas)]))
+        Some(HashMap::from([(
+            "a/b/sample".to_string(),
+            SavedView::Atlas
+        )]))
     );
 }
