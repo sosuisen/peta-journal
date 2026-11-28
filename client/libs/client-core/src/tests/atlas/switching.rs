@@ -206,3 +206,24 @@ fn opening_a_page_that_is_no_atlas_drops_its_view_record_and_atlas_true_by_hand_
     );
     assert_eq!(switch(&h), AtlasSwitch::Outline);
 }
+
+// atlasがtrueのページを開いても、viewの記録は残る。記録のないページを開いても、保存させない。
+#[test]
+fn opening_an_atlas_page_keeps_its_view_record_and_a_page_without_a_record_saves_nothing() {
+    let atlas = atlas_page("a/b/", "sample");
+    let mut h = showing_atlas(atlas.clone());
+    h.send(Event::PageLoaded {
+        page: atlas,
+        created: false,
+    });
+    let plain = doc("a/b/", "plain");
+    let mut other = showing(plain.clone());
+    other.send(Event::PageLoaded {
+        page: plain,
+        created: false,
+    });
+
+    assert_eq!(switch(&h), AtlasSwitch::Atlas);
+    assert_eq!(kept_views(&h), None);
+    assert_eq!(kept_views(&other), None);
+}
