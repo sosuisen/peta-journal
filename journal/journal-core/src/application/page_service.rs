@@ -275,14 +275,6 @@ impl PageService {
             file_name = title.to_string();
         }
 
-        // The atlas page belongs to its directory: it moves only with the directory, and no
-        // other page may take its name
-        let dir_changes = dir_path.is_some_and(|d| d != existing.dir_path);
-        if existing.is_atlas() && (file_name != existing.name || dir_changes) {
-            return Err(AppError::bad_request(
-                "The atlas page cannot be renamed or moved",
-            ));
-        }
         if !existing.is_atlas() && file_name == ATLAS_NAME && existing.page_type == "doc" {
             return Err(AppError::bad_request(format!(
                 "'{ATLAS_NAME}' is a reserved page name"
