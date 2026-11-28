@@ -87,7 +87,7 @@ fn a_refused_demotion_is_told_and_the_page_stays() {
 // アトラスの上へボタンは、一つ上のディレクトリのアトラスを開く。
 #[test]
 fn the_up_button_of_an_atlas_opens_the_atlas_of_the_directory_above() {
-    let mut h = showing(doc("a/b/", ATLAS_NAME));
+    let mut h = showing(atlas_doc("a/b/"));
     h.send(Event::AtlasUp);
 
     assert_eq!(h.navigations.last().unwrap().url, "/pages/a/index_atlas");
@@ -96,7 +96,7 @@ fn the_up_button_of_an_atlas_opens_the_atlas_of_the_directory_above() {
 // 最上位ディレクトリの上へボタンは、ルートのアトラスを開く。
 #[test]
 fn the_up_button_of_a_top_directory_opens_the_root_atlas() {
-    let mut h = showing(doc("a/", ATLAS_NAME));
+    let mut h = showing(atlas_doc("a/"));
     h.send(Event::AtlasUp);
 
     assert_eq!(h.navigations.last().unwrap().url, "/pages/index_atlas");
@@ -105,7 +105,7 @@ fn the_up_button_of_a_top_directory_opens_the_root_atlas() {
 // ルートのアトラスには上のディレクトリがなく、上へボタンでは遷移しない。
 #[test]
 fn the_root_atlas_has_no_directory_above() {
-    let mut h = showing(doc("", ATLAS_NAME));
+    let mut h = showing(atlas_doc(""));
     h.send(Event::AtlasUp);
 
     assert!(h.navigations.is_empty());

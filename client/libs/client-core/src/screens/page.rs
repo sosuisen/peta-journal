@@ -297,7 +297,7 @@ pub fn atlas_up(model: &mut Model) -> Cmd {
         return done();
     };
     let dir = p.dir_path.trim_end_matches('/');
-    if !is_atlas(p) || dir.is_empty() {
+    if !has_atlas_property(p) || dir.is_empty() {
         return done();
     }
     let parent = match dir.rsplit_once('/') {
