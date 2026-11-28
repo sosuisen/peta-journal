@@ -111,6 +111,15 @@ fn the_root_atlas_has_no_directory_above() {
     assert!(h.navigations.is_empty());
 }
 
+// atlasのないindex_atlasのページでは、上へボタンは何もしない。名前ではアトラスにならないからである。
+#[test]
+fn the_up_button_does_nothing_on_a_page_that_is_no_atlas() {
+    let mut h = showing(doc("a/b/", ATLAS_NAME));
+    h.send(Event::AtlasUp);
+
+    assert!(h.navigations.is_empty());
+}
+
 // 上へボタンには一つ上のディレクトリ名が表示される。最上位ディレクトリでは "(root)/" である。
 #[test]
 fn the_up_button_names_the_directory_above() {
