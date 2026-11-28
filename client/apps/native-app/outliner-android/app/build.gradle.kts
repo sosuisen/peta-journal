@@ -23,10 +23,12 @@ tasks.withType<com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask>().configureEach {
 val dropboxKey = (findProperty("dropboxKey") as String?).orEmpty()
 val dropboxFolder = (findProperty("dropboxFolder") as String?).orEmpty()
 
-// The coverage: `gradlew :app:coverage` runs the tests of the JVM (src/test) and the tests on the
-// device that adb sees (src/androidTest), prints the lines covered of each file, and fails when
-// less than 90% of the lines are covered. The lines are counted over the whole module, not file by
-// file. coverage.sh starts an emulator first when there is no device.
+// The coverage, which coverage.mjs measures in three steps. `gradlew :app:coverageBuild` runs the
+// tests of the JVM (src/test), and builds the app and its tests for a device (src/androidTest)
+// with the counting of the lines. coverage.mjs runs the tests on one device or more, and keeps
+// what they counted. `gradlew :app:coverage` adds up the counts of both kinds of tests, prints the
+// lines covered of each file, and fails when less than 90% of the lines are covered. The lines
+// are counted over the whole module, not file by file.
 //
 // Measured: the Kotlin files of src/main/kotlin. Not measured, with the consent of the developer
 // (2026-11-28), as for outliner-ios:
@@ -49,10 +51,10 @@ val jacocoTool = "0.8.16"
 
 jacoco { toolVersion = jacocoTool }
 
-// Only `gradlew :app:coverage` counts the lines that run: the counting makes the app slower, and
-// the debug build is also the one that debug.sh installs
+// Only the build of the coverage counts the lines that run: the counting makes the app slower,
+// and the debug build is also the one that debug.sh installs
 val measuresCoverage =
-    gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "coverage" }
+    gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "coverageBuild" }
 
 android {
     namespace = "com.sosuisha.petajournal"
@@ -137,25 +139,36 @@ pitest {
     timestampedReports.set(false)
 }
 
+// The tests of the JVM run with the counting, and the app is built with it for the tests on the
+// device. The counts of both kinds of tests are then of the same classes
+tasks.register("coverageBuild") {
+    group = "verification"
+    description = "Runs the tests of the JVM, and builds the app and its tests with the counting."
+    dependsOn("testDebugUnitTest", "assembleDebug", "assembleDebugAndroidTest")
+}
+
 tasks.register<JacocoReport>("coverage") {
     group = "verification"
     description =
-        "Runs every test, and fails when less than $coverageFloor% of the lines are covered."
-    dependsOn("testDebugUnitTest", "connectedDebugAndroidTest")
+        "Adds up the counts of the tests, and fails when less than $coverageFloor% of the lines are covered."
+    // The classes that the counts are of. The task takes them as they are, and does not compile
+    // them: in the CI, they come from the job that built the app, with the counts of the shards
     classDirectories.from(
-        tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileDebugKotlin").flatMap {
-            it.destinationDirectory
-        },
+        tasks
+            .named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileDebugKotlin")
+            .get()
+            .destinationDirectory
+            .get()
+            .asFile,
     )
     sourceDirectories.from(coverageMeasured)
     val unitTests = layout.buildDirectory.dir("outputs/unit_test_code_coverage")
-    val deviceTests = layout.buildDirectory.dir("outputs/code_coverage")
+    // coverage.mjs keeps here what each shard of the tests on the device counted. When tests failed
+    // there, the counts of the second try are beside those of the first, which ran the others
+    val deviceTests = layout.buildDirectory.dir("device-tests")
     executionData.from(
         fileTree(unitTests) { include("**/*.exec") },
         fileTree(deviceTests) { include("**/*.ec") },
-        // When tests on the device failed, coverage.sh runs only those once more, and keeps here
-        // the counts of the first try, which ran the others
-        fileTree(layout.buildDirectory.dir("coverage-first-try")) { include("**/*.ec") },
     )
     val report = layout.buildDirectory.file("reports/coverage/coverage.xml")
     reports {
