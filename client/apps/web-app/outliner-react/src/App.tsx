@@ -269,6 +269,14 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
                   Make this page an atlas
                 </button>
               )}
+              {docPage !== null && docPage.atlas.kind !== 'NoAtlas' && (
+                <button
+                  className="page-menu-item"
+                  onClick={() => core.send({ kind: 'TurnAtlasIntoPage' })}
+                >
+                  Turn this atlas back into a page
+                </button>
+              )}
               <button
                 className="page-menu-item"
                 onClick={() => core.send({ kind: 'DeleteCurrentPage' })}
