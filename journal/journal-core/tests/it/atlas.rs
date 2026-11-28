@@ -80,15 +80,15 @@ fn an_index_atlas_page_can_be_renamed_and_moved() {
     assert_eq!(notes.page(&atlas_id)["page"]["dirPath"], json!("elsewhere/"));
 }
 
-// 他のページはアトラスの名前を取れない。
+// ほかのページも、index_atlasの名前を取れる。普通のページの名前だからである。
 #[test]
-fn no_other_page_can_take_the_atlas_name() {
+fn another_page_can_take_the_name_index_atlas() {
     let notes = Core::new();
     let page = notes.new_doc_page("atlas-reserved");
 
-    let renamed = notes.move_page(&page, Some("index_atlas"), None);
+    notes.move_page(&page, Some("index_atlas"), None).unwrap();
 
-    assert!(is_bad_request(&renamed), "{renamed:?}");
+    assert_eq!(notes.page(&page)["page"]["name"], json!("index_atlas"));
 }
 
 // カードを置いても、そのページは変わらない。
