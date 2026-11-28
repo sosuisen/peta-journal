@@ -4,6 +4,7 @@
 
 // アトラスを開く
 mod navigation;
+mod switching;
 
 // 項目を描き分ける
 mod kinds;
