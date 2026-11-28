@@ -149,3 +149,18 @@ fn making_a_page_an_atlas_sets_atlas_true_and_draws_it_as_an_atlas_at_once() {
         )]))
     );
 }
+
+// 「このアトラスをページに戻す」は、ページの`atlas`を消し、`view: atlas`の記録を消させるので、すぐにアウトラインとして描かれる。
+#[test]
+fn turning_an_atlas_back_into_a_page_drops_atlas_and_its_view() {
+    let mut h = showing_atlas(atlas_page("a/b/", "sample"));
+
+    h.send(Event::TurnAtlasIntoPage);
+
+    assert!(h.api.calls.iter().any(|op| matches!(
+        op,
+        ApiOp::DeletePageProperty { page_id, key } if page_id == "a/b/sample" && key == "atlas"
+    )));
+    assert_eq!(switch(&h), AtlasSwitch::NoAtlas);
+    assert_eq!(kept_views(&h), Some(HashMap::new()));
+}
