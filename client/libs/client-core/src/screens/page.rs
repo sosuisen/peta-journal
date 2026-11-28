@@ -286,8 +286,8 @@ pub fn turn_atlas_into_page(model: &mut Model) -> Cmd {
     Command::all([save, delete])
 }
 
-/// Opens the atlas page of the directory above the shown atlas page. The map stays a map
-/// on the way up. The root atlas has no directory above.
+/// Opens the index page of the folder above the shown atlas page, as a page, as a folder card
+/// opens the index of its folder. An atlas in the root folder has no folder above.
 pub fn atlas_up(model: &mut Model) -> Cmd {
     let Some(p) = shown_doc_page(model) else {
         return done();
@@ -300,7 +300,7 @@ pub fn atlas_up(model: &mut Model) -> Cmd {
         Some((parent, _)) => format!("{parent}/"),
         None => String::new(),
     };
-    navigate::open_page(&format!("{parent}{ATLAS_NAME}"))
+    navigate::open_page(&format!("{parent}index"))
 }
 
 /// The display title: journals as dates, index pages as their directory, docs as their name.
