@@ -89,3 +89,17 @@ fn the_switch_does_nothing_on_a_page_that_is_no_atlas() {
         assert_eq!(kept_views(&h), None);
     }
 }
+
+// シェルが記録していた`view: atlas`を戻すと、そのページはアトラスとして描かれる。ほかのアトラスのページは、アウトラインのままである。
+#[test]
+fn a_page_whose_view_the_shell_kept_shows_as_an_atlas() {
+    let mut h = showing(atlas_page("a/b/", "sample"));
+
+    h.send(Event::SavedViewsRestored(HashMap::from([(
+        "a/b/sample".to_string(),
+        SavedView::Atlas,
+    )])));
+
+    assert_eq!(switch(&h), AtlasSwitch::Atlas);
+    assert_eq!(switch(&showing(atlas_page("a/b/", "other"))), AtlasSwitch::Outline);
+}
