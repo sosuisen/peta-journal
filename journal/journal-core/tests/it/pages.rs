@@ -59,6 +59,23 @@ impl Core {
             .demote_page(page_id, overwrite, &by_the_client())
     }
 
+    /// Makes the page of the title the index page of a folder with no page in it: a page made
+    /// in the folder turns it into the index page, and is deleted again. Gives its id.
+    fn empty_folder(&self, dir: &str) -> String {
+        let child = self.open_doc_in("child", dir)["page"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        self.core
+            .journal
+            .delete_page(&child, &by_the_client())
+            .unwrap();
+        self.open_doc_in("index", dir)["page"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     /// Whether the page is there
     fn is_there(&self, page_id: &str) -> bool {
         match self.core.journal.get_page(page_id) {
@@ -335,7 +352,7 @@ fn demoting_a_nested_index_page_puts_it_in_the_directory_above() {
         .as_str()
         .unwrap()
         .to_string();
-    notes.atlas_of(&format!("{dir}sub/"));
+    assert_eq!(notes.empty_folder(&format!("{dir}sub/")), sub_id);
 
     let demoted = page_of(notes.demote(&sub_id, false));
 
@@ -343,14 +360,16 @@ fn demoting_a_nested_index_page_puts_it_in_the_directory_above() {
     assert_eq!(demoted["dirPath"], json!(dir));
 }
 
-// アトラス以外の子ページがあるindexページの降格は断られ、アトラスも残る。
+// 子ページがあるindexページの降格は断られ、子ページも残る。
 #[test]
-fn demoting_an_index_page_with_a_child_page_is_refused_and_keeps_the_atlas() {
+fn demoting_an_index_page_with_a_child_page_is_refused_and_keeps_the_child() {
     let notes = Core::new();
     let root = notes.new_doc_page("pages-demote-child");
     let dir = "pages-demote-child/";
-    let atlas_id = notes.atlas_of(dir);
-    notes.open_doc_in("child", dir);
+    let child_id = notes.open_doc_in("child", dir)["page"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let demoted = notes.demote(&root, false);
     assert!(
@@ -358,16 +377,16 @@ fn demoting_an_index_page_with_a_child_page_is_refused_and_keeps_the_atlas() {
         "{demoted:?}"
     );
 
-    assert!(notes.is_there(&atlas_id));
+    assert!(notes.is_there(&child_id));
     assert_eq!(notes.page(&root)["page"]["name"], json!("index"));
 }
 
-// 降格先の名前を別のページが持っていると、降格は断られ、アトラスも残る。上書きを指定すると、そのページを消して降格する。
+// 降格先の名前を別のページが持っていると、降格は断られる。上書きを指定すると、そのページを消して降格する。
 #[test]
 fn demoting_to_the_name_of_another_page_is_refused_unless_it_is_overwritten() {
     let notes = Core::new();
     let root = notes.new_doc_page("pages-demote-taken");
-    let atlas_id = notes.atlas_of("pages-demote-taken/");
+    assert_eq!(notes.empty_folder("pages-demote-taken/"), root);
     let other = notes.new_doc_page("pages-demote-taker");
     notes
         .rename(&other, Some("pages-demote-taken"), None, false)
@@ -375,12 +394,10 @@ fn demoting_to_the_name_of_another_page_is_refused_unless_it_is_overwritten() {
 
     let refused = notes.demote(&root, false);
     assert!(matches!(refused, Err(AppError::Conflict(_))), "{refused:?}");
-    assert!(notes.is_there(&atlas_id));
     assert!(notes.is_there(&other));
 
     let demoted = page_of(notes.demote(&root, true));
     assert_eq!(demoted["name"], json!("pages-demote-taken"));
-    assert!(!notes.is_there(&atlas_id));
     assert!(!notes.is_there(&other));
 }
 

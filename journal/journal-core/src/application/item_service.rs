@@ -1385,12 +1385,11 @@ impl ItemService {
         dir_path: Option<&str>,
         overwrite: bool,
     ) -> Result<(Page, Vec<Hmtid>), AppError> {
-        self.rename_page(page_id, title, dir_path, overwrite, false)
+        self.rename_page(page_id, title, dir_path, overwrite)
     }
 
-    /// Demotes the index page of a directory, `a/b/index`, to the page `a/b`, in one
-    /// transaction with the deletion of the atlas page of the directory. Any other page in
-    /// the directory refuses it. `overwrite` is what it is for [`Self::update_page`].
+    /// Demotes the index page of a directory, `a/b/index`, to the page `a/b`. Any page in the
+    /// directory refuses it. `overwrite` is what it is for [`Self::update_page`].
     /// Returns the page and the other pages that changed.
     pub fn demote_index_page(
         &self,
@@ -1408,7 +1407,7 @@ impl ItemService {
             Some((parent, name)) => (format!("{parent}/"), name),
             None => (String::new(), dir),
         };
-        self.rename_page(page_id, Some(name), Some(&parent_dir), overwrite, true)
+        self.rename_page(page_id, Some(name), Some(&parent_dir), overwrite)
     }
 
     fn rename_page(
@@ -1417,7 +1416,6 @@ impl ItemService {
         title: Option<&str>,
         dir_path: Option<&str>,
         overwrite: bool,
-        drop_atlas: bool,
     ) -> Result<(Page, Vec<Hmtid>), AppError> {
         let title = title.map(to_nfc);
         let title = title.as_deref();
@@ -1446,7 +1444,7 @@ impl ItemService {
         };
         let page = self
             .page_service
-            .rename_page(page_id, title, dir_path, overwrite, drop_atlas)?;
+            .rename_page(page_id, title, dir_path, overwrite)?;
         let changed = match rename {
             Some((old, new)) => self.rename_tag(&old, &new)?,
             None => Vec::new(),
