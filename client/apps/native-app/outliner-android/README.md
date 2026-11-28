@@ -83,6 +83,8 @@ node coverage.mjs report                     # adds up the counts, and fails und
   Each shard leaves its counts, the output of the runner, the time of each test and, after a
   failed try, the whole log of the device in `app/build/device-tests/shard-<n>`. Two emulators
   of the same AVD share it read only.
+- The emulators that it starts run without animations: each test waits for them to end, and an
+  emulator without a GPU draws them slowly. A device that adb sees already keeps its settings.
 - When tests on the device fail, `coverage.mjs` runs only those tests once more, in their shard,
   and passes when they pass then: on the emulator of the CI, a test sometimes fails for the
   emulator alone. The log keeps the first failure and names each test that passed only the
