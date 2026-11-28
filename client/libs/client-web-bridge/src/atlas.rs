@@ -421,6 +421,20 @@ mod tests {
         assert_eq!(third.text, "#topic");
     }
 
+    // 間に文字のない2つのリンクも、別々のリンクである。
+    #[test]
+    fn two_links_with_nothing_between_them_are_two_links() {
+        let body = plain_body("[a](https://a.example/)[b](https://b.example/)");
+
+        assert_eq!(
+            body.links,
+            [
+                web("a", "https://a.example/"),
+                web("b", "https://b.example/")
+            ]
+        );
+    }
+
     // 本文が1つのリンクだけでできているときに限り、本文はリンクだけである。ほかの文字やブロックがあれば、そうではない。
     #[test]
     fn a_body_is_its_link_only_when_it_is_one_link_and_nothing_else() {
