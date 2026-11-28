@@ -175,7 +175,7 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
   const screen = usePanel('Screen');
   const search = usePanel('Search');
   const [menuOpen, setMenuOpen] = useState(false);
-  const onDocPage = screen?.kind === 'Page' && screen.value !== null;
+  const docPage = screen?.kind === 'Page' ? screen.value : null;
   return (
     <>
       <div className="header-left">
@@ -253,12 +253,20 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
               className="page-menu-dropdown"
               onClick={() => setMenuOpen(false)}
             >
-              {onDocPage && (
+              {docPage !== null && (
                 <button
                   className="page-menu-item"
                   onClick={() => core.send({ kind: 'EditPageProperties' })}
                 >
                   Edit properties
+                </button>
+              )}
+              {docPage !== null && docPage.atlas.kind === 'NoAtlas' && (
+                <button
+                  className="page-menu-item"
+                  onClick={() => core.send({ kind: 'MakeAtlas' })}
+                >
+                  Make this page an atlas
                 </button>
               )}
               <button
