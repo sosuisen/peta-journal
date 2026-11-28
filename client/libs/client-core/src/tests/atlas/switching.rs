@@ -164,3 +164,18 @@ fn turning_an_atlas_back_into_a_page_drops_atlas_and_its_view() {
     assert_eq!(switch(&h), AtlasSwitch::NoAtlas);
     assert_eq!(kept_views(&h), Some(HashMap::new()));
 }
+
+// プロパティの欄で手で`atlas: true`を足しても、viewの記録は変わらない。ページはアウトラインのままで、切り替えボタンが出る。
+#[test]
+fn atlas_true_set_by_hand_keeps_the_outline_and_shows_the_switch() {
+    let mut h = showing(doc("a/b/", "sample"));
+
+    h.send(Event::SetPageProperty {
+        key: "atlas".into(),
+        value_type: "checkbox".into(),
+        value: "true".into(),
+    });
+
+    assert_eq!(switch(&h), AtlasSwitch::Outline);
+    assert_eq!(kept_views(&h), None);
+}
