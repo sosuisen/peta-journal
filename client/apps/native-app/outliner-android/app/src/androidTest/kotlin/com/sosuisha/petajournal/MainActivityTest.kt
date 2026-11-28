@@ -46,7 +46,13 @@ class MainActivityTest {
     @After
     fun close() {
         val start = SystemClock.elapsedRealtime()
-        scenario?.close()
+        scenario?.run {
+            // androidx.test 1.7.0 closes an activity in the back by starting its empty activity,
+            // which is in front already, and waits 45 s for it to come to the front. An activity
+            // in front closes at once
+            if (state == Lifecycle.State.CREATED) moveToState(Lifecycle.State.RESUMED)
+            close()
+        }
         val took = SystemClock.elapsedRealtime() - start
         JournalModel.make = ::JournalModel
         JournalModel.forget()?.let { model ->
