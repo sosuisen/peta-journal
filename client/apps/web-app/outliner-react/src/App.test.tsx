@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App';
 import {
+  atlasSwitchAtlas,
   atlasSwitchNoAtlas,
   atlasSwitchOutline,
   BacklinkGroup,
@@ -634,10 +635,10 @@ describe('a document page', () => {
     ]);
   });
 
-  // アトラスのページは、項目の代わりに、そのフォルダのキャンバスを出す。
-  test('an atlas page shows the canvas of its folder in place of the items', () => {
+  // アトラスとして描いているページは、項目の代わりに、キャンバスを出す。
+  test('an atlas page drawn as its atlas shows the canvas in place of the items', () => {
     const { container } = page(
-      docPage('index', 'maps/', { is_atlas: true, is_index: true }),
+      docPage('sample', 'maps/', { atlas: atlasSwitchAtlas() }),
     );
 
     expect(container.querySelector('app-page .atlas')).not.toBeNull();
@@ -737,24 +738,24 @@ describe('a document page', () => {
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
-  // アトラスのページでは、同じボタンが押された形で目次に戻る。見出しはフォルダの名前で、道筋と目次の印は出さない。
-  test('an atlas page has the button pressed to go back to the index, and the folder as its title', () => {
+  // アトラスとして描いているページでは、同じボタンが押された形である。題名はページの名前で、道筋も出し、項目の代わりにキャンバスを出す。押すと、コアに切り替えを頼む。
+  test('an atlas page drawn as its atlas has the switch pressed, its name as the title, and the canvas', () => {
     const { wasm, container } = page(
-      docPage('maps', 'maps/', {
-        is_atlas: true,
-        is_index: true,
-        dir_segments: [new DirSegment('maps', 'maps/', 'maps/index')],
+      docPage('sample', 'work/', {
+        atlas: atlasSwitchAtlas(),
+        dir_segments: [new DirSegment('work', 'work/', 'work/index')],
       }),
     );
 
-    fireEvent.click(screen.getByTitle('Index'));
+    fireEvent.click(screen.getByTitle('Outline'));
 
-    expect(screen.getByTitle('Index').getAttribute('aria-pressed')).toBe(
+    expect(screen.getByTitle('Outline').getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(pageHeading()).toBe('maps');
-    expect(container.querySelector('.dir-path-breadcrumb')).toBeNull();
-    expect(container.querySelector('.index-label')).toBeNull();
+    expect(pageHeading()).toBe('sample');
+    expect(container.querySelector('.dir-path-breadcrumb')).not.toBeNull();
+    expect(container.querySelector('app-page .atlas')).not.toBeNull();
+    expect(container.querySelector('app-outline')).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
