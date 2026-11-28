@@ -643,6 +643,9 @@ pub enum Event {
     /// "Make this page an atlas" of the page menu: the page gets `atlas: true` and is drawn
     /// as an atlas at once (ADR 093).
     MakeAtlas,
+    /// "Turn this atlas back into a page" of the page menu: the page loses `atlas` and is
+    /// shown as its outline at once (ADR 093).
+    TurnAtlasIntoPage,
     /// The up button of an atlas page: opens the atlas of the directory above.
     AtlasUp,
     /// A card dropped on the atlas canvas: the card is placed with its center there. A page
@@ -1577,6 +1580,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         }
         ToggleAtlas => screens::page::toggle_atlas(model),
         MakeAtlas => screens::page::make_atlas(model),
+        TurnAtlasIntoPage => screens::page::turn_atlas_into_page(model),
         AtlasUp => screens::page::atlas_up(model),
         PlaceAtlasCard { card_id, x, y } => screens::atlas::place_card(model, card_id, x, y),
         DropAtlasCard {

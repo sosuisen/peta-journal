@@ -290,6 +290,21 @@ pub fn make_atlas(model: &mut Model) -> Cmd {
     Command::all([save, set])
 }
 
+/// Turns the shown atlas page back into a page: takes its `atlas` property away, and has the
+/// shell forget its view, so its outline is shown at once (ADR 093).
+pub fn turn_atlas_into_page(model: &mut Model) -> Cmd {
+    let Some(id) = shown_doc_page(model)
+        .filter(|p| has_atlas_property(p))
+        .map(|p| p.id.clone())
+    else {
+        return done();
+    };
+    model.saved_views.remove(&id);
+    let save = Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into();
+    let delete = delete_property(model, "atlas".into());
+    Command::all([save, delete])
+}
+
 /// Opens the atlas page of the directory above the shown atlas page. The map stays a map
 /// on the way up. The root atlas has no directory above.
 pub fn atlas_up(model: &mut Model) -> Cmd {

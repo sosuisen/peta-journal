@@ -475,6 +475,10 @@
       "json": "\"MakeAtlas\""
     },
     {
+      "id": "TurnAtlasIntoPage",
+      "json": "\"TurnAtlasIntoPage\""
+    },
+    {
       "id": "AtlasUp",
       "json": "\"AtlasUp\""
     },
