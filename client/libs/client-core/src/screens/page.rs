@@ -252,16 +252,6 @@ pub fn atlas_switch(model: &Model, p: &Page) -> AtlasSwitch {
     }
 }
 
-/// The fixed title of an atlas page: `Atlas of a/b/`.
-pub fn atlas_title(p: &Page) -> String {
-    let dir = if p.dir_path.is_empty() {
-        "(root)/"
-    } else {
-        p.dir_path.as_str()
-    };
-    format!("Atlas of {dir}")
-}
-
 /// Switches the shown atlas page between its outline and its atlas, on the same page, and
 /// has the shell keep the side it shows (ADR 093). A page that is no atlas has no switch.
 pub fn toggle_atlas(model: &mut Model) -> Cmd {
@@ -327,9 +317,6 @@ pub fn page_title(p: &Page) -> String {
     if p.page_type == "journal" {
         return crate::util::date::format_journal_date(&p.name);
     }
-    if is_atlas(p) {
-        return atlas_title(p);
-    }
     if p.name == "index" && !p.dir_path.is_empty() {
         let last = p
             .dir_path
@@ -346,9 +333,6 @@ pub fn page_title(p: &Page) -> String {
 pub fn full_page_title(p: &Page) -> String {
     if p.page_type == "journal" {
         return crate::util::date::format_journal_date(&p.name);
-    }
-    if is_atlas(p) {
-        return atlas_title(p);
     }
     if p.name == "index" {
         return if p.dir_path.is_empty() {
