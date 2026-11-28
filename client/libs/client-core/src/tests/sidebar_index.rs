@@ -77,7 +77,7 @@ fn an_index_page_lists_the_pages_of_its_folder() {
     let pages = vec![
         doc("notes/", "Idea"),
         doc("notes/sub/", "index"),
-        doc("notes/", crate::screens::page::ATLAS_NAME),
+        doc("notes/", peta_atlas::ATLAS_NAME),
     ];
     // The page asks once more whether it can be demoted
     children(&mut h, pages.clone());
@@ -123,7 +123,7 @@ fn the_answer_whether_a_page_left_behind_can_be_demoted_does_not_change_the_show
 #[test]
 fn an_index_page_with_only_an_index_atlas_page_cannot_be_demoted() {
     let mut h = Harness::new();
-    let pages = vec![doc("maps/", crate::screens::page::ATLAS_NAME)];
+    let pages = vec![doc("maps/", peta_atlas::ATLAS_NAME)];
     children(&mut h, pages.clone());
     children(&mut h, pages);
 

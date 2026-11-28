@@ -41,7 +41,8 @@ use crate::harness::Harness;
 use crate::model::PageExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, Page, PageWithItems, SavedView};
 use crate::screens::atlas::{AtlasGroup, Bounds, Callout, GroupTitle};
-use crate::screens::page::{page_title, ATLAS_NAME};
+use crate::screens::page::page_title;
+use peta_atlas::ATLAS_NAME;
 
 /// The id of the item a card is right under
 fn group_of(groups: &[AtlasGroup]) -> Option<String> {

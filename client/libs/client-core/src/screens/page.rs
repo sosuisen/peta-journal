@@ -11,9 +11,6 @@ use crate::view::{AtlasSwitch, DirSegment, LoadState};
 use crux_core::Command;
 use std::collections::BTreeMap;
 
-/// The reserved file name of the atlas page of a directory.
-pub use peta_atlas::ATLAS_NAME;
-
 /// Splits a path like `cat/01.md` into `("cat/", "01")`, as `ApiService.getOrCreateDoc` did.
 pub fn split_doc_path(title: &str) -> (String, String) {
     let stripped = title.strip_suffix(".md").unwrap_or(title);
