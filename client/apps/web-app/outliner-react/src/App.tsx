@@ -647,7 +647,6 @@ function DocPage({ page }: { readonly page: PageView }) {
           !page.is_root_index &&
           (page.page.dir_path !== '' || switchable) && (
             <div className="title-row">
-              {page.is_index && !switchable && <AtlasButton atlas={false} />}
               {switchable && <AtlasButton atlas={drawnAsAtlas} />}
               <div
                 className={
