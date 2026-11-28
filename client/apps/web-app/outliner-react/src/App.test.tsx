@@ -321,6 +321,22 @@ describe('the page menu', () => {
     expect(wasm.events).toEqual([{ kind: 'EditPageProperties' }]);
   });
 
+  // atlasがtrueでない文書のページは、「このページをアトラスにする」を持ち、選ぶとコアに頼む。日誌には、ない。
+  test('a document page that is no atlas can be made an atlas, and a journal cannot', () => {
+    const { wasm, show } = app({
+      kind: 'Screen',
+      value: { kind: 'Journal', value: journal('Daily') },
+    });
+    fireEvent.click(button('⋮'));
+    const inJournal = screen.queryByText('Make this page an atlas');
+    show({ kind: 'Screen', value: { kind: 'Page', value: docPage('notes') } });
+
+    fireEvent.click(button('Make this page an atlas'));
+
+    expect(inJournal).toBeNull();
+    expect(wasm.events).toEqual([{ kind: 'MakeAtlas' }]);
+  });
+
   // 開けなかったページにも、プロパティの編集はない。
   test('a page that did not open cannot edit its properties', () => {
     app({ kind: 'Screen', value: { kind: 'Page', value: null } });
