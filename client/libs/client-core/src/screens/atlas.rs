@@ -30,7 +30,6 @@ use crate::model::{BatchOpInput, Item, ItemPosition, Page, PropertyValue};
 use crate::model::{ItemExt, PageExt};
 use crate::ops::file_reload;
 use crate::rich_text::{RichBlock, RichRun, RichText};
-use crate::screens::page::ATLAS_NAME;
 use crate::screens::sidebar;
 use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
@@ -107,12 +106,6 @@ fn dir_pages(model: &Model) -> impl Iterator<Item = &Page> {
 fn page_of<'a>(model: &'a Model, target: &str) -> Option<&'a Page> {
     let target = target.strip_suffix(".md").unwrap_or(target);
     dir_pages(model).find(|p| format!("{}{}", p.dir_path, p.name) == target)
-}
-
-/// Whether a page is the index page of the directory of the shown atlas itself.
-fn is_own_index(model: &Model, page: &Page) -> bool {
-    let index = model.sidebar.index_page.as_ref();
-    index.is_some_and(|index| index.id == page.id)
 }
 
 /// The cards of the shown atlas page, in the order of its items. The first card that links
@@ -1211,19 +1204,8 @@ fn group_look(model: &Model, parent: &Item) -> GroupLook {
 /// it, of any other page as the link names it. None for a page that is not there.
 fn link_path(model: &Model, link: plain::CardLink) -> Option<String> {
     match page_of(model, link.target) {
-        Some(page) => Some(opened_path(model, page)),
+        Some(page) => Some(page.canonical_path()),
         None => (tone_of(model, Some(link)) != CardTone::Missing).then(|| link.target.to_string()),
-    }
-}
-
-/// The path a click on the card of a page of the directory opens. A folder opens as its atlas,
-/// so the map stays a map on the way down. The index page of the directory itself opens as
-/// the index page: its atlas is the map that is open.
-pub fn opened_path(model: &Model, page: &Page) -> String {
-    if sidebar::is_directory(page) && !is_own_index(model, page) {
-        format!("{}{}", page.dir_path, ATLAS_NAME)
-    } else {
-        page.canonical_path()
     }
 }
 
@@ -1670,7 +1652,7 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         })
         .map(|page| UnplacedCard {
             added: false,
-            ..waiting_page(model, &page, None)
+            ..waiting_page(&page, None)
         });
     let no_place = entries
         .iter()
@@ -1696,11 +1678,11 @@ fn first_line(body: &str) -> &str {
 
 /// A page of the directory as it waits beside the canvas, shown by the label of its card when
 /// it has one, or else by its name.
-fn waiting_page(model: &Model, page: &Page, label: Option<&str>) -> UnplacedCard {
+fn waiting_page(page: &Page, label: Option<&str>) -> UnplacedCard {
     UnplacedCard {
         id: page.id.clone(),
         label: label.map_or_else(|| sidebar::index_page_name(page), str::to_string),
-        path: Some(opened_path(model, page)),
+        path: Some(page.canonical_path()),
         is_dir: sidebar::is_directory(page),
         added: true,
     }
@@ -1723,7 +1705,7 @@ fn waiting_card(model: &Model, item: &Item, page_id: Option<&str>) -> UnplacedCa
     let link = plain::card_link(&item.body);
     let page = page_id.and_then(|id| dir_pages(model).find(|page| page.id == id));
     match (page, link) {
-        (Some(page), link) => waiting_page(model, page, link.and_then(|link| link.label)),
+        (Some(page), link) => waiting_page(page, link.and_then(|link| link.label)),
         (None, Some(link)) => UnplacedCard {
             path: link_path(model, link),
             ..waiting_text(item, link.shown())

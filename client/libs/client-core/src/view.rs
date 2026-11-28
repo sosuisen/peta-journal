@@ -517,7 +517,7 @@ pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
                 AtlasCard {
                     page_id: p.id.clone(),
                     label: label.unwrap_or_else(|| sidebar::index_page_name(&p)),
-                    path: atlas::opened_path(model, &p),
+                    path: p.canonical_path(),
                     is_dir: sidebar::is_directory(&p),
                     bounds,
                     icon_tags: atlas::icon_tags(&p, &model.config.tags_dir),

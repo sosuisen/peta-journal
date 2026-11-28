@@ -112,7 +112,7 @@ fn the_pages_that_no_card_links_to_wait_to_be_added() {
     let folder = h.view().atlas_unplaced.remove(0);
     assert_eq!(
         (folder.label.as_str(), folder.path.as_deref(), folder.is_dir),
-        ("c/", Some("a/b/c/index_atlas"), true)
+        ("c/", Some("a/b/c/index"), true)
     );
 }
 
@@ -282,7 +282,7 @@ fn a_link_card_and_a_plain_card_without_a_place_dropped_on_the_atlas_get_their_p
     assert!(no_place(&h).is_empty());
 }
 
-// フォルダ自身のindexのカードのパスは、アトラスではなく、indexのページである。子のフォルダのカードのパスは、そのアトラスである。
+// フォルダ自身のindexのカードのパスも、子のフォルダのカードのパスも、そのindexのページである。
 #[test]
 fn the_card_of_the_index_of_the_folder_itself_names_the_index_page() {
     let h = atlas_with_index(vec![doc("a/b/c/", "index")], vec![]);
@@ -297,7 +297,7 @@ fn the_card_of_the_index_of_the_folder_itself_names_the_index_page() {
         paths,
         [
             Some("a/b/index".to_string()),
-            Some("a/b/c/index_atlas".to_string())
+            Some("a/b/c/index".to_string())
         ]
     );
 }
