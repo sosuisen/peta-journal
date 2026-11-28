@@ -322,8 +322,8 @@ agree on. A change to it changes both sides in one pull request (ADR 038).
 
 The server and the frontend both use the crate, and so can
 another program that shows an atlas, such as a static site. It reads the outline of an
-`index_atlas` page, draws the marks of the atlas as SVG, and writes the scene that
-`atlas.js` draws. Its features choose what is built:
+atlas page, a page whose `atlas` property is true (ADR 093), draws the marks of the atlas as
+SVG, and writes the scene that `atlas.js` draws. Its features choose what is built:
 
 - no feature: reading the outline only, as the server does
 - `marks`: the SVG marks and the scene, as the frontend uses them

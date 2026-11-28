@@ -1,6 +1,6 @@
-//! The atlas of a directory of PetaJournal, kept as the outline of its `index_atlas` page.
-//! The server writes that outline; the frontend and other programs, such as a static site,
-//! read it and draw it with `atlas.js`.
+//! The atlas of PetaJournal, kept as the outline of an atlas page: a page whose `atlas`
+//! property is true (ADR 093). The frontend and other programs, such as a static site, read
+//! that outline and draw it with `atlas.js`.
 //!
 //! - The crate root reads the outline as the server wrote it: what each item is and which
 //!   group a card is in. The server reads it so until it has moved every atlas to the plain
@@ -40,8 +40,9 @@ pub const CARD_HEIGHT: f64 = 40.0;
 /// The stored width that lets the label set the width of a card. Any other width is the
 /// width of the card. A card first placed takes this one.
 pub const AUTO_WIDTH: f64 = 0.0;
-/// The name of the page that holds the atlas of its directory. The journal keeps the name
-/// for the atlas, and the clients show the page of that name as an atlas.
+/// The name of the pages that the server wrote as the atlas of their directory, before the
+/// atlas became a plain page (ADR 053). The move to the plain form picks its pages by this name.
+/// The name makes no page an atlas: its `atlas` property does (ADR 093).
 pub const ATLAS_NAME: &str = "index_atlas";
 
 /// The smallest a card can be scaled to. A larger card has no limit.
