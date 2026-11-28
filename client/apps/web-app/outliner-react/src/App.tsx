@@ -652,7 +652,9 @@ function DocPage({ page }: { readonly page: PageView }) {
           !page.is_root_index &&
           page.page.dir_path !== '' && (
             <div className="title-row">
-              {page.is_index && <AtlasButton atlas={false} />}
+              {(page.is_index || page.atlas.kind === 'Outline') && (
+                <AtlasButton atlas={false} />
+              )}
               <div
                 className={
                   page.is_index
