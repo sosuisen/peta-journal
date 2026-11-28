@@ -119,6 +119,19 @@ fn the_answer_whether_a_page_left_behind_can_be_demoted_does_not_change_the_show
     assert!(!can_demote(&h));
 }
 
+// index_atlasのページだけを持つindexページも、ほかの子のページを持つときと同じく、降格できない。
+#[test]
+fn an_index_page_with_only_an_index_atlas_page_cannot_be_demoted() {
+    let mut h = Harness::new();
+    let pages = vec![doc("maps/", crate::screens::page::ATLAS_NAME)];
+    children(&mut h, pages.clone());
+    children(&mut h, pages);
+
+    open(&mut h, doc("maps/", "index"));
+
+    assert!(!can_demote(&h));
+}
+
 // ルートの index ページでは、見出しは (root)/ で、doc ページだけが並ぶ。親フォルダはない。
 #[test]
 fn the_root_index_lists_only_the_doc_pages() {
