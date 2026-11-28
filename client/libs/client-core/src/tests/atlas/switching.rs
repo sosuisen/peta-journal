@@ -127,3 +127,22 @@ fn a_page_named_index_atlas_without_the_property_draws_no_card() {
     assert!(crate::screens::atlas::cards(&h.model).is_empty());
     assert!(crate::screens::atlas::unplaced(&h.model).is_empty());
 }
+
+// 「このページをアトラスにする」は、ページに`atlas: true`を付け、`view: atlas`を記録させるので、すぐにアトラスとして描かれる。
+#[test]
+fn making_a_page_an_atlas_sets_atlas_true_and_draws_it_as_an_atlas_at_once() {
+    let mut h = showing(doc("a/b/", "sample"));
+
+    h.send(Event::MakeAtlas);
+
+    assert!(h.api.calls.iter().any(|op| matches!(
+        op,
+        ApiOp::UpsertPageProperty { page_id, key, value_type, value }
+            if page_id == "a/b/sample" && key == "atlas" && value_type == "checkbox" && value == "true"
+    )));
+    assert_eq!(switch(&h), AtlasSwitch::Atlas);
+    assert_eq!(
+        kept_views(&h),
+        Some(HashMap::from([("a/b/sample".to_string(), SavedView::Atlas)]))
+    );
+}
