@@ -380,7 +380,6 @@ mod tests {
         Page {
             id,
             label,
-            path: "d/One",
             is_dir: false,
             icon_tags: tags,
             published,
@@ -392,8 +391,35 @@ mod tests {
             id: "G1".to_string(),
             title: Some(("Tools".to_string(), "left".to_string())),
             look: GroupLook::Text,
+            opens: None,
+            links: Vec::new(),
             x: 0.0,
             y: 0.0,
+        }
+    }
+
+    fn page_link(text: &str, path: &str) -> CardLink {
+        CardLink {
+            text: text.to_string(),
+            opens: Opens::Path(path.to_string()),
+        }
+    }
+
+    fn web_link(text: &str, url: &str) -> CardLink {
+        CardLink {
+            text: text.to_string(),
+            opens: Opens::Link(RunLink {
+                kind: "Web".to_string(),
+                url: url.to_string(),
+            }),
+        }
+    }
+
+    fn body_of(links: Vec<CardLink>, link_only: bool) -> Body {
+        Body {
+            html: "<p>shown</p>\n".to_string(),
+            links,
+            link_only,
         }
     }
 
@@ -402,6 +428,7 @@ mod tests {
     fn a_page_card_has_its_place_group_and_icon() {
         let tags = vec!["JavaFX".to_string()];
         let card = Card::page(
+            body_of(vec![page_link("One", "d/One")], true),
             &page("P1", "One", &tags, false),
             bounds(10.0, -20.0, 0.0, 60.0),
             &[group()],
@@ -409,7 +436,10 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&cards_json(&[card])).unwrap();
         let card = &json[0];
         assert_eq!(card["id"], "P1");
-        assert_eq!(card["path"], "d/One");
+        assert_eq!(card["html"], "<p>shown</p>\n");
+        assert_eq!(card["links"][0]["text"], "One");
+        assert_eq!(card["links"][0]["path"], "d/One");
+        assert_eq!(card["linkOnly"], true);
         assert_eq!(card["isLink"], false);
         assert_eq!(card["x"], 10.0);
         assert_eq!(card["scale"], 1.5);
@@ -427,10 +457,13 @@ mod tests {
             id: "G2".to_string(),
             title: None,
             look: GroupLook::Text,
+            opens: None,
+            links: Vec::new(),
             x: 0.0,
             y: 0.0,
         };
         let card = Card::page(
+            Body::default(),
             &page("P1", "One", &[], false),
             bounds(0.0, 0.0, 0.0, 40.0),
             &[group(), inner],
@@ -458,17 +491,19 @@ mod tests {
         );
     }
 
-    // ページカードのグループは、タイトルで開くページとアイコンを持つ。コールアウトのグループは、タイトルの文字から描いたキャラクターを持つ。
+    // ページカードのグループは、タイトルで開くリンクと、本文のリンクと、アイコンを持つ。コールアウトのグループは、タイトルの文字から描いたキャラクターを持つ。
     #[test]
-    fn a_group_of_a_page_has_its_page_and_icon_and_one_of_a_callout_its_character() {
+    fn a_group_of_a_page_has_its_links_and_icon_and_one_of_a_callout_its_character() {
         let tags = vec!["sun".to_string()];
+        let links = vec![page_link("One", "d/One"), web_link("site", "https://example.com/")];
         let of_page = GroupRef {
             id: "G1".to_string(),
             title: Some(("One".to_string(), "top".to_string())),
             look: GroupLook::Page {
-                path: Some("d/One".to_string()),
                 icon_tags: tags.clone(),
             },
+            opens: Some(Opens::Path("d/One".to_string())),
+            links: links.clone(),
             x: 0.0,
             y: 0.0,
         };
@@ -476,10 +511,13 @@ mod tests {
             id: "G2".to_string(),
             title: Some(("Hi".to_string(), "right".to_string())),
             look: GroupLook::Callout,
+            opens: None,
+            links: Vec::new(),
             x: 0.0,
             y: 0.0,
         };
         let card = Card::page(
+            Body::default(),
             &page("P1", "Two", &[], false),
             bounds(0.0, 0.0, 0.0, 40.0),
             &[of_page, of_callout],
@@ -489,16 +527,25 @@ mod tests {
             panic!("two groups: {:?}", card.groups);
         };
         assert_eq!(
-            (&page_group.path, &page_group.icon, &page_group.character),
             (
-                &Some("d/One".to_string()),
+                &page_group.opens,
+                &page_group.links,
+                &page_group.icon,
+                &page_group.character
+            ),
+            (
+                &Some(Opens::Path("d/One".to_string())),
+                &links,
                 &Some(tag_icon_svg(&tags, ICON_DRAW_SIZE)),
                 &None
             )
         );
+        let json: serde_json::Value = serde_json::from_str(&cards_json(&[card.clone()])).unwrap();
+        assert_eq!(json[0]["groups"][0]["opens"]["path"], "d/One");
+        assert_eq!(json[0]["groups"][0]["links"][1]["link"]["url"], "https://example.com/");
         assert_eq!(
             (
-                &callout_group.path,
+                &callout_group.opens,
                 &callout_group.icon,
                 &callout_group.character
             ),
@@ -510,47 +557,32 @@ mod tests {
         );
     }
 
-    // ノーマルカードは、ラベルから描いたblobを持ち、何も開かず、1行目の文字の並びを持つ。
+    // ノーマルカードは、ラベルから描いたblobを持ち、本文のHTMLとリンクを持つ。
     #[test]
-    fn a_plain_card_has_its_own_blob_opens_nothing_and_has_the_runs_of_its_first_line() {
-        let runs = vec![
-            Run {
-                text: "see ".to_string(),
-                link: None,
-            },
-            Run {
-                text: "a".to_string(),
-                link: Some(RunLink {
-                    kind: "Page".to_string(),
-                    url: "/pages/x/a".to_string(),
-                }),
-            },
-        ];
-        let card = Card::plain(
-            "I1",
-            "see a",
-            runs.clone(),
-            bounds(0.0, 0.0, 0.0, 40.0),
-            &[],
-        );
+    fn a_plain_card_has_its_own_blob_and_the_html_and_links_of_its_body() {
+        let body = body_of(vec![web_link("site", "https://example.com/")], false);
+        let card = Card::plain("I1", "see site", body.clone(), bounds(0.0, 0.0, 0.0, 40.0), &[]);
 
         assert_eq!(
-            (
-                &card.path,
-                card.is_plain,
-                card.is_link,
-                card.tone,
-                &card.runs
-            ),
-            (&None, true, true, Tone::Plain, &runs)
+            (card.is_plain, card.is_link, card.tone, &card.body),
+            (true, true, Tone::Plain, &body)
         );
-        assert_eq!(card.blob, plain_blob_svg("see a", ICON_DRAW_SIZE));
+        assert_eq!(card.blob, plain_blob_svg("see site", ICON_DRAW_SIZE));
     }
 
     // リンクのカードは、リンク先の色のblobを持つ。同じフォルダのページは青、ほかのフォルダはオレンジ、ないページは灰色で何も開かない。
     #[test]
     fn a_link_card_takes_the_color_of_what_it_links_to() {
-        let card = |tone| Card::link("I1", "d/a", tone, bounds(0.0, 0.0, 0.0, 40.0), &[]);
+        let card = |tone| {
+            Card::link(
+                "I1",
+                "d/a",
+                tone,
+                Body::default(),
+                bounds(0.0, 0.0, 0.0, 40.0),
+                &[],
+            )
+        };
 
         let [page, link, missing] = [Tone::Page, Tone::Link, Tone::Missing].map(card);
 
@@ -562,10 +594,6 @@ mod tests {
                 &missing_blob_svg("d/a", ICON_DRAW_SIZE),
             ]
         );
-        assert_eq!(
-            [&page.path, &link.path, &missing.path],
-            [&Some("d/a".to_string()), &Some("d/a".to_string()), &None]
-        );
         assert_eq!(missing.tone, Tone::Missing);
     }
 
@@ -573,6 +601,7 @@ mod tests {
     #[test]
     fn a_page_without_tags_has_no_icon_and_a_blob_of_its_label() {
         let card = Card::page(
+            Body::default(),
             &page("P1", "One", &[], true),
             bounds(0.0, 0.0, 0.0, 40.0),
             &[],
@@ -589,28 +618,29 @@ mod tests {
             "I1",
             "a/b/index",
             Tone::Link,
+            Body::default(),
             bounds(0.0, 0.0, 0.0, 40.0),
             &[group()],
         );
         assert_eq!(card.label, "b/");
-        assert_eq!(card.path.as_deref(), Some("a/b/index"));
         assert!(card.is_link);
         assert_eq!(card.blob, link_blob_svg("a/b/index", ICON_DRAW_SIZE));
         assert_eq!(card.group.as_deref(), Some("G1"));
     }
 
-    // ラベルを伏せたカードは、ラベル・リンク先・アイコンを持たず、元の幅と形のblobを白で保つ
+    // ラベルを伏せたカードは、ラベル・本文・リンク・アイコンを持たず、元の幅と形のblobを白で保つ。
     #[test]
     fn a_card_with_a_hidden_label_keeps_its_size_and_a_white_blob_only() {
         let tags = vec!["JavaFX".to_string()];
         let shown = Card::page(
+            body_of(vec![page_link("Draft", "d/Draft")], true),
             &page("P1", "Draft", &tags, false),
             bounds(5.0, 6.0, 0.0, 60.0),
             &[group()],
         );
         let hidden = shown.clone().hide_label(100.0);
         assert_eq!(hidden.label, "");
-        assert_eq!(hidden.path, None);
+        assert_eq!(hidden.body, Body::default());
         assert_eq!(hidden.icon, None);
         assert!(hidden.masked);
         // The width of the label at scale 1, scaled as the card is
@@ -635,11 +665,14 @@ mod tests {
             id: "G2".to_string(),
             title: None,
             look: GroupLook::Text,
+            opens: None,
+            links: Vec::new(),
             x: 10.0,
             y: 20.0,
         };
         let groups = [outer, inner];
         let card = Card::page(
+            Body::default(),
             &page("P1", "One", &[], false),
             bounds(1.0, 2.0, 0.0, 40.0),
             &groups,
