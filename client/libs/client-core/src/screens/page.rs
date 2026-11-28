@@ -4,9 +4,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PageState, Screen};
 use crate::effects::{Api, ApiError, PageUpdate, UiOp};
 use crate::model::PageExt;
-use crate::model::{
-    list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue, SavedView,
-};
+use crate::model::{list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue, SavedView};
 use crate::screens::{navigate, sidebar};
 use crate::util::filename::validate_file_name;
 use crate::view::{AtlasSwitch, DirSegment, LoadState};
@@ -53,7 +51,6 @@ fn shown_doc_page_mut(model: &mut Model) -> Option<&mut Page> {
 
 /// Shows a doc page by its path; the fragment is the item to scroll to.
 pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
-    let remember = crate::screens::atlas::remember_folder_view(model, name);
     model.screen = Screen::Page(PageState {
         page_name: name.to_string(),
         focus_item_id: fragment.filter(|f| !f.is_empty()),
@@ -111,7 +108,7 @@ pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
             }
         }
     });
-    Command::all([remember, load])
+    load
 }
 
 /// The server answered the page of the path the screen opened: the screen shows it. An

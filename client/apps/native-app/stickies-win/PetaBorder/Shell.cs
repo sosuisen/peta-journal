@@ -348,8 +348,7 @@ public sealed partial class Shell : IDisposable
             UiOp.ScrollToItem => Nothing,
             // The title comes with the view model (Title), so this copy of it is not used
             UiOp.SetTitle => Nothing,
-            // No view of this app draws an atlas, so there are no folders of one to keep
-            UiOp.SaveAtlasDirs => Nothing,
+            // No view of this app draws an atlas, so there is no page seen as one to keep
             UiOp.SaveViews => Nothing,
             UiOp.CopyMarkdown { Markdown: var markdown, Ast: var ast } => () =>
             {

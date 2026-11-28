@@ -4,7 +4,6 @@ use client_core::effects::{
 };
 use client_core::model::{Page, SearchResult, Split, TreeExport, Uploaded};
 use client_core::rest::ClientId;
-use client_core::screens::page::ATLAS_NAME;
 use client_core::testing::{page_answer, plain_item};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -387,28 +386,46 @@ fn every_event_of_the_server_stream_reaches_the_core() {
     assert_eq!(screen.calls_named("GetRecentPages"), read + 2);
 }
 
-// 起動すると、ブラウザに残した並べ方とアトラスのフォルダがコアに戻る。
+// 起動すると、ブラウザに残した並べ方と、ページごとのviewの記録がコアに戻る。
 #[test]
-fn the_start_gives_the_core_the_sorts_and_the_atlas_folders_the_browser_kept() {
+fn the_start_gives_the_core_the_sorts_and_the_views_the_browser_kept() {
     let screen = Screen::new();
-    // As the web app in Leptos wrote them
+    // The sorts as the web app in Leptos wrote them
     screen.browser.stored.borrow_mut().extend([
         (
             "sidebar-index-sort",
             r#"{"":{"key":"modified","order":"desc"}}"#,
         ),
-        ("atlas-dirs", r#"[""]"#),
+        ("page-views", r#"{"p":"atlas"}"#),
     ]);
 
-    let changes = screen.bridge.start("/today");
-    screen.bridge.update(r#""NavigateToRoot""#).unwrap();
+    let changes = screen.bridge.start("/pages/notes");
+    // The page is an atlas
+    loop {
+        let next = screen.browser.calls.borrow_mut().pop_front();
+        let Some((op, done)) = next else {
+            break;
+        };
+        done(answer_of(&op).map(|answer| match answer {
+            ApiOutput::DocPage(mut doc) => {
+                doc.page.properties.insert("atlas".into(), "true".into());
+                ApiOutput::DocPage(doc)
+            }
+            answer => answer,
+        }));
+    }
+    screen.bridge.update(r#""ToggleAtlas""#).unwrap();
 
     assert!(
         changes.contains(r#""sort":{"key":"Modified","order":"Desc"}"#),
         "{changes}"
     );
-    let urls = screen.urls();
-    assert_eq!(urls.last().unwrap().0, format!("/pages/{ATLAS_NAME}"));
+    // The page was seen as its atlas, so the switch shows its outline and keeps no view
+    let by_window = screen.browser.done_by_window.borrow().clone();
+    assert!(
+        by_window.contains(&UiOp::SaveViews(Default::default())),
+        "{by_window:?}"
+    );
 }
 
 // windowのAPIで済む画面の操作はブラウザがこなし、今の時刻はシェルに尋ねずに答える。名前のない新しいページは、その時刻から名前を得る。

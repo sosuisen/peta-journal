@@ -59,7 +59,10 @@ fn the_switch_draws_the_same_page_as_an_atlas_and_keeps_its_view() {
     assert!(h.navigations.is_empty());
     assert_eq!(
         kept_views(&h),
-        Some(HashMap::from([("a/b/sample".to_string(), SavedView::Atlas)]))
+        Some(HashMap::from([(
+            "a/b/sample".to_string(),
+            SavedView::Atlas
+        )]))
     );
 }
 
@@ -79,7 +82,11 @@ fn the_switch_of_an_atlas_shows_its_outline_again_and_drops_its_view() {
 // アトラスでないページでは、indexのページでも、切り替えは何もしない。
 #[test]
 fn the_switch_does_nothing_on_a_page_that_is_no_atlas() {
-    for page in [doc("a/b/", "index"), doc("", "index"), doc("a/b/", ATLAS_NAME)] {
+    for page in [
+        doc("a/b/", "index"),
+        doc("", "index"),
+        doc("a/b/", ATLAS_NAME),
+    ] {
         let mut h = showing(page);
 
         h.send(Event::ToggleAtlas);
@@ -101,5 +108,8 @@ fn a_page_whose_view_the_shell_kept_shows_as_an_atlas() {
     )])));
 
     assert_eq!(switch(&h), AtlasSwitch::Atlas);
-    assert_eq!(switch(&showing(atlas_page("a/b/", "other"))), AtlasSwitch::Outline);
+    assert_eq!(
+        switch(&showing(atlas_page("a/b/", "other"))),
+        AtlasSwitch::Outline
+    );
 }

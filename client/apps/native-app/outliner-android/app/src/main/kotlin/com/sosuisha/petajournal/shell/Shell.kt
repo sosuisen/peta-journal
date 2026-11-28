@@ -453,7 +453,6 @@ class Shell(
             is UiOp.SetTitle,
             is UiOp.ScrollToItem -> Unit
             // The app draws no atlas
-            is UiOp.SaveAtlasDirs,
             is UiOp.SaveViews -> Unit
             // The app begins no clipboard write before CopyMarkdown, so there is none to give up
             is UiOp.CopyFailed -> Unit

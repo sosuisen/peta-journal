@@ -366,8 +366,6 @@ pub enum UiOp {
         smooth: bool,
     },
     SetTitle(String),
-    /// Keeps the folders last seen as their atlas, so a reload opens them the same way.
-    SaveAtlasDirs(Vec<String>),
     /// Keeps how each page was last seen, by its id, so a reload shows it the same way
     /// (ADR 093).
     SaveViews(HashMap<String, SavedView>),
