@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  atlasSwitchNoAtlas,
   ConfigView,
   FreeKey,
   PageProperty,
@@ -45,6 +46,7 @@ function pageWith(
     false,
     false,
     false,
+    atlasSwitchNoAtlas(),
     false,
     '',
     null,

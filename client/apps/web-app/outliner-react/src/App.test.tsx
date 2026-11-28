@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App';
 import {
+  atlasSwitchNoAtlas,
   BacklinkGroup,
   BacklinkItem,
   CalendarDay,
@@ -51,6 +52,7 @@ function docPage(
     false,
     false,
     false,
+    atlasSwitchNoAtlas(),
     false,
     '',
     null,
