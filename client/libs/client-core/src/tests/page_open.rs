@@ -283,3 +283,28 @@ fn a_page_in_a_folder_shows_the_way_to_its_folder() {
         .collect();
     assert_eq!(way, [("a", "a", "a/index"), ("b", "a/b", "a/b/index")]);
 }
+
+// ルートのindexだけが一番上の目次で、題名は名前のままである。フォルダのindexの題名は、最後のフォルダの名前である。
+#[test]
+fn only_the_index_of_the_root_is_the_top_index_and_a_folder_index_is_titled_by_its_folder() {
+    use crate::app::{PageState, Screen};
+    use crate::screens::page::page_title;
+    let top_of = |page: Page| {
+        let mut h = Harness::new();
+        h.model.screen = Screen::Page(PageState {
+            page_name: page.id.clone(),
+            page: Some(page),
+            ..PageState::default()
+        });
+        match h.view().screen {
+            ScreenView::Page(Some(p)) => p.is_root_index,
+            _ => panic!("no page"),
+        }
+    };
+
+    assert!(top_of(doc("", "index")));
+    assert!(!top_of(doc("a/", "index")));
+    assert!(!top_of(doc("", "sample")));
+    assert_eq!(page_title(&doc("", "index")), "index");
+    assert_eq!(page_title(&doc("a/b/", "index")), "b/");
+}
