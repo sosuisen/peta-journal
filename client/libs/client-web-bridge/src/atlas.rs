@@ -1,41 +1,73 @@
 //! What the canvas of an atlas in the web shell draws: the cards and the callouts as the JSON
 //! that `atlas.js` reads, made by the scene of peta-atlas as the Leptos shell made them.
+//! A card shows the whole body of its item as HTML, drawn as the body of a page is, and a blob
+//! the plain text of the first block of its body (#1306).
 
-use client_core::rich_text::{RichLink, RichRun};
+use client_core::rich_text::{RichBlock, RichLink, RichParagraph};
 use client_core::screens::atlas::{self as core_atlas, AtlasGroup, Callout, CardTone, LinkCard};
 use client_core::view::AtlasCard;
+use client_core::{BodyModel, RichText};
+use flatmarkdown_ast::{extract_text, Node};
+use peta_atlas::plain;
 use peta_atlas::scene::{self, GroupLook, GroupRef};
 
 /// The groups a card or a callout is in, as the scene takes them, each with the place of its
-/// item counted from the group above it.
-fn group_refs(groups: &[AtlasGroup]) -> Vec<GroupRef> {
+/// item counted from the group above it. The title of a blob is the plain text of the first
+/// block of the body of its item, which opens its link only when it is one link and nothing
+/// else; the menu of the blob opens every link of the body. A group of a callout keeps its
+/// title, which its bubble shows. The page of the tags lies under `tags_dir`.
+fn group_refs(groups: &[AtlasGroup], tags_dir: &str) -> Vec<GroupRef> {
     groups
         .iter()
-        .map(|group| GroupRef {
-            id: group.id.clone(),
-            title: group
-                .title
-                .as_ref()
-                .map(|t| (t.text.clone(), t.side.clone())),
-            look: match &group.look {
-                core_atlas::GroupLook::Text => GroupLook::Text,
+        .map(|group| {
+            let side = group.title.as_ref().map(|t| t.side.clone());
+            let (look, own) = match &group.look {
+                core_atlas::GroupLook::Text => (GroupLook::Text, None),
                 core_atlas::GroupLook::Page {
                     path, icon_tags, ..
-                } => GroupLook::Page {
-                    path: path.clone(),
-                    icon_tags: icon_tags.clone(),
-                },
-                core_atlas::GroupLook::Callout => GroupLook::Callout,
-            },
-            x: group.x,
-            y: group.y,
+                } => (
+                    GroupLook::Page {
+                        icon_tags: icon_tags.clone(),
+                    },
+                    plain::card_link(&group.body).map(|link| (link.shown(), path.as_deref())),
+                ),
+                core_atlas::GroupLook::Callout => (GroupLook::Callout, None),
+            };
+            let own = own.as_ref().map(|(label, path)| (label.as_str(), *path));
+            let ast = shown_ast(&group.body, own.map(|(label, _)| label));
+            let first = Node::Document {
+                children: ast.children().first().cloned().into_iter().collect(),
+            };
+            let first = RichText::of(first, tags_dir);
+            let title = match look {
+                GroupLook::Callout => group.title.as_ref().map(|t| t.text.clone()),
+                GroupLook::Text | GroupLook::Page { .. } => {
+                    Some(plain_text(&first)).filter(|text| !text.is_empty())
+                }
+            };
+            let opens = match look {
+                GroupLook::Callout => None,
+                GroupLook::Text | GroupLook::Page { .. } => one_link(&first)
+                    .and_then(|_| card_links(&first, own).into_iter().next())
+                    .map(|link| link.opens),
+            };
+            GroupRef {
+                id: group.id.clone(),
+                title: title.zip(side),
+                links: card_links(&RichText::of(ast, tags_dir), own),
+                opens,
+                look,
+                x: group.x,
+                y: group.y,
+            }
         })
         .collect()
 }
 
 /// The placed cards, the link cards among them, as `setCards` of `atlas.js` takes them. The
-/// cards and the links are given as the JSON of the border.
-pub fn placed_json(cards: &str, links: &str) -> Result<String, String> {
+/// cards and the links are given as the JSON of the border; the page of the tags lies under
+/// `tags_dir`.
+pub fn placed_json(cards: &str, links: &str, tags_dir: &str) -> Result<String, String> {
     let cards: Vec<AtlasCard> = crate::border::read(cards)?;
     let links: Vec<LinkCard> = crate::border::read(links)?;
     let mut placed: Vec<scene::Card> = cards
@@ -44,29 +76,184 @@ pub fn placed_json(cards: &str, links: &str) -> Result<String, String> {
             let page = scene::Page {
                 id: &c.page_id,
                 label: &c.label,
-                path: &c.path,
                 is_dir: c.is_dir,
                 icon_tags: &c.icon_tags,
                 published: c.published,
             };
-            let groups = group_refs(&c.groups);
-            c.bounds.map(|b| scene::Card::page(&page, b, &groups))
+            let groups = group_refs(&c.groups, tags_dir);
+            let body = card_body(&c.text, tags_dir, Some((&c.label, Some(&c.path))));
+            c.bounds.map(|b| scene::Card::page(body, &page, b, &groups))
         })
         .collect();
     placed.extend(links.iter().map(|l| {
-        let groups = group_refs(&l.groups);
+        let groups = group_refs(&l.groups, tags_dir);
         match &l.target {
-            Some(target) => scene::Card {
-                label: l.label.clone(),
-                ..scene::Card::link(&l.item_id, target, tone(l.tone), l.bounds, &groups)
-            },
+            Some(target) => {
+                // A card to a page that is not there opens nothing
+                let path = (l.tone != CardTone::Missing).then_some(target.as_str());
+                let body = card_body(&l.text, tags_dir, Some((&l.label, path)));
+                scene::Card {
+                    label: l.label.clone(),
+                    ..scene::Card::link(&l.item_id, target, tone(l.tone), body, l.bounds, &groups)
+                }
+            }
             None => {
-                let runs = l.runs.iter().map(run).collect();
-                scene::Card::plain(&l.item_id, &l.label, runs, l.bounds, &groups)
+                let body = card_body(&l.text, tags_dir, None);
+                scene::Card::plain(&l.item_id, &l.label, body, l.bounds, &groups)
             }
         }
     }));
     Ok(scene::cards_json(&placed))
+}
+
+/// What a card shows of the body `text` of its item: the whole body as the HTML of the body of
+/// a page, each of its links, and whether it is one link and nothing else. `own` is the label
+/// of a card whose first line is its link, a page card or a link card, with the path that the
+/// card opens, none for a page that is not there. That link shows the label, as the card always
+/// showed it, and opens the path; it opens nothing without one.
+fn card_body(text: &str, tags_dir: &str, own: Option<(&str, Option<&str>)>) -> scene::Body {
+    let ast = shown_ast(text, own.map(|(label, _)| label));
+    let html = crate::body::HtmlBody::of(ast.clone(), tags_dir).0;
+    let rich = RichText::of(ast, tags_dir);
+    scene::Body {
+        html,
+        link_only: one_link(&rich).is_some(),
+        links: card_links(&rich, own),
+    }
+}
+
+/// The AST of a body as a card shows it: each image as its alt text, and the first wiki link
+/// as `label`, when there is one.
+fn shown_ast(text: &str, label: Option<&str>) -> Node {
+    let mut ast = client_core::asts::parse(text);
+    images_as_text(&mut ast);
+    if let Some(label) = label {
+        name_first_wikilink(&mut ast, label);
+    }
+    ast
+}
+
+/// Puts the alt text of each image under `node` in its place.
+fn images_as_text(node: &mut Node) {
+    if let Node::Embed { .. } = node {
+        *node = Node::Text {
+            value: extract_text(node),
+        };
+        return;
+    }
+    for child in node.children_mut().into_iter().flatten() {
+        images_as_text(child);
+    }
+}
+
+/// Gives the first wiki link under `node` the letters `label`. False when there is none.
+fn name_first_wikilink(node: &mut Node, label: &str) -> bool {
+    if let Node::Wikilink { children, .. } = node {
+        *children = vec![Node::Text {
+            value: label.to_string(),
+        }];
+        return true;
+    }
+    node.children_mut()
+        .into_iter()
+        .flatten()
+        .any(|child| name_first_wikilink(child, label))
+}
+
+/// The links of a body as the scene takes them, in their order. The first is the link of the
+/// first line of a card when `own` is given: it opens the path of the card, and nothing when
+/// there is none.
+fn card_links(rich: &RichText, own: Option<(&str, Option<&str>)>) -> Vec<scene::CardLink> {
+    let mut links = links_of(&rich.blocks).into_iter();
+    let first = match own {
+        Some((_, path)) => links.next().and_then(|(text, _)| {
+            path.map(|path| scene::CardLink {
+                text,
+                opens: scene::Opens::Path(path.to_string()),
+            })
+        }),
+        None => None,
+    };
+    first
+        .into_iter()
+        .chain(links.map(|(text, link)| scene::CardLink {
+            text,
+            opens: scene::Opens::Link(run_link(&link)),
+        }))
+        .collect()
+}
+
+/// Each link of the blocks, with the letters it shows, in their order. The runs of a link that
+/// differ only in their looks are one link.
+fn links_of(blocks: &[RichBlock]) -> Vec<(String, RichLink)> {
+    let mut links: Vec<(String, RichLink)> = Vec::new();
+    for paragraph in paragraphs_of(blocks) {
+        let mut last: Option<&RichLink> = None;
+        for run in &paragraph.runs {
+            match (&run.link, last) {
+                (Some(link), Some(before)) if link == before => {
+                    if let Some((text, _)) = links.last_mut() {
+                        text.push_str(&run.text);
+                    }
+                }
+                (Some(link), _) => links.push((run.text.clone(), link.clone())),
+                (None, _) => {}
+            }
+            last = run.link.as_ref();
+        }
+    }
+    links
+}
+
+/// Every paragraph of the blocks, also those of a table, a list or a quote, in their order.
+fn paragraphs_of(blocks: &[RichBlock]) -> Vec<&RichParagraph> {
+    blocks
+        .iter()
+        .flat_map(|block| match block {
+            RichBlock::Text { paragraphs } => paragraphs.iter().collect(),
+            RichBlock::Table { rows } => rows.iter().flat_map(|row| &row.cells).collect(),
+            RichBlock::Entries { entries, .. } => entries
+                .iter()
+                .flat_map(|entry| paragraphs_of(&entry.blocks))
+                .collect(),
+            RichBlock::Quote { blocks, .. } => paragraphs_of(blocks),
+            RichBlock::Code { .. } | RichBlock::Image { .. } => Vec::new(),
+        })
+        .collect()
+}
+
+/// The link a body is, when it is one link and nothing else: one paragraph without a mark,
+/// all of whose letters are of that link.
+fn one_link(rich: &RichText) -> Option<&RichLink> {
+    let [RichBlock::Text { paragraphs }] = &rich.blocks[..] else {
+        return None;
+    };
+    let [paragraph] = &paragraphs[..] else {
+        return None;
+    };
+    let link = paragraph.runs.first()?.link.as_ref()?;
+    let alone = paragraph.mark.is_none()
+        && paragraph
+            .runs
+            .iter()
+            .all(|run| run.link.as_ref() == Some(link));
+    alone.then_some(link)
+}
+
+/// The letters of a body without their looks, the paragraphs apart by a space.
+fn plain_text(rich: &RichText) -> String {
+    paragraphs_of(&rich.blocks)
+        .iter()
+        .map(|paragraph| {
+            paragraph
+                .runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+        })
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What a card links to, as the scene takes it.
@@ -79,36 +266,34 @@ fn tone(tone: CardTone) -> scene::Tone {
     }
 }
 
-/// A part of the first line of a card as the scene takes it.
-fn run(run: &RichRun) -> scene::Run {
-    scene::Run {
-        text: run.text.clone(),
-        link: run.link.as_ref().map(|link| match link {
-            RichLink::Page { url } => scene::RunLink {
-                kind: "Page".to_string(),
-                url: url.clone(),
-            },
-            RichLink::Web { url } => scene::RunLink {
-                kind: "Web".to_string(),
-                url: url.clone(),
-            },
-            RichLink::File { path } => scene::RunLink {
-                kind: "File".to_string(),
-                url: path.clone(),
-            },
-        }),
+/// A link of a body as the scene takes it.
+fn run_link(link: &RichLink) -> scene::RunLink {
+    match link {
+        RichLink::Page { url } => scene::RunLink {
+            kind: "Page".to_string(),
+            url: url.clone(),
+        },
+        RichLink::Web { url } => scene::RunLink {
+            kind: "Web".to_string(),
+            url: url.clone(),
+        },
+        RichLink::File { path } => scene::RunLink {
+            kind: "File".to_string(),
+            url: path.clone(),
+        },
     }
 }
 
 /// The callouts, each with its character drawn from its text and the groups it is in, as
-/// `setCallouts` of `atlas.js` takes them. The callouts are given as the JSON of the border.
-pub fn callouts_json(callouts: &str) -> Result<String, String> {
+/// `setCallouts` of `atlas.js` takes them. The callouts are given as the JSON of the border;
+/// the page of the tags lies under `tags_dir`.
+pub fn callouts_json(callouts: &str, tags_dir: &str) -> Result<String, String> {
     let callouts: Vec<Callout> = crate::border::read(callouts)?;
     let all: Vec<scene::Callout> = callouts
         .iter()
         .map(|c| {
             scene::Callout::new(&c.key, c.x, c.y, c.scale, &c.side, &c.text)
-                .under(&group_refs(&c.groups))
+                .under(&group_refs(&c.groups, tags_dir))
         })
         .collect();
     Ok(scene::callouts_json(&all))
@@ -438,7 +623,7 @@ mod tests {
         let callouts = r#"[{"key":"k","x":1.0,"y":2.0,"scale":1.5,"side":"left","text":"hello",
             "groups":[{"id":"g","title":null,"body":"","look":"Text","x":100.0,"y":200.0}]}]"#;
 
-        let json = callouts_json(callouts).unwrap();
+        let json = callouts_json(callouts, "tags/").unwrap();
         let shown: Vec<Value> = serde_json::from_str(&json).unwrap();
 
         assert_eq!(
@@ -457,7 +642,7 @@ mod tests {
     fn unreadable_cards_and_callouts_are_refused() {
         assert!(placed_json("[{", "[]", "tags/").is_err());
         assert!(placed_json("[]", "[{", "tags/").is_err());
-        assert!(callouts_json("[{").is_err());
+        assert!(callouts_json("[{", "tags/").is_err());
     }
 
     // 上のボタンは、ひとつ上のフォルダを名乗る。一番上なら(root)/である。
