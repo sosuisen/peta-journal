@@ -193,19 +193,13 @@ betaのジョブは、PRの前のフックでも、CIでも回さない。どの
   </thead>
   <tbody>
     <tr><td><code>screen: true</code></td><td>画面に触れる。回している間、開発者がPCを使えない（ADR 086）</td><td><code>stickies-win</code>のカバレッジの段</td></tr>
-    <tr><td><code>ciOnly: true</code></td><td>フックには重いので、CIだけが回す。画面には触れない</td><td><code>outliner-android</code>のカバレッジの3つの段（作る段、エミュレーターで画面のテストを回す段、まとめて9割を見る段）</td></tr>
+    <tr><td><code>ciOnly: true</code></td><td>フックには重いか、CIのほうが手元の機械より速いので、CIだけが回す。画面には触れない</td><td><code>outliner-android</code>の5つの段：<code>./generate.sh</code>、<code>./gradlew ktfmtCheck</code>（#1342）と、カバレッジの3つの段（作る段、エミュレーターで画面のテストを回す段、まとめて9割を見る段）</td></tr>
   </tbody>
 </table>
-<h2>CIが飛ばす段</h2>
-<p>CIは、次の印の段を飛ばし、飛ばした理由をログに書く。同じジョブの<code>ciOnly: true</code>の段が、同じことをもう一度するためである。フックはその段を飛ばすので、この印の段を回す。</p>
-<table>
-  <thead>
-    <tr><th>印</th><th>意味</th><th>付いた段</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><code>hookOnly: true</code></td><td>CIでは、<code>ciOnly: true</code>の段が同じことをするので、フックだけが回す（#1279）</td><td><code>outliner-android</code>のJVMのテストの段と、アプリと画面のテストを作る段（どちらも<code>node coverage.mjs build</code>がもう一度する）</td></tr>
-  </tbody>
-</table>
+<p>フックが<code>outliner-android</code>で回すのは、<code>node --test coverage.test.mjs</code>だけである。数秒で済み、端末が要らない。<br>
+ほかの段は、CIに任せる。#1333のあと、CIは<code>outliner-android</code>を約12分で回し、開発者の機械で回すより速いためである（開発者が決めた、2026-11-29、#1342、ADR 086）。<br>
+JVMのテスト（共通のテストを含む）と、アプリと画面のテストのビルドは、<code>node coverage.mjs build</code>が行う。<br>
+CIが飛ばす段はない。フックだけが回す段の印（<code>hookOnly</code>）は、使う段がなくなったので消した。</p>
 <p>どの段にどの印が付くかは、<code>scripts/verification.test.mjs</code>が見張る。</p>
 
 <h2>CIで分けて回すジョブ</h2>
