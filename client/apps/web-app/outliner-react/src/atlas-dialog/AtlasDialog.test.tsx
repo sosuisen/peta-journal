@@ -205,6 +205,45 @@ describe('the dialog of a text, alone', () => {
   });
 });
 
+// Previewだけのダイアログ（単体）。Markdownを受け取らない、静的サイトの形である
+describe('the dialog of a Preview alone', () => {
+  /** The dialog as a static site draws it: the HTML alone, no Markdown */
+  function preview(html: string, drawn?: (content: HTMLElement) => void) {
+    const cancel = vi.fn<() => void>();
+    render(
+      <AtlasDialog
+        name="View Text"
+        mode="preview"
+        html={html}
+        drawn={drawn}
+        onCancel={cancel}
+      />,
+    );
+    const content = document.querySelector(
+      '.atlas-dialog-preview .item-content',
+    ) as HTMLElement;
+    return { cancel, content };
+  }
+
+  // 名前と、渡されたHTMLのPreviewと、Cancelだけを出す。タブも入力もなく、描いたあとの手直しを呼ぶ。
+  test('it shows its name, the HTML given as the Preview and Cancel alone, with no tab and no box, and lets the HTML be finished', () => {
+    const drawn = vi.fn<(content: HTMLElement) => void>();
+    const { content } = preview('<p>read <b>me</b></p>', drawn);
+
+    expect(screen.getByRole('dialog', { name: 'View Text' })).toBeTruthy();
+    expect(content.innerHTML).toBe('<p>read <b>me</b></p>');
+    expect(drawn.mock.calls).toEqual([[content]]);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(
+      screen.getAllByRole('button').map(button => button.textContent),
+    ).toEqual(['Cancel']);
+  });
+});
+
 // `[[`のページ名の候補（単体）
 describe('the page names offered for a link, alone', () => {
   // 入力が変わるたびに、箱を渡す

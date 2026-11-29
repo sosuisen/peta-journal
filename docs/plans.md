@@ -17,3 +17,11 @@
 - [x] 右サイドバーのPagesは、アトラスのページ自身だけを外す
 - [x] フォルダーのカードは、フォルダーの`index`を開く
 - [x] Emacs版では、`index_atlas`も改名できるパスを持つ
+
+## #1350 アトラスのダイアログに、Previewだけの形を足す（ADR 053）
+
+- [ ] Previewだけのダイアログは、名前と、渡されたHTMLのPreviewと、Cancelだけを出す。タブも入力もない
+- [ ] Previewだけのダイアログは、Escape、Cancel、ダイアログの外の押下で閉じる
+- [ ] Previewだけのダイアログの中のリンクは、ブラウザーに任せる
+- [ ] 型で、Markdownのない編集や、OKのあるPreviewを書けない
+- [ ] View Textは、ページにカードのHTMLを渡す（`atlas.js`）
