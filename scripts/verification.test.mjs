@@ -290,6 +290,33 @@ test('each shell with rules runs the common tests in a step of its job, which ru
   }
 });
 
+// ルールのあるどのシェルのソースを変えても、そのシェルのS2を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 064、#1365）。
+// clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべてのシェルのS2を回す。
+test('a change to the sources of any shell with rules picks a job that runs s2 for that shell', () => {
+  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
+  const s2Steps = (shell) => ['client: cargo test --workspace', `client: cargo run -q -p shell-check -- s2 ${shell}`];
+  const runsS2 = (job, shell) =>
+    JOBS[job].steps.some(
+      (s) => s.os === undefined && !s.ciOnly && !s.screen && s2Steps(shell).includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
+    );
+  const shells = readdirSync(rules).filter((name) => name.endsWith('.toml') && name !== 'core.toml');
+  assert.ok(shells.length > 0);
+  for (const name of shells) {
+    const shell = name.replace(/\.toml$/, '');
+    const sources = readFileSync(join(rules, name), 'utf8').match(/^sources = \[([^\]]*)\]/m)?.[1];
+    assert.ok(sources, `${shell}: no sources in its rules`);
+    const folders = [...sources.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(folders.length > 0, shell);
+    for (const folder of folders) {
+      const file = `${folder}/a`;
+      assert.ok(
+        jobsFor([file]).some((job) => runsS2(job, shell)),
+        `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs s2 for ${shell}`,
+      );
+    }
+  }
+});
+
 // e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
 // フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
 test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {
