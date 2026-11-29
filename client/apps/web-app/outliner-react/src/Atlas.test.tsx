@@ -1024,14 +1024,16 @@ describe('what waits beside the canvas', () => {
 
 // 上のボタン
 describe('the up button', () => {
-  // 上のボタンは、wasmが決めた、ひとつ上のフォルダを名乗る。押すと、そこへ行く。
-  test('the up button names the folder above, and goes there', async () => {
+  // 上のボタンは、wasmが決めた、ひとつ上のフォルダを名乗る。押すと、wasmが決めた、そのフォルダのindexのページを開く。
+  test('the up button names the folder above, and opens its index page', async () => {
     const { wasm } = await atlas('m/n/');
 
     fireEvent.click(screen.getByTitle('Up'));
 
     expect(screen.getByTitle('Up').textContent).toBe('above m/n/');
-    expect(wasm.events).toEqual([{ kind: 'AtlasUp' }]);
+    expect(wasm.events).toEqual([
+      { kind: 'GoToPage', path: 'index above m/n/', open_in: { kind: 'Here' } },
+    ]);
   });
 
   // 一番上のフォルダには、上のボタンがない。

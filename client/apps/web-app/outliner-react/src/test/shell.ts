@@ -226,6 +226,10 @@ export class WebShell {
     return `above ${dirPath}`;
   }
 
+  parentIndexPath(dirPath: string): string {
+    return `index above ${dirPath}`;
+  }
+
   /** Five pixels a step, in a band of ten inside each edge. */
   edgeStep(y: number, top: number, bottom: number): number {
     if (y < top + 10) {
