@@ -23,6 +23,21 @@ fn collect(node: &Node, paths: &mut Vec<String>) {
     }
 }
 
+/// How the paths of the wikilinks to a page change when the page is renamed or moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathRename {
+    /// A link that names the page by one of the `old` paths names it by `new`.
+    Exact { old: Vec<String>, new: String },
+}
+
+impl PathRename {
+    /// The path a link names once the page is renamed. None when the link does not name the
+    /// page.
+    pub fn renamed(&self, _path: &str) -> Option<String> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

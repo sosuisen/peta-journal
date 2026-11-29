@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::domain::wikilink::PathRename;
 use crate::domain::{hashtag, journal_name};
 
 use super::path_mapper;
@@ -57,6 +58,12 @@ pub fn rename_hashtags(body: &str, old: &str, new: &str) -> String {
             })
             .into_owned()
     })
+}
+
+/// Gives the wikilinks of a body that name a renamed page the path they name it by now, as
+/// `PathRename::renamed` says. Code stays as it is.
+pub fn rename_wikilinks(body: &str, _rename: &PathRename) -> String {
+    body.to_string()
 }
 
 // ---- export direction ----
@@ -445,6 +452,23 @@ mod tests {
         assert_eq!(
             rename_hashtags("#old/\n```\n#old\n```\n`#old`", "old", "new"),
             "#new/\n```\n#old\n```\n`#old`"
+        );
+    }
+
+    /// The rename of the page `a/Old` to `b/New`
+    fn old_to_new() -> PathRename {
+        PathRename::Exact {
+            old: vec!["a/Old".to_string()],
+            new: "b/New".to_string(),
+        }
+    }
+
+    // ラベルのないページへのリンクは、新しいパスになる。
+    #[test]
+    fn a_link_without_a_label_takes_the_new_path() {
+        assert_eq!(
+            rename_wikilinks("see [[a/Old]] here", &old_to_new()),
+            "see [[b/New]] here"
         );
     }
 
