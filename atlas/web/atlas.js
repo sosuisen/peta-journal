@@ -563,7 +563,7 @@ window.AtlasCanvas = class AtlasCanvas {
       const actions = {
         Edit: () => this.openCardDialog({ id: data.id }),
         'Remove from Atlas': () => this.onRemove?.(data.id),
-        'Delete Card': () => this.onRemoveLink?.(data.id),
+        'Delete Card': () => this.onDeleteCard?.(data.id),
       };
       this.openMenu(
         [...cardMenu(data, true).map(name => [name, actions[name]]), ...this.linkItems(data.links)],
@@ -1152,14 +1152,14 @@ window.AtlasCanvas = class AtlasCanvas {
 
   // onAddCard(x, y, text) is Add Card: a card with its center at a point, the Markdown written
   // its body. onEditCard(id, text) is the Edit of a card: the Markdown written is the body of
-  // its item. onRemoveLink(id) is Delete Card of a link card or a plain card, which deletes its
+  // its item. onDeleteCard(id) is Delete Card of a link card or a plain card, which deletes its
   // item. bodyOf(id) is the body of the item of a card or a group, as Markdown, which its Edit
   // shows. A card is named as the canvas names it: a page card by its page, any other by its
   // item.
-  setOnCard(onAddCard, onEditCard, onRemoveLink, bodyOf) {
+  setOnCard(onAddCard, onEditCard, onDeleteCard, bodyOf) {
     this.onAddCard = onAddCard;
     this.onEditCard = onEditCard;
-    this.onRemoveLink = onRemoveLink;
+    this.onDeleteCard = onDeleteCard;
     this.bodyOf = bodyOf;
   }
 

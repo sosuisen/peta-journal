@@ -704,7 +704,7 @@ pub enum Event {
         text: String,
     },
     /// The "Delete Card" of a link card or a plain card: its item is deleted
-    RemoveAtlasLink {
+    DeleteAtlasCard {
         item_id: String,
     },
     /// The callout menu's "Edit". An empty text takes the callout away.
@@ -717,7 +717,7 @@ pub enum Event {
     /// A page's card goes back to the pages; a link card or a plain card, named by its item,
     /// waits among what is not on the atlas.
     RemoveAtlasCard {
-        page_id: String,
+        card_id: String,
     },
     /// Cards dropped on another card with Ctrl held: they join the group of that card.
     GroupAtlasCards {
@@ -1591,9 +1591,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         }
         SetAtlasCardText { card_id, text } => screens::atlas::set_card_text(model, card_id, text),
         AddAtlasCard { x, y, text } => screens::atlas::add_text_card(model, x, y, text),
-        RemoveAtlasLink { item_id } => screens::atlas::remove_link(model, item_id),
+        DeleteAtlasCard { item_id } => screens::atlas::delete_card(model, item_id),
         SetAtlasCallout { key, side, text } => screens::atlas::set_callout(model, key, side, text),
-        RemoveAtlasCard { page_id } => screens::atlas::remove_card(model, page_id),
+        RemoveAtlasCard { card_id } => screens::atlas::remove_card(model, card_id),
         GroupAtlasCards {
             card_ids,
             target_id,

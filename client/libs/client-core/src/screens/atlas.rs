@@ -454,8 +454,8 @@ fn set_property(model: &mut Model, item_id: &str, value: Option<PropertyValue>) 
 /// Takes a card off the canvas: its bounds are removed, and its item stays. A page's card
 /// waits among the pages again; a link card or a plain card waits among what is not on the
 /// atlas. The card leaves at once; a refusal of the server puts it back.
-pub fn remove_card(model: &mut Model, page_id: String) -> Cmd {
-    let Some(item) = card_item(model, &page_id).filter(|i| bounds_of(i).is_some()) else {
+pub fn remove_card(model: &mut Model, card_id: String) -> Cmd {
+    let Some(item) = card_item(model, &card_id).filter(|i| bounds_of(i).is_some()) else {
         return done();
     };
     let item_id = item.id.clone();
@@ -1549,7 +1549,7 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
 }
 
 /// Deletes a link card or a plain card: its item is deleted, and with it the link.
-pub fn remove_link(model: &mut Model, item_id: String) -> Cmd {
+pub fn delete_card(model: &mut Model, item_id: String) -> Cmd {
     if !link_cards(model).iter().any(|c| c.item_id == item_id) {
         return done();
     }

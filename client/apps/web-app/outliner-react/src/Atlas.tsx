@@ -48,7 +48,7 @@ interface AtlasCanvas {
   setOnCard(
     onAdd: (x: number, y: number, text: string) => void,
     onEdit: (cardId: string, text: string) => void,
-    onRemove: (itemId: string) => void,
+    onDelete: (itemId: string) => void,
     bodyOf: (id: string) => string | undefined,
   ): void;
   /** The dialog of a text that the canvas asks this shell to open; done is called on OK */
@@ -430,13 +430,11 @@ function makeCanvas(
   made.setOnCard(
     (x, y, text) => core.send({ kind: 'AddAtlasCard', x, y, text }),
     (card_id, text) => core.send({ kind: 'SetAtlasCardText', card_id, text }),
-    item_id => core.send({ kind: 'RemoveAtlasLink', item_id }),
+    item_id => core.send({ kind: 'DeleteAtlasCard', item_id }),
     bodyOf,
   );
   // The card stays as an item, and waits to be placed again
-  made.setOnRemove(card_id =>
-    core.send({ kind: 'RemoveAtlasCard', page_id: card_id }),
-  );
+  made.setOnRemove(card_id => core.send({ kind: 'RemoveAtlasCard', card_id }));
   // As a click on a link of a page: Ctrl or Command as ctrl, Shift as shift (ADR 083)
   made.setOnFollow((link, newTab, newWindow) =>
     core.send(

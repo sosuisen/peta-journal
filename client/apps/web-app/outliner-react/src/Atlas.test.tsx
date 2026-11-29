@@ -89,11 +89,11 @@ class FakeCanvas {
   setOnRemove(f: Handler) {
     this.handlers.onRemove = f;
   }
-  setOnCard(add: Handler, edit: Handler, remove: Handler, bodyOf: Handler) {
+  setOnCard(add: Handler, edit: Handler, del: Handler, bodyOf: Handler) {
     Object.assign(this.handlers, {
       onAddCard: add,
       onEditCard: edit,
-      onRemoveLink: remove,
+      onDeleteCard: del,
       bodyOf,
     });
   }
@@ -416,7 +416,7 @@ describe('what is done on the canvas', () => {
     on.onCallout('k', 'right', 'bye');
     on.onAddCard(5, 6, '[[x/Foo]]');
     on.onEditCard('l', 'note\nmore');
-    on.onRemoveLink('l');
+    on.onDeleteCard('l');
     on.onRemove('p');
 
     expect(wasm.events).toEqual([
@@ -444,8 +444,8 @@ describe('what is done on the canvas', () => {
       { kind: 'SetAtlasCallout', key: 'k', side: 'right', text: 'bye' },
       { kind: 'AddAtlasCard', x: 5, y: 6, text: '[[x/Foo]]' },
       { kind: 'SetAtlasCardText', card_id: 'l', text: 'note\nmore' },
-      { kind: 'RemoveAtlasLink', item_id: 'l' },
-      { kind: 'RemoveAtlasCard', page_id: 'p' },
+      { kind: 'DeleteAtlasCard', item_id: 'l' },
+      { kind: 'RemoveAtlasCard', card_id: 'p' },
     ]);
   });
 
