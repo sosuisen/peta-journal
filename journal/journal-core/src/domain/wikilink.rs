@@ -112,6 +112,15 @@ mod tests {
         assert_eq!(renamed(&old, &new, "ab"), None);
     }
 
+    // indexページを普通のページにすると、[[a]]と[[a/index]]は新しいパスになり、フォルダーへのリンクは変わらない。
+    #[test]
+    fn an_index_page_made_a_plain_page_takes_both_its_links_along_but_not_its_folder() {
+        let (old, new) = (doc("a/b/", "index"), doc("a/", "b"));
+        assert_eq!(renamed(&old, &new, "a/b"), Some("a/b".to_string()));
+        assert_eq!(renamed(&old, &new, "a/b/index"), Some("a/b".to_string()));
+        assert_eq!(renamed(&old, &new, "a/b/"), None);
+    }
+
     // 空の本文からはパスが取れない。
     #[test]
     fn an_empty_body_gives_no_paths() {
