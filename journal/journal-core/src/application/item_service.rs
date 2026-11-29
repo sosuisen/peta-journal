@@ -931,7 +931,8 @@ impl ItemService {
     /// Pastes text into an item at the cursor of the body an editor has now. The text is split
     /// into items the way a markdown file is: the first piece joins the text before the cursor,
     /// the last piece takes the text after it, and the pieces after the first become new items
-    /// below. All of it is written in one transaction.
+    /// below. Items copied in this app bring their properties (`paste::plan`). All of it is
+    /// written in one transaction.
     pub fn paste(
         &self,
         item_id: &Hmtid,
@@ -1567,9 +1568,9 @@ fn write_property_in(
     }
 }
 
-/// Writes the properties of an item made again, as the file of its page would bring them
-/// in: a key that is no longer defined gets a provisional definition, so that the undo of a
-/// deletion is not refused (ADR 046). The tags come from the hashtags of the body.
+/// Writes the properties of an item made again or pasted, as the file of its page would bring
+/// them in: a key that is no longer defined gets a provisional definition, so that the undo of
+/// a deletion is not refused (ADR 046). The tags come from the hashtags of the body.
 fn put_properties_in(
     tx: &Connection,
     item_id: &Hmtid,

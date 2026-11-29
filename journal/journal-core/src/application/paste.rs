@@ -24,7 +24,8 @@ const KEYS_NOT_COPIED: [&str; 6] = [
 pub enum PasteMode {
     /// Tree markdown is converted, and the text is split into items.
     Auto,
-    /// The text is Flat Markdown, as this app copies it: it is split into items as it is.
+    /// The text is Flat Markdown, as this app copies it: it is split into items as it is, and
+    /// the items get the properties of its metadata lines.
     Flat,
     /// The text goes into the item as it is.
     Raw,
@@ -41,7 +42,8 @@ pub struct Piece {
 }
 
 /// What to write for a paste. The first piece is the new body of the item pasted into, and each
-/// piece after it is a new item below the one before.
+/// piece after it is a new item below the one before. Every piece names the properties to
+/// write on its item: the first one names some only when the item pasted into was empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PastePlan {
     pub pieces: Vec<Piece>,
@@ -51,6 +53,9 @@ pub struct PastePlan {
 
 /// Plans the paste of `text` at the character `cursor` of `body`. The first piece joins the
 /// text before the cursor, and the last piece takes the text after it.
+///
+/// Only Flat Markdown copied in this app brings properties. An item with text keeps its own, so
+/// the first piece brings its properties only into a `body` that is empty or white space.
 pub fn plan(
     splitter: &FlatMarkdownSplitter,
     body: &str,
