@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -44,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -209,28 +212,29 @@ fun JournalScreen(
 /**
  * The keyboard went down while an item was edited: by the tool, or by the button of the system. The
  * edit ends, and the item stays selected, so that the tools still act on it. The app hears of the
- * system button only through the room the keyboard takes.
+ * system button only through the room the keyboard takes, as the animation of the keyboard tells
+ * it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeyboardWatch(edited: OutlineRow?, shell: Shell) {
     val focus = LocalFocusManager.current
-    val up = WindowInsets.isImeVisible
+    val density = LocalDensity.current
+    val source = WindowInsets.imeAnimationSource
+    val target = WindowInsets.imeAnimationTarget
     val now by rememberUpdatedState(edited)
-    // Set while the keyboard is up for an edit that has not ended. The keyboard of an edit
-    // that ended is still going down when the next edit starts, and must not end that one
-    var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(edited == null) { if (edited == null) armed = false }
-    LaunchedEffect(up) {
-        if (up) {
-            armed = now != null
-        } else if (armed) {
-            armed = false
-            now?.let {
-                focus.clearFocus()
-                shell.select(it.item.id)
+    val down = remember { KeyboardDown() }
+    LaunchedEffect(edited == null) { if (edited == null) down.editEnded() }
+    LaunchedEffect(density) {
+        snapshotFlow { source.getBottom(density) to target.getBottom(density) }
+            .collect { (from, to) ->
+                if (down.moved(from, to, editing = now != null)) {
+                    now?.let {
+                        focus.clearFocus()
+                        shell.select(it.item.id)
+                    }
+                }
             }
-        }
     }
 }
 
