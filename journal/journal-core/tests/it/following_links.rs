@@ -35,13 +35,28 @@ impl Core {
     /// Makes the database refuse any new body of the item, as a disk that fails would, so a
     /// change that writes it fails there
     fn refuse_new_bodies_of(&self, item_id: &str) {
-        let db = self.root.parent().unwrap().join("data").join("journal.db");
-        let conn = rusqlite::Connection::open(db).unwrap();
-        conn.execute_batch(&format!(
+        self.with_database(&format!(
             "CREATE TRIGGER refuse_body BEFORE UPDATE OF body ON items \
              WHEN NEW.id = '{item_id}' BEGIN SELECT RAISE(ABORT, 'refused'); END;"
-        ))
-        .unwrap();
+        ));
+    }
+
+    /// Makes the database refuse to queue the file of the page, so a change that queues it
+    /// fails there
+    fn refuse_to_queue(&self, page_id: &str) {
+        self.with_database(&format!(
+            "CREATE TRIGGER refuse_queue BEFORE INSERT ON export_queue \
+             WHEN NEW.page_id = '{page_id}' BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+        ));
+    }
+
+    /// Runs the SQL on the database of the core, beside the core
+    fn with_database(&self, sql: &str) {
+        let db = self.root.parent().unwrap().join("data").join("journal.db");
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
     }
 
     /// The folder and the name of the page
@@ -219,4 +234,20 @@ fn a_tag_rename_that_fails_leaves_no_tag_renamed() {
         serde_json::json!([old])
     );
     assert_eq!(notes.doc_page_named(old), Some(tag_page));
+}
+
+// 名前を変えたページの書き出しを待ち行列に積めなければ、名前の変更もリンクの書き換えも残らない。積むのも同じトランザクションの中だからである。
+#[test]
+fn a_rename_whose_file_cannot_be_queued_is_not_kept() {
+    let notes = Core::new();
+    let target = notes.doc_in("a/", "queue-old");
+    let (_, item) = notes.page_with("queue-linking", "[[a/queue-old]]");
+    notes.core.export.process_whole_queue();
+    notes.refuse_to_queue(&target);
+
+    let renamed = notes.try_move_to(&target, Some("queue-new"), None);
+
+    assert!(renamed.is_err(), "{renamed:?}");
+    assert_eq!(notes.path_of(&target), "a/queue-old");
+    assert_eq!(notes.body_of(&item), "[[a/queue-old]]");
 }
