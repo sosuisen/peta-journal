@@ -238,11 +238,19 @@ if (existsSync(PLANS)) {
   if (gear === undefined) {
     notices.push('docs/plans.mdの先頭にギアの行がないので、戻す先が分からず、そのままにしました。ギアの行を1行目に書いてください。');
   } else if (gear !== plans) {
+    let remote, merge;
+    try {
+      const branch = git(root, 'symbolic-ref', '--short', 'HEAD');
+      remote = git(root, 'config', '--get', `branch.${branch}.remote`);
+      merge = git(root, 'config', '--get', `branch.${branch}.merge`);
+    } catch {
+      answer(
+        'deny',
+        'docs/plans.mdをギアの行だけに戻してpushしようとしましたが、このブランチには上流がありません。git push -u origin <ブランチ> を、PRを作るコマンドとは別に実行してから、PRを作り直してください。',
+      );
+    }
     writeFileSync(PLANS, gear);
     git(root, 'commit', '-q', '-m', 'docs: put docs/plans.md back to the gear lines before the pull request', '--', 'docs/plans.md');
-    const branch = git(root, 'symbolic-ref', '--short', 'HEAD');
-    const remote = git(root, 'config', '--get', `branch.${branch}.remote`);
-    const merge = git(root, 'config', '--get', `branch.${branch}.merge`);
     execFileSync('git', ['push', '-q', remote, `HEAD:${merge}`], { cwd: root, stdio: 'ignore' });
     notices.push(`docs/plans.mdを、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`);
   }
