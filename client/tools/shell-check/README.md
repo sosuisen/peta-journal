@@ -10,9 +10,12 @@ writes (ADR 089). For them, this crate checks that every shell has the tests.
 something, the test fails and prints what it found.
 
 The `client` job of `scripts/checks.mjs` runs this `cargo test`. A change to the web shell alone
-does not pick that job, so the `outliner-react` job runs S2 of the web shell itself
-(`cargo run -q -p shell-check -- s2 outliner-react`). `scripts/verification.test.mjs` checks
-that a change to the sources of any shell with rules picks a job that runs its S2.
+does not pick that job, so the `outliner-react` job runs S2 and the check of the common tests
+of the web shell itself (`cargo run -q -p shell-check -- s2 outliner-react` and
+`cargo run -q -p shell-check -- common outliner-react`). `scripts/verification.test.mjs` checks
+that a change to the sources of any shell with rules picks a job that runs its S2, and that a
+change to its sources, the folders of its `tests` or the files of its common tests picks a job
+that runs its check of the common tests.
 
 To run a check by hand:
 
