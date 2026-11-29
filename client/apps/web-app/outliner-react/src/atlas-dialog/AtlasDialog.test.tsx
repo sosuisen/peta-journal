@@ -139,8 +139,8 @@ describe('the dialog of a text, alone', () => {
     expect(ok.mock.calls).toEqual([['right', 'x']]);
   });
 
-  // Previewは、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
-  test('the Preview draws the HTML given for what is written, lets it be finished, and opens no link', () => {
+  // Previewは、そのタブのパネルに、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
+  test('the Preview draws the HTML given for what is written in the panel of its tab, lets it be finished, and opens no link', () => {
     const drawn = vi.fn<(content: HTMLElement) => void>();
     const { input, redraw } = dialog({
       previewHtml: text => `<p><a href="/x">${text}</a></p>`,
@@ -153,6 +153,7 @@ describe('the dialog of a text, alone', () => {
       '.atlas-dialog-preview .item-content',
     ) as HTMLElement;
     const html = content.innerHTML;
+    const inPanel = screen.getByRole('tabpanel').contains(content);
     const click = createEvent.click(content.querySelector('a') as Element);
     fireEvent(content.querySelector('a') as Element, click);
     const noBox = screen.queryByRole('textbox') === null;
@@ -163,6 +164,7 @@ describe('the dialog of a text, alone', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
 
     expect(html).toBe('<p><a href="/x">a **b**</a></p>');
+    expect(inPanel).toBe(true);
     expect(drawnOnce).toBe(1);
     expect(again).toBe('<p>a **b**!</p>');
     expect(drawn.mock.calls).toEqual([[content], [content]]);
@@ -248,8 +250,8 @@ describe('the dialog of a Preview alone', () => {
     ).toEqual(['Cancel']);
   });
 
-  // Escape、Cancel、ダイアログの外の押下は、Cancelである。開いたときにダイアログがフォーカスを持つので、Escapeが届く。中の押下とCtrl+Enterは何もしない。
-  test('Escape, Cancel and a press beside are Cancel, and the dialog takes the focus so that Escape reaches it', () => {
+  // Escape、Cancel、ダイアログの外の押下は、Cancelである。開いたときにダイアログがフォーカスを持つので、Escapeが届く。ダイアログはTabでは止まらない。中の押下とCtrl+Enterは何もしない。
+  test('Escape, Cancel and a press beside are Cancel, and the dialog takes the focus so that Escape reaches it, but is no stop of Tab', () => {
     const { cancel, content } = preview('<p>read</p>');
     const box = screen.getByRole('dialog');
     const focused = document.activeElement;
@@ -265,6 +267,7 @@ describe('the dialog of a Preview alone', () => {
     );
 
     expect(focused).toBe(box);
+    expect(box.tabIndex).toBe(-1);
     expect(inside).toBe(0);
     expect(escape.defaultPrevented).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(3);
