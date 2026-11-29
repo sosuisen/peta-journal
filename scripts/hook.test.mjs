@@ -472,3 +472,17 @@ test('the hook leaves docs/plans.md as it is when it starts with no gear line, a
   assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
   assert.match(answer.additionalContext, /docs\/plans\.mdの先頭にギアの行がない/);
 });
+
+// 上流のないブランチでは、戻したコミットをpushできないので、フックはコミットせずにPRを止め、pushしてから作り直すよう告げる。
+test('the hook stops the pull request without a commit when the branch has no upstream', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  git(repo.branch, 'branch', '-q', '--unset-upstream');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /上流がありません/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.deepEqual(answer.ran, []);
+});
