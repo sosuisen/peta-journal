@@ -1,5 +1,6 @@
 //! S1 of ADR 064: a boundary uses only the paths of the core that its allow list names.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::s2::Language;
@@ -23,6 +24,25 @@ pub fn paths(code: &str, core: &str) -> Vec<String> {
         read += 1;
     }
     tree.found
+}
+
+/// What S1 found for one boundary.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// The paths of the core that the boundary uses and that no allow list names.
+    pub outside: Vec<String>,
+}
+
+/// Checks that each of `paths` is under a path that `common`, the list for every boundary into
+/// the core, or one of `own`, the lists of the boundary, names. Each list maps a path to the reason
+/// why the boundary may use what is under it.
+pub fn check(
+    paths: &BTreeSet<String>,
+    common: &BTreeMap<String, String>,
+    own: &[&BTreeMap<String, String>],
+) -> Report {
+    let _ = (paths, common, own);
+    Report::default()
 }
 
 /// A reader of the trees of paths of the crate `core`, such as `client_core::{drag::DragMove, Event}`.
@@ -509,6 +529,39 @@ mod tests {
                 PathBuf::from("src/atlas/tests.rs"),
                 PathBuf::from("src/atlas/tests")
             ]
+        );
+    }
+
+    fn list(entries: &[&str]) -> BTreeMap<String, String> {
+        entries
+            .iter()
+            .map(|entry| (entry.to_string(), "a reason".to_string()))
+            .collect()
+    }
+
+    fn set(paths: &[&str]) -> BTreeSet<String> {
+        paths.iter().map(|path| path.to_string()).collect()
+    }
+
+    // 許可リストの道で始まる道は許され、外の道が出る。道は`::`の区切りで照合するので、`view`は`viewer`を許さない。`*`の道は、その前の道が許されていれば許される。
+    #[test]
+    fn a_path_under_an_allowed_path_passes_and_any_other_is_outside() {
+        let report = check(
+            &set(&[
+                "client_core::view::Row",
+                "client_core::view",
+                "client_core::viewer::Map",
+                "client_core::view::*",
+                "client_core::*",
+                "client_core::Event",
+                "client_core::util::date::today",
+            ]),
+            &list(&["client_core::view", "client_core::Event"]),
+            &[],
+        );
+        assert_eq!(
+            report.outside,
+            ["client_core::*", "client_core::util::date::today", "client_core::viewer::Map"]
         );
     }
 }
