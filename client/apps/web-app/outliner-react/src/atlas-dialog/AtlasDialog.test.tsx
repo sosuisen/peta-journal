@@ -6,15 +6,20 @@ import {
   cleanup,
 } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AtlasDialog, type AtlasDialogProps, type LinkSuggestions } from '.';
+import {
+  AtlasDialog,
+  type AtlasDialogProps,
+  type AtlasTextDialogProps,
+  type LinkSuggestions,
+} from '.';
 
 afterEach(cleanup);
 
 // The component alone, as a page outside the app draws it: no core, no app state, no provider
-function dialog(props: Partial<AtlasDialogProps> = {}) {
+function dialog(props: Partial<AtlasTextDialogProps> = {}) {
   const ok = vi.fn<(side: string | null, text: string) => void>();
   const cancel = vi.fn<() => void>();
-  const drawnWith = (changes: Partial<AtlasDialogProps>) => (
+  const drawnWith = (changes: Partial<AtlasTextDialogProps>) => (
     <AtlasDialog
       name="Edit"
       mode="edit"
@@ -29,7 +34,7 @@ function dialog(props: Partial<AtlasDialogProps> = {}) {
   const view = render(drawnWith({}));
   const input = () => screen.getByRole<HTMLTextAreaElement>('textbox');
   /** The same dialog given other props, as a shell draws it again */
-  const redraw = (changes: Partial<AtlasDialogProps>) =>
+  const redraw = (changes: Partial<AtlasTextDialogProps>) =>
     view.rerender(drawnWith(changes));
   return { ok, cancel, input, redraw };
 }
@@ -134,8 +139,8 @@ describe('the dialog of a text, alone', () => {
     expect(ok.mock.calls).toEqual([['right', 'x']]);
   });
 
-  // Previewは、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
-  test('the Preview draws the HTML given for what is written, lets it be finished, and opens no link', () => {
+  // Previewは、そのタブのパネルに、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
+  test('the Preview draws the HTML given for what is written in the panel of its tab, lets it be finished, and opens no link', () => {
     const drawn = vi.fn<(content: HTMLElement) => void>();
     const { input, redraw } = dialog({
       previewHtml: text => `<p><a href="/x">${text}</a></p>`,
@@ -148,6 +153,7 @@ describe('the dialog of a text, alone', () => {
       '.atlas-dialog-preview .item-content',
     ) as HTMLElement;
     const html = content.innerHTML;
+    const inPanel = screen.getByRole('tabpanel').contains(content);
     const click = createEvent.click(content.querySelector('a') as Element);
     fireEvent(content.querySelector('a') as Element, click);
     const noBox = screen.queryByRole('textbox') === null;
@@ -158,6 +164,7 @@ describe('the dialog of a text, alone', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
 
     expect(html).toBe('<p><a href="/x">a **b**</a></p>');
+    expect(inPanel).toBe(true);
     expect(drawnOnce).toBe(1);
     expect(again).toBe('<p>a **b**!</p>');
     expect(drawn.mock.calls).toEqual([[content], [content]]);
@@ -203,6 +210,120 @@ describe('the dialog of a text, alone', () => {
     expect(input().value).toBe('read');
     expect(input().hasAttribute('placeholder')).toBe(false);
   });
+});
+
+// Previewだけのダイアログ（単体）。Markdownを受け取らない、静的サイトの形である
+describe('the dialog of a Preview alone', () => {
+  /** The dialog as a static site draws it: the HTML alone, no Markdown */
+  function preview(html: string, drawn?: (content: HTMLElement) => void) {
+    const cancel = vi.fn<() => void>();
+    render(
+      <AtlasDialog
+        name="View Text"
+        mode="preview"
+        html={html}
+        drawn={drawn}
+        onCancel={cancel}
+      />,
+    );
+    const content = document.querySelector(
+      '.atlas-dialog-preview .item-content',
+    ) as HTMLElement;
+    return { cancel, content };
+  }
+
+  // 名前と、渡されたHTMLのPreviewと、Cancelだけを出す。タブも入力もなく、描いたあとの手直しを呼ぶ。
+  test('it shows its name, the HTML given as the Preview and Cancel alone, with no tab and no box, and lets the HTML be finished', () => {
+    const drawn = vi.fn<(content: HTMLElement) => void>();
+    const { content } = preview('<p>read <b>me</b></p>', drawn);
+
+    expect(screen.getByRole('dialog', { name: 'View Text' })).toBeTruthy();
+    expect(content.innerHTML).toBe('<p>read <b>me</b></p>');
+    expect(drawn.mock.calls).toEqual([[content]]);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(
+      screen.getAllByRole('button').map(button => button.textContent),
+    ).toEqual(['Cancel']);
+  });
+
+  // Escape、Cancel、ダイアログの外の押下は、Cancelである。開いたときにダイアログがフォーカスを持つので、Escapeが届く。ダイアログはTabでは止まらない。中の押下とCtrl+Enterは何もしない。
+  test('Escape, Cancel and a press beside are Cancel, and the dialog takes the focus so that Escape reaches it, but is no stop of Tab', () => {
+    const { cancel, content } = preview('<p>read</p>');
+    const box = screen.getByRole('dialog');
+    const focused = document.activeElement;
+
+    fireEvent.mouseDown(content);
+    fireEvent.keyDown(focused as Element, { key: 'Enter', ctrlKey: true });
+    const inside = cancel.mock.calls.length;
+    const escape = createEvent.keyDown(focused as Element, { key: 'Escape' });
+    fireEvent(focused as Element, escape);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.mouseDown(
+      document.querySelector('.atlas-dialog-overlay') as Element,
+    );
+
+    expect(focused).toBe(box);
+    expect(box.tabIndex).toBe(-1);
+    expect(inside).toBe(0);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(3);
+  });
+
+  // 中のリンクは、ふつうのHTMLのリンクである。押したことをダイアログは止めず、ブラウザーに任せる。ダイアログは閉じない。
+  test('a link in it is a plain link of HTML: the click is left to the browser, and the dialog stays', () => {
+    const { cancel, content } = preview(
+      '<p><a href="#there">there</a> <a href="#new" target="_blank">new</a></p>',
+    );
+    const [same, other] = [...content.querySelectorAll('a')];
+    const beyond = vi.fn<(event: MouseEvent) => void>();
+    document.addEventListener('click', beyond);
+
+    const click = createEvent.click(same);
+    fireEvent(same, click);
+    document.removeEventListener('click', beyond);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(beyond).toHaveBeenCalledTimes(1);
+    expect(same.getAttribute('target')).toBeNull();
+    expect(other.getAttribute('target')).toBe('_blank');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+  });
+});
+
+// 型で、Markdownのない編集や、OKやMarkdownのあるPreviewは書けない。tscが確かめる。
+test('the types refuse an edit without its text, and a Preview alone with a text or an OK', () => {
+  const onCancel = () => {};
+  const refused: AtlasDialogProps[] = [
+    // @ts-expect-error an edit takes its text and the HTML of its Preview
+    { name: 'Edit', mode: 'edit', onCancel },
+    // @ts-expect-error a view takes its text too
+    { name: 'View Text', mode: 'view', html: '<p>x</p>', onCancel },
+    // @ts-expect-error a Preview alone has nothing to OK
+    { name: 'View Text', mode: 'preview', html: '', onOk: () => {}, onCancel },
+    // @ts-expect-error a Preview alone takes no Markdown
+    { name: 'View Text', mode: 'preview', html: '', text: 'x', onCancel },
+    // @ts-expect-error a Preview alone takes its HTML
+    { name: 'View Text', mode: 'preview', onCancel },
+  ];
+  const taken: AtlasDialogProps = {
+    name: 'View Text',
+    mode: 'preview',
+    html: '<p>x</p>',
+    onCancel,
+  };
+
+  expect(refused).toHaveLength(5);
+  expect(Object.keys(taken).sort()).toEqual([
+    'html',
+    'mode',
+    'name',
+    'onCancel',
+  ]);
 });
 
 // `[[`のページ名の候補（単体）

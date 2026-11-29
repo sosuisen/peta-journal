@@ -20,6 +20,10 @@
   flex-direction: column;
   gap: 12px;
 }
+/* The dialog of a Preview alone holds the focus itself, and shows no ring for it */
+.atlas-dialog:focus {
+  outline: none;
+}
 .atlas-dialog-name {
   font-size: 15px;
   font-weight: 600;
