@@ -251,7 +251,15 @@ if (existsSync(PLANS)) {
     }
     writeFileSync(PLANS, gear);
     git(root, 'commit', '-q', '-m', 'docs: put docs/plans.md back to the gear lines before the pull request', '--', 'docs/plans.md');
-    execFileSync('git', ['push', '-q', remote, `HEAD:${merge}`], { cwd: root, stdio: 'ignore' });
+    const push = spawnSync('git', ['push', '-q', remote, `HEAD:${merge}`], { cwd: root, encoding: 'utf8' });
+    if (push.status !== 0) {
+      // A commit left here would look done the next time, and the pull request would go without it
+      git(root, 'reset', '-q', '--keep', 'HEAD~1');
+      answer(
+        'deny',
+        `docs/plans.mdをギアの行だけに戻すコミットの、pushに失敗しました（${remote} ${merge}）。コミットは取り消しました。上流を取り込むなどしてpushできるようにしてから、PRを作り直してください。\n${(push.stderr ?? '').slice(-2000)}`,
+      );
+    }
     notices.push(`docs/plans.mdを、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`);
   }
 }
