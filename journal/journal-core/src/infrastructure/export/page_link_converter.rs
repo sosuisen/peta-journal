@@ -483,6 +483,15 @@ mod tests {
         );
     }
 
+    // ラベルのあるリンクは、ラベルを残して新しいパスになる。
+    #[test]
+    fn a_link_with_a_label_keeps_its_label() {
+        assert_eq!(
+            rename_wikilinks("[[a/Old|the label]]", &old_to_new()),
+            "[[b/New|the label]]"
+        );
+    }
+
     // コードの中は変換されない。
     #[test]
     fn code_is_untouched() {
