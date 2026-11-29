@@ -14,7 +14,7 @@ use crate::domain::model::{Item, ItemPatch, ItemPlacement, ItemPosition, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::{ListKey, PropertyKey};
 use crate::domain::search::SearchIndex;
-use crate::domain::wikilink::{self, PathRename};
+use crate::domain::wikilink::PathRename;
 use crate::error::AppError;
 use crate::infrastructure::export::export_service::MarkdownExportService;
 use crate::infrastructure::export::page_link_converter;
@@ -1464,17 +1464,14 @@ impl ItemService {
         let Some(rename) = PathRename::of(old, new) else {
             return Ok(Vec::new());
         };
+        let linking = self
+            .page_service
+            .items_linking(&rename.old_paths(), |l| rename.renamed(l).is_some())?;
         let mut changed = BTreeSet::new();
-        for path in rename.old_paths() {
-            for item in self.items.find_by_body_containing_link_to(path)? {
-                let links = wikilink::extract_wikilink_paths(&self.parser.parse(&item.body));
-                if !links.iter().any(|l| rename.renamed(l).is_some()) {
-                    continue;
-                }
-                let body = page_link_converter::rename_wikilinks(&item.body, &rename);
-                self.update_item(&item.id, Some(&body), None, None)?;
-                changed.insert(item.page_id);
-            }
+        for item in linking {
+            let body = page_link_converter::rename_wikilinks(&item.body, &rename);
+            self.update_item(&item.id, Some(&body), None, None)?;
+            changed.insert(item.page_id);
         }
         Ok(changed.into_iter().collect())
     }

@@ -797,16 +797,10 @@ impl PageService {
             );
         }
         let paths = wikilink::link_paths_of(&target);
-        for path in &paths {
-            for item in self.items.find_by_body_containing_link_to(path)? {
-                let links = wikilink::extract_wikilink_paths(&MarkdownParser.parse(&item.body));
-                if links
-                    .iter()
-                    .any(|l| paths.iter().any(|p| l.eq_ignore_ascii_case(p)))
-                {
-                    linking_items.insert(item.id.to_string());
-                }
-            }
+        let starts: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let links_to_target = |l: &str| paths.iter().any(|p| l.eq_ignore_ascii_case(p));
+        for item in self.items_linking(&starts, links_to_target)? {
+            linking_items.insert(item.id.to_string());
         }
 
         // Source page id -> (does its tags property link, its linking items)
@@ -856,6 +850,26 @@ impl PageService {
             }
         }
         Ok(entries)
+    }
+
+    /// The items with a wikilink whose path `links_to` takes, each once. They are looked for
+    /// among the bodies with a wikilink that starts with one of `starts`, ignoring case, and
+    /// their links are read as the parser reads them, so a link in code is not one.
+    pub(crate) fn items_linking(
+        &self,
+        starts: &[&str],
+        links_to: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Item>, AppError> {
+        let mut found: BTreeMap<String, Item> = BTreeMap::new();
+        for start in starts {
+            for item in self.items.find_by_body_containing_link_to(start)? {
+                let links = wikilink::extract_wikilink_paths(&MarkdownParser.parse(&item.body));
+                if links.iter().any(|l| links_to(l)) {
+                    found.insert(item.id.to_string(), item);
+                }
+            }
+        }
+        Ok(found.into_values().collect())
     }
 
     /// The tag whose tag page this is, when the page lies under the tag directory. A tag with
