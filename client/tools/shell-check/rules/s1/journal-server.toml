@@ -1,0 +1,17 @@
+# S1 of ADR 064 for the REST and MCP of journal-server (presentation/), the boundary into journal-core: the paths of the core that it uses besides those of core.toml.
+#
+# - `allowed`: a type or a call that the boundary needs, with the reason.
+# - `candidate`: a judgement that the boundary makes today, which should move into the core.
+#   It passes until it moves, and then its entry goes (S1 prints an entry that nothing uses).
+#
+# A boundary may use what is under the path of an entry.
+
+core = "journal_core"
+sources = ["journal/journal-server/src/presentation"]
+
+[candidate]
+"journal_core::domain::client_id::ClientId" = "a type of the domain, which journal_core::journal does not hand on"
+"journal_core::domain::model::Page" = "the sync route reads the page of the domain itself"
+"journal_core::events::EventSink" = "the SSE takes the sink of the events from outside journal_core::journal"
+"journal_core::infrastructure::export::export_service::format_instant" = "the answers pick their date fields and write the dates themselves (date_format.rs)"
+"journal_core::infrastructure::export::file_sync_state::FileSyncState" = "the sync route reads the sync state of a file itself"

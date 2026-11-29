@@ -6,9 +6,10 @@
 
 pub mod common;
 pub mod events;
+pub mod s1;
 pub mod s2;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -89,6 +90,69 @@ pub fn run_s2(root: &Path, rules: &Path, shell: &str) -> Result<Report, String> 
         rules.s2.language,
         &[&core.s2.excluded, &rules.s2.excluded],
     ))
+}
+
+/// The rules of S1 for one boundary into a core: `rules/s1/<boundary>.toml`.
+#[derive(Debug, Deserialize)]
+struct BoundaryRules {
+    /// The name of the crate of the core in Rust, such as `client_core`.
+    core: String,
+    /// The folders of the sources, from the root of the repository.
+    sources: Vec<PathBuf>,
+    /// The paths that the boundary needs, each with its reason.
+    #[serde(default)]
+    allowed: BTreeMap<String, String>,
+    /// The paths that the boundary uses today for a judgement that should move into the core,
+    /// each with what it judges.
+    #[serde(default)]
+    candidate: BTreeMap<String, String>,
+}
+
+/// Runs S1 for `boundary` on the repository at `root`, with the rules in `rules`.
+pub fn run_s1(root: &Path, rules: &Path, boundary: &str) -> Result<s1::Report, String> {
+    let common: BTreeMap<String, BTreeMap<String, String>> =
+        read_toml(&rules.join("s1/core.toml"))?;
+    let rules: BoundaryRules = read_toml(&rules.join(format!("s1/{boundary}.toml")))?;
+    let common = common
+        .get(&rules.core)
+        .ok_or_else(|| format!("s1/core.toml has no [{}]", rules.core))?;
+    let mut files = Vec::new();
+    for folder in &rules.sources {
+        rust_files(&root.join(folder), &mut files)?;
+    }
+    let mut codes = Vec::new();
+    let mut skipped = Vec::new();
+    for file in files {
+        let code = s1::without_tests(&read(&file)?);
+        skipped.extend(code.test_files(&file));
+        codes.push((file, code.code));
+    }
+    let mut paths = BTreeSet::new();
+    for (file, code) in &codes {
+        if !skipped.iter().any(|skip| file.starts_with(skip)) {
+            let code = Language::Rust.without_comments(code);
+            paths.extend(s1::paths(&code, &rules.core));
+        }
+    }
+    Ok(s1::check(
+        &paths,
+        common,
+        &[&rules.allowed, &rules.candidate],
+    ))
+}
+
+/// Adds every `.rs` file under `folder` to `into`. A folder that is not there is an error.
+fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    for entry in entries {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_dir() {
+            rust_files(&path, into)?;
+        } else if Language::Rust.reads(&path.to_string_lossy()) {
+            into.push(path);
+        }
+    }
+    Ok(())
 }
 
 /// Checks that `shell` has every common test of the repository at `root`, with the rules in

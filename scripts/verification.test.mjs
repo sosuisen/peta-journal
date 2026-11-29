@@ -361,6 +361,27 @@ test('a change to the sources or the tests of any shell with rules picks a job t
   }
 });
 
+// S1のルールのあるどの境界のソースか、そのルールを変えても、その境界のS1を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 064、#1052）。
+// clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべての境界のS1を回す。journal-serverは`journal`のワークスペースにあるが、shell-checkはそのソースを読むだけなので、clientのジョブが選ばれればよい。
+test('a change to the sources or the rules of any boundary with s1 rules picks a job that runs s1 for that boundary', () => {
+  const folder = join(ROOT, 'client', 'tools', 'shell-check', 'rules', 's1');
+  const boundaries = readdirSync(folder)
+    .filter((name) => name.endsWith('.toml') && name !== 'core.toml')
+    .map((name) => ({ boundary: name.replace(/\.toml$/, ''), text: readFileSync(join(folder, name), 'utf8') }));
+  assert.ok(boundaries.length > 0);
+  for (const { boundary, text } of boundaries) {
+    const sources = text.match(/^sources = \[([^\]]*)\]/m)?.[1];
+    assert.ok(sources, `${boundary}: no sources in its rules`);
+    const folders = foldersIn(sources);
+    assert.ok(folders.length > 0, boundary);
+    assertPicksAJobThatRuns('s1', boundary, [
+      ...folders.map((f) => `${f}/a.rs`),
+      `client/tools/shell-check/rules/s1/${boundary}.toml`,
+      'client/tools/shell-check/rules/s1/core.toml',
+    ]);
+  }
+});
+
 // e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
 // フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
 test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {
