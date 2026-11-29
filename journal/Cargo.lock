@@ -1711,6 +1711,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "tracing-subscriber",
  "unicode-normalization",
  "uuid",
 ]
