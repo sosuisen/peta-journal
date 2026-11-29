@@ -241,15 +241,19 @@ impl MarkdownReconcileService {
             );
             self.prompt.notify_new_missing();
         }
-        if summary != ScanSummary::default() {
-            tracing::info!(
-                "Folder scan finished in {} ms: {} imported, {} conflicts, {} missing, {} queued for export",
-                started.elapsed().as_millis(),
-                summary.imported,
-                summary.conflicts,
-                summary.new_missing,
-                summary.exported
-            );
+        let told = format!(
+            "Folder scan finished in {} ms: {} imported, {} conflicts, {} missing, {} queued for export",
+            started.elapsed().as_millis(),
+            summary.imported,
+            summary.conflicts,
+            summary.new_missing,
+            summary.exported
+        );
+        // The server scans every minute, and a scan with nothing to do would fill the log
+        if summary == ScanSummary::default() {
+            tracing::debug!("{told}");
+        } else {
+            tracing::info!("{told}");
         }
         summary
     }
