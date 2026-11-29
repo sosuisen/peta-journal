@@ -97,7 +97,7 @@ impl Language {
                 (b'/', Some(b'*')) => {
                     code.push_str(&text[kept..at]);
                     code.push(' ');
-                    at = text[at + 2..].find("*/").map_or(text.len(), |end| at + 2 + end + 2);
+                    at = self.end_of_block_comment(text, at + 2);
                     kept = at;
                 }
                 _ => at += 1,
@@ -105,6 +105,32 @@ impl Language {
         }
         code.push_str(&text[kept..]);
         code
+    }
+
+    /// Where the block comment whose text begins at `from` ends: after its `*/`, or at the end
+    /// of `text`. In Swift, Kotlin and Rust a block comment may hold others.
+    fn end_of_block_comment(self, text: &str, from: usize) -> usize {
+        let nests = matches!(self, Language::Swift | Language::Kotlin | Language::Rust);
+        let bytes = text.as_bytes();
+        let mut depth = 1;
+        let mut at = from;
+        while at < bytes.len() {
+            match (bytes[at], bytes.get(at + 1)) {
+                (b'*', Some(b'/')) => {
+                    depth -= 1;
+                    at += 2;
+                    if depth == 0 {
+                        return at;
+                    }
+                }
+                (b'/', Some(b'*')) if nests => {
+                    depth += 1;
+                    at += 2;
+                }
+                _ => at += 1,
+            }
+        }
+        text.len()
     }
 }
 
