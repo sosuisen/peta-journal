@@ -408,7 +408,7 @@ mod tests {
         ));
     }
 
-    // TypeScriptでは、`send(`に渡すオブジェクトの`kind`だけが、種類に数えられる。ほかの関数に渡すオブジェクトや、入れ子のオブジェクトの`kind`は数えない。
+    // TypeScriptでは、`send(`に渡すオブジェクトの`kind`だけが、種類に数えられる。ほかの関数に渡すオブジェクトや、入れ子のオブジェクトや、後のオブジェクトの`kind`は数えない。入れ子のオブジェクトより後の`kind`は数える。
     #[test]
     fn typescript_counts_only_the_kind_of_an_object_given_to_send() {
         let names = |code, variant| Language::TypeScript.names(code, variant);
@@ -423,6 +423,14 @@ mod tests {
             "Undo"
         ));
         assert!(!names("const sent = { kind: 'Undo' };", "Undo"));
+        assert!(!names(
+            "core.send({ kind: 'Start' });\nconst sent = { kind: 'Undo' };",
+            "Undo"
+        ));
+        assert!(names(
+            "core.send({ key: { a: { b: 1 }, c: 2 }, kind: 'Undo' })",
+            "Undo"
+        ));
     }
 
     // TypeScriptで、長い名前や、`kind`でないキーの同じ名前は、`Event`の種類に数えない。
@@ -538,7 +546,7 @@ mod tests {
         }
     }
 
-    // どの言語でも、`"`の文字列の中の`//`や`/*`は、コメントの始まりではない。`\"`は文字列を閉じない。閉じていない文字列は、行の終わりで終わる。
+    // どの言語でも、`"`の文字列の中の`//`や`/*`は、コメントの始まりではない。`\"`は文字列を閉じない。閉じていない文字列は、行かテキストの終わりで終わる。
     #[test]
     fn a_comment_mark_in_a_string_is_no_comment() {
         for language in LANGUAGES {
@@ -548,13 +556,13 @@ mod tests {
                 "{language:?}"
             );
             assert_eq!(
-                language.without_comments("a(\"\\\"//\"); // .undo"),
-                "a(\"\\\"//\"); ",
+                language.without_comments("let quote = \"\\\"//\"; // .undo"),
+                "let quote = \"\\\"//\"; ",
                 "{language:?}"
             );
             assert_eq!(
-                language.without_comments("a(\"x\n// .undo\nb();"),
-                "a(\"x\n\nb();",
+                language.without_comments("a(\"x\n// .undo\nb(\"// .redo"),
+                "a(\"x\n\nb(\"// .redo",
                 "{language:?}"
             );
         }
@@ -575,14 +583,16 @@ mod tests {
     fn a_char_literal_starts_no_string() {
         for language in [Language::Rust, Language::Kotlin, Language::CSharp] {
             assert_eq!(
-                language.without_comments("a('\"', '\\''); // .undo\nb();"),
-                "a('\"', '\\''); \nb();",
+                language.without_comments("let quote = '\"'; // .undo\nb('\\'', '\\\"'); // .redo"),
+                "let quote = '\"'; \nb('\\'', '\\\"'); ",
                 "{language:?}"
             );
         }
         assert_eq!(
-            Language::Rust.without_comments("fn f<'a>(x: &'a str) {} // .undo\n\"'\" // .redo"),
-            "fn f<'a>(x: &'a str) {} \n\"'\" "
+            Language::Rust.without_comments(
+                "fn f(x: &'a str) {} // .undo\n\"'\" // .redo\nstruct S<'a/* .undo */>;"
+            ),
+            "fn f(x: &'a str) {} \n\"'\" \nstruct S<'a >;"
         );
     }
 
