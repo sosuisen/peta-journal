@@ -376,6 +376,23 @@ mod tests {
         ));
     }
 
+    // TypeScriptでは、`send(`に渡すオブジェクトの`kind`だけが、種類に数えられる。ほかの関数に渡すオブジェクトや、入れ子のオブジェクトの`kind`は数えない。
+    #[test]
+    fn typescript_counts_only_the_kind_of_an_object_given_to_send() {
+        let names = |code, variant| Language::TypeScript.names(code, variant);
+        assert!(names("core.send({ kind: 'Undo' })", "Undo"));
+        assert!(names(
+            "send(\n  {\n    item_id: id,\n    kind: 'PasteText',\n  })",
+            "PasteText"
+        ));
+        assert!(!names("core.typed({ kind: 'Typed', item_id })", "Typed"));
+        assert!(!names(
+            "core.send({ kind: 'SelectionKey', key: { kind: 'Undo' } })",
+            "Undo"
+        ));
+        assert!(!names("const sent = { kind: 'Undo' };", "Undo"));
+    }
+
     // TypeScriptで、長い名前や、`kind`でないキーの同じ名前は、`Event`の種類に数えない。
     #[test]
     fn typescript_does_not_count_another_name_or_key() {
