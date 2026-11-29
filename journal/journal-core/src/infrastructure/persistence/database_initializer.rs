@@ -42,8 +42,29 @@ fn run(conn: &Connection, ids: &IdGenerator) -> anyhow::Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     migrate(conn)?;
     ensure_root_index(conn, ids)?;
+    retire_atlas_page(conn)?;
     seed_system_keys(conn)?;
     type_user_keys_by_name(conn)?;
+    Ok(())
+}
+
+/// Clean-up for #1325, to be removed once every device has started this version once: the
+/// system key `atlas_page`, which named the page of a card on an atlas before the atlas became
+/// a plain page (ADR 053), goes from the database with the values the items still have. No
+/// file holds the key any more, so no import brings a value back, and the dates of the items
+/// stay as they are. Only the system key goes: a definition a user makes under this name
+/// later is no system key, and stays with its values.
+fn retire_atlas_page(conn: &Connection) -> rusqlite::Result<()> {
+    const WAS_SYSTEM_KEY: &str =
+        "key = 'atlas_page' AND key IN (SELECT key FROM property_definitions WHERE is_system = 1)";
+    conn.execute(
+        &format!("DELETE FROM properties WHERE {WAS_SYSTEM_KEY}"),
+        [],
+    )?;
+    conn.execute(
+        "DELETE FROM property_definitions WHERE key = 'atlas_page' AND is_system = 1",
+        [],
+    )?;
     Ok(())
 }
 
@@ -289,10 +310,10 @@ fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
 /// task dates and times and the zoom are item-only; `created` and `modified` are the page's
 /// own dates, which a page property write changes in place; `published` is the date-time
 /// the user publishes a page at, which the sidebar can sort pages by. The `atlas_` keys are
-/// on the items of an atlas page: where a card or a callout lies, the page a card stands
-/// for, what an item that is no card is, and the side of a title or a bubble. `atlas` is on
+/// on the items of an atlas page: where a card or a callout lies, what an item that is no
+/// card is, and the side of a title or a bubble. `atlas` is on
 /// a page: the page is an atlas when it is true (ADR 093).
-pub const SYSTEM_KEYS: [(&str, &str, bool); 16] = [
+pub const SYSTEM_KEYS: [(&str, &str, bool); 15] = [
     ("tags", "tags", true),
     ("begin", "datetime", false),
     ("end", "datetime", false),
@@ -305,7 +326,6 @@ pub const SYSTEM_KEYS: [(&str, &str, bool); 16] = [
     ("modified", "datetime", true),
     ("published", "datetime", true),
     ("atlas_bounds", "bounds", false),
-    ("atlas_page", "text", false),
     ("atlas_type", "text", false),
     ("atlas_side", "text", false),
     ("atlas", "checkbox", true),

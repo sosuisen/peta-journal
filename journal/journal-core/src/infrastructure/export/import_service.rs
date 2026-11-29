@@ -506,9 +506,6 @@ impl MarkdownImportService {
                 started.elapsed().as_millis()
             );
         }
-        if page.has_atlas_name() {
-            self.atlas.move_page_to_plain_form(&page)?;
-        }
         Ok(if merge.file_lost {
             Outcome::Conflict
         } else {
