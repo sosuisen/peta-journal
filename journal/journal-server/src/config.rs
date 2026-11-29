@@ -321,12 +321,15 @@ mod tests {
         );
     }
 
-    // 指定がなければ、ログのフォルダーは`~/.peta-journal/logs`である。
+    // 指定がなければ、ログのフォルダーは`~/.peta-journal/data/logs`である。
     #[test]
-    fn without_the_throwaway_folder_the_log_folder_is_logs_in_the_home_folder() {
+    fn without_a_folder_given_the_log_folder_is_logs_in_the_data_of_the_home_folder() {
         let cli = Cli::parse_from(["journal-server"]);
 
-        assert_eq!(cli.log_dir(), home_dir().join(".peta-journal").join("logs"));
+        assert_eq!(
+            cli.log_dir(),
+            home_dir().join(".peta-journal").join("data").join("logs")
+        );
     }
 
     // `--throwaway-dir`は、データ、DB、索引、設定のフォルダーの指定と一緒には使えない。
