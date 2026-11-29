@@ -852,8 +852,6 @@ pub enum ChangeSource {
     File,
     /// An extension, which wrote items after the answer of a tag add.
     Extension,
-    /// The journal itself, which wrote an atlas.
-    Server,
     /// A source that a newer journal names and this client does not know.
     #[serde(other)]
     Other,

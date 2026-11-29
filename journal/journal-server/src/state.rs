@@ -8,7 +8,6 @@ use crate::config::Settings;
 use crate::infrastructure::pending_delete_prompt::PendingDeletePrompt;
 use crate::infrastructure::watch::{MarkdownFolderWatcher, WatcherRestart};
 use crate::presentation::sse::SseBroadcaster;
-use journal_core::application::atlas_service::AtlasService;
 use journal_core::application::config_service::ConfigService;
 use journal_core::application::confirm_service::ConfirmService;
 use journal_core::application::extension_functions::ExtensionFunctionService;
@@ -51,7 +50,6 @@ pub struct AppState {
     pub watcher: Arc<MarkdownFolderWatcher>,
     pub item_service: Arc<ItemService>,
     pub page_service: Arc<PageService>,
-    pub atlas: Arc<AtlasService>,
     pub journal_service: Arc<JournalService>,
     /// The entrance that REST and MCP share (ADR 029). The operations move here one area at a
     /// time; the handlers of the other areas still call the services above.
@@ -74,7 +72,7 @@ pub struct BuildOptions {
 
 impl AppState {
     /// Builds the journal core (ADR 029) with what the server does for it, and runs the
-    /// startup steps (configuration check, index rebuild, tag pages, atlas pages).
+    /// startup steps (configuration check, index rebuild, tag pages).
     pub fn build(settings: Settings, options: BuildOptions) -> anyhow::Result<SharedState> {
         let sse = SseBroadcaster::new();
         let prompt = Arc::new(PendingDeletePrompt::new(
@@ -140,7 +138,6 @@ impl AppState {
             reconcile,
             item_service,
             page_service,
-            atlas,
             journal_service,
             journal,
             functions,
@@ -167,7 +164,6 @@ impl AppState {
             watcher,
             item_service,
             page_service,
-            atlas,
             journal_service,
             journal,
             functions,

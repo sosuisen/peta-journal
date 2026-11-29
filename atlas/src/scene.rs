@@ -557,7 +557,8 @@ mod tests {
                 &None
             )
         );
-        let json: serde_json::Value = serde_json::from_str(&cards_json(&[card.clone()])).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&cards_json(std::slice::from_ref(&card))).unwrap();
         assert_eq!(json[0]["groups"][0]["opens"]["path"], "d/One");
         assert_eq!(
             json[0]["groups"][0]["links"][1]["link"]["url"],

@@ -42,7 +42,6 @@ use std::sync::Arc;
 
 use hmtid::Hmtid;
 
-use crate::application::atlas_service::AtlasService;
 use crate::application::combined_search::CombinedSearchService;
 use crate::application::config_service::ConfigService;
 use crate::application::extension_service::ExtensionService;
@@ -80,7 +79,6 @@ pub struct JournalServices {
     pub page_service: Arc<PageService>,
     pub item_service: Arc<ItemService>,
     pub journal_service: Arc<JournalService>,
-    pub atlas: Arc<AtlasService>,
     pub extensions: Arc<ExtensionService>,
     pub config: Arc<ConfigService>,
     pub export: Arc<MarkdownExportService>,

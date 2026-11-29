@@ -158,7 +158,7 @@ mod tests {
             .collect()
     }
 
-    // 本文が1つのwiki linkだけの項目は、atlas_pageがなくてもカードである。
+    // 本文が1つのwiki linkだけの項目は、カードである。
     #[test]
     fn an_item_whose_body_is_one_wiki_link_is_a_card() {
         let items = [
