@@ -9,6 +9,7 @@
 - [x] 原因を確かめる（`endPinch`と、`zoomTo`の止まったときのタイマーが、それぞれ視点を残す）
 - [x] Red: 2本の指を広げて離し、ラベルが新しい拡大に描き直されたあとも、視点を残したのは1回だけである
 - [x] Red: 2本の指が途中で止まり、ラベルが描き直されても、離すまで視点を残さない
-- [ ] Green: 指を離したときだけ視点を残す（atlas.jsを変える。#1376との順を決めてから）
-- [ ] 負荷の下で何度も回して、通ることを確かめる
-- [ ] ほかのatlasのe2e（atlas-canvas*、atlas-list、atlas-drag）と`node scripts/checks.mjs run outliner-react`を通す
+- [x] Green: 指を離したときだけ視点を残す（mainのatlas.jsを変える。#1376は、あとでmainを取り込む）
+- [x] Refactor: ホイールと指が止まったのを、時間ではなく、ラベルが描き直されたことで待つ（ホイールも、残す視点が1回だけであることを確かめる）
+- [x] 負荷の下で何度も回して、通ることを確かめる
+- [x] ほかのatlasのe2e（atlas-canvas*、atlas-list、atlas-drag）と`node scripts/checks.mjs run outliner-react`を通す
