@@ -26,6 +26,7 @@ import { autoResize } from './layout';
 import { startDrag } from './drag';
 import { chordOf, editorState } from './keys';
 import { useClosesOnOutside } from './menu';
+import { ItemProperties } from './ItemProperties';
 
 /** The font size of a heading line in its editor, by the level of the heading. */
 const HEADING_FONT_SIZES = ['1.6em', '1.4em', '1.2em', '1.1em', '1em'];
@@ -157,28 +158,11 @@ export const OutlineItem = memo(function OutlineItem({
         />
       )}
       {propertiesAt !== null && (
-        <div
-          className="item-properties"
-          style={{ left: `${propertiesAt.x}px`, top: `${propertiesAt.y}px` }}
-        >
-          {row.item.properties.size === 0 && <p>No properties</p>}
-          <dl>
-            {[...row.item.properties].map(([key, value]) => (
-              <Fragment key={key}>
-                <dt>{key}</dt>
-                <dd>
-                  {(value.kind === 'Text' ? [value.value] : value.value).map(
-                    (part, i) => (
-                      <span key={i} className="item-property-value">
-                        {part}
-                      </span>
-                    ),
-                  )}
-                </dd>
-              </Fragment>
-            ))}
-          </dl>
-        </div>
+        <ItemProperties
+          row={row}
+          at={propertiesAt}
+          close={() => setPropertiesAt(null)}
+        />
       )}
     </app-outline-item>
   );
