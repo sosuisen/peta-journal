@@ -123,4 +123,21 @@ mod tests {
 
         assert!(log_text(dir.path()).contains("sample detail"));
     }
+
+    // `RUST_LOG`がなければ、debugの出来事とtantivyのinfoは書かれない。
+    #[test]
+    fn without_rust_log_neither_debug_events_nor_the_info_of_tantivy_are_written() {
+        let dir = tempfile::tempdir().unwrap();
+
+        log_into(dir.path(), None, || {
+            tracing::debug!("sample detail");
+            tracing::info!(target: "tantivy", "sample segment");
+            tracing::info!("sample event");
+        });
+
+        let text = log_text(dir.path());
+        assert!(text.contains("sample event"), "{text}");
+        assert!(!text.contains("sample detail"), "{text}");
+        assert!(!text.contains("sample segment"), "{text}");
+    }
 }
