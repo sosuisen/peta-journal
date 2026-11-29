@@ -96,17 +96,20 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// The folder of the log files: `logs/` beside the data, the index and the config, under
-    /// the folder of a throw-away server or else in `~/.peta-journal`. It is known from the
-    /// command line alone, so that the log is open before the settings are made.
+    /// The folder of the log files: `logs/` in the data folder. A second server with data of
+    /// its own then has a log of its own, and the place tells whose log it is. It is known
+    /// from the command line alone, so that the log is open before the settings are made.
     pub fn log_dir(&self) -> PathBuf {
-        match &self.throwaway_dir {
-            Some(root) => root.join("data").join("logs"),
-            None => self
-                .data_dir
-                .clone()
-                .unwrap_or_else(|| peta_journal_home().join("data"))
-                .join("logs"),
+        self.data_dir().join("logs")
+    }
+
+    /// The data folder: the given one, `data/` under the folder of a throw-away server, or
+    /// else `~/.peta-journal/data`.
+    fn data_dir(&self) -> PathBuf {
+        match (&self.throwaway_dir, &self.data_dir) {
+            (Some(root), _) => root.join("data"),
+            (None, Some(given)) => given.clone(),
+            (None, None) => peta_journal_home().join("data"),
         }
     }
 }
@@ -188,12 +191,13 @@ fn frontend_dir(given: Option<PathBuf>, executable: std::io::Result<PathBuf>) ->
 
 impl Settings {
     pub fn from_cli(cli: Cli) -> Settings {
+        let data_dir = cli.data_dir();
         if let Some(root) = cli.throwaway_dir.clone() {
             return Settings {
                 throwaway_dir: Some(root.clone()),
                 ..Settings::with_folders(
                     cli,
-                    root.join("data"),
+                    data_dir,
                     None,
                     root.join("index"),
                     root.join("config"),
@@ -209,7 +213,6 @@ impl Settings {
                 home.join("config.json").display()
             );
         }
-        let data_dir = cli.data_dir.clone().unwrap_or_else(|| home.join("data"));
         let db = cli.db.clone();
         let index_dir = cli.index_dir.clone().unwrap_or_else(|| home.join("index"));
         let config_dir = cli.config_dir.clone().unwrap_or(home);
