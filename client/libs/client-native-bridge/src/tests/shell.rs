@@ -463,7 +463,7 @@ fn the_answer_of_the_shell_reaches_the_core() {
     });
 }
 
-// コアの2つ目の質問は、1つ目が答えられるまでシェルに届かない。1つ目に答えると、2つ目が届く。
+// コアの2つ目の質問は、シェルにある1つ目が答えられるまでシェルに届かない。1つ目に答えると、2つ目が届く。どちらの質問が先に届くかは決まっていない。
 #[test]
 fn a_second_question_reaches_the_shell_after_the_first_is_answered() {
     let screen = Screen::new();
@@ -475,19 +475,28 @@ fn a_second_question_reaches_the_shell_after_the_first_is_answered() {
     screen.server_says(SseEvent::Message(
         r#"{"type":"confirm","requestId":"confirm-2","message":"Replace?"}"#.into(),
     ));
-    wait_until("the core has heard both questions", || {
-        screen.calls_named("AnswerConfirm") == 0 && screen.ui_ops().contains(&first)
+    // The two questions may reach the shell in either order: the core may take the two messages
+    // on two threads (#1168, #1349)
+    wait_until("the shell is asked one of the questions", || {
+        let ops = screen.ui_ops();
+        ops.contains(&first) || ops.contains(&second)
     });
-    // The stream is read on its own thread: give it the time to bring the second one
+    // The stream is read on its own thread: give it the time to bring the other one
     thread::sleep(Duration::from_millis(200));
-    assert_eq!(screen.ui_ops(), std::slice::from_ref(&first));
+    let asked = screen.ui_ops();
+    assert!(asked == [first.clone()] || asked == [second.clone()]);
+    let (asked, other) = if asked[0] == first {
+        (first, second)
+    } else {
+        (second, first)
+    };
 
-    screen.answer(&first, &UiOutput::Bool(false));
+    screen.answer(&asked, &UiOutput::Bool(false));
 
-    wait_until("the second question reaches the shell", || {
-        screen.ui_ops().contains(&second)
+    wait_until("the other question reaches the shell", || {
+        screen.ui_ops().contains(&other)
     });
-    assert_eq!(screen.ui_ops(), [first, second]);
+    assert_eq!(screen.ui_ops(), [asked, other]);
 }
 
 // シェルの答えは、待っている質問の数にかかわらず、その質問のものとしてコアに届く。
