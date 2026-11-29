@@ -1460,6 +1460,17 @@ window.AtlasCanvas = class AtlasCanvas {
         shapes.push({ view: null, frameNode: this.frames.get(circle.id), chain, x: 0, y: 0, circle: true });
       }
     }
+    const lone = loneChildGroups(
+      views.map(view => ({ groups: groupsOf(dataOf(view)).map(g => g.id), callout: Boolean(view.calloutData) })),
+    );
+    for (const view of views) {
+      const chain = groupsOf(dataOf(view));
+      chain.forEach((group, depth) => {
+        if (lone.delete(group.id)) {
+          shapes.push({ view: null, frameNode: this.frames.get(group.id), chain: chain.slice(0, depth + 1), x: 0, y: 0, width: 0, height: 0 });
+        }
+      });
+    }
     const corners = new Map();
     const groups = new Map();
     for (const shape of shapes) {
