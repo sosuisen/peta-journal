@@ -396,8 +396,10 @@ fn page_items<'a>(model: &'a Model, page_id: &'a str) -> impl Iterator<Item = &'
 
 /// Scales a card, no smaller than [`MIN_CARD_SCALE`]. The card keeps its place. Its height is
 /// stored in whole pixels, so the scale moves in small steps. The width goes back to the
-/// label: a set width would not fit the label at the new scale. A callout, named by its item,
-/// is scaled as `scale_callout` does.
+/// label: a set width would not fit the label at the new scale. A resized card, whose bounds
+/// have five numbers, keeps its look instead: its scale goes in hundredths, and its width and
+/// height grow or shrink by the same ratio. A callout, named by its item, is scaled as
+/// `scale_callout` does.
 pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     if callout_item(model, &card_id).is_some() {
         return scale_callout(model, card_id, scale);
@@ -410,7 +412,7 @@ pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     };
     let bounds = match before.scale {
         Some(was) => {
-            let scale = (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0;
+            let scale = scale_in_hundredths(scale);
             let ratio = scale / was;
             Bounds {
                 width: (before.width * ratio).round(),
@@ -1330,7 +1332,7 @@ pub fn shown_callouts(model: &Model) -> Vec<Callout> {
 /// The bounds of a callout: the place in whole units and the height of its scale to a
 /// hundredth, so a small move of the pointer does not show as a change.
 fn callout_bounds(x: f64, y: f64, scale: f64) -> Bounds {
-    let scale = (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0;
+    let scale = scale_in_hundredths(scale);
     Bounds {
         x: x.round(),
         y: y.round(),
@@ -1338,6 +1340,12 @@ fn callout_bounds(x: f64, y: f64, scale: f64) -> Bounds {
         height: CARD_HEIGHT * scale,
         scale: None,
     }
+}
+
+/// A scale no smaller than [`MIN_CARD_SCALE`], in whole hundredths, so a small move of the
+/// wheel does not show as a change, and the stored value stays short.
+fn scale_in_hundredths(scale: f64) -> f64 {
+    (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0
 }
 
 fn callout_item(model: &Model, key: &str) -> Option<(Item, Callout)> {
