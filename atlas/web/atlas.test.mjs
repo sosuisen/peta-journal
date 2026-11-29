@@ -283,6 +283,27 @@ test('the dialog of View Text is to view only, names its card and has no side', 
   );
 });
 
+// View Textは、カードの本文のHTMLもページに渡す。Markdownを持たないページ（静的サイト）は、HTMLだけでPreviewを開ける
+test('View Text hands the page the html of the body of its card, with no text on a page that has none', () => {
+  const card = { id: 'c', html: '<p><b>read</b></p>', label: 'read' };
+  assert.deepEqual(plain(atlas.viewAsked(card, undefined)), {
+    name: 'View Text',
+    id: 'c',
+    text: '',
+    side: null,
+    mode: 'view',
+    html: '<p><b>read</b></p>',
+  });
+});
+
+// View Textの本文は、ページが持つ本文か、なければカードのtextである。HTMLのないカードは、ラベルを文字として渡す
+test('the text of View Text is the body the page holds, or else the text of its card, and a card without html gives its label as text', () => {
+  const card = { id: 'c', text: 'of the card', label: 'a <b>' };
+  const asked = [atlas.viewAsked(card, 'of the page'), atlas.viewAsked(card, undefined)];
+  assert.deepEqual(asked.map(a => a.text), ['of the page', 'of the card']);
+  assert.equal(asked[0].html, 'a &lt;b&gt;');
+});
+
 // グループと吹き出しには、今の辺がある。辺のないものや、知らない辺は、上である
 test('a group or a callout asks with its side, the top when it has none it knows', () => {
   const sides = [undefined, 'sideways', 'right'].map(side =>
