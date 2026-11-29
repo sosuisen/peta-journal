@@ -429,3 +429,22 @@ test('the hook puts docs/plans.md back to the gear lines, commits it and pushes 
   assert.doesNotMatch(git(repo.branch, 'diff', '--name-only', 'origin/main...HEAD'), /plans/);
   assert.match(answer.additionalContext, /docs\/plans\.mdを、ギアの行だけに戻し/);
 });
+
+// 検証は、戻したコミットに対して回る。ジョブを選ぶファイルに、docs/plans.mdは入らない。
+test('the hook checks the commit that put docs/plans.md back, and picks the jobs without it', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(
+    repo.branch,
+    'scripts/checks.mjs',
+    stub(['old']).replace('export const jobsFor = () =>', "export const jobsFor = (files) => appendFileSync(process.env.RAN, files.join(' ') + '\\n') ??"),
+  );
+  commit(repo.branch, 'tell the files');
+  git(repo.branch, 'push', '-q');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.deepEqual(answer.ran, ['app.txt scripts/checks.mjs', 'old']);
+  const head = git(repo.branch, 'rev-parse', 'HEAD');
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%s'), RESET);
+  assert.equal(existsSync(join(repo.tmp, `old-${head}`)), true);
+});
