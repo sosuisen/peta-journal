@@ -284,6 +284,20 @@ mod tests {
         assert!(Language::Swift.names("let e: Event = .undo\n", "Undo"));
     }
 
+    // Swiftでは、`Event`を受ける関数に渡す暗黙のメンバーだけが、種類に数えられる。ほかの関数に渡す、名前が同じほかの型の値は数えない。
+    #[test]
+    fn swift_counts_only_an_implicit_member_given_to_a_function_of_an_event() {
+        let declared = "func send(_ event: Event) {}\nprivate func turn(_ event: Event) {}\n";
+        let names =
+            |code: &str, variant| Language::Swift.names(&format!("{declared}{code}"), variant);
+        assert!(names("send(.undo)", "Undo"));
+        assert!(names("turn(\n    .back\n)", "Back"));
+        assert!(!names("_ = onKey?(.undo, self)", "Undo"));
+        assert!(!names("typed(.typed(itemId: id))", "Typed"));
+        assert!(!names("send(.selectionKey(.undo))", "Undo"));
+        assert!(!Language::Swift.names("send(.undo)", "Undo"));
+    }
+
     // Swiftで、名前やかっこの後のドットはメソッドやプロパティなので、`Event`の種類に数えない。
     #[test]
     fn swift_does_not_count_a_member_of_a_value() {
