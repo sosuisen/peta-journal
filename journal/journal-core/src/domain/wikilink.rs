@@ -40,6 +40,13 @@ impl PathRename {
     /// How the links to the page `old` change when it becomes `new`. None when no link does.
     pub fn of(old: &Page, new: &Page) -> Option<PathRename> {
         let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
+        if !new.is_index() {
+            // The page leaves its folder, which has no page left in it
+            return Some(PathRename::Exact {
+                old: vec![folder(old), old.title()],
+                new: new.title(),
+            });
+        }
         Some(PathRename::Folder {
             old: folder(old),
             new: folder(new),
