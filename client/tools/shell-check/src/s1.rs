@@ -709,11 +709,20 @@ mod tests {
     // 空白のない並びの文字のリテラルや、エスケープのある文字のリテラルや生の文字列でも、`#[cfg(test)]`の項目の終わりを誤らない。
     #[test]
     fn literals_side_by_side_end_no_item_under_cfg_test() {
-        let code = "#[cfg(test)]\nfn f() { let c = ['}','{','\\u{7d}','\\\\','日','}']; let r = (r\"}\",r#\"{\"#); }\nkept();";
+        let code = "#[cfg(test)]\nfn f() { let c = ['}','{','\\u{7d}','\\\\','日','}']; let r = (r\"}\",r#\"{\"#); let r#type = 1; r#\"{\"#}\nkept();";
         assert_eq!(without_tests(code).code, "\nkept();");
         assert_eq!(
             without_tests("a();\n#[cfg(test)]\nmod t { '\\x").code,
             "a();\n"
+        );
+    }
+
+    // `use client_core::{self};`のように、クレートそのものにつけた名前は、同じ道を二度出さない。
+    #[test]
+    fn the_crate_named_by_itself_finds_no_path_twice() {
+        assert_eq!(
+            paths_of("use ::client_core::{self};\nuse client_core::view::Row;"),
+            ["client_core::view::Row"]
         );
     }
 }
