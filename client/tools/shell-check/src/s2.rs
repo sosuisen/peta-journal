@@ -374,6 +374,22 @@ mod tests {
         }
     }
 
+    // Swift、Kotlin、Rustでは、ブロックコメントは入れ子になり、外側の終わりまでがコメントである。C#とTypeScriptでは、最初の`*/`で終わる。
+    #[test]
+    fn a_block_comment_nests_in_swift_kotlin_and_rust_only() {
+        let text = "a(/* x /* y */ .undo */b);";
+        for language in [Language::Swift, Language::Kotlin, Language::Rust] {
+            assert_eq!(language.without_comments(text), "a( b);", "{language:?}");
+        }
+        for language in [Language::CSharp, Language::TypeScript] {
+            assert_eq!(
+                language.without_comments(text),
+                "a(  .undo */b);",
+                "{language:?}"
+            );
+        }
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
