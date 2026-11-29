@@ -311,6 +311,14 @@ mod tests {
         assert_eq!(cli.log_dir(), PathBuf::from("/tmp/e2e").join("logs"));
     }
 
+    // 指定がなければ、ログのフォルダーは`~/.peta-journal/logs`である。
+    #[test]
+    fn without_the_throwaway_folder_the_log_folder_is_logs_in_the_home_folder() {
+        let cli = Cli::parse_from(["journal-server"]);
+
+        assert_eq!(cli.log_dir(), home_dir().join(".peta-journal").join("logs"));
+    }
+
     // `--throwaway-dir`は、データ、DB、索引、設定のフォルダーの指定と一緒には使えない。
     #[test]
     fn the_throwaway_folder_is_refused_together_with_a_folder_of_its_own_kind() {
