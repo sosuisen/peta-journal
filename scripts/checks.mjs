@@ -26,6 +26,11 @@
 // - `hookOnly: true`: a `ciOnly` step of the same job does the same again, so the CI would do it
 //   twice. The hook skips that step, so the hook needs this one.
 //
+// A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
+// its own after it, to run them at the same time on more runners: outliner-android runs its tests
+// on the device in shards. Anywhere else, the job runs their steps after its own, on this machine,
+// and nothing picks them alone (`jobsFor`).
+//
 // A job can be beta (`beta: true`, ADR 092). Neither the hook nor the CI runs a beta job, whatever
 // files changed: the rule that picks the jobs (`jobsFor`) leaves it out, and says so. Its steps
 // stay, to be run by hand (`run <job>`) when its module is changed. The pull request tells the
@@ -328,6 +333,9 @@ export const JOBS = {
   // ANDROID_HOME, a JDK 21 and BoltFFI (README.md of the module)
   'outliner-android': {
     dir: 'client/apps/native-app/outliner-android',
+    // The CI runs the tests on the device in shards, a job for each, and adds up the coverage of
+    // them all in one more job (#1333)
+    then: ['outliner-android-device', 'outliner-android-coverage'],
     touchedBy: ['client/apps/native-app/outliner-android/', ...CLIENT_RUST],
     notTouchedBy: [
       'client/apps/web-app/',
@@ -343,20 +351,38 @@ export const JOBS = {
       // device, from the Rust code
       { os: 'linux', needs: ['ANDROID_NDK_HOME'], run: './generate.sh' },
       { os: 'linux', run: './gradlew ktfmtCheck' },
+      // How coverage.mjs reads the test runner and checks the shards. It needs no device
+      { run: 'node --test coverage.test.mjs' },
       // The tests of the JVM, among them the common tests (ADR 089). They need no device. The
       // coverage step runs them again, so the CI leaves this step to the hook (#1279)
       { os: 'linux', hookOnly: true, run: './gradlew :app:testDebugUnitTest' },
       // The app and the tests of the screen, built as they are without the coverage. The hook
-      // does not run the step below, so only this step shows it what breaks in them. The coverage
-      // step builds both again, so the CI leaves this step to the hook (#1279)
+      // does not run the steps of the coverage, so only this step shows it what breaks in them.
+      // The coverage step builds both again, so the CI leaves this step to the hook (#1279)
       { os: 'linux', hookOnly: true, run: './gradlew :app:assembleDebug :app:assembleDebugAndroidTest' },
-      // Runs every test, those of the screen in an emulator without a window, and fails below 90%
-      // of the lines covered (the coverage task of app/build.gradle.kts). The emulator is heavy,
-      // so the hook leaves this step to the CI (#1205)
-      { os: 'linux', ciOnly: true, run: './coverage.sh' },
+      // The first step of the coverage (coverage.mjs): the tests of the JVM, and the app and the
+      // tests of the screen built with the counting of the lines. The two jobs below go on with
+      // what it built. The hook leaves the coverage to the CI, for the emulator is heavy (#1205)
+      { os: 'linux', ciOnly: true, run: 'node coverage.mjs build' },
     ],
   },
+  // The tests of the screen, in an emulator without a window. In the CI, each job of a matrix runs
+  // one shard of them (PETA_ANDROID_SHARD of PETA_ANDROID_SHARDS). A test that fails runs once
+  // more, in its shard
+  'outliner-android-device': {
+    dir: 'client/apps/native-app/outliner-android',
+    steps: [{ os: 'linux', ciOnly: true, run: 'node coverage.mjs device' }],
+  },
+  // Checks that the shards ran each test once, adds up the counts of the lines of all the tests,
+  // and fails below 90% of the lines covered (the coverage task of app/build.gradle.kts)
+  'outliner-android-coverage': {
+    dir: 'client/apps/native-app/outliner-android',
+    steps: [{ os: 'linux', ciOnly: true, run: 'node coverage.mjs report' }],
+  },
 };
+
+// The jobs that go on with the checks of another (`then`): only that job picks them
+const PARTS = new Set(Object.values(JOBS).flatMap((job) => job.then ?? []));
 
 // The jobs that the changed files touch. Every kind of file counts, Markdown too: a test can read
 // a Markdown file as its data, and the name of a file does not tell which ones it reads. Only the
@@ -365,6 +391,7 @@ const NO_JOB = 'docs/';
 function touchedJobs(files) {
   const checked = files.filter((f) => !f.startsWith(NO_JOB));
   return Object.keys(JOBS).filter((name) => {
+    if (PARTS.has(name)) return false;
     const { touchedBy, notTouchedBy = [] } = JOBS[name];
     return checked.some(
       (f) => ALL.includes(f) || (touchedBy.some((p) => f.startsWith(p)) && !notTouchedBy.some((p) => f.startsWith(p))),
@@ -490,7 +517,11 @@ async function runHere(name, { root, strict, screen, ciOnly, log }) {
     if (msbuild) env.MSBUILD = msbuild;
   }
   const skipped = [];
-  for (const step of job.steps) {
+  // Out of the CI, the jobs that go on with this one run here, after it
+  const steps = [job, ...(strict ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
+    owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir })),
+  );
+  for (const step of steps) {
     if (step.screen && !screen) {
       skipped.push({ step: step.run, why: '画面に触れる', of: step });
       continue;
@@ -509,12 +540,12 @@ async function runHere(name, { root, strict, screen, ciOnly, log }) {
       skipped.push({ step: step.run, why, of: step });
       continue;
     }
-    const cwd = join(root, step.cwd ?? job.dir);
+    const cwd = join(root, step.cwd);
     const unset = (step.needs ?? []).find((v) => !env[v]);
     if (unset) return { failed: { step: step.run, tail: `環境変数${unset}がない` }, skipped };
     const absent = (step.programs ?? []).find((p) => !existsSync(join(root, p)));
     if (absent) return { failed: { step: step.run, tail: `${absent}がない` }, skipped };
-    log(`\n$ (${step.cwd ?? job.dir}) ${step.run}\n`);
+    log(`\n$ (${step.cwd}) ${step.run}\n`);
     // The variables are put in here, not by the shell: cmd.exe on Windows does not read `$NAME`
     const command = step.run.replace(/\$([A-Z_]+)/g, (_, v) => env[v] ?? '');
     const { status, out } = await runCommand(command, { cwd, env: { ...env, ...step.env }, log });

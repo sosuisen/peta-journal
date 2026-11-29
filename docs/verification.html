@@ -80,7 +80,7 @@
     <tr><td><code>memoview-win</code>（C#）</td><td class="ok">CSharpier</td><td class="ok">C#のコンパイラ</td><td class="ok">.NETのアナライザー（<code>latest-recommended</code>）</td><td class="na">対象外</td><td class="ok"><code>memoview-tests</code></td><td class="na">対象外<span class="note">WebViewのためのサンプルなので、今は9割の対象にしない。開発を進めるとき（#812）は、始める前に対象に足す。テストに入れたファイルだけは、今も測っている（<code>dotnet build -t:Coverage</code>）</span></td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
     <tr><td><code>stickies-mac</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest</td><td class="ok"><code>coverage.sh</code><span class="note">測らないのは<code>App/</code>（エントリーポイント）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="ok">あり</td></tr>
     <tr><td><code>outliner-ios</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest（パッケージ、<code>AppTests</code>、<code>UITests</code>（画面））</td><td class="ok"><code>coverage.sh</code></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="na">回さない<span class="note">beta（ADR 092）。フックもCIも回さない。変えたときに、ジョブを手で回す</span></td></tr>
-    <tr><td><code>outliner-android</code>（Kotlin）</td><td class="ok">ktfmt</td><td class="ok">Kotlinのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">JUnit、画面のテスト（エミュレーター）<span class="note">画面のテストが落ちたら、落ちたテストだけを1回だけ回し直し、通れば通す。回し直したテストは、ログとCIの警告に出る</span></td><td class="ok">JaCoCo（<code>coverage.sh</code>）<span class="note">測らないのは<code>generated/</code>と、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.kt</code>、<code>DropboxSdk.kt</code>。#1088）</span></td><td class="ok">PIT（<code>gradlew :app:pitestDebug</code>）</td><td class="ok">あり</td></tr>
+    <tr><td><code>outliner-android</code>（Kotlin）</td><td class="ok">ktfmt</td><td class="ok">Kotlinのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">JUnit、画面のテスト（エミュレーター）<span class="note">CIでは、画面のテストを4つのシャードに分け、シャードごとのジョブで同時に回す。どのテストも、どれかのシャードで1回ずつ回る。画面のテストが落ちたら、落ちたテストだけを、そのシャードで1回だけ回し直し、通れば通す。回し直したテストは、ログとCIの警告に出る</span></td><td class="ok">JaCoCo（<code>coverage.mjs</code>）<span class="note">JVMのテストと、すべてのシャードの数をまとめて、モジュール全体の行で9割を見る。測らないのは<code>generated/</code>と、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.kt</code>、<code>DropboxSdk.kt</code>。#1088）</span></td><td class="ok">PIT（<code>gradlew :app:pitestDebug</code>）</td><td class="ok">あり</td></tr>
   </tbody>
 </table>
 
@@ -193,7 +193,7 @@ betaのジョブは、PRの前のフックでも、CIでも回さない。どの
   </thead>
   <tbody>
     <tr><td><code>screen: true</code></td><td>画面に触れる。回している間、開発者がPCを使えない（ADR 086）</td><td><code>stickies-win</code>のカバレッジの段</td></tr>
-    <tr><td><code>ciOnly: true</code></td><td>フックには重いので、CIだけが回す。画面には触れない</td><td><code>outliner-android</code>のカバレッジの段（エミュレーターで画面のテストを回す）</td></tr>
+    <tr><td><code>ciOnly: true</code></td><td>フックには重いので、CIだけが回す。画面には触れない</td><td><code>outliner-android</code>のカバレッジの3つの段（作る段、エミュレーターで画面のテストを回す段、まとめて9割を見る段）</td></tr>
   </tbody>
 </table>
 <h2>CIが飛ばす段</h2>
@@ -203,10 +203,28 @@ betaのジョブは、PRの前のフックでも、CIでも回さない。どの
     <tr><th>印</th><th>意味</th><th>付いた段</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>hookOnly: true</code></td><td>CIでは、<code>ciOnly: true</code>の段が同じことをするので、フックだけが回す（#1279）</td><td><code>outliner-android</code>のJVMのテストの段と、アプリと画面のテストを作る段（どちらも<code>coverage.sh</code>がもう一度する）</td></tr>
+    <tr><td><code>hookOnly: true</code></td><td>CIでは、<code>ciOnly: true</code>の段が同じことをするので、フックだけが回す（#1279）</td><td><code>outliner-android</code>のJVMのテストの段と、アプリと画面のテストを作る段（どちらも<code>node coverage.mjs build</code>がもう一度する）</td></tr>
   </tbody>
 </table>
 <p>どの段にどの印が付くかは、<code>scripts/verification.test.mjs</code>が見張る。</p>
+
+<h2>CIで分けて回すジョブ</h2>
+<p><code>scripts/checks.mjs</code>のジョブは、続きのジョブを<code>then</code>に書ける。<br>
+CIは、続きのジョブを、元のジョブのあとに、それぞれのジョブとして回す。別のランナーで同時に回すためである。<br>
+手で回すときとフックでは、元のジョブが、自分の段のあとに、続きのジョブの段をこの機械で回す。続きのジョブだけが選ばれることはない。</p>
+<table>
+  <thead>
+    <tr><th>CIのジョブ</th><th>回すこと</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>outliner-android</code></td><td>コア、アプリ、画面のテストを、行を数える形で作り、JVMのテストを回す（<code>node coverage.mjs build</code>）。作ったものとJVMのテストの数を、アーティファクトで次のジョブに渡す</td></tr>
+    <tr><td><code>outliner-android-device</code></td><td>画面のテストを4つのシャード（Androidのテストランナーの<code>numShards</code>）に分け、シャードごとのジョブで同時に回す（<code>node coverage.mjs device</code>）。ジョブごとに、ランナーの上のエミュレーターで回す。落ちたテストは、そのシャードで1回だけ回し直す</td></tr>
+    <tr><td><code>outliner-android-coverage</code></td><td>シャードが、どのテストも1回ずつ回したかを確かめ、JVMのテストとすべてのシャードの数をまとめて、9割を見る（<code>node coverage.mjs report</code>）</td></tr>
+  </tbody>
+</table>
+<p>手元では、<code>node scripts/checks.mjs run outliner-android</code>が、1台のエミュレーターですべてを回す。<code>PETA_ANDROID_EMULATORS=2</code>を付けると、2台のエミュレーターで2つのシャードを同時に回す。<br>
+シャードのジョブが飛ばされると、続くジョブも飛ばされる。飛ばされたジョブは、<code>ci</code>のチェックでは通ったことになる。<br>
+シャードの数、アーティファクトの受け渡し、続きのジョブの待ち方は、<code>scripts/verification.test.mjs</code>が見張る。</p>
 
 </body>
 </html>
