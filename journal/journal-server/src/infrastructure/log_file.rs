@@ -1,0 +1,90 @@
+//! The log of the server, written to the screen and to a file in the log folder.
+
+use std::path::Path;
+
+use tracing_appender::rolling::RollingFileAppender;
+use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::EnvFilter;
+
+/// Opens the log file in the folder, which is made when missing.
+pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
+    Ok(RollingFileAppender::builder().build(dir)?)
+}
+
+/// The events the log keeps, from the value of `RUST_LOG`.
+pub fn filter(_rust_log: Option<&str>) -> EnvFilter {
+    EnvFilter::new("info,tantivy=warn")
+}
+
+/// The subscriber that writes each event the filter lets through to the screen and to the file.
+pub fn subscriber<S, F>(
+    _filter: EnvFilter,
+    _screen: S,
+    _file: F,
+) -> impl tracing::Subscriber + Send + Sync + 'static
+where
+    S: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+    F: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
+    tracing_subscriber::registry()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    /// A screen that keeps what is written to it.
+    #[derive(Clone, Default)]
+    struct Screen(Arc<Mutex<Vec<u8>>>);
+
+    impl Screen {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    impl Write for Screen {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(buf)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What the log files of the folder hold, one after the other.
+    fn log_text(dir: &Path) -> String {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect()
+    }
+
+    /// Sends the events of `emit` through the subscriber of the log, with the filter of
+    /// `rust_log`, and gives what the screen got.
+    fn log_into(dir: &Path, rust_log: Option<&str>, emit: impl FnOnce()) -> String {
+        let screen = Screen::default();
+        let written = screen.clone();
+        let subscriber = subscriber(
+            filter(rust_log),
+            move || written.clone(),
+            appender(dir).unwrap(),
+        );
+        tracing::subscriber::with_default(subscriber, emit);
+        screen.text()
+    }
+
+    // 画面に出る出来事が、ログのファイルにも書かれる。
+    #[test]
+    fn an_event_on_the_screen_is_written_to_the_log_file_too() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let screen = log_into(dir.path(), None, || tracing::info!("sample event"));
+
+        assert!(screen.contains("sample event"), "{screen}");
+        assert!(log_text(dir.path()).contains("sample event"));
+    }
+}

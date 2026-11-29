@@ -1,4 +1,5 @@
 pub mod launcher;
+pub mod log_file;
 pub mod pending_delete_prompt;
 pub mod watch;
 
