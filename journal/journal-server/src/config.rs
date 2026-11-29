@@ -96,11 +96,13 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// The folder of the log files.
+    /// The folder of the log files: `logs/` beside the data, the index and the config, under
+    /// the folder of a throw-away server or else in `~/.peta-journal`. It is known from the
+    /// command line alone, so that the log is open before the settings are made.
     pub fn log_dir(&self) -> PathBuf {
         match &self.throwaway_dir {
             Some(root) => root.join("logs"),
-            None => home_dir().join(".peta-journal").join("logs"),
+            None => peta_journal_home().join("logs"),
         }
     }
 }
@@ -166,6 +168,11 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// `~/.peta-journal`, which holds the folders of a user's server by default.
+fn peta_journal_home() -> PathBuf {
+    home_dir().join(".peta-journal")
+}
+
 /// The folder of the web frontend: the given one, or else `frontend/` beside the executable,
 /// where a distributed server has it.
 fn frontend_dir(given: Option<PathBuf>, executable: std::io::Result<PathBuf>) -> Option<PathBuf> {
@@ -189,7 +196,7 @@ impl Settings {
                 )
             };
         }
-        let home = home_dir().join(".peta-journal");
+        let home = peta_journal_home();
         if cli.data_dir.is_some() && cli.config_dir.is_none() {
             // A throw-away data dir with the user's config.json still exports into the user's
             // markdown folder, so a test or a second instance can overwrite real pages there.
