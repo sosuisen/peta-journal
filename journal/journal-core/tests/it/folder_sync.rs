@@ -365,13 +365,22 @@ fn a_folder_with_neither_docs_nor_journals_is_not_scanned() {
     assert_eq!(notes.scan(), ScanSummary::default());
 }
 
-/// Keeps the log lines written to it.
-#[derive(Clone, Default)]
-struct LogLines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+thread_local! {
+    /// The level read by `logged_at` on this thread and the lines kept so far, while it runs
+    static READ_LOG: std::cell::RefCell<Option<(tracing::Level, Vec<u8>)>> =
+        const { std::cell::RefCell::new(None) };
+}
 
-impl std::io::Write for LogLines {
+/// Writes a log line to what `logged_at` reads on this thread.
+struct ThisThread;
+
+impl std::io::Write for ThisThread {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        READ_LOG.with_borrow_mut(|read| {
+            if let Some((_, lines)) = read {
+                lines.extend_from_slice(buf);
+            }
+        });
         Ok(buf.len())
     }
 
@@ -381,16 +390,32 @@ impl std::io::Write for LogLines {
 }
 
 /// What the core logs at the level and above while `run` runs on this thread.
+///
+/// One global subscriber, set once, takes the events of every thread, and keeps those of the
+/// thread that reads. A subscriber of this thread alone (`with_default`) would miss events at
+/// times: while it is the only one, tracing-core decides whether a call site is wanted by the
+/// subscriber of the thread that reaches it first. When another test, with no subscriber,
+/// reaches the call site first, tracing-core keeps "never" for it (tracing-core 0.1.36,
+/// `Dispatchers::rebuilder`). The filter is a dynamic one for the same reason: a plain
+/// `filter_fn` is asked once for each call site, and keeps the answer of that thread.
 fn logged_at(level: tracing::Level, run: impl FnOnce()) -> String {
-    let lines = LogLines::default();
-    let writer = lines.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(level)
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::with_default(subscriber, run);
-    let text = lines.0.lock().unwrap().clone();
-    String::from_utf8(text).unwrap()
+    use tracing_subscriber::layer::{Layer, SubscriberExt};
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        let read = tracing_subscriber::filter::dynamic_filter_fn(|event, _| {
+            READ_LOG.with_borrow(|read| read.as_ref().is_some_and(|(at, _)| event.level() <= at))
+        });
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(|| ThisThread)
+                .with_filter(read),
+        );
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+    });
+    READ_LOG.set(Some((level, Vec::new())));
+    run();
+    let (_, lines) = READ_LOG.take().unwrap();
+    String::from_utf8(lines).unwrap()
 }
 
 impl Core {
