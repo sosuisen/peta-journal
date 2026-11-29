@@ -408,10 +408,22 @@ pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     let Some(before) = bounds_of(&item).filter(|_| scale.is_finite()) else {
         return done();
     };
-    let bounds = Bounds {
-        width: AUTO_WIDTH,
-        height: (CARD_HEIGHT * scale.max(MIN_CARD_SCALE)).round(),
-        ..before
+    let bounds = match before.scale {
+        Some(was) => {
+            let scale = (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0;
+            let ratio = scale / was;
+            Bounds {
+                width: (before.width * ratio).round(),
+                height: (before.height * ratio).round(),
+                scale: Some(scale),
+                ..before
+            }
+        }
+        None => Bounds {
+            width: AUTO_WIDTH,
+            height: (CARD_HEIGHT * scale.max(MIN_CARD_SCALE)).round(),
+            ..before
+        },
     };
     save_bounds(model, &item, bounds)
 }
