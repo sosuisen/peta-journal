@@ -4,12 +4,20 @@
 use crate::domain::property_key::PropertyKey;
 use crate::infrastructure::persistence::property_repository::list_values;
 
-use super::flat_markdown_serializer::{COLLAPSED_KEY, IDX_KEY, TRANSCLUDE_KEY};
+use super::flat_markdown_serializer::{COLLAPSED_KEY, IDX_KEY, MODIFIED_KEY, TRANSCLUDE_KEY};
 use super::flat_markdown_splitter::FlatMarkdownSplitter;
 use super::tree_markdown;
 
-/// The keys of a metadata line that are fields of the item, not properties.
-const ITEM_FIELD_KEYS: [&str; 3] = [IDX_KEY, COLLAPSED_KEY, TRANSCLUDE_KEY];
+/// The keys of a metadata line that a pasted item does not take: the fields of the item, which
+/// are not properties, and its id and dates, which are the new item's own.
+const KEYS_NOT_COPIED: [&str; 6] = [
+    IDX_KEY,
+    COLLAPSED_KEY,
+    TRANSCLUDE_KEY,
+    "id",
+    "created",
+    MODIFIED_KEY,
+];
 
 /// How a pasted text is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,7 +124,7 @@ fn split_into_pieces(splitter: &FlatMarkdownSplitter, flat: &str) -> anyhow::Res
 fn copied_properties(written: &[(String, String)]) -> Vec<(PropertyKey, Vec<String>)> {
     written
         .iter()
-        .filter(|(name, _)| !ITEM_FIELD_KEYS.contains(&name.as_str()))
+        .filter(|(name, _)| !KEYS_NOT_COPIED.contains(&name.as_str()))
         .filter_map(|(name, value)| {
             let key = PropertyKey::parse(name).ok()?;
             let values = match key {
