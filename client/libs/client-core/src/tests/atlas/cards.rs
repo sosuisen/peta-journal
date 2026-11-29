@@ -414,6 +414,21 @@ fn a_resized_card_scaled_takes_the_scale_and_its_size_grows_by_the_same_ratio() 
     assert_eq!(saved, ["0,0,400,160,3", "0,0,100,40,0.5"]);
 }
 
+// グループの中のカードは、キャンバスの上の中心を、親からの相対の座標にして保存する。
+#[test]
+fn a_resized_card_in_a_group_saves_its_center_from_its_parent() {
+    let mut h = atlas_of(
+        vec![child("one")],
+        vec![
+            parent_item("g", 1, "Group", &[("atlas_bounds", "100,50,0,40")]),
+            card_item("one", 2, Some("0,0,0,40")),
+        ],
+    );
+    resize(&mut h, "a/b/one", 130.0, 70.0, 200.0, 80.0);
+
+    assert_eq!(upserts(&h)[0].2, "30,20,200,80,1");
+}
+
 // コールアウト、親の項目、置かれていないカードは、大きさが変わらない。数でない大きさでも、何も変わらない。
 #[test]
 fn a_callout_a_parent_an_unplaced_card_or_no_number_resizes_nothing() {
