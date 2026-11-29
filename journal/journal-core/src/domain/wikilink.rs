@@ -60,15 +60,11 @@ impl PathRename {
         let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
         if !(old.is_index() && new.is_index()) {
             // An index page that becomes a plain page leaves its folder with no page in it
-            return Some(PathRename::Exact {
-                old: link_paths_of(old),
-                new: link_path_of(new),
-            });
+            let (old, new) = (link_paths_of(old), link_path_of(new));
+            return (!old.iter().all(|o| *o == new)).then_some(PathRename::Exact { old, new });
         }
-        Some(PathRename::Folder {
-            old: folder(old),
-            new: folder(new),
-        })
+        let (old, new) = (folder(old), folder(new));
+        (old != new).then_some(PathRename::Folder { old, new })
     }
 
     /// The path a link names once the page is renamed. None when the link does not name the
@@ -142,6 +138,18 @@ mod tests {
             renamed(&old, &new, "2026-11-28"),
             Some("2026-11-29".to_string())
         );
+    }
+
+    // パスが変わらなければ、書き換えはない。
+    #[test]
+    fn a_page_whose_links_name_it_as_before_rewrites_nothing() {
+        let id = hmtid::Hmtid::parse("2026-11-29-00-00-00-AAAAAAA").unwrap();
+        let journal = |dir: &str| Page::new(id.clone(), dir, "2026-11-28", "journal", 0);
+        let index = doc("a/", "index");
+        let plain = doc("a/", "Old");
+        assert_eq!(PathRename::of(&plain, &plain), None);
+        assert_eq!(PathRename::of(&index, &index), None);
+        assert_eq!(PathRename::of(&journal("x/"), &journal("y/")), None);
     }
 
     // indexページを動かすと、[[a]]と[[a/index]]は、書き方を保って新しいフォルダーになる。
