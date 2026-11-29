@@ -428,3 +428,17 @@ fn the_end_of_a_scan_with_nothing_to_do_is_told_at_debug() {
 
     assert!(debug.contains("Folder scan finished"), "{debug}");
 }
+
+// 1件でも取り込んだ走査は、終わりをinfoで知らせる。
+#[test]
+fn a_scan_that_takes_in_a_file_tells_its_end_at_info() {
+    let notes = Core::settled();
+    std::fs::write(notes.root.join("docs").join("sync-new.md"), "from disk\n").unwrap();
+
+    let info = logged_at(tracing::Level::INFO, || {
+        assert_eq!(notes.scan().imported, 1);
+    });
+
+    assert!(info.contains("Folder scan finished"), "{info}");
+    assert!(info.contains("1 imported"), "{info}");
+}
