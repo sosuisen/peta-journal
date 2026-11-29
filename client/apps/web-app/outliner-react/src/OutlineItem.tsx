@@ -161,6 +161,7 @@ export const OutlineItem = memo(function OutlineItem({
           className="item-properties"
           style={{ left: `${propertiesAt.x}px`, top: `${propertiesAt.y}px` }}
         >
+          {row.item.properties.size === 0 && <p>No properties</p>}
           <dl>
             {[...row.item.properties].map(([key, value]) => (
               <Fragment key={key}>
