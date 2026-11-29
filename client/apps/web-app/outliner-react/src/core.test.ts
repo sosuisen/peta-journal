@@ -182,8 +182,8 @@ describe('the core in wasm', () => {
     expect(core.userValueTypes()).toEqual(['text', 'number']);
   });
 
-  // アトラスのキャンバスに描くカードと吹き出し、上のボタンの名前は、wasmが決める。
-  test('wasm gives what the canvas of an atlas draws, and the name of the up button', () => {
+  // アトラスのキャンバスに描くカードと吹き出し、上のボタンの名前と開くページは、wasmが決める。
+  test('wasm gives what the canvas of an atlas draws, and the name and the page of the up button', () => {
     const { core } = shell();
     const card = new AtlasCard('a', 'A', 'm/a', false, null, [], [], false, '');
     const link = new LinkCard(
@@ -204,6 +204,7 @@ describe('the core in wasm', () => {
     });
     expect(JSON.parse(core.atlasCallouts([callout], 'tags/'))).toEqual(['k']);
     expect(core.parentDirLabel('a/b/')).toBe('above a/b/');
+    expect(core.parentIndexPath('a/b/')).toBe('index above a/b/');
   });
 
   // wasmは、ドラッグで項目を選ぶ間に、アウトラインの端でスクロールする幅と、その1歩の時間を決める。

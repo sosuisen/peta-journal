@@ -671,4 +671,11 @@ mod tests {
         assert_eq!(parent_dir_label("a/b/"), "a/");
         assert_eq!(parent_dir_label("a/"), "(root)/");
     }
+
+    // 上のボタンは、ひとつ上のフォルダのindexのページを開く。一番上なら、ルートのindexである。
+    #[test]
+    fn the_up_button_opens_the_index_page_of_the_folder_above() {
+        assert_eq!(parent_index_path("a/b/"), "a/index");
+        assert_eq!(parent_index_path("a/"), "index");
+    }
 }
