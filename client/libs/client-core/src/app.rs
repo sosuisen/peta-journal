@@ -675,6 +675,16 @@ pub enum Event {
         card_id: String,
         scale: f64,
     },
+    /// A card resized by a handle of its selection: its center goes to `x`, `y` of the canvas,
+    /// as `PlaceAtlasCard` places it, and it takes the size `width` by `height` on the canvas.
+    /// It keeps its scale. A card is named as `PlaceAtlasCard` names it.
+    ResizeAtlasCard {
+        card_id: String,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
     /// The group menu's "Edit": the Markdown written is the body of the item of the group,
     /// and the title lies along a side of its outline. An empty title takes it away.
     SetAtlasGroupTitle {
@@ -1581,6 +1591,13 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             parent_id,
         } => screens::atlas::drop_card(model, card_id, x, y, grab_x, grab_y, target_id, parent_id),
         ScaleAtlasCard { card_id, scale } => screens::atlas::scale_card(model, card_id, scale),
+        ResizeAtlasCard {
+            card_id,
+            x,
+            y,
+            width,
+            height,
+        } => screens::atlas::resize_card(model, card_id, x, y, width, height),
         SetAtlasGroupTitle {
             group_id,
             side,

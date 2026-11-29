@@ -117,7 +117,7 @@ pub struct Page<'a> {
 
 /// A card as `atlas.js` reads it. `x` and `y` are its center, counted from the group it is
 /// right under; `width` and `height` are its size as scaled, and a width of 0 leaves it to the
-/// label.
+/// label. A card that is not `sized` grows taller when its text needs it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
@@ -138,6 +138,9 @@ pub struct Card {
     pub width: f64,
     pub height: f64,
     pub scale: f64,
+    /// True for a card whose size was set apart from its scale: it is drawn at its stored
+    /// width and height, and a body taller than that is cut off
+    pub sized: bool,
     /// The id of the group the card is right under, the last of `groups`
     pub group: Option<String>,
     /// The groups the card is in, the outermost first
@@ -284,7 +287,11 @@ impl Card {
             label: String::new(),
             body: Body::default(),
             icon: None,
-            width: label_width * self.scale,
+            width: if self.sized {
+                self.width
+            } else {
+                label_width * self.scale
+            },
             blob: hidden_blob_svg(&self.blob),
             masked: true,
             ..self
@@ -313,6 +320,7 @@ impl Card {
             width: bounds.width,
             height: bounds.height,
             scale: bounds.scale(),
+            sized: bounds.scale.is_some(),
             group: groups.last().map(|g| g.id.clone()),
             groups: groups.iter().map(Group::of).collect(),
             icon: None,
@@ -387,6 +395,7 @@ mod tests {
             y,
             width,
             height,
+            scale: None,
         }
     }
 
@@ -462,6 +471,35 @@ mod tests {
         assert_eq!(card["blob"], tag_blob_svg("JavaFX", ICON_DRAW_SIZE, false));
         assert_eq!(card["iconSize"], ICON_SIZE);
         assert_eq!(card["masked"], false);
+    }
+
+    // 大きさを変えたカード（5つの数のbounds）は、sizedが真で、保存した幅と高さと倍率を持つ。4つの数のカードのsizedは偽である。
+    #[test]
+    fn a_resized_card_is_sized_with_its_stored_size_and_scale() {
+        let card =
+            |bounds| Card::page(Body::default(), &page("P1", "One", &[], false), bounds, &[]);
+        let resized = card(Bounds {
+            scale: Some(1.5),
+            ..bounds(1.0, 2.0, 200.0, 80.0)
+        });
+        let kept = card(bounds(1.0, 2.0, 0.0, 60.0));
+
+        let json: serde_json::Value = serde_json::from_str(&cards_json(&[resized, kept])).unwrap();
+        let shown = |card: &serde_json::Value| {
+            (
+                card["sized"].clone(),
+                card["width"].clone(),
+                card["height"].clone(),
+                card["scale"].clone(),
+            )
+        };
+        assert_eq!(
+            [shown(&json[0]), shown(&json[1])],
+            [
+                (true.into(), 200.0.into(), 80.0.into(), 1.5.into()),
+                (false.into(), 0.0.into(), 60.0.into(), 1.5.into())
+            ]
+        );
     }
 
     // カードは、その上のグループをすべて、外から順に、色とタイトルとともに持つ。いちばん内のグループが、カードのグループである。
@@ -678,6 +716,23 @@ mod tests {
             (hidden.x, hidden.y, hidden.group),
             (shown.x, shown.y, shown.group)
         );
+    }
+
+    // 大きさを変えたカードは、ラベルを伏せても、保存した幅を保つ。
+    #[test]
+    fn a_resized_card_with_a_hidden_label_keeps_its_stored_width() {
+        let resized = Card::page(
+            Body::default(),
+            &page("P1", "Draft", &[], false),
+            Bounds {
+                scale: Some(1.5),
+                ..bounds(0.0, 0.0, 200.0, 80.0)
+            },
+            &[],
+        );
+
+        let hidden = resized.hide_label(100.0);
+        assert_eq!((hidden.width, hidden.height), (200.0, 80.0));
     }
 
     // グループは、自分の項目の位置を、1つ上のグループからの相対の座標で持つ。カードとコールアウトの座標は、すぐ上のグループからの相対である。

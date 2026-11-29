@@ -193,7 +193,7 @@ describe('the core in wasm', () => {
       cardToneLink(),
       [],
       '',
-      new Bounds(1, 2, 0, 0),
+      new Bounds(1, 2, 0, 0, null),
       [],
     );
     const callout = new Callout('k', 1, 2, 1, 'left', 'hi', []);

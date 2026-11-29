@@ -333,3 +333,74 @@ test('a group with a card or a group among its children is not drawn as a circle
   ]);
   assert.deepEqual(sorted(circles), ['inner']);
 });
+
+// カードの大きさを変える
+// 角をドラッグすると幅と高さが変わり、反対の角は動かない。中心は、その分だけ動く
+test('a drag of a corner changes the width and the height, and the opposite corner stays', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const grown = atlas.resized(start, { dx: 1, dy: 1 }, { x: 20, y: 10 }, least);
+
+  assert.deepEqual(plain(grown), { x: 10, y: 5, width: 120, height: 50 });
+});
+
+// 辺をドラッグすると、その向きの大きさだけが変わり、反対の辺は動かない
+test('a drag of an edge changes the size across it only, and the opposite edge stays', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const wider = atlas.resized(start, { dx: -1, dy: 0 }, { x: -10, y: 30 }, least);
+  const lower = atlas.resized(start, { dx: 0, dy: -1 }, { x: 30, y: 10 }, least);
+
+  assert.deepEqual(plain(wider), { x: -5, y: 0, width: 110, height: 40 });
+  assert.deepEqual(plain(lower), { x: 0, y: 5, width: 100, height: 30 });
+});
+
+// ドラッグしても、一番小さい大きさより小さくならない。そのときも、反対の辺は動かない
+test('a drag makes a card no smaller than its least size, and the opposite edges stay', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const smallest = atlas.resized(start, { dx: 1, dy: -1 }, { x: -200, y: 200 }, least);
+
+  // The left edge stays at -50, and the bottom at 20
+  assert.deepEqual(plain(smallest), { x: -30, y: 10, width: 40, height: 20 });
+});
+
+// ハンドルは四隅と四辺の8つで、カーソルは向きに合わせて変わる
+test('a card has a handle at each corner and each edge, each with the cursor of its way', () => {
+  const cursors = atlas.resizeHandles().map(handle => [handle.dx, handle.dy, atlas.handleCursor(handle)]);
+
+  assert.deepEqual(plain(cursors).sort(), [
+    [-1, -1, 'nwse-resize'],
+    [-1, 0, 'ew-resize'],
+    [-1, 1, 'nesw-resize'],
+    [0, -1, 'ns-resize'],
+    [0, 1, 'ns-resize'],
+    [1, -1, 'nesw-resize'],
+    [1, 0, 'ew-resize'],
+    [1, 1, 'nwse-resize'],
+  ]);
+});
+
+// ハンドルの大きさは、画面のピクセルで一定である。ズームとカードの倍率によらない
+test('a handle is as large on the screen at any zoom and any scale of its card', () => {
+  const onScreen = (zoom, scale) => atlas.handleSpan(zoom, scale) * zoom * scale;
+
+  assert.equal(onScreen(1, 1), atlas.handleSpan(1, 1));
+  assert.equal(onScreen(2, 1.5), onScreen(1, 1));
+  assert.equal(onScreen(0.25, 0.5), onScreen(1, 1));
+});
+
+// 大きさを変えたカードは、保存した大きさで描き、本文はその幅で折り返す。本文が収まらなければ上から並べる。変えていないカードは、本文に合わせて高くなる
+test('a resized card is drawn at its stored size, its body wrapped at its width, and another grows to its body', () => {
+  const body = { textWidth: 50, textHeight: 100 };
+  const resized = { width: 300, height: 60, scale: 1.5, sized: true, icon: null, iconSize: 48 };
+  const kept = { width: 0, height: 40, scale: 1, sized: false, icon: null, iconSize: 48 };
+
+  assert.equal(atlas.cardWrap(resized), 200 - 2 * 12);
+  // The body is taller than the card: it starts at the top, and the rest is cut off
+  assert.deepEqual(plain(atlas.cardBox(resized, body)), { width: 200, height: 40, textTop: 4 });
+  assert.deepEqual(plain(atlas.cardBox(kept, body)), { width: 74, height: 108, textTop: 4 });
+});
