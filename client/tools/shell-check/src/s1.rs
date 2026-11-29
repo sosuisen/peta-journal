@@ -49,6 +49,10 @@ impl Tree<'_> {
                 self.group(&path, found);
                 return;
             }
+            if self.eat("*") {
+                path.push_str("::*");
+                break;
+            }
             let Some(name) = self.name() else { break };
             path = format!("{path}::{name}");
         }
@@ -61,7 +65,12 @@ impl Tree<'_> {
             if self.eat("{") {
                 self.group(path, found);
             } else if let Some(name) = self.name() {
-                self.rest(format!("{path}::{name}"), found);
+                let named = if name == "self" {
+                    path.to_string()
+                } else {
+                    format!("{path}::{name}")
+                };
+                self.rest(named, found);
             } else if !self.eat(",") {
                 return;
             }
