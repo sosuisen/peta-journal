@@ -196,6 +196,12 @@ Accepted
     - Editのダイアログで`[[`と打つと、ページの編集欄と同じく`]]`が足され、ページ名の候補が出る。コアの同じ仕組み（`WikiQuery`、`WikiKey`、閉じ方と、選んだ名前の入れ方）を使う。ダイアログは、項目でない名（`atlas-dialog`）で名乗る（2026-11-29）。
     - これに伴い、コアから`AddAtlasLink`、`SetAtlasLink`、`SearchAtlasLinks`と、その候補のパネル（`AtlasLinkSuggestions`）を消す。リンクカードは、Add CardとEditで、Markdownのリンクとして書く。RESTとMCPのアトラスの道具は、このADRの別の節が扱う（2026-11-29）。
   - 書き換えられないキャンバス（`editable: false`、sosuisen.netが使う）では、カードの右クリックのメニューはView Textと、リンクを開く項目だけである。グループのメニューは、リンクを開く項目だけである（2026-11-29、#1306）。同じダイアログを、見るだけのモードで開く。本文は変えられず、ボタンはCancelだけで、辺は出ない。Previewのタブはある（2026-11-29）。
+    - ダイアログには、Previewだけの形（`mode: 'preview'`）もある。sosuisen.netが使う（2026-11-29、#1350、sosuisen/sosuisen_net#27）。
+      この形は、本文のMarkdownを受け取らず、PreviewのHTML（`html`）だけを受け取る。タブも入力もなく、ボタンはCancelだけで、辺は出ない。サイトに、Markdownを渡さないためである。エクスポートの`.md`の本文には、ファイルのパス、画像のファイル名、下書きのページの名前が入りうる。サイトが持つのは、伏せる処理を通ったシーンの`html`だけである。
+      Previewの中のリンクは、ふつうのHTMLのリンクとして、同じタブで開く。ダイアログは、リンクの押下を横取りしない。`edit`と`view`のPreviewのリンクは、今までどおり何も開かない。
+      propsの型は、`mode`で分かれた2つの形の和である。`edit`と`view`の形は`text`と`previewHtml`を持ち、`preview`の形は`html`だけを持つ。`preview`の形に`text`、`previewHtml`、`side`、`links`、`onOk`は書けない。Markdownのない編集や、OKのあるPreviewを、型で作れなくするためである。
+      `atlas.js`のView Textは、`onText`に渡す値に、カードの描くHTML（`html`）を足す。Markdownを持たないページは、これでPreviewを開く。
+      サイトへ写すファイルは、`index.ts`、`AtlasDialog.tsx`、`atlas-dialog.css`の3つである。サイトは、これらを`npm run sync`で写し、Reactを入れる。アプリの側（書き換えられるキャンバスと、`edit`と`view`のモード）の振る舞いは変えない。
     - `atlas.js`はダイアログを描かず、ページの`setOnText`を呼ぶ。ページが`setOnText`を与えないときは、View Textを出さない。静的サイトは、Reactのアイランドとしてこのモジュールを使う。
     - メニューはPixiJSだけで描く。静的サイトは`pixi.min.js`と`atlas.js`しか読まないためである。`@pixi/ui`とtweedle.jsは、使うものがなくなったので消す。
   - Add Cardは、今までのAdd Linkを置き換える。空のEditのダイアログを開き、OKで、書いたMarkdownを本文に、ページの末尾にレベル1の項目を作る。`atlas_bounds`は右クリックした点である。1回の送信である。空のままのOKでは、何も作らない。1行目がwikilinkだけなら、いつもどおりリンクカードになる。
