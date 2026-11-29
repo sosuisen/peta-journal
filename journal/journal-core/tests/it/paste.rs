@@ -439,3 +439,22 @@ fn an_item_with_text_keeps_its_own_properties_when_pasted_into() {
         json!({ "plan": "2026-04-01" })
     );
 }
+
+// 空の項目に貼ると、1つ目の断片のプロパティが、その項目のプロパティを上書きする。断片にないキーの値は残る。
+#[test]
+fn the_first_piece_overwrites_the_properties_of_an_empty_item() {
+    let notes = Core::new();
+    let flat = notes.copied_item_with_a_plan_and_a_zoom("items-paste-empty-source");
+    let page = notes.new_doc_page("items-paste-empty");
+    let empty = notes.items(&page)[0].clone();
+    notes.set(&empty, "plan", "2026-04-01");
+    notes.set(&empty, "due", "2026-05-01");
+
+    let pasted = notes.pasted(&id(&empty), "", 0, &flat, "flat");
+
+    assert_eq!(pasted["items"][0]["body"], json!("first"));
+    assert_eq!(
+        pasted["items"][0]["properties"],
+        json!({ "plan": "2026-03-01", "zoom": "1.5", "due": "2026-05-01" })
+    );
+}
