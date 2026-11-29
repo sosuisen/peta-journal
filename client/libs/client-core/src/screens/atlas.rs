@@ -170,7 +170,11 @@ pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
     let Some((frame_x, frame_y)) = frame else {
         return done();
     };
-    let bounds = placed_at(&item, x - frame_x, y - frame_y);
+    let (x, y) = (x - frame_x, y - frame_y);
+    let bounds = match callout_item(model, &item.id) {
+        Some((_, callout)) => callout_bounds(x, y, callout.scale),
+        None => placed_at(&item, x, y),
+    };
     save_bounds(model, &item, bounds)
 }
 
