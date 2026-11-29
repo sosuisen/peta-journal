@@ -68,8 +68,9 @@ pub fn rename_wikilinks(body: &str, rename: &PathRename) -> String {
             .replace_all(text, |m: &Captures| {
                 let whole = m.get(0).map(|g| g.as_str()).unwrap_or("");
                 let target = m.get(1).map(|g| g.as_str()).unwrap_or("");
+                let label = m.get(2).map(|g| format!("|{}", g.as_str()));
                 match rename.renamed(target) {
-                    Some(path) => format!("[[{path}]]"),
+                    Some(path) => format!("[[{path}{}]]", label.unwrap_or_default()),
                     None => whole.to_string(),
                 }
             })
