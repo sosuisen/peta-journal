@@ -98,7 +98,7 @@ pub struct Cli {
 impl Cli {
     /// The folder of the log files.
     pub fn log_dir(&self) -> PathBuf {
-        todo!()
+        PathBuf::from("/tmp/e2e").join("logs")
     }
 }
 
