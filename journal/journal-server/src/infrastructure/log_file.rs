@@ -10,7 +10,13 @@ use tracing_subscriber::EnvFilter;
 /// days on 2026-11-29: at the present pace of the development, a fault shows within a week.
 pub const DAYS_KEPT: usize = 7;
 
-/// Opens the log file in the folder, which is made when missing.
+/// Opens the log file of today in the folder, `journal-server.YYYY-MM-DD.log`, and removes the
+/// old ones. The date is that of UTC, as are the times of the lines.
+///
+/// The subscriber writes each event straight to the file, not through
+/// `tracing_appender::non_blocking`: the lines already written then stay when the server
+/// crashes or is killed, where a buffer would lose its last lines. The server logs too little
+/// for the wait on the file to matter.
 pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
     Ok(RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
