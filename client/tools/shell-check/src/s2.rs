@@ -470,6 +470,22 @@ mod tests {
         );
     }
 
+    // Rust、Kotlin、C#では、`'"'`のような文字のリテラルは、文字列の始まりではない。Rustのライフタイムの`'a`も同じである。
+    #[test]
+    fn a_char_literal_starts_no_string() {
+        for language in [Language::Rust, Language::Kotlin, Language::CSharp] {
+            assert_eq!(
+                language.without_comments("a('\"', '\\''); // .undo\nb();"),
+                "a('\"', '\\''); \nb();",
+                "{language:?}"
+            );
+        }
+        assert_eq!(
+            Language::Rust.without_comments("fn f<'a>(x: &'a str) {} // .undo\n\"'\" // .redo"),
+            "fn f<'a>(x: &'a str) {} \n\"'\" "
+        );
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
