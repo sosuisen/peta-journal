@@ -493,6 +493,19 @@ mod tests {
         );
     }
 
+    // 項目へのリンクは、#IDとラベルを残して新しいパスになる。
+    #[test]
+    fn a_link_to_an_item_keeps_the_item_id_and_the_label() {
+        let id = "20260426035700_QZ998PX";
+        assert_eq!(
+            rename_wikilinks(
+                &format!("[[a/Old#{id}]] [[a/Old#{id}|the label]]"),
+                &old_to_new()
+            ),
+            format!("[[b/New#{id}]] [[b/New#{id}|the label]]")
+        );
+    }
+
     // コードの中は変換されない。
     #[test]
     fn code_is_untouched() {
