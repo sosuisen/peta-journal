@@ -269,7 +269,10 @@ const { JOBS, jobsFor, betaLeftOut, runJob, logFileFor } = await import(pathToFi
 
 const files = git(root, 'diff', '--name-only', `origin/${base}...HEAD`).split('\n').filter(Boolean);
 const jobs = jobsFor(files);
-if (jobs.length === 0) process.exit(0);
+if (jobs.length === 0) {
+  if (notices.length > 0) answer(undefined, undefined, notices.join('\n'));
+  process.exit(0);
+}
 // The beta jobs that the files touch: neither this hook nor the CI runs them (ADR 092)
 const beta = betaLeftOut(files);
 const betaNotice =
