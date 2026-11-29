@@ -222,3 +222,49 @@ fn common_prints_what_it_found_and_exits_with_1() {
     assert_eq!(stdout(&clean), "");
     assert_eq!(clean.status.code(), Some(0));
 }
+
+const S1_CORE_TOML: &str = "[client_core]\n\"client_core::Event\" = \"the events of the shell\"\n";
+
+const S1_BRIDGE_TOML: &str = "core = \"client_core\"\nsources = [\"bridge/src\"]\n\n\
+    [allowed]\n\"client_core::view\" = \"what the shell draws\"\n\n\
+    [candidate]\n\"client_core::util::utf16\" = \"the shell counts in UTF-16\"\n";
+
+/// A repository with a boundary into the core, `bridge`, whose `lib.rs` is `code`, and the rules
+/// of S1.
+fn s1_repository(name: &str, code: &str, bridge_toml: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("shell-check-s1-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write(&root.join("bridge/src/lib.rs"), code);
+    write(&root.join("rules/s1/core.toml"), S1_CORE_TOML);
+    write(&root.join("rules/s1/bridge.toml"), bridge_toml);
+    root
+}
+
+fn run_s1(root: &Path) -> Output {
+    shell_check(&[
+        "s1",
+        "bridge",
+        "--root",
+        root.to_str().unwrap(),
+        "--rules",
+        root.join("rules").to_str().unwrap(),
+    ])
+}
+
+// s1は、許可リストの外の道と、使われない項目を1行ずつ出力し、終了コードは1である。コメントの中の道は数えない。
+#[test]
+fn s1_prints_the_paths_outside_and_the_unused_entries_and_exits_with_1() {
+    let root = s1_repository(
+        "found",
+        "use client_core::{Event, view::Row};\n\
+         // client_core::util::utf16::chars_of_utf16\n\
+         fn f() { client_core::util::date::today(); }\n",
+        S1_BRIDGE_TOML,
+    );
+    let output = run_s1(&root);
+    assert_eq!(
+        stdout(&output),
+        "outside: client_core::util::date::today\nunused: client_core::util::utf16\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
