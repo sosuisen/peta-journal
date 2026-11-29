@@ -458,3 +458,88 @@ fn the_first_piece_overwrites_the_properties_of_an_empty_item() {
         json!({ "plan": "2026-03-01", "zoom": "1.5", "due": "2026-05-01" })
     );
 }
+
+// 空白だけの項目も、空の項目である。1つ目の断片のプロパティを受け取る。
+#[test]
+fn an_item_of_white_space_only_is_empty_and_takes_the_properties_of_the_first_piece() {
+    let notes = Core::new();
+    let flat = notes.copied_item_with_a_plan_and_a_zoom("items-paste-blank-source");
+    let page = notes.new_doc_page("items-paste-blank");
+    let empty = notes.items(&page)[0].clone();
+
+    let pasted = notes.pasted(&id(&empty), " \n\t", 3, &flat, "flat");
+
+    assert_eq!(
+        pasted["items"][0]["properties"],
+        json!({ "plan": "2026-03-01", "zoom": "1.5" })
+    );
+}
+
+// アトラスの親と子をコピーして貼ると、階層も、アトラスの属性も、そのまま写る。座標はずらされない。
+#[test]
+fn a_parent_and_a_child_of_an_atlas_are_pasted_with_their_levels_and_atlas_properties() {
+    let notes = Core::new();
+    let source = notes.new_doc_page("items-paste-atlas-source");
+    let rows = notes.fill(&source, &["group", "  note"]);
+    notes.set(&rows[0], "atlas_bounds", "120,-80,0,40");
+    notes.set(&rows[0], "atlas_side", "left");
+    notes.set(&rows[1], "atlas_bounds", "24,36,200,60");
+    notes.set(&rows[1], "atlas_type", "callout");
+    notes.set(&rows[1], "atlas_side", "bottom");
+    let flat = notes.copied(&[id(&rows[0]), id(&rows[1])]);
+    let page = notes.new_doc_page("items-paste-atlas");
+    let empty = notes.items(&page)[0].clone();
+
+    let pasted = notes.pasted(&id(&empty), "", 0, &flat, "flat");
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:group", "2:note"]));
+    assert_eq!(
+        field_of_each(&pasted, "items", "properties"),
+        vec![
+            json!({ "atlas_bounds": "120,-80,0,40", "atlas_side": "left" }),
+            json!({
+                "atlas_bounds": "24,36,200,60", "atlas_type": "callout", "atlas_side": "bottom"
+            }),
+        ]
+    );
+}
+
+// 切り取って貼ると、コピーして貼ったときと同じに、プロパティが写る。切り取りは、コピーのあとに元の項目を消すことである。
+#[test]
+fn items_cut_and_pasted_keep_their_properties() {
+    let notes = Core::new();
+    let source = notes.new_doc_page("items-paste-cut-source");
+    let rows = notes.fill(&source, &["stays", "first", "second"]);
+    notes.set(&rows[1], "plan", "2026-03-01");
+    notes.set(&rows[2], "zoom", "1.5");
+    let flat = notes.copied(&[id(&rows[1]), id(&rows[2])]);
+    notes.delete_item(&id(&rows[1]));
+    notes.delete_item(&id(&rows[2]));
+    let page = notes.new_doc_page("items-paste-cut");
+    let empty = notes.items(&page)[0].clone();
+
+    let pasted = notes.pasted(&id(&empty), "", 0, &flat, "flat");
+
+    assert_eq!(notes.outline_of(&source), vs(&["1:stays"]));
+    assert_eq!(notes.outline_of(&page), vs(&["1:first", "1:second"]));
+    assert_eq!(
+        field_of_each(&pasted, "items", "properties"),
+        vec![json!({ "plan": "2026-03-01" }), json!({ "zoom": "1.5" })]
+    );
+}
+
+// 定義のないキーのプロパティも写る。ファイルの取り込みと同じに、キーは名前が決める型の仮の定義を得る。
+#[test]
+fn a_property_whose_key_has_no_definition_is_pasted_as_a_file_brings_it_in() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-paste-undefined");
+    let rows = notes.fill(&page, &["host"]);
+    let flat = "<!-- @ -->\nfirst\n\n<!-- @ sample_key=\"x\" sample_list=\"a,b\" -->\nsecond";
+
+    let pasted = notes.pasted(&id(&rows[0]), "host", 4, flat, "flat");
+
+    assert_eq!(
+        pasted["items"][1]["properties"],
+        json!({ "sample_key": "x", "sample_list": ["a", "b"] })
+    );
+}
