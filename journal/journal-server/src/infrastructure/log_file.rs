@@ -91,4 +91,16 @@ mod tests {
         assert!(screen.contains("sample event"), "{screen}");
         assert!(log_text(dir.path()).contains("sample event"));
     }
+
+    // ログのファイルには、色の制御文字が入らない。
+    #[test]
+    fn the_log_file_has_no_colour_codes() {
+        let dir = tempfile::tempdir().unwrap();
+
+        log_into(dir.path(), None, || tracing::warn!("sample warning"));
+
+        let text = log_text(dir.path());
+        assert!(text.contains("sample warning"), "{text}");
+        assert!(!text.contains('\x1b'), "{text:?}");
+    }
 }
