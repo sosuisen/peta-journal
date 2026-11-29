@@ -2,6 +2,7 @@
 
 use flatmarkdown_ast::Node;
 
+use crate::domain::hashtag;
 use crate::domain::model::Page;
 
 /// Collects the page path of every wikilink under `ast`, deduplicated and in order.
@@ -30,12 +31,19 @@ fn collect(node: &Node, paths: &mut Vec<String>) {
 pub enum PathRename {
     /// A link that names the page by one of the `old` paths names it by `new`.
     Exact { old: Vec<String>, new: String },
+    /// The page is the index page of the folder `old`, which is now `new`: a link to the
+    /// folder, to its index page, or to anything under it names the same thing under `new`.
+    Folder { old: String, new: String },
 }
 
 impl PathRename {
     /// How the links to the page `old` change when it becomes `new`. None when no link does.
-    pub fn of(_old: &Page, _new: &Page) -> Option<PathRename> {
-        None
+    pub fn of(old: &Page, new: &Page) -> Option<PathRename> {
+        let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
+        Some(PathRename::Folder {
+            old: folder(old),
+            new: folder(new),
+        })
     }
 
     /// The path a link names once the page is renamed. None when the link does not name the
@@ -46,6 +54,8 @@ impl PathRename {
                 .iter()
                 .any(|o| o.eq_ignore_ascii_case(path))
                 .then(|| new.clone()),
+            // The same rule as a tag under a renamed tag
+            PathRename::Folder { old, new } => hashtag::renamed(path, old, new),
         }
     }
 }
