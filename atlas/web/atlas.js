@@ -1967,7 +1967,8 @@ const LABEL_COLORS = { link: LINK_LABEL_COLOR, missing: 0x888888 };
 // The text of a card: the body of its item, laid out from its HTML as blocks of Text, wrapped
 // to the width of the card (mdText). The text takes the color of the tone of the card. A link in
 // it takes the color of a link; a body that is only the link of a page card or a link card keeps
-// the color of its tone, as its label always had.
+// the color of its tone, as its label always had. The paragraphs and the headings of the body
+// are at its left; a body that is one link alone, as of most page cards, is centered (#1339).
 function cardText(data, resolution, fontFamily, setWidth) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
   const root = new DOMParser().parseFromString(cardHtml(data), 'text/html').body;
@@ -1975,6 +1976,7 @@ function cardText(data, resolution, fontFamily, setWidth) {
     width: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
     fontFamily,
     fontSize: CARD_FONT_SIZE,
+    align: data.linkOnly ? 'center' : 'left',
     fill: color,
     linkFill: data.linkOnly && data.tone !== 'plain' ? color : LINK_LABEL_COLOR,
     fadedFill: CARD_STRUCK_COLOR,
@@ -2416,8 +2418,11 @@ function card(data, resolution, iconResolution, fontFamily) {
       iconSprite(icon, iconSize, iconSize, rasterResolution, width / 2, height / 2, ICON_ALPHA),
     );
   }
-  text.pivot.set(text.textWidth / 2, text.textHeight / 2);
-  text.position.set(width / 2, height / 2);
+  // The body is in the middle of the height of the card. In a card wider than its text, by a set
+  // width or by its icon, it starts at the padding of the card; a body that is one link alone is
+  // in the middle of the width too (#1339).
+  text.pivot.set(0, text.textHeight / 2);
+  text.position.set(data.linkOnly ? (width - text.textWidth) / 2 : CARD_PADDING, height / 2);
   // The card handles the press; the text only shows that it opens its link. The text is one
   // target over all its blocks, the Text of each block none of its own.
   text.hitArea = new PIXI.Rectangle(0, 0, text.textWidth, text.textHeight);
@@ -2700,12 +2705,13 @@ function mdCell(cell) {
 }
 
 // The blocks drawn: a Container of a Text for each piece of text and one Graphics for the bars
-// and the rules, its top left at (0, 0). style is { width, fontFamily, fontSize, fill, linkFill,
-// fadedFill, edge, resolution }: the width the text wraps at, the color of the text, of its
-// links and of its struck text, and the stroke around the letters, or null. The Container
-// carries its texts as `texts`, and its size as `textWidth` and `textHeight`.
+// and the rules, its top left at (0, 0). style is { width, fontFamily, fontSize, align, fill,
+// linkFill, fadedFill, edge, resolution }: the width the text wraps at, 'center' to center its
+// paragraphs and its headings (mdLayout), the color of the text, of its links and of its struck
+// text, and the stroke around the letters, or null. The Container carries its texts as `texts`,
+// and its size as `textWidth` and `textHeight`.
 function mdText(blocks, style) {
-  const { fontFamily, fontSize, fill, linkFill, fadedFill, edge, resolution } = style;
+  const { fontFamily, fontSize, align, fill, linkFill, fadedFill, edge, resolution } = style;
   const codeFont = `${MD_CODE_FONT}, ${fontFamily}`;
   const tagStyles = {
     b: { fontWeight: 'bold' },
@@ -2738,7 +2744,7 @@ function mdText(blocks, style) {
     }
     return styles.get(key);
   };
-  const layout = mdLayout(blocks, { width: style.width, fontSize }, (piece, wrap) => {
+  const layout = mdLayout(blocks, { width: style.width, fontSize, align }, (piece, wrap) => {
     const metrics = PIXI.CanvasTextMetrics.measureText(piece.text, textStyle(piece, wrap));
     return { width: metrics.width, height: metrics.height };
   });
