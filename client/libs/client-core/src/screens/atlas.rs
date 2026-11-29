@@ -1725,3 +1725,12 @@ pub fn parent_dir_label(dir_path: &str) -> String {
         None => "(root)/".to_string(),
     }
 }
+
+/// The path of the index page of the directory above a directory, which the button that goes
+/// up opens: `a/index` above `a/b/`, and `index` of the root above a directory at the top.
+pub fn parent_index_path(dir_path: &str) -> String {
+    match dir_path.trim_end_matches('/').rsplit_once('/') {
+        Some((parent, _)) => format!("{parent}/index"),
+        None => "index".to_string(),
+    }
+}
