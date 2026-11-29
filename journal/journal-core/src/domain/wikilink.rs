@@ -102,6 +102,16 @@ mod tests {
         );
     }
 
+    // indexページを動かすと、下のページへのリンクとフォルダーへのリンクも新しいフォルダーになる。
+    #[test]
+    fn a_moved_index_page_takes_the_links_under_its_folder_along() {
+        let (old, new) = (doc("a/", "index"), doc("b/c/", "index"));
+        assert_eq!(renamed(&old, &new, "A/x"), Some("b/c/x".to_string()));
+        assert_eq!(renamed(&old, &new, "a/"), Some("b/c/".to_string()));
+        assert_eq!(renamed(&old, &new, "a/x/"), Some("b/c/x/".to_string()));
+        assert_eq!(renamed(&old, &new, "ab"), None);
+    }
+
     // 空の本文からはパスが取れない。
     #[test]
     fn an_empty_body_gives_no_paths() {
