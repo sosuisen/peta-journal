@@ -26,6 +26,13 @@ sosuisen.netは、アトラスをサイトに描くために、この2か所を�
 
 （2026-11-29）`pixi-ui.js`と`tweedle.umd.js`は、置かなくなった。メニューはPixiJSだけで描き、テキストのダイアログは、キャンバスを描くページのHTMLになったためである（ADR 053、#1303）。`atlas/web/`のライブラリは`pixi.min.js`だけである。
 
+（2026-11-29）`atlas.js`の元は、`atlas/web/atlas.ts`になった。`atlas.js`は、`tsc`が`atlas.ts`から型を除いて書き出す（#1355、開発者が決めた）。
+- バンドラーは使わない。書き出した`atlas.js`は、今までどおりモジュールではないスクリプトで、隣の`pixi.min.js`のグローバル`PIXI`を使う。`PIXI`の型は、同じ版（8.22.0）のnpmのパッケージ`pixi.js`から型だけを読む（`pixi-global.d.ts`）。動くときに、パッケージは読まれない。
+- 書き出した`atlas.js`はコミットする。sosuisen.netの`npm run sync`は、今までどおり`atlas.js`を写せばよく、TypeScriptを要らない。
+- ページが使う型（`AtlasCanvasApi`と`window.AtlasCanvas`）は、`atlas/web/atlas-api.d.ts`にある。`atlas.ts`はこれを実装し、Web版のシェルは、これを読む。
+- CIのatlasのジョブは、`atlas.ts`から作り直し、型の誤りと、コミットされた`atlas.js`との違いで失敗する。
+- TypeScript 7の`tsc`は、`"use strict"`を必ず書き出す（`alwaysStrict: false`がなくなった）。そのため、`atlas.js`の先頭に`"use strict"`が付いた。
+
 `highlight.min.js`と`highlight-github.css`は、アトラスと関係がない。シェルのクレートの`vendor/`に残す。
 
 Web版のシェルは、`index.html`から`../../../atlas/web/`のスクリプトを読む。Trunkは、クレートの外のスクリプトも、名前にハッシュを付けて`dist`に入れる。sosuisen.netは、`atlas/web/`からスクリプトをコピーする。

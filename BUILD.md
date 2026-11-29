@@ -340,8 +340,26 @@ cargo test --all-features
 
 `web/` holds what a page needs to draw an atlas. The crate does not read these files.
 
-- `atlas.js`: draws the scene. It sets the global `AtlasCanvas`.
+- `atlas.js`: draws the scene. It sets the global `AtlasCanvas`. It is built from
+  `atlas.ts` (see below), and committed.
 - `pixi.min.js`: PixiJS, the global `PIXI`. `atlas.js` needs it.
+- `atlas-api.d.ts`: the types of `AtlasCanvas` as a page uses it. `atlas.ts` implements them,
+  and the web shell reads them (`tsconfig.app.json`).
+
+`atlas.ts` is the source of `atlas.js`. Change `atlas.ts`, never `atlas.js`, and build:
+
+```powershell
+cd atlas/web
+npm ci
+npm run build
+```
+
+`npm run build` is `tsc` alone: it checks the types and writes `atlas.js` beside `atlas.ts`.
+No bundler, and no module: `atlas.js` stays a plain script that uses the global `PIXI`. The
+types of `PIXI` come from the npm package `pixi.js` of the same version as `pixi.min.js`
+(`pixi-global.d.ts`). The package is not loaded when `atlas.js` runs. Commit `atlas.ts` and the
+built `atlas.js` together. The `atlas` job of the CI builds again, and fails on a type error or
+when the built `atlas.js` differs from the committed one.
 
 The web shell loads both in `src/atlasScripts.ts` of `client/apps/web-app/outliner-react`.
 A page that only shows an atlas, such as a static site, needs the same two. Load
@@ -357,7 +375,8 @@ npm i pixi.js@8
 cp node_modules/pixi.js/dist/pixi.min.js <peta-journal>/atlas/web/pixi.min.js
 ```
 
-Then build the frontend, open an atlas, and check the drawing and a menu.
+Then set the same version of `pixi.js` in `atlas/web/package.json`, run `npm install` and
+`npm run build` there, build the frontend, open an atlas, and check the drawing and a menu.
 
 ## CI
 

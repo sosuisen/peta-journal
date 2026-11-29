@@ -210,6 +210,7 @@ Accepted
       サイトへ写すファイルは、`index.ts`、`AtlasDialog.tsx`、`atlas-dialog.css`の3つである。サイトは、これらを`npm run sync`で写し、Reactを入れる。アプリの側（書き換えられるキャンバスと、`edit`と`view`のモード）の振る舞いは変えない。
     - `atlas.js`はダイアログを描かず、ページの`setOnText`を呼ぶ。ページが`setOnText`を与えないときは、View Textを出さない。静的サイトは、Reactのアイランドとしてこのモジュールを使う。
     - メニューはPixiJSだけで描く。静的サイトは`pixi.min.js`と`atlas.js`しか読まないためである。`@pixi/ui`とtweedle.jsは、使うものがなくなったので消す。
+      - （2026-11-29）`atlas.js`は、`atlas/web/atlas.ts`から`tsc`で作り、コミットする（#1355、ADR 038）。静的サイトが読むのは、今までどおり`pixi.min.js`と、作った`atlas.js`の2つである。`atlas.js`はモジュールにせず、グローバル`PIXI`を使う。サイトは、今までどおり`npm run sync`で`atlas.js`を写す。
   - Add Cardは、今までのAdd Linkを置き換える。空のEditのダイアログを開き、OKで、書いたMarkdownを本文に、ページの末尾にレベル1の項目を作る。`atlas_bounds`は右クリックした点である。1回の送信である。空のままのOKでは、何も作らない。1行目がwikilinkだけなら、いつもどおりリンクカードになる。
   - Remove from Atlasは、項目の`atlas_bounds`だけを消す。項目は残る。ページへのカードはPagesに、リンクカードとノーマルカードはNot on Atlasに戻る。
   - Delete Cardは、項目を消す。今までのリンクカードの「Remove Link」を置き換える。ページへのカードにはDelete Cardを出さない。
