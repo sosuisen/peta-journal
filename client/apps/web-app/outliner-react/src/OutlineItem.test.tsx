@@ -1305,3 +1305,42 @@ describe('the height of the editor', () => {
     ]);
   });
 });
+
+// 項目のプロパティのポップアップ
+describe('the properties of an item', () => {
+  function view(shown: Row) {
+    const drawn = item(shown);
+    fireEvent.click(box(shown.item.id).querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    return drawn;
+  }
+
+  function popup(): HTMLElement | null {
+    return document.querySelector('.item-properties');
+  }
+
+  /** The keys and the values the popup shows, each value as its parts. */
+  function shownProperties(): [string, string[]][] {
+    return [...(popup() as HTMLElement).querySelectorAll('dt')].map(key => [
+      key.textContent,
+      [
+        ...(key.nextElementSibling as HTMLElement).querySelectorAll(
+          '.item-property-value',
+        ),
+      ].map(value => value.textContent),
+    ]);
+  }
+
+  // キーと値を、コアが渡す順に並べる。システム管理キーも並べる。
+  test('shows the keys and the values in the order of the core, system keys included', () => {
+    view(
+      row('a', 'one', {}, { atlas_side: 'top', rating_n: '3', zoom: '1.5' }),
+    );
+
+    expect(shownProperties()).toEqual([
+      ['atlas_side', ['top']],
+      ['rating_n', ['3']],
+      ['zoom', ['1.5']],
+    ]);
+  });
+});
