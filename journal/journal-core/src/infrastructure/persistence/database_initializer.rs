@@ -463,6 +463,70 @@ mod tests {
         assert_eq!(type_of("owner_list"), "text");
     }
 
+    /// A database as a version before #1325 left it: `atlas_page` is a system key, and an
+    /// item has a value of it next to a value of another key
+    fn with_the_system_key_atlas_page(conn: &Connection) {
+        run(conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO property_definitions (key, value_type, is_system, for_page)
+                 VALUES ('atlas_page', 'text', 1, 0);
+             INSERT INTO properties (target_type, target_id, key, value)
+                 VALUES ('item', 'i1', 'atlas_page', 'p1'), ('item', 'i1', 'atlas_side', 'left');",
+        )
+        .unwrap();
+    }
+
+    fn keys_of_values(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT key FROM properties ORDER BY key")
+            .unwrap();
+        let keys = stmt.query_map([], |r| r.get(0)).unwrap();
+        keys.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    // 起動すると、システムのキーだったatlas_pageの定義と、その値が消える。ほかのキーの値は残る。
+    #[test]
+    fn the_retired_system_key_atlas_page_and_its_values_go_on_start() {
+        let conn = Connection::open_in_memory().unwrap();
+        with_the_system_key_atlas_page(&conn);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM property_definitions WHERE key = 'atlas_page'"
+            ),
+            0
+        );
+        assert_eq!(keys_of_values(&conn), ["atlas_side"]);
+    }
+
+    // ユーザーがあとで定義したatlas_pageと、その値は、起動しても残る。システムのキーにも戻らない。
+    #[test]
+    fn a_user_definition_named_atlas_page_and_its_values_stay_on_start() {
+        let conn = Connection::open_in_memory().unwrap();
+        with_the_system_key_atlas_page(&conn);
+        run(&conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT INTO property_definitions (key, value_type) VALUES ('atlas_page', 'text');
+             INSERT INTO properties (target_type, target_id, key, value)
+                 VALUES ('item', 'i1', 'atlas_page', 'p1');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM property_definitions WHERE key = 'atlas_page' AND is_system = 0"
+            ),
+            1
+        );
+        assert_eq!(keys_of_values(&conn), ["atlas_page", "atlas_side"]);
+    }
+
     // 版1のデータベースを開くと、消した項目の表ができ、版が上がる。
     #[test]
     fn a_database_at_version_1_gets_the_table_of_deleted_items() {
