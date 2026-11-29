@@ -30,6 +30,25 @@ impl Core {
     fn pasted(&self, item_id: &str, body: &str, cursor: usize, text: &str, mode: &str) -> Value {
         answer(self.paste(item_id, body, cursor, text, mode).unwrap())
     }
+
+    /// The Flat Markdown a client keeps when it copies the items, and pastes in this app
+    fn copied(&self, item_ids: &[String]) -> String {
+        self.core
+            .journal
+            .export_tree_markdown(input(json!({ "itemIds": item_ids })))
+            .unwrap()
+            .flat_markdown
+    }
+
+    /// Gives the item a value of the key, as the client does
+    fn set(&self, item: &Value, key: &str, value: &str) {
+        self.set_item_property(
+            &id(item),
+            key,
+            json!({ "valueType": "text", "value": value }),
+        )
+        .unwrap();
+    }
 }
 
 // 1つの断片は、カーソルの位置で項目の本文に入り、カーソルはその直後に来る。
@@ -315,4 +334,26 @@ fn a_paste_into_an_item_that_is_gone_is_refused() {
 
     assert!(matches!(pasted, Err(AppError::BadRequest(_))), "{pasted:?}");
     assert_eq!(notes.outline_of(&page), vs(&["1:other"]));
+}
+
+// このアプリでコピーした項目を貼ると、新しい項目はコピー元のスカラーのプロパティを持つ。
+#[test]
+fn an_item_made_by_a_flat_paste_has_the_scalar_properties_of_the_copied_item() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-paste-scalar");
+    let rows = notes.fill(&page, &["first", "second", "host"]);
+    notes.set(&rows[1], "plan", "2026-03-01");
+    notes.set(&rows[1], "zoom", "1.5");
+    let flat = notes.copied(&[id(&rows[0]), id(&rows[1])]);
+
+    let pasted = notes.pasted(&id(&rows[2]), "host", 4, &flat, "flat");
+
+    assert_eq!(
+        field_of_each(&pasted, "items", "body"),
+        vec![json!("hostfirst"), json!("second")]
+    );
+    assert_eq!(
+        pasted["items"][1]["properties"],
+        json!({ "plan": "2026-03-01", "zoom": "1.5" })
+    );
 }
