@@ -439,6 +439,9 @@ pub fn resize_card(
     width: f64,
     height: f64,
 ) -> Cmd {
+    if ![x, y, width, height].iter().all(|n| n.is_finite()) {
+        return done();
+    }
     let Some(item) = card_item(model, &card_id) else {
         return done();
     };
