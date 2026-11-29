@@ -63,12 +63,6 @@ const under = (page: Page, [x, y]: [number, number]) =>
     [x, y],
   );
 
-/** The view the canvas kept, once the wheel has rested */
-const keptView = async (page: Page) => {
-  await expect.poll(async () => (await calls(page, ['view'])).length).toBe(1);
-  return (await calls(page, ['view']))[0];
-};
-
 /** Whether the labels of the cards are drawn for the zoom of the view, as once it rests */
 const sharp = (page: Page) =>
   page.evaluate(() => {
@@ -81,6 +75,17 @@ const sharp = (page: Page) =>
         ),
       );
   });
+
+/**
+ * The view the canvas kept, once the wheel or the fingers have rested: the labels are drawn for
+ * the new zoom then, and the view was kept once and no more
+ */
+const keptView = async (page: Page) => {
+  await expect.poll(() => sharp(page)).toBe(true);
+  const kept = await calls(page, ['view']);
+  expect(kept).toHaveLength(1);
+  return kept[0];
+};
 
 /** Sends the touches of the fingers, each at its point of the page, to the canvas */
 const fingers = async (page: Page) => {
@@ -186,11 +191,8 @@ test('two fingers spread apart zoom the view around the point between them, and 
   const after = await under(page, [300, 200]);
   expect(after[0]).toBeCloseTo(before[0], 0);
   expect(after[1]).toBeCloseTo(before[1], 0);
-  // The labels are drawn for the new zoom once the fingers rest, and the view is kept with them
-  await expect.poll(() => sharp(page)).toBe(true);
-  const kept = await calls(page, ['view']);
-  expect(kept).toHaveLength(1);
-  expect(kept[0][3]).toBeCloseTo(1.5, 5);
+  const [, , , zoom] = await keptView(page);
+  expect(zoom).toBeCloseTo(1.5, 5);
 });
 
 // 指が途中で止まっても、離すまで視点を残さない
@@ -212,9 +214,8 @@ test('two fingers that rest on the canvas keep the view only once let go', async
   await expect.poll(() => sharp(page)).toBe(true);
   expect(await calls(page, ['view'])).toEqual([]);
   await touch('touchEnd', []);
-  const kept = await calls(page, ['view']);
-  expect(kept).toHaveLength(1);
-  expect(kept[0][3]).toBeCloseTo(1.5, 5);
+  const [, , , zoom] = await keptView(page);
+  expect(zoom).toBeCloseTo(1.5, 5);
 });
 
 // タイトルのクリックは、タイトルのリンクを開く
