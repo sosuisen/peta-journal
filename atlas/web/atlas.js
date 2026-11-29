@@ -761,11 +761,10 @@ window.AtlasCanvas = class AtlasCanvas {
     });
   }
 
-  // View Text of a card on a canvas that is not editable: the body of its item, to read only.
-  // The body is what bodyOf gives, or else the `text` of the card as setCards gave it.
+  // View Text of a card on a canvas that is not editable: the body of its item, to read only
+  // (viewAsked).
   openViewDialog(data) {
-    const text = this.bodyOf?.(data.id) ?? data.text;
-    this.onText?.(textAsked({ name: 'View Text', id: data.id, text, view: true }), () => {});
+    this.onText?.(viewAsked(data, this.bodyOf?.(data.id)), () => {});
   }
 
   // A dialog of a text, with a side to pick unless it is not `sided`, which the shell opens and
@@ -1166,7 +1165,8 @@ window.AtlasCanvas = class AtlasCanvas {
   // onText(asked, done) opens the dialog of a text: the Edit of a card, a group or a callout,
   // Add Card, Add Callout, or View Text on a canvas that is not editable. asked is { name, id,
   // text, side, mode }: id names the card of View Text and of the Edit of a card, side is null
-  // for a card, which has none, and mode is 'edit' or 'view'. done(side, text) is called on OK;
+  // for a card, which has none, and mode is 'edit' or 'view'. View Text gives `html` too, the
+  // HTML its card shows, for a page that holds no Markdown. done(side, text) is called on OK;
   // Cancel calls nothing. Without onText, a canvas that is not editable has no View Text.
   setOnText(onText) {
     this.onText = onText;
@@ -1754,6 +1754,15 @@ function textAsked({ name, id, text, side, sided, view = false }) {
     side: sided && !view ? (known ? side : 'top') : null,
     mode: view ? 'view' : 'edit',
   };
+}
+
+// What View Text asks of the page for a card: its body to read only, and the HTML the card shows.
+// The body is `body`, what the page holds for the card, or else the `text` of the card as
+// setCards gave it. A page that holds no Markdown, as a static site, has neither, and opens the
+// Preview from `html` alone.
+function viewAsked(data, body) {
+  const asked = textAsked({ name: 'View Text', id: data.id, text: body ?? data.text, view: true });
+  return { ...asked, html: cardHtml(data) };
 }
 
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card

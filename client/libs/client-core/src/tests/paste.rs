@@ -3,7 +3,7 @@ use crate::effects::{ApiOp, ApiOutput};
 use crate::harness::{batch_calls, item, typed, update_calls, Harness};
 use crate::model::{
     BatchOpInput, Item, ItemPosition, Page, PageWithItems, PasteCursor, PasteMode, Pasted,
-    TranscludedTrees, Uploaded,
+    PropertyValue, TranscludedTrees, Uploaded,
 };
 use crate::outline::UndoOp;
 use crate::testing::item_with;
@@ -114,6 +114,46 @@ fn the_items_the_server_made_go_below_the_item_and_the_cursor_goes_where_the_ser
     );
     assert_eq!(h.focused_editor_requests(), [Some("n2".into())]);
     assert_eq!(h.focus_cursor(), Some(5));
+}
+
+// 貼り付けた項目と作られた項目は、サーバーが答えたプロパティで表示される。このアプリでコピーした項目のプロパティが、読み直さずに画面に出る。
+#[test]
+fn the_items_show_the_properties_the_server_answers() {
+    let with_plan = |id: &str, body: &str, plan: &str| {
+        item_with(id, 1, |i| {
+            i.body = body.into();
+            i.properties
+                .insert("plan".into(), PropertyValue::Text(plan.into()));
+        })
+    };
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    answer_paste(
+        &mut h,
+        vec![
+            with_plan("a", "one", "2026-03-01"),
+            with_plan("n1", "two", "2026-03-02"),
+        ],
+        "n1",
+        3,
+    );
+
+    paste(&mut h, "a", "one\n\ntwo", 0);
+
+    let plans: Vec<Option<String>> = ["a", "n1"]
+        .iter()
+        .map(|id| {
+            let shown = h.model.state.get_item_by_id(id).unwrap();
+            shown
+                .properties
+                .get("plan")
+                .and_then(PropertyValue::as_text)
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(
+        plans,
+        [Some("2026-03-01".into()), Some("2026-03-02".into())]
+    );
 }
 
 // 貼り付けは、更新と作られた項目を、一つの undo 項目として記録する。

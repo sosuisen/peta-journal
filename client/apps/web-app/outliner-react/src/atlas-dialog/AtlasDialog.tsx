@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from 'react';
 import './atlas-dialog.css';
 
@@ -12,8 +13,11 @@ import './atlas-dialog.css';
 // shows and what it does come in through its props, so a page outside the app, such as a static
 // site, can draw it as it is.
 
-/** `edit` changes the text; `view` only shows it, with Cancel alone */
-export type AtlasDialogMode = 'edit' | 'view';
+/**
+ * `edit` changes the text; `view` only shows it, with Cancel alone; `preview` shows the Preview
+ * alone, of an HTML given without its Markdown
+ */
+export type AtlasDialogMode = AtlasDialogProps['mode'];
 
 /**
  * The page names offered for the `[[wiki link]]` the cursor is in, and what the dialog tells
@@ -50,9 +54,18 @@ export interface LinkSuggestions {
   closed(before: string, text: string, cursor: number): string | undefined;
 }
 
-export interface AtlasDialogProps {
+/** What every form of the dialog takes */
+interface SharedProps {
   readonly name: string;
-  readonly mode: AtlasDialogMode;
+  /** What the Preview does to its HTML once drawn, as sizing its images */
+  readonly drawn?: (content: HTMLElement) => void;
+  /** Cancel, Escape and a press beside the dialog */
+  readonly onCancel: () => void;
+}
+
+/** The dialog of a Markdown, to edit or to view, with a Preview drawn from it */
+export interface AtlasTextDialogProps extends SharedProps {
+  readonly mode: 'edit' | 'view';
   /** The Markdown of the text */
   readonly text: string;
   /**
@@ -62,15 +75,29 @@ export interface AtlasDialogProps {
   readonly side?: string | null;
   /** The HTML the Preview draws for a text, as the body of a page is drawn */
   readonly previewHtml: (text: string) => string;
-  /** What the Preview does to its HTML once drawn, as sizing its images */
-  readonly drawn?: (content: HTMLElement) => void;
   /** The page names for `[[`, in the edit mode; none offers no names */
   readonly links?: LinkSuggestions;
   /** OK of the edit mode, with the side picked (null without one) and the text */
   readonly onOk?: (side: string | null, text: string) => void;
-  /** Cancel, Escape and a press beside the dialog */
-  readonly onCancel: () => void;
 }
+
+/**
+ * The dialog of a Preview alone, for a page that must not be given the Markdown, as a static
+ * site: no text, no tabs and nothing to OK.
+ */
+export interface AtlasPreviewDialogProps extends SharedProps {
+  readonly mode: 'preview';
+  /** The HTML the Preview draws */
+  readonly html: string;
+  readonly text?: never;
+  readonly side?: never;
+  readonly previewHtml?: never;
+  readonly links?: never;
+  readonly onOk?: never;
+}
+
+/** The dialog by its mode: nothing of one form can be given to the other */
+export type AtlasDialogProps = AtlasTextDialogProps | AtlasPreviewDialogProps;
 
 /** The sides a group title or a bubble can take, as the core stores them, with their names */
 const SIDES = [
@@ -80,13 +107,106 @@ const SIDES = [
   ['right', 'Right'],
 ] as const;
 
+/** The dialog of a text of an atlas, in the form of its mode */
+export default function AtlasDialog(props: AtlasDialogProps) {
+  return props.mode === 'preview' ? (
+    <PreviewDialog {...props} />
+  ) : (
+    <TextDialog {...props} />
+  );
+}
+
+/** The dialog of a Preview alone: the name, the HTML drawn, and Cancel */
+function PreviewDialog({
+  name,
+  html,
+  drawn,
+  onCancel,
+}: AtlasPreviewDialogProps) {
+  return (
+    <Frame
+      name={name}
+      onCancel={onCancel}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    >
+      <Preview html={html} drawn={drawn} alone />
+    </Frame>
+  );
+}
+
+/**
+ * The dialog takes the focus as it opens, so that the keys reach it with no box to hold them;
+ * a form with a box moves the focus on to it. Out of the order of Tab, as it is no control.
+ * A function of its own, called once by its ref, not on each drawing.
+ */
+const focus = (dialog: HTMLDivElement | null) => dialog?.focus();
+
+/**
+ * What every form of the dialog is drawn in: the overlay, whose press beside the dialog is
+ * Cancel, the name, what the form shows, and the buttons: Cancel, and OK when there is one.
+ */
+function Frame({
+  name,
+  onKeyDown,
+  onOk,
+  onCancel,
+  children,
+}: {
+  readonly name: string;
+  readonly onKeyDown: (event: ReactKeyboardEvent) => void;
+  readonly onOk?: () => void;
+  readonly onCancel: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      className="atlas-dialog-overlay"
+      onMouseDown={event => {
+        if (event.target === event.currentTarget) {
+          onCancel();
+        }
+      }}
+      onKeyDown={onKeyDown}
+    >
+      <div
+        ref={focus}
+        tabIndex={-1}
+        className="atlas-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="atlas-dialog-name"
+      >
+        <div id="atlas-dialog-name" className="atlas-dialog-name">
+          {name}
+        </div>
+        {children}
+        <div className="atlas-dialog-buttons">
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+          {onOk !== undefined && (
+            <button type="button" className="atlas-dialog-ok" onClick={onOk}>
+              OK
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The dialog of a text: the Markdown in a box of several lines, and a Preview that draws it.
  * Enter breaks the line. OK, or Ctrl or Command with Enter, gives the side and the text to
  * onOk; Cancel, Escape and a press beside the dialog call onCancel, as the confirm dialog of
  * the page closes on Escape.
  */
-export default function AtlasDialog({
+function TextDialog({
   name,
   mode,
   text: start,
@@ -96,7 +216,7 @@ export default function AtlasDialog({
   links,
   onOk,
   onCancel,
-}: AtlasDialogProps) {
+}: AtlasTextDialogProps) {
   const editing = mode === 'edit';
   const [text, setText] = useState(start);
   const [side, setSide] = useState(editing ? (startSide ?? null) : null);
@@ -169,145 +289,127 @@ export default function AtlasDialog({
   };
 
   return (
-    <div
-      className="atlas-dialog-overlay"
-      onMouseDown={event => {
-        if (event.target === event.currentTarget) {
-          onCancel();
-        }
-      }}
+    <Frame
+      name={name}
       onKeyDown={pressed}
+      onOk={editing ? ok : undefined}
+      onCancel={onCancel}
     >
-      <div
-        className="atlas-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="atlas-dialog-name"
-      >
-        <div id="atlas-dialog-name" className="atlas-dialog-name">
-          {name}
-        </div>
-        <div className="atlas-dialog-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!previewing}
-            onClick={() => setPreviewing(false)}
-          >
-            {editing ? 'Edit' : 'Text'}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={previewing}
-            onClick={() => setPreviewing(true)}
-          >
-            Preview
-          </button>
-        </div>
-        {previewing ? (
-          <Preview html={previewHtml(text)} drawn={drawn} />
-        ) : (
-          <textarea
-            ref={input}
-            className="atlas-dialog-text"
-            placeholder={editing ? 'Text' : undefined}
-            readOnly={!editing}
-            value={text}
-            onChange={event => {
-              const box = event.target;
-              const typedIn =
-                (event.nativeEvent as InputEvent).inputType === 'insertText';
-              const closed = typedIn
-                ? links?.closed(text, box.value, box.selectionStart)
-                : undefined;
-              cursor.current = box.selectionStart;
-              setText(closed ?? box.value);
-              links?.typed(box);
-            }}
-            onSelect={event => {
-              cursor.current = event.currentTarget.selectionStart;
-              links?.typed(event.currentTarget);
-            }}
-          />
-        )}
-        {shown !== null && shown.titles.length > 0 && !previewing && (
-          <div
-            className="atlas-dialog-suggestions"
-            style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
-          >
-            {shown.titles.map((title, i) => (
-              <div
-                key={`${i}:${title}`}
-                className={
-                  i === shown.selected
-                    ? 'atlas-dialog-suggestion selected'
-                    : 'atlas-dialog-suggestion'
-                }
-                onMouseDown={event => {
-                  // The box keeps the focus and its cursor
-                  event.preventDefault();
-                  event.stopPropagation();
-                  pick(title);
-                }}
-              >
-                {title}
-              </div>
-            ))}
-          </div>
-        )}
-        {side !== null && (
-          <div className="atlas-dialog-sides" role="radiogroup">
-            {SIDES.map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="atlas-dialog-side"
-                  checked={side === value}
-                  onChange={() => setSide(value)}
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="atlas-dialog-buttons">
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-          {editing && (
-            <button type="button" className="atlas-dialog-ok" onClick={ok}>
-              OK
-            </button>
-          )}
-        </div>
+      <div className="atlas-dialog-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!previewing}
+          onClick={() => setPreviewing(false)}
+        >
+          {editing ? 'Edit' : 'Text'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={previewing}
+          onClick={() => setPreviewing(true)}
+        >
+          Preview
+        </button>
       </div>
-    </div>
+      {previewing ? (
+        <Preview html={previewHtml(text)} drawn={drawn} />
+      ) : (
+        <textarea
+          ref={input}
+          className="atlas-dialog-text"
+          placeholder={editing ? 'Text' : undefined}
+          readOnly={!editing}
+          value={text}
+          onChange={event => {
+            const box = event.target;
+            const typedIn =
+              (event.nativeEvent as InputEvent).inputType === 'insertText';
+            const closed = typedIn
+              ? links?.closed(text, box.value, box.selectionStart)
+              : undefined;
+            cursor.current = box.selectionStart;
+            setText(closed ?? box.value);
+            links?.typed(box);
+          }}
+          onSelect={event => {
+            cursor.current = event.currentTarget.selectionStart;
+            links?.typed(event.currentTarget);
+          }}
+        />
+      )}
+      {shown !== null && shown.titles.length > 0 && !previewing && (
+        <div
+          className="atlas-dialog-suggestions"
+          style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
+        >
+          {/* A name holds no state, so its place is key enough: two may be alike */}
+          {shown.titles.map((title, i) => (
+            <div
+              key={i}
+              className={
+                i === shown.selected
+                  ? 'atlas-dialog-suggestion selected'
+                  : 'atlas-dialog-suggestion'
+              }
+              onMouseDown={event => {
+                // The box keeps the focus and its cursor
+                event.preventDefault();
+                event.stopPropagation();
+                pick(title);
+              }}
+            >
+              {title}
+            </div>
+          ))}
+        </div>
+      )}
+      {side !== null && (
+        <div className="atlas-dialog-sides" role="radiogroup">
+          {SIDES.map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="atlas-dialog-side"
+                checked={side === value}
+                onChange={() => setSide(value)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </Frame>
   );
 }
 
 /**
  * The HTML drawn as the body of a row of a page: inside `app-item-view` and `.item-content`,
- * which the stylesheet of the page body styles. Its links open nothing here.
+ * which the stylesheet of the page body styles. Its links open nothing here, but for a
+ * Preview `alone`, whose links are plain links of HTML that the browser follows.
  */
 function Preview({
   html,
   drawn,
+  alone = false,
 }: {
   readonly html: string;
   readonly drawn?: (content: HTMLElement) => void;
+  /** Without tabs: the Preview is no panel of one, and takes no click from its links */
+  readonly alone?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     drawn?.(content.current as HTMLDivElement);
   }, [html, drawn]);
   return (
-    <div className="atlas-dialog-preview" role="tabpanel">
+    <div className="atlas-dialog-preview" role={alone ? undefined : 'tabpanel'}>
       <app-item-view>
         <div
           ref={content}
           className="item-content"
-          onClick={event => event.preventDefault()}
+          onClick={alone ? undefined : event => event.preventDefault()}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </app-item-view>
