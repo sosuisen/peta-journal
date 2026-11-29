@@ -35,14 +35,11 @@ use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
 use peta_atlas::plain::{self, Kind};
 
-pub use peta_atlas::marks::{
-    callout_face_svg, group_color, link_blob_svg, tag_blob_svg, tag_icon_svg,
+pub use peta_atlas::Bounds;
+use peta_atlas::{
+    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_SCALE,
+    SIDE_KEY, TYPE_KEY,
 };
-pub use peta_atlas::{
-    card_label as link_label, link_target, Bounds, AUTO_WIDTH, BOUNDS_KEY, CARD_HEIGHT,
-    MIN_CARD_SCALE, SIDES as TITLE_SIDES, SIDE_KEY, TYPE_KEY,
-};
-use peta_atlas::{link_body, side_or_default, CALLOUT_TYPE};
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
 pub const CARD_WIDTH: f64 = 120.0;
@@ -159,7 +156,8 @@ fn placeable(model: &Model, id: &str) -> Option<(Item, Option<(f64, f64)>)> {
 /// puts it back. A parent takes all that is under it along, as their bounds are counted from
 /// it and do not change. An item under an item that is not drawn is not on the canvas, and
 /// is not placed here: it is dropped from the list beside the canvas ([`drop_card`]). A page
-/// of the directory that has no card yet gets a card there.
+/// of the directory that has no card yet gets a card there. A callout is saved as a moved
+/// callout is: its scale stays in hundredths, and its width is left to its text.
 pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
     if !x.is_finite() || !y.is_finite() {
         return done();
@@ -394,7 +392,8 @@ fn page_items<'a>(model: &'a Model, page_id: &'a str) -> impl Iterator<Item = &'
 
 /// Scales a card, no smaller than [`MIN_CARD_SCALE`]. The card keeps its place. Its height is
 /// stored in whole pixels, so the scale moves in small steps. The width goes back to the
-/// label: a set width would not fit the label at the new scale.
+/// label: a set width would not fit the label at the new scale. A callout, named by its item,
+/// is scaled as `scale_callout` does.
 pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     if callout_item(model, &card_id).is_some() {
         return scale_callout(model, card_id, scale);
@@ -1249,7 +1248,7 @@ pub struct Callout {
     pub y: f64,
     /// How large the whole callout is drawn, no smaller than `MIN_CARD_SCALE` as a card
     pub scale: f64,
-    /// The side of the character the bubble is on, one of `TITLE_SIDES`
+    /// The side of the character the bubble is on, one of `peta_atlas::SIDES`
     pub side: String,
     pub text: String,
     /// The items the callout is under, the outermost first
@@ -1708,10 +1707,10 @@ fn waiting_card(model: &Model, item: &Item, page_id: Option<&str>) -> UnplacedCa
 }
 
 /// The name of the directory above a directory, as the button that goes up shows it: its path
-/// with a slash at the end, or `(root)/` for the root, as in the title of an atlas.
+/// with a slash at the end, or `(root)/` for the root.
 pub fn parent_dir_label(dir_path: &str) -> String {
-    match dir_path.trim_end_matches('/').rsplit_once('/') {
-        Some((parent, _)) => format!("{parent}/"),
+    match parent_dir(dir_path) {
+        Some(parent) => format!("{parent}/"),
         None => "(root)/".to_string(),
     }
 }
@@ -1719,8 +1718,14 @@ pub fn parent_dir_label(dir_path: &str) -> String {
 /// The path of the index page of the directory above a directory, which the button that goes
 /// up opens: `a/index` above `a/b/`, and `index` of the root above a directory at the top.
 pub fn parent_index_path(dir_path: &str) -> String {
-    match dir_path.trim_end_matches('/').rsplit_once('/') {
-        Some((parent, _)) => format!("{parent}/index"),
+    match parent_dir(dir_path) {
+        Some(parent) => format!("{parent}/index"),
         None => "index".to_string(),
     }
+}
+
+/// The directory above a directory, without the slash at the end; none above one at the top.
+fn parent_dir(dir_path: &str) -> Option<&str> {
+    let (parent, _) = dir_path.trim_end_matches('/').rsplit_once('/')?;
+    Some(parent)
 }
