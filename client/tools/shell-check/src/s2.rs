@@ -344,6 +344,23 @@ mod tests {
         }
     }
 
+    // どの言語でも、ブロックコメントは複数行でも消え、1つの空白になる。閉じていないブロックコメントは、ファイルの終わりまで続く。
+    #[test]
+    fn a_block_comment_is_removed_as_one_space() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(/* .undo */b);\n/**\n * .redo\n */\nc();"),
+                "a( b);\n \nc();",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("a(); /* .undo\n"),
+                "a();  ",
+                "{language:?}"
+            );
+        }
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
