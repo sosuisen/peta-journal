@@ -72,7 +72,16 @@ function runHook({ main, branch, ran }, command = 'gh pr create') {
   const r = spawnSync(process.execPath, [join(main, HOOK)], {
     input: JSON.stringify({ tool_input: { command }, cwd: branch }),
     encoding: 'utf8',
-    env: { ...process.env, RAN: ran, PETA_VERIFY_HANDED: '' },
+    env: {
+      ...process.env,
+      RAN: ran,
+      PETA_VERIFY_HANDED: '',
+      // The hook commits docs/plans.md, and a machine of the CI may have no name for git
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
   });
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : {};
@@ -282,7 +291,9 @@ export const jobsFor = () => touched(['client/libs/client-core/src/app.rs']).fil
   const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
     lines.filter((line) => line.startsWith('- outliner-react-e2e: ')),
-    ['cargo build --release', 'npm ci', 'npm ci', 'npx playwright install chromium', 'npm run e2e'].map((step) => `- outliner-react-e2e: ${step}${ci}`),
+    ['cargo build --release', 'npm ci', 'npm ci', 'npx playwright install chromium', 'npm run e2e', 'node atlas-coverage.mjs'].map(
+      (step) => `- outliner-react-e2e: ${step}${ci}`,
+    ),
   );
   // The second time, the marks answer for the jobs, and the hook says the same
   assert.deepEqual(runHook(repo).additionalContext.split('\n'), lines);
@@ -387,4 +398,151 @@ test('the hook stops when it started from a file older than main, even if the fi
   assert.equal(answer.permissionDecision, 'deny');
   assert.match(answer.permissionDecisionReason, /pull/);
   assert.deepEqual(answer.ran, []);
+});
+
+const PLANS = 'docs/plans.md';
+const GEAR = '2026-11-29 ギア5速：テストもコードもAIが書く\n2026-10-30 ギア3速：ステップごとにレビューする\n';
+const RESET = 'docs: put docs/plans.md back to the gear lines before the pull request';
+
+// A repository where main has the gear lines alone in docs/plans.md, and the branch has `plans`
+// there, pushed to its upstream
+function plansRepository(plans) {
+  const repo = repository();
+  write(repo.main, PLANS, GEAR);
+  commit(repo.main, 'the gear lines');
+  git(repo.main, 'push', '-q', 'origin', 'main');
+  git(repo.branch, 'pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main');
+  write(repo.branch, PLANS, plans);
+  commit(repo.branch, 'a test list');
+  git(repo.branch, 'push', '-q', '-u', 'origin', 'feature');
+  return { ...repo, remote: join(repo.tmp, 'remote.git') };
+}
+
+// docs/plans.mdにギアの行のほかの行があれば、フックはギアの行だけに戻してコミットし、上流へpushしてから、PRを通す。マージしたブランチのテストリストがmainに残り、並ぶブランチの間でぶつかるためである（開発者が決めた、2026-11-29、#1361）。
+test('the hook puts docs/plans.md back to the gear lines, commits it and pushes it before the pull request', () => {
+  const repo = plansRepository(`${GEAR}\n## #1 a task\n\n- [x] a test\n`);
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), GEAR);
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%B'), RESET);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), git(repo.branch, 'rev-parse', 'HEAD'));
+  assert.doesNotMatch(git(repo.branch, 'diff', '--name-only', 'origin/main...HEAD'), /plans/);
+  assert.match(answer.additionalContext, /docs\/plans\.mdを、ギアの行だけに戻し/);
+});
+
+// 検証は、戻したコミットに対して回る。ジョブを選ぶファイルに、docs/plans.mdは入らない。
+test('the hook checks the commit that put docs/plans.md back, and picks the jobs without it', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(
+    repo.branch,
+    'scripts/checks.mjs',
+    stub(['old']).replace('export const jobsFor = () =>', "export const jobsFor = (files) => appendFileSync(process.env.RAN, files.join(' ') + '\\n') ??"),
+  );
+  commit(repo.branch, 'tell the files');
+  git(repo.branch, 'push', '-q');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.deepEqual(answer.ran, ['app.txt scripts/checks.mjs', 'old']);
+  const head = git(repo.branch, 'rev-parse', 'HEAD');
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%s'), RESET);
+  assert.equal(existsSync(join(repo.tmp, `old-${head}`)), true);
+});
+
+// docs/plans.mdがギアの行だけのときは、フックは何もコミットせず、何も知らせない。
+test('the hook commits nothing when docs/plans.md has the gear lines alone', () => {
+  const repo = plansRepository(`2026-11-30 ギア4速：まとめてレビューする\n${GEAR}`);
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.doesNotMatch(answer.additionalContext, /plans/);
+});
+
+// docs/plans.mdの先頭にギアの行がなければ、フックはファイルを変えず、PRも止めない。戻す先が分からないことを知らせる。
+test('the hook leaves docs/plans.md as it is when it starts with no gear line, and tells why', () => {
+  const plans = '# plans\n\n- [ ] a test\n';
+  const repo = plansRepository(plans);
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), plans);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.match(answer.additionalContext, /docs\/plans\.mdの先頭にギアの行がない/);
+});
+
+// 上流のないブランチでは、戻したコミットをpushできないので、フックはコミットせずにPRを止め、pushしてから作り直すよう告げる。
+test('the hook stops the pull request without a commit when the branch has no upstream', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  git(repo.branch, 'branch', '-q', '--unset-upstream');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /上流がありません/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.deepEqual(answer.ran, []);
+});
+
+// pushに失敗したら、フックは戻したコミットを取り消してPRを止める。コミットが手元に残ると、次の回はギアの行だけに見えて、pushしないままPRを作らせるためである。
+test('the hook takes back its commit and stops the pull request when the push fails', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  // Another checkout pushes to the branch first, so the push of the hook is not a fast-forward
+  const other = join(repo.tmp, 'other');
+  git(repo.tmp, 'clone', '-q', '-b', 'feature', repo.remote, other);
+  write(other, 'other.txt', 'other\n');
+  commit(other, 'another change');
+  git(other, 'push', '-q', 'origin', 'feature');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /pushに失敗しました/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.deepEqual(answer.ran, []);
+});
+
+// mainの検証のファイルが新しいときは、フックはdocs/plans.mdを戻さずにPRを止める。mainを取り込んだあとの新しい検証が、戻すかどうかを決めるためである。
+test('the hook does not put docs/plans.md back when main has newer checks', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(repo.main, 'scripts/checks.mjs', stub(['old', 'new']));
+  commit(repo.main, 'add a job');
+  git(repo.main, 'push', '-q', 'origin', 'main');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /mainを取り込んで/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), before);
+});
+
+// 戻したあとに回すジョブがなくても、フックはdocs/plans.mdを戻してpushしたことを知らせる。docs/plans.mdだけを変えたブランチが、そうなる。
+test('the hook tells that it put docs/plans.md back even when no job is left to run', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(repo.branch, 'scripts/checks.mjs', stub([]));
+  commit(repo.branch, 'no job');
+  git(repo.branch, 'push', '-q');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), git(repo.branch, 'rev-parse', 'HEAD'));
+  assert.match(answer.additionalContext ?? '', /docs\/plans\.mdを、ギアの行だけに戻し/);
+});
+
+// 改行がCRLFのdocs/plans.mdでも、フックはギアの行を、その改行のまま残す。Windowsの作業ツリーは、CRLFで書かれることがあるためである。
+test('the hook keeps the gear lines with their line ends when docs/plans.md ends its lines with CRLF', () => {
+  const gear = GEAR.replace(/\n/g, '\r\n');
+  const repo = plansRepository(`${gear}\r\n- [ ] a test\r\n`);
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), gear);
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%s'), RESET);
 });

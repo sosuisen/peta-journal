@@ -54,18 +54,22 @@ impl Language {
 
     /// True when `text` names the kind `variant` of `Event`.
     ///
-    /// In Swift the name is an implicit member such as `.pasteText`. The dot must not follow a
-    /// name or a closing bracket: `core.pasteImage(...)` is a call of a method, not the event.
-    /// A member of another enum with the same name, such as the `.redo` of `SelectionKey`,
-    /// still counts: the check reads text, not types.
+    /// In Swift the name is an implicit member such as `.pasteText`, given first to a function
+    /// whose first parameter is an `Event`, such as `send(.pasteText(...))` after
+    /// `func send(_ event: Event)`. A member of another enum with the same name, given to another
+    /// function, does not count, such as the `.redo` of `SelectionKey` in `selection(.redo)`.
+    /// The check reads text, not types: a call of another function of the same name, such as
+    /// the `send` of `objectWillChange`, counts too.
     ///
     /// In C# and Kotlin the name is a nested class of `Event`, such as `Event.PasteText`. `Event`
     /// must be a whole name: the `Back` of `KeyEvent.Back` is not the event. In Rust the name
     /// is a variant of `Event`, such as `Event::PasteText`, and `SseEvent::Open` is not the
     /// event.
     ///
-    /// In TypeScript the name is the string under the key `kind`, such as `kind: 'PasteText'`.
-    /// The same string under another key, or as an argument, is not the event. Prettier writes
+    /// In TypeScript the name is the string under the key `kind` of the object given to `send`,
+    /// such as `core.send({ kind: 'PasteText', ... })`. The same string under another key, as an
+    /// argument, in an object inside, or in an object given to another function, such as the
+    /// `Typed` of `core.typed({ kind: 'Typed', ... })`, is not the event. Prettier writes
     /// the strings with single quotes. The name is also the generated function that makes the
     /// event, such as `eventPasteText(...)`.
     pub fn names(self, text: &str, variant: &str) -> bool {
@@ -74,9 +78,103 @@ impl Language {
             Language::CSharp | Language::Kotlin => names_whole(text, &format!("Event.{variant}")),
             Language::Rust => names_whole(text, &format!("Event::{variant}")),
             Language::TypeScript => {
-                names_kind(text, variant) || names_whole(text, &format!("event{variant}"))
+                names_kind(&objects_given_to_send(text), variant)
+                    || names_whole(text, &format!("event{variant}"))
             }
         }
+    }
+
+    /// `text` without its comments, so that a name in a comment does not count. A line comment
+    /// goes up to the end of its line, which stays. A block comment becomes one space.
+    ///
+    /// A comment mark inside a string is no comment, such as the `//` of `"https://..."`. The
+    /// strings are read simply: in `"`, and in TypeScript in `'` and `` ` `` too, with a
+    /// backslash before a quote that does not end it. Where this goes wrong, as in a regular
+    /// expression of TypeScript with a quote in it, more is taken as code or as a comment than
+    /// should be. A comment taken as code can only let a kind pass that the comment names.
+    pub fn without_comments(self, text: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut code = String::with_capacity(text.len());
+        let mut kept = 0;
+        let mut at = 0;
+        while at < bytes.len() {
+            match (bytes[at], bytes.get(at + 1)) {
+                (b'/', Some(b'/')) => {
+                    code.push_str(&text[kept..at]);
+                    at = text[at..].find('\n').map_or(text.len(), |end| at + end);
+                    kept = at;
+                }
+                (b'/', Some(b'*')) => {
+                    code.push_str(&text[kept..at]);
+                    code.push(' ');
+                    at = self.end_of_block_comment(text, at + 2);
+                    kept = at;
+                }
+                (b'"', _) => at = end_of_string(bytes, at + 1, b'"'),
+                (quote @ (b'\'' | b'`'), _) if self == Language::TypeScript => {
+                    at = end_of_string(bytes, at + 1, quote);
+                }
+                (b'\'', _) => at = end_of_char(bytes, at + 1),
+                _ => at += 1,
+            }
+        }
+        code.push_str(&text[kept..]);
+        code
+    }
+
+    /// Where the block comment whose text begins at `from` ends: after its `*/`, or at the end
+    /// of `text`. In Swift, Kotlin and Rust a block comment may hold others.
+    fn end_of_block_comment(self, text: &str, from: usize) -> usize {
+        let nests = matches!(self, Language::Swift | Language::Kotlin | Language::Rust);
+        let bytes = text.as_bytes();
+        let mut depth = 1;
+        let mut at = from;
+        while at < bytes.len() {
+            match (bytes[at], bytes.get(at + 1)) {
+                (b'*', Some(b'/')) => {
+                    depth -= 1;
+                    at += 2;
+                    if depth == 0 {
+                        return at;
+                    }
+                }
+                (b'/', Some(b'*')) if nests => {
+                    depth += 1;
+                    at += 2;
+                }
+                _ => at += 1,
+            }
+        }
+        text.len()
+    }
+}
+
+/// Where the string whose text begins at `from` ends: after its closing `quote`, or at the end
+/// of its line. A backslash keeps the next character in the string. Only a template literal of
+/// TypeScript, in `` ` ``, goes on across lines. Why the others do not: a multi-line string, such
+/// as `"""` of Swift and Kotlin, is then read as code, where a comment mark in it only hides a
+/// name; a string that does not end would hide all the code after it.
+fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> usize {
+    let mut at = from;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b if b == quote => return at + 1,
+            b'\n' if quote != b'`' => return at,
+            _ => at += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// Where what follows a `'` at `from` ends, in a language whose `'` makes a char literal, such
+/// as `'"'` or `'\''`: after the literal. A `'` that makes no literal, such as the lifetime `'a`
+/// of Rust, ends at once.
+fn end_of_char(bytes: &[u8], from: usize) -> usize {
+    match bytes.get(from) {
+        Some(b'\\') => end_of_string(bytes, from + 2, b'\''),
+        Some(_) if bytes.get(from + 1) == Some(&b'\'') => from + 2,
+        _ => from,
     }
 }
 
@@ -109,17 +207,61 @@ fn names_kind(text: &str, variant: &str) -> bool {
     })
 }
 
+/// The text of each object given first to a call of `send` in TypeScript, such as the
+/// `{ kind: 'Undo' }` of `core.send({ kind: 'Undo' })`, without the objects inside it.
+fn objects_given_to_send(text: &str) -> String {
+    let mut objects = String::new();
+    for (at, _) in text.match_indices("send") {
+        if text[..at].chars().next_back().is_some_and(is_name_char) {
+            continue;
+        }
+        let Some(call) = text[at + "send".len()..].trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let Some(object) = call.trim_start().strip_prefix('{') else {
+            continue;
+        };
+        let mut depth = 1;
+        for c in object.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 1 => break,
+                '}' => depth -= 1,
+                _ if depth == 1 => objects.push(c),
+                _ => {}
+            }
+        }
+        objects.push('\n');
+    }
+    objects
+}
+
 fn names_implicit_member(text: &str, member: &str) -> bool {
+    let functions = functions_of_an_event(text);
     let needle = format!(".{member}");
     text.match_indices(&needle).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
         let after = text[at + needle.len()..].chars().next();
-        !before.is_some_and(ends_an_expression) && !after.is_some_and(is_name_char)
+        let Some(call) = text[..at].trim_end().strip_suffix('(') else {
+            return false;
+        };
+        let function = &call[call.trim_end_matches(is_name_char).len()..];
+        !after.is_some_and(is_name_char) && functions.contains(&function)
     })
 }
 
-fn ends_an_expression(c: char) -> bool {
-    is_name_char(c) || matches!(c, ')' | ']' | '?' | '!')
+/// The names of the functions in Swift whose first parameter is an `Event`, such as `send` of
+/// `func send(_ event: Event)`.
+fn functions_of_an_event(text: &str) -> Vec<&str> {
+    text.match_indices("func ")
+        .filter_map(|(at, _)| {
+            let rest = &text[at + "func ".len()..];
+            let params = rest.trim_start_matches(is_name_char);
+            let name = &rest[..rest.len() - params.len()];
+            let params = params.strip_prefix('(')?;
+            let first = &params[..params.find([',', ')'])?];
+            (first.split_once(':')?.1.trim() == "Event").then_some(name)
+        })
+        .collect()
 }
 
 fn is_name_char(c: char) -> bool {
@@ -186,23 +328,37 @@ mod tests {
     // Swiftでは、`Event::PasteText`は暗黙のメンバー`.pasteText`として書かれる。
     #[test]
     fn swift_names_a_kind_as_an_implicit_member() {
-        assert!(Language::Swift.names("send(.pasteText(itemId: id))", "PasteText"));
-        assert!(Language::Swift.names("turn(.back)", "Back"));
-        assert!(Language::Swift.names("let e: Event = .undo\n", "Undo"));
+        assert!(Language::Swift.names(&format!("{SEND}send(.pasteText(itemId: id))"), "PasteText"));
+        assert!(Language::Swift.names(&format!("{SEND}send(.undo)"), "Undo"));
+    }
+
+    // Swiftでは、`Event`を受ける関数に渡す暗黙のメンバーだけが、種類に数えられる。ほかの関数に渡す、名前が同じほかの型の値は数えない。
+    #[test]
+    fn swift_counts_only_an_implicit_member_given_to_a_function_of_an_event() {
+        let declared = "func send(_ event: Event) {}\nprivate func turn(_ event: Event) {}\n";
+        let names =
+            |code: &str, variant| Language::Swift.names(&format!("{declared}{code}"), variant);
+        assert!(names("send(.undo)", "Undo"));
+        assert!(names("turn(\n    .back\n)", "Back"));
+        assert!(!names("_ = onKey?(.undo, self)", "Undo"));
+        assert!(!names("typed(.typed(itemId: id))", "Typed"));
+        assert!(!names("send(.selectionKey(.undo))", "Undo"));
+        assert!(!Language::Swift.names("send(.undo)", "Undo"));
     }
 
     // Swiftで、名前やかっこの後のドットはメソッドやプロパティなので、`Event`の種類に数えない。
     #[test]
     fn swift_does_not_count_a_member_of_a_value() {
-        assert!(!Language::Swift.names("core.pasteImage(file)", "PasteImage"));
-        assert!(!Language::Swift.names("shell().back()", "Back"));
-        assert!(!Language::Swift.names("items[0].undo", "Undo"));
+        let names = |code: &str, variant| Language::Swift.names(&format!("{SEND}{code}"), variant);
+        assert!(!names("send(core.pasteImage(file))", "PasteImage"));
+        assert!(!names("send(shell().back())", "Back"));
+        assert!(!names("send(items[0].undo)", "Undo"));
     }
 
     // Swiftで、長い名前の頭が一致しても、別の名前なので数えない。
     #[test]
     fn swift_does_not_count_a_longer_name() {
-        assert!(!Language::Swift.names("send(.pasteTextLater)", "PasteText"));
+        assert!(!Language::Swift.names(&format!("{SEND}send(.pasteTextLater)"), "PasteText"));
     }
 
     // C#では、`Event::PasteText`は入れ子のクラス`Event.PasteText`として書かれる。
@@ -249,6 +405,31 @@ mod tests {
         assert!(Language::TypeScript.names(
             "core.send({\n      kind: 'SetPageProperty',\n      key,\n    })",
             "SetPageProperty"
+        ));
+    }
+
+    // TypeScriptでは、`send(`に渡すオブジェクトの`kind`だけが、種類に数えられる。ほかの関数に渡すオブジェクトや、入れ子のオブジェクトや、後のオブジェクトの`kind`は数えない。入れ子のオブジェクトより後の`kind`は数える。
+    #[test]
+    fn typescript_counts_only_the_kind_of_an_object_given_to_send() {
+        let names = |code, variant| Language::TypeScript.names(code, variant);
+        assert!(names("core.send({ kind: 'Undo' })", "Undo"));
+        assert!(names(
+            "send(\n  {\n    item_id: id,\n    kind: 'PasteText',\n  })",
+            "PasteText"
+        ));
+        assert!(!names("core.typed({ kind: 'Typed', item_id })", "Typed"));
+        assert!(!names(
+            "core.send({ kind: 'SelectionKey', key: { kind: 'Undo' } })",
+            "Undo"
+        ));
+        assert!(!names("const sent = { kind: 'Undo' };", "Undo"));
+        assert!(!names(
+            "core.send({ kind: 'Start' });\nconst sent = { kind: 'Undo' };",
+            "Undo"
+        ));
+        assert!(names(
+            "core.send({ key: { a: { b: 1 }, c: 2 }, kind: 'Undo' })",
+            "Undo"
         ));
     }
 
@@ -309,12 +490,118 @@ mod tests {
         assert!(!Language::Rust.reads("peta-journal.el"));
     }
 
+    /// A function in Swift that takes an `Event`, so that an implicit member given to it counts.
+    const SEND: &str = "func send(_ event: Event) {}\n";
+
+    const LANGUAGES: [Language; 5] = [
+        Language::Swift,
+        Language::CSharp,
+        Language::Kotlin,
+        Language::TypeScript,
+        Language::Rust,
+    ];
+
+    // どの言語でも、行コメントは行の終わりまで消え、改行は残る。
+    #[test]
+    fn a_line_comment_is_removed_up_to_the_end_of_the_line() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(); // send(.undo)\nb();\n"),
+                "a(); \nb();\n",
+                "{language:?}"
+            );
+        }
+    }
+
+    // どの言語でも、ブロックコメントは複数行でも消え、1つの空白になる。閉じていないブロックコメントは、ファイルの終わりまで続く。
+    #[test]
+    fn a_block_comment_is_removed_as_one_space() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(/* .undo */b);\n/**\n * .redo\n */\nc();"),
+                "a( b);\n \nc();",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("a(); /* .undo\n"),
+                "a();  ",
+                "{language:?}"
+            );
+        }
+    }
+
+    // Swift、Kotlin、Rustでは、ブロックコメントは入れ子になり、外側の終わりまでがコメントである。C#とTypeScriptでは、最初の`*/`で終わる。
+    #[test]
+    fn a_block_comment_nests_in_swift_kotlin_and_rust_only() {
+        let text = "a(/* x /* y */ .undo */b);";
+        for language in [Language::Swift, Language::Kotlin, Language::Rust] {
+            assert_eq!(language.without_comments(text), "a( b);", "{language:?}");
+        }
+        for language in [Language::CSharp, Language::TypeScript] {
+            assert_eq!(
+                language.without_comments(text),
+                "a(  .undo */b);",
+                "{language:?}"
+            );
+        }
+    }
+
+    // どの言語でも、`"`の文字列の中の`//`や`/*`は、コメントの始まりではない。`\"`は文字列を閉じない。閉じていない文字列は、行かテキストの終わりで終わる。
+    #[test]
+    fn a_comment_mark_in_a_string_is_no_comment() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(\"http://x\", \"/*\"); // .undo\nb();"),
+                "a(\"http://x\", \"/*\"); \nb();",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("let quote = \"\\\"//\"; // .undo"),
+                "let quote = \"\\\"//\"; ",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("a(\"x\n// .undo\nb(\"// .redo"),
+                "a(\"x\n\nb(\"// .redo",
+                "{language:?}"
+            );
+        }
+    }
+
+    // TypeScriptでは、`'`の文字列と、複数行にわたる`` ` ``の文字列の中の`//`や`/*`も、コメントの始まりではない。
+    #[test]
+    fn a_comment_mark_in_a_typescript_string_is_no_comment() {
+        assert_eq!(
+            Language::TypeScript
+                .without_comments("a('http://x', `/*\n${b}//`); // kind: 'Undo'\nc('\\'//');"),
+            "a('http://x', `/*\n${b}//`); \nc('\\'//');"
+        );
+    }
+
+    // Rust、Kotlin、C#では、`'"'`のような文字のリテラルは、文字列の始まりではない。Rustのライフタイムの`'a`も同じである。
+    #[test]
+    fn a_char_literal_starts_no_string() {
+        for language in [Language::Rust, Language::Kotlin, Language::CSharp] {
+            assert_eq!(
+                language.without_comments("let quote = '\"'; // .undo\nb('\\'', '\\\"'); // .redo"),
+                "let quote = '\"'; \nb('\\'', '\\\"'); ",
+                "{language:?}"
+            );
+        }
+        assert_eq!(
+            Language::Rust.without_comments(
+                "fn f(x: &'a str) {} // .undo\n\"'\" // .redo\nstruct S<'a/* .undo */>;"
+            ),
+            "fn f(x: &'a str) {} \n\"'\" \nstruct S<'a >;"
+        );
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
         let report = check(
             &names(&["Start", "PasteText", "PageLoaded"]),
-            "send(.start)",
+            &format!("{SEND}send(.start)"),
             Language::Swift,
             &[&exclusions(&["PageLoaded"])],
         );
@@ -339,7 +626,7 @@ mod tests {
     fn an_exclusion_that_is_no_kind_of_event_is_reported() {
         let report = check(
             &names(&["Start"]),
-            "send(.start)",
+            &format!("{SEND}send(.start)"),
             Language::Swift,
             &[&exclusions(&["Removed"])],
         );

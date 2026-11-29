@@ -184,6 +184,9 @@ export const JOBS = {
     touchedBy: ['client/apps/web-app/outliner-react/', ...CLIENT_RUST],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
+      // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
+      // a change to this shell alone does not pick the client job (#1365)
+      { cwd: 'client', run: 'cargo run -q -p shell-check -- s2 outliner-react' },
       { run: 'npm ci' },
       { run: 'npm run border' },
       { run: 'npm run format:check' },
@@ -214,6 +217,8 @@ export const JOBS = {
       // The browser of the version of Playwright in package-lock.json. It is downloaded once
       { ciOnly: true, run: 'npx playwright install chromium' },
       { ciOnly: true, run: 'npm run e2e' },
+      // What the e2e tests counted of atlas.js in Chromium, under 90% of its lines fails (#1310)
+      { ciOnly: true, run: 'node atlas-coverage.mjs' },
     ],
   },
   'memoview-win': {

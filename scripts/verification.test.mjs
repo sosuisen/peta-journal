@@ -61,6 +61,8 @@ const COVERAGE_STEP = {
   // The job that adds up what the tests of the JVM and every shard of the tests on the device
   // counted (#1333)
   'outliner-android-coverage': 'node coverage.mjs report',
+  // atlas.js, run by the e2e tests in Chromium (#1310)
+  'outliner-react-e2e': 'node atlas-coverage.mjs',
 };
 
 // The coverage steps that run on one OS only: stickies-mac and outliner-ios build nowhere else, and
@@ -134,6 +136,16 @@ const ELISP = {
   setup: 'client/apps/emacs/outliner/lisp/test/peta-journal-coverage.el',
   measured: ['"lisp/*.el"', "(:report-format 'lcov)", '(:report-file (getenv "PETA_COVERAGE_REPORT"))', '(:send-report nil)'],
   tests: ['lisp/test/peta-journal-test.el', 'lisp/test/peta-journal-e2e.el'],
+};
+
+// The floor of atlas-coverage.mjs, which adds up what the e2e tests counted of atlas.js, and how
+// the tests know atlas.js among the scripts of a page: by its class. Nothing of it is left out
+// (#1310)
+const ATLAS_JS = {
+  script: 'client/apps/web-app/outliner-react/e2e/atlas-coverage.mjs',
+  floor: String(FLOOR),
+  fixture: 'client/apps/web-app/outliner-react/e2e/tests/atlas-coverage.ts',
+  known: "entry.source?.includes('class AtlasCanvas')",
 };
 
 // The arguments of coverlet.console in the Coverage target of each C# test project
@@ -290,6 +302,33 @@ test('each shell with rules runs the common tests in a step of its job, which ru
   }
 });
 
+// ルールのあるどのシェルのソースを変えても、そのシェルのS2を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 064、#1365）。
+// clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべてのシェルのS2を回す。
+test('a change to the sources of any shell with rules picks a job that runs s2 for that shell', () => {
+  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
+  const s2Steps = (shell) => ['client: cargo test --workspace', `client: cargo run -q -p shell-check -- s2 ${shell}`];
+  const runsS2 = (job, shell) =>
+    JOBS[job].steps.some(
+      (s) => s.os === undefined && !s.ciOnly && !s.screen && s2Steps(shell).includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
+    );
+  const shells = readdirSync(rules).filter((name) => name.endsWith('.toml') && name !== 'core.toml');
+  assert.ok(shells.length > 0);
+  for (const name of shells) {
+    const shell = name.replace(/\.toml$/, '');
+    const sources = readFileSync(join(rules, name), 'utf8').match(/^sources = \[([^\]]*)\]/m)?.[1];
+    assert.ok(sources, `${shell}: no sources in its rules`);
+    const folders = [...sources.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(folders.length > 0, shell);
+    for (const folder of folders) {
+      const file = `${folder}/a`;
+      assert.ok(
+        jobsFor([file]).some((job) => runsS2(job, shell)),
+        `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs s2 for ${shell}`,
+      );
+    }
+  }
+});
+
 // e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
 // フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
 test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {
@@ -392,6 +431,24 @@ test('the emacs lisp coverage script fails under the floor and measures every fi
     call.split(/\n\s*/).map((s) => s.trim()),
     ELISP.measured,
   );
+});
+
+// atlas.jsのカバレッジのスクリプトは、e2eのテストが数えたものを足し、9割未満で失敗する。atlas.jsのどの部分も外さない。
+test('the coverage script of atlas.js fails under the floor and leaves nothing of atlas.js out', () => {
+  const script = read(ATLAS_JS.script);
+  const floors = [...script.matchAll(/^const FLOOR = (.*);$/gm)].map((m) => m[1]);
+  assert.deepEqual(floors, [ATLAS_JS.floor]);
+  assert.match(script, /^if \(typeof lines !== 'number' \|\| lines < FLOOR\) \{$/m);
+  // A run that counted nothing fails too
+  assert.match(script, /^if \(files\.length === 0\) \{$/m);
+  // No filter of MCR leaves a part out
+  assert.doesNotMatch(script, /Filter|v8 ignore/);
+  const fixture = read(ATLAS_JS.fixture);
+  assert.ok(fixture.includes(ATLAS_JS.known), 'the fixture knows atlas.js by another mark');
+  assert.match(fixture, /\{ auto: true \}/);
+  assert.doesNotMatch(read('atlas/web/atlas.js'), /(v8|c8|istanbul) ignore/);
+  // A change of atlas.js is measured
+  assert.ok(jobsFor(['atlas/web/atlas.js']).includes('outliner-react-e2e'));
 });
 
 // C#のテストのプロジェクトは、9割未満で失敗し、了解した範囲を測る。
@@ -568,6 +625,8 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-react-e2e: npm ci',
     'outliner-react-e2e: npx playwright install chromium',
     'outliner-react-e2e: npm run e2e',
+    // The coverage of atlas.js counts what the e2e tests ran, so it goes with them (#1310)
+    'outliner-react-e2e: node atlas-coverage.mjs',
     'outliner-android: ./generate.sh',
     'outliner-android: ./gradlew ktfmtCheck',
     'outliner-android: node coverage.mjs build',
