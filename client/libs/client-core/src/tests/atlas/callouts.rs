@@ -271,6 +271,18 @@ fn a_callout_placed_by_its_item_is_saved_with_the_bounds_of_a_callout() {
     );
 }
 
+// カードと同じく項目のidで拡大縮小した吹き出しは、位置を保ち、倍率は1/100に丸めて保存される。
+#[test]
+fn a_callout_scaled_by_its_item_keeps_its_place_and_a_scale_in_hundredths() {
+    let mut h = atlas_with_callout();
+    scale(&mut h, "c", 1.234);
+
+    assert_eq!(
+        upserts(&h),
+        [("c".into(), "atlas_bounds".into(), "10,20,0,49.2".into())]
+    );
+}
+
 // 吹き出しは半分より小さくは縮まず、拡大には上限がない。
 #[test]
 fn a_callout_shrinks_no_smaller_than_half_and_grows_without_limit() {
