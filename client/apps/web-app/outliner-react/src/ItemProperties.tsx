@@ -29,7 +29,11 @@ export function ItemProperties({
         {[...properties].map(([key, value]) => (
           <Fragment key={key}>
             <dt>{key}</dt>
-            <dd>
+            <dd
+              className={
+                value.kind === 'List' ? 'item-property-list' : undefined
+              }
+            >
               {(value.kind === 'Text' ? [value.value] : value.value).map(
                 (part, i) => (
                   <span key={i} className="item-property-value">
