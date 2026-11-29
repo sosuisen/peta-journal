@@ -166,9 +166,13 @@ export const OutlineItem = memo(function OutlineItem({
               <Fragment key={key}>
                 <dt>{key}</dt>
                 <dd>
-                  <span className="item-property-value">
-                    {value.kind === 'Text' ? value.value : ''}
-                  </span>
+                  {(value.kind === 'Text' ? [value.value] : value.value).map(
+                    (part, i) => (
+                      <span key={i} className="item-property-value">
+                        {part}
+                      </span>
+                    ),
+                  )}
                 </dd>
               </Fragment>
             ))}
