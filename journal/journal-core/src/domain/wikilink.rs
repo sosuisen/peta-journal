@@ -42,6 +42,14 @@ pub fn link_paths_of(page: &Page) -> Vec<String> {
     vec![format!("{}{}", page.dir_path, page.name)]
 }
 
+/// The path a new wikilink names the page by: a journal by its name alone.
+fn link_path_of(page: &Page) -> String {
+    if page.page_type != "doc" {
+        return page.name.clone();
+    }
+    page.title()
+}
+
 /// How the paths of the wikilinks to a page change when the page is renamed or moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathRename {
@@ -58,14 +66,9 @@ impl PathRename {
         let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
         if !(old.is_index() && new.is_index()) {
             // An index page that becomes a plain page leaves its folder with no page in it
-            let old_paths = if old.is_index() {
-                vec![folder(old), old.title()]
-            } else {
-                vec![old.title()]
-            };
             return Some(PathRename::Exact {
-                old: old_paths,
-                new: new.title(),
+                old: link_paths_of(old),
+                new: link_path_of(new),
             });
         }
         Some(PathRename::Folder {
@@ -133,6 +136,18 @@ mod tests {
         let (old, new) = (doc("a/", "Old"), doc("c/", "index"));
         assert_eq!(renamed(&old, &new, "a/Old"), Some("c/index".to_string()));
         assert_eq!(renamed(&old, &new, "a/x"), None);
+    }
+
+    // ジャーナルへのリンクは、名前で書き換わる。フォルダーは名前に入らない。
+    #[test]
+    fn a_link_to_a_journal_follows_its_name() {
+        let id = hmtid::Hmtid::parse("2026-11-29-00-00-00-AAAAAAA").unwrap();
+        let old = Page::new(id.clone(), "x/", "2026-11-28", "journal", 0);
+        let new = Page::new(id, "y/", "2026-11-29", "journal", 0);
+        assert_eq!(
+            renamed(&old, &new, "2026-11-28"),
+            Some("2026-11-29".to_string())
+        );
     }
 
     // indexページを動かすと、[[a]]と[[a/index]]は、書き方を保って新しいフォルダーになる。
