@@ -4,17 +4,69 @@
 pub fn paths(code: &str, core: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, _) in code.match_indices(core) {
-        let mut path = core.to_string();
-        let mut rest = &code[at + core.len()..];
-        while let Some(after) = rest.strip_prefix("::") {
-            let name = &after[..after.len() - after.trim_start_matches(is_name_char).len()];
-            path.push_str("::");
-            path.push_str(name);
-            rest = &after[name.len()..];
+        let mut tree = Tree {
+            code,
+            at: at + core.len(),
+        };
+        tree.rest(core.to_string(), &mut found);
+    }
+    found
+}
+
+/// A reader of the tree of paths after a name, such as `::{drag::DragMove, Event}`.
+struct Tree<'a> {
+    code: &'a str,
+    at: usize,
+}
+
+impl Tree<'_> {
+    /// Takes `token` after any white space, if it is there.
+    fn eat(&mut self, token: &str) -> bool {
+        let rest = self.code[self.at..].trim_start();
+        let found = rest.starts_with(token);
+        if found {
+            self.at = self.code.len() - rest.len() + token.len();
+        }
+        found
+    }
+
+    /// Takes a name after any white space, if one is there.
+    fn name(&mut self) -> Option<String> {
+        let rest = self.code[self.at..].trim_start();
+        let after = rest.trim_start_matches(is_name_char);
+        let name = &rest[..rest.len() - after.len()];
+        if name.is_empty() {
+            return None;
+        }
+        self.at = self.code.len() - after.len();
+        Some(name.to_string())
+    }
+
+    /// Reads what follows the path `path`, and adds each path that it ends in to `found`.
+    fn rest(&mut self, mut path: String, found: &mut Vec<String>) {
+        while self.eat("::") {
+            if self.eat("{") {
+                self.group(&path, found);
+                return;
+            }
+            let Some(name) = self.name() else { break };
+            path = format!("{path}::{name}");
         }
         found.push(path);
     }
-    found
+
+    /// Reads the trees of a group after `path::{`, up to its `}`.
+    fn group(&mut self, path: &str, found: &mut Vec<String>) {
+        while !self.eat("}") {
+            if self.eat("{") {
+                self.group(path, found);
+            } else if let Some(name) = self.name() {
+                self.rest(format!("{path}::{name}"), found);
+            } else if !self.eat(",") {
+                return;
+            }
+        }
+    }
 }
 
 fn is_name_char(c: char) -> bool {
