@@ -58,7 +58,9 @@ const COVERAGE_STEP = {
   'stickies-win': 'dotnet build -t:Coverage',
   'stickies-mac': './coverage.sh',
   'outliner-ios': './coverage.sh',
-  'outliner-android': './coverage.sh',
+  // The job that adds up what the tests of the JVM and every shard of the tests on the device
+  // counted (#1333)
+  'outliner-android-coverage': 'node coverage.mjs report',
 };
 
 // The coverage steps that run on one OS only: stickies-mac and outliner-ios build nowhere else, and
@@ -68,7 +70,7 @@ const COVERAGE_OS = {
   'stickies-win': 'win32',
   'stickies-mac': 'darwin',
   'outliner-ios': 'darwin',
-  'outliner-android': 'linux',
+  'outliner-android-coverage': 'linux',
 };
 
 // The job and the step that run the common tests of each shell that has rules in
@@ -359,8 +361,12 @@ test('each gradle coverage task fails under the floor and measures the agreed fo
       assert.ok(existsSync(join(ROOT, dirname(script), expected.measured, file)), file);
     }
     assert.match(text, /if \(percent < floor\) throw GradleException\(/, script);
-    // The tests on a device run most of the code. Without them, the number would be of a few files
-    assert.match(text, /dependsOn\("testDebugUnitTest", "connectedDebugAndroidTest"\)/, script);
+    // The tests on a device run most of the code. Without them, the number would be of a few files.
+    // The task reads the counts of both kinds, of every shard, and fails without one kind
+    assert.match(text, /fileTree\(unitTests\) \{ include\("\*\*\/\*\.exec"\) \},\n {8}fileTree\(deviceTests\) \{ include\("\*\*\/\*\.ec"\) \},\n/, script);
+    assert.match(text, /for \(counts in listOf\(unitTests, deviceTests\)\) \{\n {12}if \(counts\.get\(\)\.asFileTree\.isEmpty\)\n {16}throw GradleException/, script);
+    const devices = text.match(/val deviceTests = layout\.buildDirectory\.dir\("([^"]+)"\)/)?.[1];
+    assert.match(read(join(dirname(script), '..', 'coverage.mjs')), new RegExp(`export const DEVICE_TESTS = 'app/build/${devices}';`), script);
     // A filter of the classes would leave files out of that folder. The one filter is of ktfmt
     assert.equal(text.match(/\bexcludes?\b/g)?.length, 1, script);
   }
@@ -541,10 +547,15 @@ test('a step for the ci only is skipped only by the hook', async () => {
   }
 });
 
-// CIだけが回す段は、outliner-androidのカバレッジの段だけである。エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
-test('only the coverage step of outliner-android is for the ci only', () => {
+// CIだけが回す段は、outliner-androidのカバレッジの3つの段だけである。エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
+// CIでは、作る段、シャードごとに端末のテストを回す段、まとめて9割を見る段が、それぞれのジョブで回る（#1333）。
+test('only the coverage steps of outliner-android are for the ci only', () => {
   const ciOnly = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.ciOnly).map((s) => `${job}: ${s.run}`));
-  assert.deepEqual(ciOnly, ['outliner-android: ./coverage.sh']);
+  assert.deepEqual(ciOnly, [
+    'outliner-android: node coverage.mjs build',
+    'outliner-android-device: node coverage.mjs device',
+    'outliner-android-coverage: node coverage.mjs report',
+  ]);
 });
 
 // フックだけが回す段は、CI（strict）でだけ飛ばす。手で回したときとフックでは回す（#1279）。
@@ -573,10 +584,14 @@ test('only the jvm tests and the build of outliner-android are for the hook only
     'outliner-android: ./gradlew :app:testDebugUnitTest',
     'outliner-android: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest',
   ]);
-  const coverage = JOBS['outliner-android'].steps.find((s) => s.run === './coverage.sh');
+  const coverage = JOBS['outliner-android'].steps.find((s) => s.run === 'node coverage.mjs build');
   assert.equal(coverage.ciOnly, true);
-  // The coverage task runs the tests of the JVM, and builds the app and its tests for the device
-  assert.match(read('client/apps/native-app/outliner-android/app/build.gradle.kts'), /dependsOn\("testDebugUnitTest", "connectedDebugAndroidTest"\)/);
+  // The build of the coverage runs the tests of the JVM, and builds the app and its tests for the device
+  assert.match(read('client/apps/native-app/outliner-android/coverage.mjs'), /gradle\(\[':app:coverageBuild'/);
+  assert.match(
+    read('client/apps/native-app/outliner-android/app/build.gradle.kts'),
+    /tasks\.register\("coverageBuild"\) \{[^}]*\n {4}dependsOn\("testDebugUnitTest", "assembleDebug", "assembleDebugAndroidTest"\)\n\}/,
+  );
 });
 
 // 段の出力は、段が終わるのを待たずに、出たそばからログに渡る。開発者が進み具合を見られるようにするため。
@@ -746,6 +761,14 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
   );
   assert.deepEqual(defaults, { linux: 'true', windows: 'true', macos: 'true', ios_only: 'false' });
   const UNPICKED = { plan: undefined, guard: undefined, ci: 'always()' };
+  // A job that goes on with the checks of another (`then`) waits for it, and for the parts before
+  // it. It runs when that job is picked, and is skipped when that job is (#1333)
+  const PARTS = {
+    'outliner-android-device': ['plan', 'outliner-android'],
+    'outliner-android-coverage': ['plan', 'outliner-android', 'outliner-android-device'],
+  };
+  assert.deepEqual(Object.keys(PARTS), Object.values(JOBS).flatMap((job) => job.then ?? []));
+  const parent = (name) => Object.keys(JOBS).find((job) => JOBS[job].then?.includes(name));
   for (const block of ci.split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/)) {
     const name = block.match(/^ {2}([\w-]+):$/m)?.[1];
     if (!name) continue; // a comment before the first job
@@ -755,13 +778,80 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
       continue;
     }
     const input = INPUT[{ ubuntu: 'linux', windows: 'win32', macos: 'darwin' }[block.match(/runs-on: (\w+)-/)[1]]];
-    const picked = name === 'rust' ? `needs.plan.outputs.rust != '[]'` : `contains(fromJSON(needs.plan.outputs.jobs), '${name}')`;
+    const picked = name === 'rust' ? `needs.plan.outputs.rust != '[]'` : `contains(fromJSON(needs.plan.outputs.jobs), '${PARTS[name] ? parent(name) : name}')`;
     const expected =
       name === 'outliner-ios'
         ? `github.event_name == 'workflow_dispatch' && inputs.ios_only`
         : `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
     assert.equal(cond, expected, name);
-    assert.match(block, /\n {4}needs: plan\n/, name);
+    assert.match(block, PARTS[name] ? new RegExp(`\\n {4}needs: \\[${PARTS[name].join(', ')}\\]\\n`) : /\n {4}needs: plan\n/, name);
+  }
+});
+
+// The block of a job in ci.yml
+function ciJob(name) {
+  return read('.github/workflows/ci.yml')
+    .split('\njobs:\n')[1]
+    .split(/\n(?=  [\w-]+:\n)/)
+    .find((block) => block.startsWith(`  ${name}:\n`));
+}
+
+// CIは、outliner-androidの端末のテストを4つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から3までで、欠けも重なりもない（開発者が決めた、2026-11-29、#1333）。
+test('the ci runs the tests on the device of outliner-android in shards, a job for each', () => {
+  const SHARDS = 4;
+  const block = ciJob('outliner-android-device');
+  assert.match(block, /\n {6}fail-fast: false\n/);
+  const matrix = JSON.parse(block.match(/\n {8}shard: (\[[\d, ]+\])\n/)[1]);
+  assert.deepEqual(matrix, [...Array(SHARDS).keys()]);
+  assert.match(block, /\n {10}PETA_ANDROID_SHARD: \$\{\{ matrix\.shard \}\}\n {10}PETA_ANDROID_SHARDS: (\d+)\n/);
+  assert.equal(Number(block.match(/PETA_ANDROID_SHARDS: (\d+)/)[1]), SHARDS);
+});
+
+// シャードは、作るジョブが作ったものを使う。カバレッジのジョブは、作るジョブのクラスとJVMのテストの数と、すべてのシャードの数を集めてから、9割を見る（#1333）。
+test('the shards use what the build job built, and the coverage job adds up the counts of the build job and of every shard', () => {
+  const app = 'client/apps/native-app/outliner-android/app/build';
+  const upload = ciJob('outliner-android').match(/name: outliner-android-build\n {10}path: \|\n((?: {12}.*\n)+)/)[1];
+  assert.deepEqual(
+    upload.trim().split(/\n\s*/),
+    [
+      `${app}/outputs/apk/debug/app-debug.apk`,
+      `${app}/outputs/apk/androidTest/debug/app-debug-androidTest.apk`,
+      `${app}/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes`,
+      `${app}/outputs/unit_test_code_coverage`,
+    ],
+  );
+  const build = `\n {10}name: outliner-android-build\n {10}path: ${app}\n`;
+  assert.match(ciJob('outliner-android-device'), new RegExp(build));
+  assert.match(ciJob('outliner-android-device'), new RegExp(`name: outliner-android-device-\\$\\{\\{ matrix\\.shard \\}\\}\\n {10}path: ${app}/device-tests\\n`));
+  const coverage = ciJob('outliner-android-coverage');
+  assert.match(coverage, new RegExp(build));
+  assert.match(coverage, new RegExp(`\\n {10}pattern: outliner-android-device-\\*\\n {10}merge-multiple: true\\n {10}path: ${app}/device-tests\\n`));
+});
+
+// 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。
+test('the steps of the jobs that go on with a job run after its own, here and in the hook, but not in the ci, and nothing picks them alone', async () => {
+  const quiet = { log: () => {} };
+  JOBS['test-first'] = { dir: '.', touchedBy: [], then: ['test-then'], steps: [{ run: 'node -e "process.exit(0)"' }] };
+  JOBS['test-then'] = { dir: '.', steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
+  try {
+    assert.equal((await runJob('test-first', quiet)).failed?.step, 'node -e "process.exit(3)"');
+    assert.equal((await runJob('test-first', { ...quiet, strict: true })).failed, undefined);
+    const hook = await runJob('test-first', { ...quiet, screen: false });
+    assert.equal(hook.failed, undefined);
+    assert.deepEqual(
+      hook.skipped.map((s) => s.step),
+      ['node -e "process.exit(3)"'],
+    );
+  } finally {
+    delete JOBS['test-first'];
+    delete JOBS['test-then'];
+  }
+  for (const file of ['client/apps/native-app/outliner-android/app/src/main/AndroidManifest.xml', 'scripts/checks.mjs']) {
+    assert.deepEqual(
+      jobsFor([file]).filter((name) => name.startsWith('outliner-android')),
+      ['outliner-android'],
+      file,
+    );
   }
 });
 

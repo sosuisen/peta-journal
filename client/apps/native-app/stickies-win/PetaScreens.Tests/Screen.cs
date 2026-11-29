@@ -485,9 +485,43 @@ internal sealed class Screen : IAsyncDisposable
         void Mark(string what) => seen.Add($"{what}@{clock.ElapsedMilliseconds}ms");
         // With the focus of the editor: whether it had the cursor before the click, and after
         // the view took the tap
-        var pressed = new PointerEventHandler((_, _) => Mark($"pressed ({editor.FocusState})"));
-        var released = new PointerEventHandler((_, _) => Mark("released"));
         var tapped = new TappedEventHandler((_, _) => Mark($"tapped ({editor.FocusState})"));
+        // Why the rest: the item saw the button go down and come up in the CI, and no tap
+        // came (#1301). Nobody knows yet why. These tell what may have taken the tap away:
+        // a mouse that moved between the press and the release (their places are in the
+        // item, in pixels of the view), a pointer that was taken from the item, a click
+        // counted as the second of a double click, rows that changed, and a view that left
+        // the window
+        string Place(PointerRoutedEventArgs e)
+        {
+            var place = e.GetCurrentPoint(view).Position;
+            return string.Create(CultureInfo.InvariantCulture, $"{place.X:0},{place.Y:0}");
+        }
+        // The mouse of a click does not move. A mouse that moves on and on must not fill
+        // the message
+        var moves = 0;
+        var pointer = new (RoutedEvent Event, PointerEventHandler Handler)[]
+        {
+            (UIElement.PointerPressedEvent, (_, e) =>
+                Mark($"pressed at {Place(e)} ({editor.FocusState})")
+            ),
+            (UIElement.PointerReleasedEvent, (_, e) => Mark($"released at {Place(e)}")),
+            (UIElement.PointerEnteredEvent, (_, _) => Mark("entered")),
+            (UIElement.PointerExitedEvent, (_, _) => Mark("exited")),
+            (UIElement.PointerMovedEvent, (_, e) =>
+            {
+                if (++moves <= 5)
+                    Mark($"moved to {Place(e)}");
+            }),
+            (UIElement.PointerCanceledEvent, (_, _) => Mark("canceled")),
+            (UIElement.PointerCaptureLostEvent, (_, _) => Mark("lost the capture")),
+        };
+        var tappedTwice = new DoubleTappedEventHandler((_, _) => Mark("tapped twice"));
+        void RowsChanged(IReadOnlyList<RowChange> changes) =>
+            Mark(
+                $"rows changed ({string.Join(" ", changes.Select(change => change.GetType().Name))})"
+            );
+        void Left(object sender, RoutedEventArgs e) => Mark("the view left the window");
         // The view tells the core before this handler runs, as it subscribed first. A core
         // with no item that has the cursor here was not told (#1175)
         void GotFocus(object sender, RoutedEventArgs e) =>
@@ -495,9 +529,12 @@ internal sealed class Screen : IAsyncDisposable
                 $"editor got focus (core: {(Shell.View.Outline.FocusedItemId is null ? "no item" : "an item")})"
             );
         void LostFocus(object sender, RoutedEventArgs e) => Mark("editor lost focus");
-        view.AddHandler(UIElement.PointerPressedEvent, pressed, true);
-        view.AddHandler(UIElement.PointerReleasedEvent, released, true);
+        foreach (var (happened, handler) in pointer)
+            view.AddHandler(happened, handler, true);
         view.AddHandler(UIElement.TappedEvent, tapped, true);
+        view.AddHandler(UIElement.DoubleTappedEvent, tappedTwice, true);
+        view.Unloaded += Left;
+        Shell.RowsChanged += RowsChanged;
         // Not taken away when the click is done: a check after it tells whether the editor
         // lost the cursor later (Looks). Taken away with the screen: once the windows close,
         // GotFocus would read a sticky that is gone, and the throw would end the test run
@@ -523,9 +560,12 @@ internal sealed class Screen : IAsyncDisposable
         }
         finally
         {
-            view.RemoveHandler(UIElement.PointerPressedEvent, pressed);
-            view.RemoveHandler(UIElement.PointerReleasedEvent, released);
+            foreach (var (happened, handler) in pointer)
+                view.RemoveHandler(happened, handler);
             view.RemoveHandler(UIElement.TappedEvent, tapped);
+            view.RemoveHandler(UIElement.DoubleTappedEvent, tappedTwice);
+            view.Unloaded -= Left;
+            Shell.RowsChanged -= RowsChanged;
         }
     }
 

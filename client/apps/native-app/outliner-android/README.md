@@ -56,16 +56,20 @@ writes it again. `./gradlew check` also runs `ktfmtCheck`.
 ./gradlew ktfmtCheck      # changes nothing, and fails when there is something to change
 ```
 
-The coverage is measured with JaCoCo 0.8.16, through the Android Gradle plugin. `coverage.sh`
+The coverage is measured with JaCoCo 0.8.16, through the Android Gradle plugin. `coverage.mjs`
 runs every test, those of `app/src/test` on the JVM and those of `app/src/androidTest` on a
 device, prints the lines covered of each file, and fails when less than 90% of the lines are
 covered. The lines are counted over the whole module, not file by file. It uses the device that
-adb sees. Without one, it starts the first emulator of the machine, without a window, and stops
-it at the end:
+adb sees. Without one, it starts the first emulator of the machine (or `PETA_ANDROID_AVD`),
+without a window, and stops it at the end. It needs Node, as the scripts of the repository do,
+and runs Gradle with `gradlew.bat` on Windows:
 
 ```
-./coverage.sh             # or ./coverage.sh <avd>, as `emulator -list-avds` names it
-./gradlew :app:coverage   # the same on a device that runs already, also on Windows
+node coverage.mjs                            # all of it, on one device
+PETA_ANDROID_EMULATORS=2 node coverage.mjs   # the tests on the device in 2 shards, 2 emulators at the same time
+node coverage.mjs build                      # the tests of the JVM, the app and its tests, with the counting
+node coverage.mjs device                     # the tests on the device, with what build built
+node coverage.mjs report                     # adds up the counts, and fails under the floor
 ```
 
 - Measured: the Kotlin files of `app/src/main/kotlin`.
@@ -74,23 +78,36 @@ it at the end:
     is not kept in the repository.
   - `dropbox/SdkDropbox.kt` and `dropbox/DropboxSdk.kt`. They only pass each call on to the SDK
     of Dropbox, and a test of them needs a real account of Dropbox (#1088).
-- When tests on the device fail, `coverage.sh` runs only those tests once more, and passes when
-  they pass then: on the emulator of the CI, a test sometimes fails for the emulator alone. The
-  log keeps the first failure and names each test that passed only the second time, and the CI
-  shows them as warnings on the page of the run.
+- The tests on the device can run in shards, with `numShards` of the test runner of Android:
+  each test runs in one shard. The report checks that the shards together ran each test once.
+  Each shard leaves its counts, the output of the runner, the time of each test and, after a
+  failed try, the whole log of the device in `app/build/device-tests/shard-<n>`. Two emulators
+  of the same AVD share it read only.
+- The emulators that it starts run without animations: each test waits for them to end, and an
+  emulator without a GPU draws them slowly. A device that adb sees already keeps its settings.
+- When tests on the device fail, `coverage.mjs` runs only those tests once more, in their shard,
+  and passes when they pass then: on the emulator of the CI, a test sometimes fails for the
+  emulator alone. The log keeps the first failure and names each test that passed only the
+  second time, and the CI shows them as warnings on the page of the run. A run that ended early,
+  such as after a crash of the app, is not tried again: tests after the crash never ran.
 - The tests of the JVM alone run only a few files, so the number needs the tests on a device.
-- Only this task counts the lines: `assembleDebug` and `debug.sh` build the app without the
-  counting, which makes an app slower.
+- Only `gradlew :app:coverageBuild` counts the lines: `assembleDebug` and `debug.sh` build the
+  app without the counting, which makes an app slower.
 - The floor, the folder and the files left out are at the top of `app/build.gradle.kts`.
   `scripts/verification.test.mjs` guards them. The report is in
   `app/build/reports/coverage/html/index.html`.
 
-The CI runs all of this in the `outliner-android` job of `scripts/checks.mjs`, on Linux, with
-an emulator on the runner. The hook before a pull request runs the same job without
-`coverage.sh` (`ciOnly: true`): the emulator is too heavy for the hook. The CI skips the steps
-that `coverage.sh` does again, the tests of the JVM and the build (`hookOnly: true`). It builds
-the core only for its emulator (`PETA_ANDROID_ABIS=x86_64`), and keeps the results of the tests
-and the logs as the artifact `outliner-android-test-results`.
+The CI runs all of this in three jobs of `scripts/checks.mjs`, on Linux. `outliner-android`
+builds the core only for the emulator (`PETA_ANDROID_ABIS=x86_64`), runs `node coverage.mjs
+build`, and hands the app, its tests and the counts of the JVM to the other jobs.
+`outliner-android-device` runs `node coverage.mjs device` in 4 shards, one job for each, each
+with an emulator on its runner. `outliner-android-coverage` runs `node coverage.mjs report` on
+what they all counted. Anywhere else, the job `outliner-android` runs the steps of the other two
+after its own (`then`). The hook before a pull request skips the three steps of `coverage.mjs`
+(`ciOnly: true`): the emulator is too heavy for the hook. The CI skips the steps that `coverage.mjs
+build` does again, the tests of the JVM and the build (`hookOnly: true`). It keeps the results
+of each shard and the logs as the artifacts `outliner-android-device-<n>` and
+`outliner-android-emulator-<n>`.
 
 The mutation tests are PIT, through the Gradle plugin `pl.droidsonroids.pitest`. Run them before
 each pull request. PIT runs only the tests in `app/src/test`, on the JVM, so it mutates only the
