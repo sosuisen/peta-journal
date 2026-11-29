@@ -246,6 +246,28 @@ describe('the dialog of a Preview alone', () => {
       screen.getAllByRole('button').map(button => button.textContent),
     ).toEqual(['Cancel']);
   });
+
+  // Escape、Cancel、ダイアログの外の押下は、Cancelである。開いたときにダイアログがフォーカスを持つので、Escapeが届く。中の押下とCtrl+Enterは何もしない。
+  test('Escape, Cancel and a press beside are Cancel, and the dialog takes the focus so that Escape reaches it', () => {
+    const { cancel, content } = preview('<p>read</p>');
+    const box = screen.getByRole('dialog');
+    const focused = document.activeElement;
+
+    fireEvent.mouseDown(content);
+    fireEvent.keyDown(focused as Element, { key: 'Enter', ctrlKey: true });
+    const inside = cancel.mock.calls.length;
+    const escape = createEvent.keyDown(focused as Element, { key: 'Escape' });
+    fireEvent(focused as Element, escape);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.mouseDown(
+      document.querySelector('.atlas-dialog-overlay') as Element,
+    );
+
+    expect(focused).toBe(box);
+    expect(inside).toBe(0);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(3);
+  });
 });
 
 // `[[`のページ名の候補（単体）
