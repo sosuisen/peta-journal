@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::application::atlas_service::AtlasService;
 use crate::application::combined_search::CombinedSearchService;
 use crate::application::config_service::ConfigService;
 use crate::application::confirm_service::ConfirmService;
@@ -88,7 +87,6 @@ pub struct JournalCore {
     pub reconcile: Arc<MarkdownReconcileService>,
     pub item_service: Arc<ItemService>,
     pub page_service: Arc<PageService>,
-    pub atlas: Arc<AtlasService>,
     pub journal_service: Arc<JournalService>,
     /// The entrance that REST, MCP and an embedding app share
     pub journal: Arc<Journal>,
@@ -131,14 +129,6 @@ impl JournalCore {
             items.clone(),
             properties.clone(),
             settings.export_overwrite_wait,
-        ));
-        let atlas = Arc::new(AtlasService::new(
-            pages.clone(),
-            items.clone(),
-            properties.clone(),
-            Arc::clone(&search),
-            Arc::clone(&export),
-            messages.clone(),
         ));
         let page_service = Arc::new(PageService::new(
             pages.clone(),
@@ -200,7 +190,6 @@ impl JournalCore {
             messages.clone(),
             Arc::clone(&page_service),
             Arc::clone(&definitions_file),
-            Arc::clone(&atlas),
             settings.import_copy_wait,
         ));
         let reconcile = Arc::new(MarkdownReconcileService::new(
@@ -229,7 +218,6 @@ impl JournalCore {
                 page_service: Arc::clone(&page_service),
                 item_service: Arc::clone(&item_service),
                 journal_service: Arc::clone(&journal_service),
-                atlas: Arc::clone(&atlas),
                 extensions: Arc::clone(&extensions),
                 config: Arc::clone(&config),
                 export: Arc::clone(&export),
@@ -261,7 +249,6 @@ impl JournalCore {
             reconcile,
             item_service,
             page_service,
-            atlas,
             journal_service,
             journal,
             functions,
@@ -273,8 +260,8 @@ impl JournalCore {
     }
 
     /// The startup steps, in the order of the Java server: the pages go to a markdown
-    /// directory that is empty, the search index is rebuilt if it is empty, the tag pages
-    /// are brought up to date, and the atlas pages of the old form move to the plain form.
+    /// directory that is empty, the search index is rebuilt if it is empty, and the tag pages
+    /// are brought up to date.
     pub fn start_up(&self) {
         let dir = self.config.markdown_dir();
         if !dir.trim().is_empty() {
@@ -284,6 +271,5 @@ impl JournalCore {
         // After the rebuild, which skips an index that is not empty: the new pages are indexed
         // one by one as they are created
         startup::ensure_tag_pages(&self.page_service);
-        startup::move_atlases_to_plain_form(&self.atlas);
     }
 }
