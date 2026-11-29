@@ -122,6 +122,14 @@ fn the_up_button_does_nothing_on_a_page_that_is_no_atlas() {
     assert!(h.navigations.is_empty());
 }
 
+// アトラスの上へボタンが開くのは、一つ上のフォルダのindexのページである。最上位のフォルダでは、ルートのindexである。
+#[test]
+fn the_up_button_goes_to_the_index_of_the_folder_above() {
+    use crate::screens::atlas::parent_index_path;
+    assert_eq!(parent_index_path("a/b/"), "a/index");
+    assert_eq!(parent_index_path("a/"), "index");
+}
+
 // 上へボタンには一つ上のディレクトリ名が表示される。最上位ディレクトリでは "(root)/" である。
 #[test]
 fn the_up_button_names_the_directory_above() {
