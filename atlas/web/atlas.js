@@ -1715,6 +1715,21 @@ window.AtlasCanvas = class AtlasCanvas {
   }
 };
 
+// The place and the size of a card resized by a handle: `start` is its center and its size in
+// its frame before the drag, `handle` the side it is grabbed by, -1 for the left or the top, 1
+// for the right or the bottom and 0 for neither, and `move` how far the pointer has moved in the
+// frame. The side opposite the handle stays where it was, so the center moves half as far.
+function resized(start, handle, move) {
+  const width = start.width + handle.dx * move.x;
+  const height = start.height + handle.dy * move.y;
+  return {
+    x: start.x + (handle.dx * (width - start.width)) / 2,
+    y: start.y + (handle.dy * (height - start.height)) / 2,
+    width,
+    height,
+  };
+}
+
 // What a drop does by the keys held: with Ctrl (Command on a Mac) the dragged cards become
 // siblings of what they are let go on, with Shift too they become children of it, and without
 // Ctrl nothing but their place changes
