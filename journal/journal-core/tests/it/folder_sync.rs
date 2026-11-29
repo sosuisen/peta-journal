@@ -416,3 +416,15 @@ fn a_scan_that_finds_nothing_to_do_tells_no_info_of_its_end() {
 
     assert!(!info.contains("Folder scan finished"), "{info}");
 }
+
+// 何もない走査の終わりは、debugで知らせる。
+#[test]
+fn the_end_of_a_scan_with_nothing_to_do_is_told_at_debug() {
+    let notes = Core::settled();
+
+    let debug = logged_at(tracing::Level::DEBUG, || {
+        assert_eq!(notes.scan(), ScanSummary::default());
+    });
+
+    assert!(debug.contains("Folder scan finished"), "{debug}");
+}
