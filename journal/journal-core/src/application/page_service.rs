@@ -235,27 +235,9 @@ impl PageService {
         )
     }
 
-    /// Updates a page's metadata. Only the given parameters are applied.
+    /// Updates a page's metadata in the transaction. Only the given parameters are applied.
     /// When another page has the new name, the update is refused as a conflict unless
-    /// `overwrite` is set; then that page is deleted and this one takes its place.
-    pub fn update_page(
-        &self,
-        page_id: &Hmtid,
-        title: Option<&str>,
-        dir_path: Option<&str>,
-        overwrite: bool,
-    ) -> Result<Page, AppError> {
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-        let updated =
-            self.update_page_in(&tx, page_id, title, dir_path, overwrite, &mut effects)?;
-        tx.commit()?;
-        self.finish(effects);
-        Ok(updated)
-    }
-
-    /// Updates a page's metadata in the transaction, as [`Self::update_page`] does. What it
+    /// `overwrite` is set; then that page is deleted and this one takes its place. What it
     /// changes outside the database goes into `effects`.
     pub(crate) fn update_page_in(
         &self,

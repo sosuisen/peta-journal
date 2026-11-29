@@ -34,7 +34,7 @@ fn moved_on_a(a: &Device, b: &Device) -> Hmtid {
     let c = a.doc("c");
     b.receive(a, "docs/d/c.md");
     a.core
-        .page_service
+        .item_service
         .update_page(&c, None, Some("e/"), false)
         .unwrap();
     c

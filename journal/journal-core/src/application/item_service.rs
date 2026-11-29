@@ -461,7 +461,10 @@ impl ItemService {
 
         // The search index holds the body only; level and collapsed do not change it
         if new_body.is_some() {
-            let page = self.page_service.require_page(&existing.page_id)?;
+            // Read in the transaction: a rename in it gives the page its new title
+            let page = PageRepository::find_by_id_in(tx, &existing.page_id)?.ok_or_else(|| {
+                AppError::bad_request(format!("Page not found: {}", existing.page_id))
+            })?;
             effects.indexed.push((updated.clone(), page.title()));
             sync_transcluders_in(tx, &updated, now, effects)?;
         }
@@ -1380,8 +1383,8 @@ impl ItemService {
         tree_markdown::tree_markdown_to_flat_markdown(tree_markdown)
     }
 
-    /// Updates a page's title or folder, as `PageService::update_page` does, which also says
-    /// what `overwrite` does. A tag page
+    /// Updates a page's title or folder, as `PageService::update_page_in` does, which also
+    /// says what `overwrite` does. The wikilinks to the page follow it (ADR 094). A tag page
     /// names its tag, so renaming one renames the tag on every page and item that has it,
     /// and the tags under it too. Returns the page and the other pages that changed.
     pub fn update_page(
