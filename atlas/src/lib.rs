@@ -17,8 +17,9 @@ pub mod plain;
 #[cfg(feature = "marks")]
 pub mod scene;
 
-/// Where an item lies: `x,y,width,height`, where `x` and `y` are counted from the place of the
-/// item it is right under, or from the center of the canvas at the top (ADR 053).
+/// Where an item lies: `x,y,width,height`, or `x,y,width,height,scale` for a card whose size
+/// was set apart from its scale, where `x` and `y` are counted from the place of the item it is
+/// right under, or from the center of the canvas at the top (ADR 053).
 pub const BOUNDS_KEY: &str = "atlas_bounds";
 /// What an item that is no card is: `callout`.
 pub const TYPE_KEY: &str = "atlas_type";
@@ -40,7 +41,9 @@ pub const AUTO_WIDTH: f64 = 0.0;
 pub const MIN_CARD_SCALE: f64 = 0.5;
 
 /// The place and size of a card or a callout. `x` and `y` are its center; `y` grows
-/// downward, as on the screen.
+/// downward, as on the screen. With four numbers, the height gives the scale, and a card is
+/// drawn taller when its text needs it. With five, `width` and `height` are the size of the
+/// card on the canvas, and the fifth number is its scale (#1328).
 #[cfg_attr(feature = "marks", derive(serde::Serialize))]
 #[cfg_attr(feature = "facet", derive(facet::Facet))]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,7 +57,7 @@ pub struct Bounds {
     pub scale: Option<f64>,
 }
 
-/// The text is not four finite numbers.
+/// The text is not four finite numbers, or five with a positive scale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotBounds(String);
 
@@ -70,7 +73,8 @@ impl std::fmt::Display for NotBounds {
 
 impl std::error::Error for NotBounds {}
 
-/// Reads `x,y,width,height`, with or without spaces around the numbers. The journal and its
+/// Reads `x,y,width,height` or `x,y,width,height,scale`, with or without spaces around the
+/// numbers. The journal and its
 /// clients both read the value of the `bounds` property here.
 impl std::str::FromStr for Bounds {
     type Err = NotBounds;
@@ -129,8 +133,8 @@ fn number(n: f64) -> String {
 }
 
 impl Bounds {
-    /// Reads a bounds value. A value that is not four numbers counts as no value, so the card
-    /// can be placed again.
+    /// Reads a bounds value. A value that is not bounds counts as no value, so the card can be
+    /// placed again.
     pub fn parse(value: &str) -> Option<Bounds> {
         value.parse().ok()
     }
@@ -144,7 +148,8 @@ impl Bounds {
         }
     }
 
-    /// How much the card is scaled, read from the height: the width may be left to the label.
+    /// How much the card is scaled: the fifth number, or else read from the height, as the
+    /// width may be left to the label.
     pub fn scale(&self) -> f64 {
         self.scale.unwrap_or(self.height / CARD_HEIGHT)
     }

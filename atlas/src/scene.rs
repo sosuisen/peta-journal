@@ -117,7 +117,7 @@ pub struct Page<'a> {
 
 /// A card as `atlas.js` reads it. `x` and `y` are its center, counted from the group it is
 /// right under; `width` and `height` are its size as scaled, and a width of 0 leaves it to the
-/// label.
+/// label. A card that is not `sized` grows taller when its text needs it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
