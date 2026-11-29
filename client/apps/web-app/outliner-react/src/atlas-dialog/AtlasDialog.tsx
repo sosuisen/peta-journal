@@ -344,9 +344,10 @@ function TextDialog({
           className="atlas-dialog-suggestions"
           style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
         >
+          {/* A name holds no state, so its place is key enough: two may be alike */}
           {shown.titles.map((title, i) => (
             <div
-              key={`${i}:${title}`}
+              key={i}
               className={
                 i === shown.selected
                   ? 'atlas-dialog-suggestion selected'
