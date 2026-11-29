@@ -931,7 +931,8 @@ impl ItemService {
     /// Pastes text into an item at the cursor of the body an editor has now. The text is split
     /// into items the way a markdown file is: the first piece joins the text before the cursor,
     /// the last piece takes the text after it, and the pieces after the first become new items
-    /// below. All of it is written in one transaction.
+    /// below. Items copied in this app bring their properties (`paste::plan`). All of it is
+    /// written in one transaction.
     pub fn paste(
         &self,
         item_id: &Hmtid,
@@ -953,12 +954,13 @@ impl ItemService {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         let mut effects = AfterCommit::default();
-        let first = &plan.pieces[0].body;
-        let mut items =
-            vec![self.update_item_in(&tx, &item, Some(first), None, None, &mut effects)?];
+        let first = &plan.pieces[0];
+        let joined = Some(first.body.as_str());
+        let mut items = vec![self.update_item_in(&tx, &item, joined, None, None, &mut effects)?];
+        put_properties_in(&tx, &item.id, &first.properties)?;
         for piece in &plan.pieces[1..] {
             let above = ItemPosition::After(items[items.len() - 1].id.clone());
-            items.push(self.create_item_in(
+            let created = self.create_item_in(
                 &tx,
                 &item.page_id,
                 &above,
@@ -966,7 +968,9 @@ impl ItemService {
                 &piece.body,
                 None,
                 &mut effects,
-            )?);
+            )?;
+            put_properties_in(&tx, &created.id, &piece.properties)?;
+            items.push(created);
         }
         tx.commit()?;
         self.finish(effects);
@@ -1564,9 +1568,9 @@ fn write_property_in(
     }
 }
 
-/// Writes the properties of an item made again, as the file of its page would bring them
-/// in: a key that is no longer defined gets a provisional definition, so that the undo of a
-/// deletion is not refused (ADR 046). The tags come from the hashtags of the body.
+/// Writes the properties of an item made again or pasted, as the file of its page would bring
+/// them in: a key that is no longer defined gets a provisional definition, so that the undo of
+/// a deletion is not refused (ADR 046). The tags come from the hashtags of the body.
 fn put_properties_in(
     tx: &Connection,
     item_id: &Hmtid,
