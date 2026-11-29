@@ -3,8 +3,8 @@
 
 ## #1350 アトラスのダイアログに、Previewだけの形を足す（ADR 053）
 
-- [ ] Previewだけのダイアログは、名前と、渡されたHTMLのPreviewと、Cancelだけを出す。タブも入力もない
-- [ ] Previewだけのダイアログは、Escape、Cancel、ダイアログの外の押下で閉じる
-- [ ] Previewだけのダイアログの中のリンクは、ブラウザーに任せる
-- [ ] 型で、Markdownのない編集や、OKのあるPreviewを書けない
-- [ ] View Textは、ページにカードのHTMLを渡す（`atlas.js`）
+- [x] Previewだけのダイアログは、名前と、渡されたHTMLのPreviewと、Cancelだけを出す。タブも入力もない
+- [x] Previewだけのダイアログは、Escape、Cancel、ダイアログの外の押下で閉じる
+- [x] Previewだけのダイアログの中のリンクは、ブラウザーに任せる
+- [x] 型で、Markdownのない編集や、OKのあるPreviewを書けない
+- [x] View Textは、ページにカードのHTMLを渡す（`atlas.js`）
