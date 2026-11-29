@@ -35,7 +35,9 @@ so the tests also read and write the JSON of the border.
 
 The e2e tests in `e2e/` drive the built shell in a real browser, with Playwright, against a real
 journal server. `BUILD.md` tells how to run them. The CI runs them in a job of their own,
-`outliner-react-e2e`, and the hook before a pull request runs the same steps.
+`outliner-react-e2e`. The hook before a pull request leaves that job to the CI, which runs it
+faster (#1343): run it by hand with `node scripts/checks.mjs run outliner-react-e2e` to find a
+failure before the CI does.
 
 ## Coverage and mutation testing
 

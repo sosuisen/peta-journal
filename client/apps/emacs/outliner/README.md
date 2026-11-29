@@ -420,8 +420,9 @@ node coverage.mjs              # prints the lines covered of each file
 node coverage.mjs --uncovered  # also prints the lines that no test ran
 ```
 
-CI runs it as the last step of the `emacs-e2e` job, and the hook before a pull request does the
-same (`scripts/checks.mjs`).
+CI runs it as the last step of the `emacs-e2e` job (`scripts/checks.mjs`). The hook before a pull
+request leaves this step to the CI, as it runs the same tests again (#1343); it still runs the
+tests themselves.
 
 The tool is [undercover.el](https://github.com/undercover-el/undercover.el) 0.8.1, with the two
 libraries it needs, dash.el 2.20.0 and shut-up.el 0.3.3. Each is one file. Nothing is installed by
