@@ -112,8 +112,9 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     toml::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Adds the text of every source of `language` under `folder` to `into`, but not under the
-/// folders in `skipped`. A folder that is not there is an error: a rule that names a wrong
+/// Adds the text of every source of `language` under `folder` to `into`, without its comments,
+/// but not under the folders in `skipped`. The comments go file by file, so that a block comment
+/// that one file leaves open does not hide the next file. A folder that is not there is an error: a rule that names a wrong
 /// folder would let every kind look missing.
 fn read_sources(
     folder: &Path,
@@ -133,7 +134,7 @@ fn read_sources(
             .and_then(|name| name.to_str())
             .is_some_and(|name| language.reads(name))
         {
-            into.push_str(&read(&path)?);
+            into.push_str(&language.without_comments(&read(&path)?));
             into.push('\n');
         }
     }
