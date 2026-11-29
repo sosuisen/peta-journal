@@ -151,3 +151,23 @@ fn a_new_id_of_a_page_leaves_the_atlas_page_values_of_the_items_as_they_are() {
         page.as_str()
     );
 }
+
+// ほかの端末から届いたindex_atlas.mdが、サーバーが以前に書いた形でも、書かれたとおりに取り込まれる。
+#[test]
+fn an_atlas_file_of_the_form_the_server_wrote_is_taken_in_as_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    a.atlas_item(1, "Title", &[("atlas_type", "group")]);
+    a.atlas_item(2, "[[x/b]]", &[("atlas_bounds", "30,40,0,40")]);
+    a.atlas_item(1, "callout", &[("atlas_type", "callouts")]);
+    a.atlas_item(2, "Hello", &[("atlas_type", "callout")]);
+
+    b.receive(&a, ATLAS);
+
+    assert_eq!(
+        b.outline(),
+        ["1:", "1:Title", "2:[[x/b]]", "1:callout", "2:Hello"]
+    );
+    assert_eq!(b.file(ATLAS), a.file(ATLAS));
+    assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
+}
