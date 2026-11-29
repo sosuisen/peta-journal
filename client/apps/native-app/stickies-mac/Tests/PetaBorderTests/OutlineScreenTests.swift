@@ -824,16 +824,31 @@ final class OutlineScreenTests: XCTestCase {
     /// A drag that starts in the middle of the editor, goes through the places of the window
     /// and lets the button go at the last. The moves are handed over as the window does with
     /// a click: they wait in the queue of the window for the editor that tracks the mouse.
-    /// The button comes up after `holding` seconds at the last place.
-    private func drag(from editor: NSTextView, through places: [NSPoint], holding: TimeInterval = 0) throws {
+    /// The button comes up after `holding` seconds at the last place, or once `held` is true
+    /// there. A `held` that never comes true lets the button go after the 10 seconds of
+    /// `waitUntil`.
+    private func drag(
+        from editor: NSTextView, through places: [NSPoint], holding: TimeInterval = 0,
+        until held: (() -> Bool)? = nil
+    ) throws {
         let start = middle(of: editor)
         for place in places {
             NSApp.postEvent(try mouse(.leftMouseDragged, at: place), atStart: false)
         }
         let up = try mouse(.leftMouseUp, at: places.last ?? start)
-        if holding > 0 {
-            // A timer and not the main queue: the test runs on the main queue, which waits for
-            // the editor to let the mouse go. The run loop fires timers while the editor waits
+        // A timer and not the main queue: the test runs on the main queue, which waits for the
+        // editor to let the mouse go. The run loop fires timers while the editor waits
+        if let held {
+            // The steps of the scroll come as fast as the main thread lets them: a slow machine
+            // takes fewer in the same time
+            let deadline = Date().addingTimeInterval(10)
+            let timer = Timer(timeInterval: 0.01, repeats: true) { timer in
+                guard held() || Date() > deadline else { return }
+                timer.invalidate()
+                NSApp.postEvent(up, atStart: false)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+        } else if holding > 0 {
             let timer = Timer(timeInterval: holding, repeats: false) { _ in NSApp.postEvent(up, atStart: false) }
             RunLoop.main.add(timer, forMode: .common)
         } else {
@@ -910,7 +925,9 @@ final class OutlineScreenTests: XCTestCase {
         let below = NSPoint(x: text.midX, y: text.minY - 15)
         let bottom = NSPoint(x: shown.midX, y: shown.minY + 5)
 
-        try drag(from: first, through: [below, bottom], holding: 0.5)
+        try drag(from: first, through: [below, bottom]) {
+            (self.shell.view.outline.rows.lastIndex(where: \.isSelected) ?? 0) > lastSeen
+        }
 
         XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)
         let lastSelected = try XCTUnwrap(shell.view.outline.rows.lastIndex(where: \.isSelected))
@@ -942,7 +959,9 @@ final class OutlineScreenTests: XCTestCase {
         let above = NSPoint(x: text.midX, y: text.maxY + 15)
         let top = NSPoint(x: shown.midX, y: shown.maxY - 5)
 
-        try drag(from: last, through: [above, top], holding: 0.5)
+        try drag(from: last, through: [above, top]) {
+            (self.shell.view.outline.rows.firstIndex(where: \.isSelected) ?? firstSeen) < firstSeen
+        }
 
         XCTAssertLessThan(clip.bounds.minY, end)
         let firstSelected = try XCTUnwrap(shell.view.outline.rows.firstIndex(where: \.isSelected))
