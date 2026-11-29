@@ -1,5 +1,6 @@
 //! The wikilinks to a page follow it when it is renamed or moved in the app (ADR 094).
 
+use journal_core::error::AppError;
 use journal_core::journal::PageAnswer;
 
 use crate::common::items::id;
@@ -16,10 +17,41 @@ impl Core {
 
     /// Gives the page the title and the folder, as the client does
     fn move_to(&self, page_id: &str, title: Option<&str>, dir_path: Option<&str>) -> PageAnswer {
+        self.try_move_to(page_id, title, dir_path).unwrap()
+    }
+
+    /// Tries to give the page the title and the folder, as the client does
+    fn try_move_to(
+        &self,
+        page_id: &str,
+        title: Option<&str>,
+        dir_path: Option<&str>,
+    ) -> Result<PageAnswer, AppError> {
         self.core
             .journal
             .update_page(page_id, title, dir_path, false, &by_the_client())
-            .unwrap()
+    }
+
+    /// Makes the database refuse any new body of the item, as a disk that fails would, so a
+    /// change that writes it fails there
+    fn refuse_new_bodies_of(&self, item_id: &str) {
+        let db = self.root.parent().unwrap().join("data").join("journal.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER refuse_body BEFORE UPDATE OF body ON items \
+             WHEN NEW.id = '{item_id}' BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+        ))
+        .unwrap();
+    }
+
+    /// The folder and the name of the page
+    fn path_of(&self, page_id: &str) -> String {
+        let page = &self.page(page_id)["page"];
+        format!(
+            "{}{}",
+            page["dirPath"].as_str().unwrap(),
+            page["name"].as_str().unwrap()
+        )
     }
 
     /// The body of the item
@@ -147,4 +179,23 @@ fn a_transclusion_follows_the_rewrite_of_its_source() {
 
     assert_eq!(notes.body_of(&source), "[[shown-new]]");
     assert_eq!(notes.body_of(&shown), "[[shown-new]]");
+}
+
+// リンクの書き換えが失敗すると、名前の変更もリンクの書き換えも残らない。
+#[test]
+fn a_rewrite_that_fails_leaves_neither_the_rename_nor_any_rewrite() {
+    let notes = Core::new();
+    let target = notes.doc_in("a/", "tx-old");
+    let (first_page, first) = notes.page_with("tx-first", "[[a/tx-old]]");
+    let (_, second) = notes.page_with("tx-second", "[[a/tx-old]]");
+    notes.core.export.process_whole_queue();
+    notes.refuse_new_bodies_of(&second);
+
+    let renamed = notes.try_move_to(&target, Some("tx-new"), Some("b/"));
+
+    assert!(renamed.is_err(), "{renamed:?}");
+    assert_eq!(notes.path_of(&target), "a/tx-old");
+    assert_eq!(notes.body_of(&first), "[[a/tx-old]]");
+    assert!(!notes.core.export.waits(&first_page.parse().unwrap()));
+    assert!(!notes.core.export.waits(&target.parse().unwrap()));
 }
