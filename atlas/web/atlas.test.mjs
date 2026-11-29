@@ -334,6 +334,13 @@ test('a group with a card or a group among its children is not drawn as a circle
   assert.deepEqual(sorted(circles), ['inner']);
 });
 
+// 子が1つのグループ
+// 子が1つのグループは、親の位置もblobの形に加える
+test('a group of one child takes the place of its item into its blob too', () => {
+  const lone = atlas.loneChildGroups([card('g')]);
+  assert.deepEqual(sorted(lone), ['g']);
+});
+
 // カードの大きさを変える
 // 角をドラッグすると幅と高さが変わり、反対の角は動かない。中心は、その分だけ動く
 test('a drag of a corner changes the width and the height, and the opposite corner stays', () => {
