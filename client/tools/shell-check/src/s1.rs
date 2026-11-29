@@ -6,24 +6,35 @@ use std::path::{Path, PathBuf};
 use crate::s2::Language;
 
 /// The paths of the crate `core` that `code` names, such as `client_core::view::Row`, in a `use`
-/// or anywhere else. A path through an alias of the crate, such as the `cc::view::Row` after
-/// `use client_core as cc;`, is a path of the crate too.
+/// or anywhere else. A path through a name that a `use` gives to a path of the crate is a path of
+/// the crate too: the `cc::view::Row` after `use client_core as cc;`, or the `atlas::GroupLook`
+/// after `use client_core::screens::atlas;`. Then the path that the `use` names, such as
+/// `client_core::screens::atlas`, is no path of its own.
 pub fn paths(code: &str, core: &str) -> Vec<String> {
     let mut tree = Tree {
         code,
         at: 0,
         core,
+        in_use: false,
         found: Vec::new(),
-        aliases: Vec::new(),
+        bindings: Vec::new(),
     };
-    tree.read_paths_from(core);
+    tree.read_paths_from(core, core);
+    let mut through = Vec::new();
     let mut read = 0;
-    while read < tree.aliases.len() {
-        let alias = tree.aliases[read].clone();
-        tree.read_paths_from(&alias);
+    while read < tree.bindings.len() {
+        let Binding { name, path, import } = tree.bindings[read].clone();
+        if tree.read_paths_from(&name, &path) {
+            through.extend(import);
+        }
         read += 1;
     }
     tree.found
+        .into_iter()
+        .enumerate()
+        .filter(|(at, _)| !through.contains(at))
+        .map(|(_, path)| path)
+        .collect()
 }
 
 /// What S1 found for one boundary.
@@ -84,20 +95,40 @@ struct Tree<'a> {
     code: &'a str,
     at: usize,
     core: &'a str,
+    /// True while the tree that is read is the tree of a `use`.
+    in_use: bool,
     found: Vec<String>,
-    /// The other names of the crate, such as the `cc` of `use client_core as cc;`.
-    aliases: Vec<String>,
+    /// The names that the `use`s give to the paths of the crate.
+    bindings: Vec<Binding>,
+}
+
+/// A name that a `use` gives to a path of the crate, such as `atlas` to
+/// `client_core::screens::atlas`, or `cc` to `client_core`.
+#[derive(Clone, PartialEq)]
+struct Binding {
+    name: String,
+    path: String,
+    /// Where the path that the `use` names is in the paths found.
+    import: Option<usize>,
 }
 
 impl Tree<'_> {
-    /// Reads every path that begins with the name `name` of the crate.
-    fn read_paths_from(&mut self, name: &str) {
+    /// Reads every path that begins with the name `name` of the path `path` of the crate. True
+    /// when there is one.
+    fn read_paths_from(&mut self, name: &str, path: &str) -> bool {
+        let mut any = false;
         for (at, _) in self.code.match_indices(name) {
             if starts_a_path(self.code, at, name) {
+                let before = self.code[..at].trim_end();
+                let before = before.strip_suffix("::").unwrap_or(before).trim_end();
+                self.in_use =
+                    before.ends_with("use") && !before[..before.len() - 3].ends_with(is_name_char);
                 self.at = at + name.len();
-                self.rest(self.core.to_string());
+                self.rest(path.to_string());
+                any = true;
             }
         }
+        any
     }
 
     /// Takes `token` after any white space, if it is there.
@@ -136,14 +167,21 @@ impl Tree<'_> {
             let Some(name) = self.name() else { break };
             path = format!("{path}::{name}");
         }
-        match self.alias() {
-            Some(alias) if path == self.core => {
-                if !self.aliases.contains(&alias) {
-                    self.aliases.push(alias);
-                }
+        let alias = self.alias();
+        let import = (path != self.core).then_some(self.found.len());
+        if self.in_use && !path.ends_with("::*") {
+            let name = alias.unwrap_or_else(|| path.rsplit("::").next().unwrap_or("").to_string());
+            let binding = Binding {
+                name,
+                path: path.clone(),
+                import,
+            };
+            if binding.name != self.core && !self.bindings.contains(&binding) {
+                self.bindings.push(binding);
             }
-            _ if path == self.core => {}
-            _ => self.found.push(path),
+        }
+        if import.is_some() {
+            self.found.push(path);
         }
     }
 
