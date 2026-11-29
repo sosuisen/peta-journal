@@ -19,12 +19,9 @@
 // The hook skips more (ADR 086): it uses no other machine, and it skips two marks of steps. The
 // required `ci` check of the CI runs them all.
 // - `screen: true`: the step touches the screen, and the developer could not use the PC meanwhile.
-// - `ciOnly: true`: the step is too heavy for the hook, such as the tests in an emulator, and only
-//   the CI runs it. It touches no screen.
-//
-// The CI skips one mark of steps, and says so in its log:
-// - `hookOnly: true`: a `ciOnly` step of the same job does the same again, so the CI would do it
-//   twice. The hook skips that step, so the hook needs this one.
+// - `ciOnly: true`: the step is too heavy for the hook, such as the tests in an emulator, or the CI
+//   runs it faster than this machine, as the steps of outliner-android (#1342). Only the CI runs
+//   it. It touches no screen.
 //
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
 // its own after it, to run them at the same time on more runners: outliner-android runs its tests
@@ -329,8 +326,10 @@ export const JOBS = {
     ],
   },
   // The outliner on Android, in Kotlin with Compose. The steps are shell scripts, so they are for
-  // Linux, the OS of its runner in the CI: elsewhere the hook skips them and says so. They need
-  // ANDROID_HOME, a JDK 21 and BoltFFI (README.md of the module)
+  // Linux, the OS of its runner in the CI. They need ANDROID_HOME, a JDK 21 and BoltFFI (README.md
+  // of the module). The hook leaves them to the CI, all but the test of coverage.mjs, and says
+  // so: the CI runs the job in about 12 minutes (#1333), faster than the machine of the developer
+  // (the developer decided, 2026-11-29, #1342). Run by hand, the job runs them all
   'outliner-android': {
     dir: 'client/apps/native-app/outliner-android',
     // The CI runs the tests on the device in shards, a job for each, and adds up the coverage of
@@ -349,20 +348,15 @@ export const JOBS = {
     steps: [
       // generated/: the Kotlin types of the border and the core as a library for each kind of
       // device, from the Rust code
-      { os: 'linux', needs: ['ANDROID_NDK_HOME'], run: './generate.sh' },
-      { os: 'linux', run: './gradlew ktfmtCheck' },
-      // How coverage.mjs reads the test runner and checks the shards. It needs no device
+      { os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './generate.sh' },
+      { os: 'linux', ciOnly: true, run: './gradlew ktfmtCheck' },
+      // How coverage.mjs reads the test runner and checks the shards. It needs no device, and
+      // takes a few seconds, so the hook runs it too
       { run: 'node --test coverage.test.mjs' },
-      // The tests of the JVM, among them the common tests (ADR 089). They need no device. The
-      // coverage step runs them again, so the CI leaves this step to the hook (#1279)
-      { os: 'linux', hookOnly: true, run: './gradlew :app:testDebugUnitTest' },
-      // The app and the tests of the screen, built as they are without the coverage. The hook
-      // does not run the steps of the coverage, so only this step shows it what breaks in them.
-      // The coverage step builds both again, so the CI leaves this step to the hook (#1279)
-      { os: 'linux', hookOnly: true, run: './gradlew :app:assembleDebug :app:assembleDebugAndroidTest' },
-      // The first step of the coverage (coverage.mjs): the tests of the JVM, and the app and the
-      // tests of the screen built with the counting of the lines. The two jobs below go on with
-      // what it built. The hook leaves the coverage to the CI, for the emulator is heavy (#1205)
+      // The first step of the coverage (coverage.mjs): the tests of the JVM, among them the common
+      // tests (ADR 089), and the app and the tests of the screen built with the counting of the
+      // lines. The two jobs below go on with what it built. The hook leaves the coverage to the
+      // CI, for the emulator is heavy (#1205)
       { os: 'linux', ciOnly: true, run: 'node coverage.mjs build' },
     ],
   },
@@ -482,8 +476,7 @@ export function streamed(program, args, options, log) {
 // other machine runs the job by its own list of checks, from its first step. `remote` lists them.
 // With `screen: false`, a step that touches the screen is skipped too. With `ciOnly: false`, a
 // step for the CI only is skipped too. It follows `screen` unless it is given: the hook gives
-// `screen: false` alone, and skips both. With `strict`, in the CI, a step for the hook only is
-// skipped too
+// `screen: false` alone, and skips both
 export async function runJob(
   name,
   { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, log = (s) => process.stdout.write(s) } = {},
@@ -528,10 +521,6 @@ async function runHere(name, { root, strict, screen, ciOnly, log }) {
     }
     if (step.ciOnly && !ciOnly) {
       skipped.push({ step: step.run, why: 'フックには重いので、CIだけが回す', of: step });
-      continue;
-    }
-    if (step.hookOnly && strict) {
-      skipped.push({ step: step.run, why: 'CIだけが回す段が、同じことをもう一度する', of: step });
       continue;
     }
     const why = otherOs(step);
