@@ -37,4 +37,20 @@ mod tests {
             ["client_core::view::Row"]
         );
     }
+
+    // `{}`のまとまりと入れ子のまとまりが、1つずつの道に分かれる。
+    #[test]
+    fn a_group_and_a_nested_group_name_a_path_each() {
+        assert_eq!(
+            paths_of(
+                "use client_core::{\n    drag::{DragMove, ItemDrag},\n    keys::Key,\n    Event,\n};"
+            ),
+            [
+                "client_core::drag::DragMove",
+                "client_core::drag::ItemDrag",
+                "client_core::keys::Key",
+                "client_core::Event",
+            ]
+        );
+    }
 }
