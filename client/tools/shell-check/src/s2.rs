@@ -76,7 +76,8 @@ impl Language {
             Language::CSharp | Language::Kotlin => names_whole(text, &format!("Event.{variant}")),
             Language::Rust => names_whole(text, &format!("Event::{variant}")),
             Language::TypeScript => {
-                names_kind(text, variant) || names_whole(text, &format!("event{variant}"))
+                names_kind(&objects_given_to_send(text), variant)
+                    || names_whole(text, &format!("event{variant}"))
             }
         }
     }
@@ -202,6 +203,35 @@ fn names_kind(text: &str, variant: &str) -> bool {
         };
         !before.chars().next_back().is_some_and(is_name_char)
     })
+}
+
+/// The text of each object given first to a call of `send` in TypeScript, such as the
+/// `{ kind: 'Undo' }` of `core.send({ kind: 'Undo' })`, without the objects inside it.
+fn objects_given_to_send(text: &str) -> String {
+    let mut objects = String::new();
+    for (at, _) in text.match_indices("send") {
+        if text[..at].chars().next_back().is_some_and(is_name_char) {
+            continue;
+        }
+        let Some(call) = text[at + "send".len()..].trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let Some(object) = call.trim_start().strip_prefix('{') else {
+            continue;
+        };
+        let mut depth = 1;
+        for c in object.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 1 => break,
+                '}' => depth -= 1,
+                _ if depth == 1 => objects.push(c),
+                _ => {}
+            }
+        }
+        objects.push('\n');
+    }
+    objects
 }
 
 fn names_implicit_member(text: &str, member: &str) -> bool {

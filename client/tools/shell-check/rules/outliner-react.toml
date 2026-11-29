@@ -47,6 +47,7 @@ SelectionMouseUp = "drag: the drag that selects items ends"
 SetCollapsed = "key: Ctrl+Up folds an item and Ctrl+Down unfolds it, or Cmd on a Mac"
 ShiftSelect = "key: Shift+Up on the first line, or Shift+Down on the last line"
 Start = "bridge: WebShell.start"
+Typed = "typing: the core makes it from a Typing Typed given to typed"
 Undo = "key: Ctrl+Z, or Cmd+Z on a Mac"
 WikiKey = "bridge: WebShell.press, while the list of page names is open"
 
