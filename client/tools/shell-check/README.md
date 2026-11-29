@@ -6,8 +6,9 @@ dynamic checks, D1 and D2, are common tests that every shell runs on examples th
 writes (ADR 089). For them, this crate checks that every shell has the tests.
 
 `cargo test` runs the checks on this repository, on the machine of the developer and in CI
-(`tests/repository.rs`). It checks every shell that has rules in `rules/`. When a check finds
-something, the test fails and prints what it found.
+(`tests/repository.rs`). It checks every shell that has rules in `rules/`, and every boundary
+that has rules in `rules/s1/`. When a check finds something, the test fails and prints what it
+found.
 
 The `client` job of `scripts/checks.mjs` runs this `cargo test`. A change to the web shell alone
 does not pick that job, so the `outliner-react` job runs S2 and the check of the common tests
@@ -15,12 +16,16 @@ of the web shell itself (`cargo run -q -p shell-check -- s2 outliner-react` and
 `cargo run -q -p shell-check -- common outliner-react`). `scripts/verification.test.mjs` checks
 that a change to the sources of any shell with rules picks a job that runs its S2, and that a
 change to its sources, the folders of its `tests` or the files of its common tests picks a job
-that runs its check of the common tests.
+that runs its check of the common tests. It also checks that a change to the sources or the
+rules of any boundary of S1 picks a job that runs S1. The client job is picked by a change to
+`journal/` too, so its `cargo test` runs S1 on `journal-server`, which is in another workspace:
+S1 only reads its sources.
 
 To run a check by hand:
 
 ```
 cd peta-journal/client
+cargo run -q -p shell-check -- s1 client-web-bridge
 cargo run -q -p shell-check -- s2 stickies-mac
 cargo run -q -p shell-check -- common stickies-mac
 ```
@@ -36,6 +41,60 @@ To run a check on an older commit, check the commit out in another folder and pa
 The rules are TOML files in `rules/`, one for each shell, named after the shell.
 `rules/core.toml` holds what is the same for every shell. Each entry that leaves something out
 gives the reason in one line.
+
+The rules of S1 are in `rules/s1/`, one for each boundary into a core, named after the
+boundary. `rules/s1/core.toml` holds the paths that every boundary into each core may use.
+
+## S1: a boundary uses only the paths of the core that its rules name
+
+A boundary is the Rust code through which a shell calls a core: the REST and MCP of
+`journal-server` (`src/presentation/`) into `journal_core`, `client-web-bridge` into
+`client_core` for the web shell, and the native bridges (`client-native-bridge`,
+`client-shell-embedded`, `client-shell-http`, `client-stickies`) for the shells in Swift, Kotlin
+and C#. S1 reads the paths of the core in the `sources` of each, and prints each path that is
+under no entry of `rules/s1/core.toml` or of the rules of the boundary as `outside: <path>`. A
+path is under an entry when the entry is the path or begins it at a `::`: `client_core::view`
+allows `client_core::view::Row`, not `client_core::viewer`.
+
+The rules of a boundary name the core (`core`), the folders (`sources`), and two lists, each
+entry with its reason in one line:
+
+- `allowed`: a type or a call that the boundary needs, such as a type of its border or a
+  function that the core keeps for every shell (`client_core::util::utf16`, ADR 043).
+- `candidate`: a judgement that the boundary makes today and that should move into the core.
+  It passes until it moves.
+
+S1 prints an entry of these two lists that no path uses as `unused: <entry>`, so that an entry
+goes when the core takes the judgement over. The entries of `rules/s1/core.toml` are never
+unused: a boundary need not use them all.
+
+A path is read where it is written:
+
+- In a `use`, with its groups, nested groups, `self`, `*` and `as`:
+  `use client_core::{drag::{DragMove, ItemDrag}, typing::{self, Typing}}` names
+  `client_core::drag::DragMove`, `client_core::drag::ItemDrag` and `client_core::typing::Typing`.
+  `pub use` is the same.
+- Anywhere else, without a `use`, such as `client_core::util::utf16::chars_of_utf16(...)` in an
+  expression or `Changes<client_core::RichText>` in a type.
+- Through a name that a `use` gives: after `use client_core as cc;`, `cc::view::Row` is
+  `client_core::view::Row`. After `use client_core::screens::atlas::{self as core_atlas};`,
+  `core_atlas::GroupLook` is `client_core::screens::atlas::GroupLook`, and the module
+  `client_core::screens::atlas` that the `use` names is no path of its own.
+
+The same name inside another name, as in `my_client_core`, or after another path, as in
+`other::client_core`, is no path of the core. A name that a `use` gives holds in the file of
+the `use` only. The check reads text, not types: a dependency renamed in `Cargo.toml`, or a glob
+that brings names in bare (`use client_core::view::*;` and then `Row`), is not followed. The glob
+itself is a path (`client_core::view::*`), which must be allowed. A path that the boundary
+exports again, as `pub use client_core::changes::Panel;` does, is checked where it is exported,
+not where `crate::Panel` is used.
+
+The comments go first, as for S2. The tests are not read: an item under `#[cfg(test)]`, such as
+`mod tests { ... }`, and the file and folder of a module under it, such as the `tests.rs` and
+`tests/` of `#[cfg(test)] mod tests;`, or the file of its `#[path = "..."]`. Why: a test builds
+its fixtures with the core, such as `client_core::testing`, and ships no judgement to the user.
+The `tests/` folder of a crate is outside `sources`. Only `#[cfg(test)]` itself is known; a
+`#[cfg(all(test, ...))]` is read as code.
 
 ## S2: every kind of `Event` is named
 
