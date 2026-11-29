@@ -102,7 +102,11 @@ impl Cli {
     pub fn log_dir(&self) -> PathBuf {
         match &self.throwaway_dir {
             Some(root) => root.join("data").join("logs"),
-            None => peta_journal_home().join("data").join("logs"),
+            None => self
+                .data_dir
+                .clone()
+                .unwrap_or_else(|| peta_journal_home().join("data"))
+                .join("logs"),
         }
     }
 }
