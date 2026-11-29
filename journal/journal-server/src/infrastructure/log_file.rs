@@ -140,4 +140,27 @@ mod tests {
         assert!(!text.contains("sample detail"), "{text}");
         assert!(!text.contains("sample segment"), "{text}");
     }
+
+    /// The names of the files in the folder.
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    // ログのファイルの名前は、日付の入った`journal-server.YYYY-MM-DD.log`である。
+    #[test]
+    fn the_log_file_is_named_after_the_server_and_the_date() {
+        let dir = tempfile::tempdir().unwrap();
+
+        log_into(dir.path(), None, || tracing::info!("sample event"));
+
+        let names = file_names(dir.path());
+        let dated = regex::Regex::new(r"^journal-server\.\d{4}-\d{2}-\d{2}\.log$").unwrap();
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(dated.is_match(&names[0]), "{names:?}");
+    }
 }
