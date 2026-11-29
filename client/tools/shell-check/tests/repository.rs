@@ -14,15 +14,20 @@ fn manifest() -> PathBuf {
 
 /// The shells that have rules: the names of the files in `rules/`, without `core.toml`.
 fn shells(rules: &Path) -> Vec<String> {
-    let mut shells: Vec<String> = fs::read_dir(rules)
+    names_of_rules(rules)
+}
+
+/// The names of the TOML files in `folder`, without `core.toml`.
+fn names_of_rules(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
         .filter_map(|path| Some(path.file_stem()?.to_str()?.to_string()))
         .filter(|name| name != CORE)
         .collect();
-    shells.sort();
-    shells
+    names.sort();
+    names
 }
 
 // ルールのあるどのシェルでも、S2は何も見つけない。見つけたら、シェルでその種類を扱うか、そのシェルのルールの除外の一覧に理由を書く。
@@ -80,6 +85,45 @@ fn every_shell_with_rules_has_the_common_tests() {
         "A shell does not have a common test (ADR 089):\n{}\n\
          Write the test, or in rules/<shell>.toml give the issue that writes it as `pending`, \
          or the reason the shell needs none as `excluded`. See client/tools/shell-check/README.md.",
+        found.join("\n")
+    );
+}
+
+// ルールのあるどの境界でも、S1は何も見つけない。見つけたら、コアに任せる形に直すか、その境界のルールに理由を書く（ADR 064）。
+#[test]
+fn s1_finds_nothing_in_any_boundary_with_rules() {
+    let root = manifest().join("../../..");
+    let rules = manifest().join("rules");
+    let boundaries = names_of_rules(&rules.join("s1"));
+    assert!(
+        !boundaries.is_empty(),
+        "no rules of a boundary in {}",
+        rules.join("s1").display()
+    );
+
+    let mut found = Vec::new();
+    for boundary in &boundaries {
+        let report = shell_check::run_s1(&root, &rules, boundary).unwrap();
+        found.extend(
+            report
+                .outside
+                .iter()
+                .map(|p| format!("{boundary}: outside: {p}")),
+        );
+        found.extend(
+            report
+                .unused
+                .iter()
+                .map(|p| format!("{boundary}: unused: {p}")),
+        );
+    }
+
+    assert!(
+        found.is_empty(),
+        "S1 found paths of the core (ADR 064):\n{}\n\
+         Leave a judgement to the core, or name the path in rules/s1/<boundary>.toml with its \
+         reason, as allowed or as a candidate. Remove an unused entry. \
+         See client/tools/shell-check/README.md.",
         found.join("\n")
     );
 }
