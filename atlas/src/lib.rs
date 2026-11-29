@@ -333,6 +333,14 @@ pub(crate) mod tests {
         );
     }
 
+    // 4つでも5つでもない数の値と、倍率が正でない5つの数の値は、boundsでない。
+    #[test]
+    fn neither_four_numbers_nor_five_with_a_positive_scale_are_bounds() {
+        for text in ["1,2,3,4,5,6", "1,2,3,4,0", "1,2,3,4,-1", "1,2,3,4,inf"] {
+            assert_eq!(Bounds::parse(text), None, "{text}");
+        }
+    }
+
     // 倍率を持つboundsは5つの数で、持たないboundsは今までどおり4つの数で書かれる。
     #[test]
     fn bounds_with_a_scale_are_written_as_five_numbers_and_others_as_four() {
