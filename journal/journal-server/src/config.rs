@@ -332,6 +332,17 @@ mod tests {
         );
     }
 
+    // `--data-dir`を指定すると、ログのフォルダーはその下の`logs/`である。
+    #[test]
+    fn with_a_data_folder_given_the_log_folder_is_logs_under_it() {
+        let cli = Cli::parse_from(["journal-server", "--data-dir", "/tmp/sample-data"]);
+
+        assert_eq!(
+            cli.log_dir(),
+            PathBuf::from("/tmp/sample-data").join("logs")
+        );
+    }
+
     // `--throwaway-dir`は、データ、DB、索引、設定のフォルダーの指定と一緒には使えない。
     #[test]
     fn the_throwaway_folder_is_refused_together_with_a_folder_of_its_own_kind() {
