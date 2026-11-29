@@ -31,6 +31,16 @@ pub fn paths(code: &str, core: &str) -> Vec<String> {
 pub struct Report {
     /// The paths of the core that the boundary uses and that no allow list names.
     pub outside: Vec<String>,
+    /// The entries of the lists of the boundary that no path uses, such as one that the core
+    /// took over.
+    pub unused: Vec<String>,
+}
+
+impl Report {
+    /// True when S1 found nothing.
+    pub fn is_clean(&self) -> bool {
+        self.outside.is_empty()
+    }
 }
 
 /// Checks that each of `paths` is under a path that `common`, the list for every boundary into
@@ -48,6 +58,7 @@ pub fn check(
     };
     Report {
         outside: paths.iter().filter(|path| !allowed(path)).cloned().collect(),
+        unused: Vec::new(),
     }
 }
 
@@ -577,5 +588,21 @@ mod tests {
             report.outside,
             ["client_core::*", "client_core::util::date::today", "client_core::viewer::Map"]
         );
+    }
+
+    // 境界のルールの項目で、どの道にも使われないものが、使われない項目として出る。共通の一覧の項目は出ない。
+    #[test]
+    fn an_entry_of_the_boundary_that_no_path_uses_is_unused() {
+        let report = check(
+            &set(&["client_core::view::Row", "client_core::drag::edge_step"]),
+            &list(&["client_core::view", "client_core::effects"]),
+            &[
+                &list(&["client_core::drag::edge_step", "client_core::policy"]),
+                &list(&["client_core::util::utf16"]),
+            ],
+        );
+        assert!(report.outside.is_empty());
+        assert_eq!(report.unused, ["client_core::policy", "client_core::util::utf16"]);
+        assert!(!report.is_clean());
     }
 }
