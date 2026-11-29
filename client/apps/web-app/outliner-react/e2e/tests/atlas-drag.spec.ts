@@ -44,7 +44,10 @@ test('a card put under another with Ctrl and Shift, dragged alone in its group, 
   const folder = await server.newDocPage('only-child');
   const dir = `${folder.title}/`;
   const atlas = await server.newDocIn(dir, 'sample-map');
-  const [parent, child] = await server.fill(atlas.id, ['sample parent', 'sample child']);
+  const [parent, child] = await server.fill(atlas.id, [
+    'sample parent',
+    'sample child',
+  ]);
   for (const [item, bounds] of [
     [parent, '0,0,0,40'],
     [child, '0,150,0,40'],
@@ -62,7 +65,10 @@ test('a card put under another with Ctrl and Shift, dragged alone in its group, 
   await drag(page, await onScreen(page, 0, 150), await onScreen(page, 0, 0));
   await page.keyboard.up('Shift');
   await page.keyboard.up('Control');
-  const grouped = await server.itemsSettled(atlas.id, all => all[1]?.level === 2);
+  const grouped = await server.itemsSettled(
+    atlas.id,
+    all => all[1]?.level === 2,
+  );
   const parentBounds = grouped[0].properties.atlas_bounds;
   const [rx, ry] = placeOf(grouped[1].properties.atlas_bounds);
   const [px, py] = placeOf(parentBounds);
@@ -87,5 +93,8 @@ test('a card put under another with Ctrl and Shift, dragged alone in its group, 
   expect(moved[0].properties.atlas_bounds).toBe(parentBounds);
   // The middle of the canvas may fall between two pixels of the screen
   const [cx, cy] = placeOf(moved[1].properties.atlas_bounds);
-  expect([Math.abs(cx - (rx + 60)) <= 1, Math.abs(cy - (ry + 30)) <= 1]).toEqual([true, true]);
+  expect([
+    Math.abs(cx - (rx + 60)) <= 1,
+    Math.abs(cy - (ry + 30)) <= 1,
+  ]).toEqual([true, true]);
 });
