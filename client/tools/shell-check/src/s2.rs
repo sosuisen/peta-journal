@@ -203,16 +203,31 @@ fn names_kind(text: &str, variant: &str) -> bool {
 }
 
 fn names_implicit_member(text: &str, member: &str) -> bool {
+    let functions = functions_of_an_event(text);
     let needle = format!(".{member}");
     text.match_indices(&needle).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
         let after = text[at + needle.len()..].chars().next();
-        !before.is_some_and(ends_an_expression) && !after.is_some_and(is_name_char)
+        let Some(call) = text[..at].trim_end().strip_suffix('(') else {
+            return false;
+        };
+        let function = &call[call.trim_end_matches(is_name_char).len()..];
+        !after.is_some_and(is_name_char) && functions.contains(&function)
     })
 }
 
-fn ends_an_expression(c: char) -> bool {
-    is_name_char(c) || matches!(c, ')' | ']' | '?' | '!')
+/// The names of the functions in Swift whose first parameter is an `Event`, such as `send` of
+/// `func send(_ event: Event)`.
+fn functions_of_an_event(text: &str) -> Vec<&str> {
+    text.match_indices("func ")
+        .filter_map(|(at, _)| {
+            let rest = &text[at + "func ".len()..];
+            let params = rest.trim_start_matches(is_name_char);
+            let name = &rest[..rest.len() - params.len()];
+            let params = params.strip_prefix('(')?;
+            let first = &params[..params.find([',', ')'])?];
+            (first.split_once(':')?.1.trim() == "Event").then_some(name)
+        })
+        .collect()
 }
 
 fn is_name_char(c: char) -> bool {
@@ -279,9 +294,8 @@ mod tests {
     // Swiftでは、`Event::PasteText`は暗黙のメンバー`.pasteText`として書かれる。
     #[test]
     fn swift_names_a_kind_as_an_implicit_member() {
-        assert!(Language::Swift.names("send(.pasteText(itemId: id))", "PasteText"));
-        assert!(Language::Swift.names("turn(.back)", "Back"));
-        assert!(Language::Swift.names("let e: Event = .undo\n", "Undo"));
+        assert!(Language::Swift.names(&format!("{SEND}send(.pasteText(itemId: id))"), "PasteText"));
+        assert!(Language::Swift.names(&format!("{SEND}send(.undo)"), "Undo"));
     }
 
     // Swiftでは、`Event`を受ける関数に渡す暗黙のメンバーだけが、種類に数えられる。ほかの関数に渡す、名前が同じほかの型の値は数えない。
@@ -301,15 +315,16 @@ mod tests {
     // Swiftで、名前やかっこの後のドットはメソッドやプロパティなので、`Event`の種類に数えない。
     #[test]
     fn swift_does_not_count_a_member_of_a_value() {
-        assert!(!Language::Swift.names("core.pasteImage(file)", "PasteImage"));
-        assert!(!Language::Swift.names("shell().back()", "Back"));
-        assert!(!Language::Swift.names("items[0].undo", "Undo"));
+        let names = |code: &str, variant| Language::Swift.names(&format!("{SEND}{code}"), variant);
+        assert!(!names("send(core.pasteImage(file))", "PasteImage"));
+        assert!(!names("send(shell().back())", "Back"));
+        assert!(!names("send(items[0].undo)", "Undo"));
     }
 
     // Swiftで、長い名前の頭が一致しても、別の名前なので数えない。
     #[test]
     fn swift_does_not_count_a_longer_name() {
-        assert!(!Language::Swift.names("send(.pasteTextLater)", "PasteText"));
+        assert!(!Language::Swift.names(&format!("{SEND}send(.pasteTextLater)"), "PasteText"));
     }
 
     // C#では、`Event::PasteText`は入れ子のクラス`Event.PasteText`として書かれる。
@@ -415,6 +430,9 @@ mod tests {
         assert!(Language::Rust.reads("shell.rs"));
         assert!(!Language::Rust.reads("peta-journal.el"));
     }
+
+    /// A function in Swift that takes an `Event`, so that an implicit member given to it counts.
+    const SEND: &str = "func send(_ event: Event) {}\n";
 
     const LANGUAGES: [Language; 5] = [
         Language::Swift,
@@ -522,7 +540,7 @@ mod tests {
     fn a_kind_neither_named_nor_excluded_is_missing() {
         let report = check(
             &names(&["Start", "PasteText", "PageLoaded"]),
-            "send(.start)",
+            &format!("{SEND}send(.start)"),
             Language::Swift,
             &[&exclusions(&["PageLoaded"])],
         );
@@ -547,7 +565,7 @@ mod tests {
     fn an_exclusion_that_is_no_kind_of_event_is_reported() {
         let report = check(
             &names(&["Start"]),
-            "send(.start)",
+            &format!("{SEND}send(.start)"),
             Language::Swift,
             &[&exclusions(&["Removed"])],
         );

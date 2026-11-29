@@ -17,6 +17,10 @@ fn repository(name: &str, swift: &str, shell_toml: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     write(&root.join("client/libs/client-core/src/app.rs"), APP_RS);
     write(&root.join("app/Sources/Shell/Shell.swift"), swift);
+    write(
+        &root.join("app/Sources/Shell/Border.swift"),
+        "func send(_ event: Event) {}\n",
+    );
     write(&root.join("app/Sources/notes.txt"), ".pasteText");
     write(&root.join("rules/core.toml"), CORE_TOML);
     write(&root.join("rules/shell.toml"), shell_toml);
