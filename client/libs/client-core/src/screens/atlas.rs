@@ -414,6 +414,36 @@ pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     save_bounds(model, &item, bounds)
 }
 
+/// Resizes a card: its center goes to the point of the canvas, saved counted from the item it
+/// is under, and it takes the size on the canvas. Its bounds are written with five numbers, so
+/// the scale it has stays apart from its size. Whole pixels keep the stored value short.
+pub fn resize_card(
+    model: &mut Model,
+    card_id: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Cmd {
+    let Some(item) = card_item(model, &card_id) else {
+        return done();
+    };
+    let Some(before) = bounds_of(&item) else {
+        return done();
+    };
+    let Some((_, Some((frame_x, frame_y)))) = placeable(model, &card_id) else {
+        return done();
+    };
+    let bounds = Bounds {
+        x: (x - frame_x).round(),
+        y: (y - frame_y).round(),
+        width: width.round(),
+        height: height.round(),
+        scale: Some(before.scale()),
+    };
+    save_bounds(model, &item, bounds)
+}
+
 /// Gives an item new bounds at once and saves them, unless they stay the same. A refusal of
 /// the server puts the old ones back.
 fn save_bounds(model: &mut Model, item: &Item, bounds: Bounds) -> Cmd {
