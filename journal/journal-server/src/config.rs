@@ -310,12 +310,15 @@ mod tests {
         assert_eq!(settings.throwaway_dir, Some(root));
     }
 
-    // `--throwaway-dir`のとき、ログのフォルダーはその下の`logs/`である。
+    // `--throwaway-dir`のとき、ログのフォルダーはその下の`data/logs/`である。
     #[test]
-    fn the_log_folder_of_a_throw_away_server_is_logs_under_its_folder() {
+    fn the_log_folder_of_a_throw_away_server_is_logs_in_the_data_under_its_folder() {
         let cli = Cli::parse_from(["journal-server", "--throwaway-dir", "/tmp/e2e"]);
 
-        assert_eq!(cli.log_dir(), PathBuf::from("/tmp/e2e").join("logs"));
+        assert_eq!(
+            cli.log_dir(),
+            PathBuf::from("/tmp/e2e").join("data").join("logs")
+        );
     }
 
     // 指定がなければ、ログのフォルダーは`~/.peta-journal/logs`である。
