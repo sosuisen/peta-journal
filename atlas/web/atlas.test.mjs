@@ -341,6 +341,12 @@ test('a group of one child takes the place of its item into its blob too', () =>
   assert.deepEqual(sorted(lone), ['g']);
 });
 
+// 子が2つ以上のグループは、親の位置を加えない。blobは今のまま、子だけを囲む
+test('a group of two children or more takes no place of its item into its blob', () => {
+  const lone = atlas.loneChildGroups([card('two'), card('two'), card('three'), card('three'), card('three')]);
+  assert.deepEqual(sorted(lone), []);
+});
+
 // カードの大きさを変える
 // 角をドラッグすると幅と高さが変わり、反対の角は動かない。中心は、その分だけ動く
 test('a drag of a corner changes the width and the height, and the opposite corner stays', () => {
