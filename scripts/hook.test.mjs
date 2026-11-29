@@ -291,7 +291,9 @@ export const jobsFor = () => touched(['client/libs/client-core/src/app.rs']).fil
   const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
     lines.filter((line) => line.startsWith('- outliner-react-e2e: ')),
-    ['cargo build --release', 'npm ci', 'npm ci', 'npx playwright install chromium', 'npm run e2e'].map((step) => `- outliner-react-e2e: ${step}${ci}`),
+    ['cargo build --release', 'npm ci', 'npm ci', 'npx playwright install chromium', 'npm run e2e', 'node atlas-coverage.mjs'].map(
+      (step) => `- outliner-react-e2e: ${step}${ci}`,
+    ),
   );
   // The second time, the marks answer for the jobs, and the hook says the same
   assert.deepEqual(runHook(repo).additionalContext.split('\n'), lines);

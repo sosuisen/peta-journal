@@ -17,6 +17,10 @@ fn repository(name: &str, swift: &str, shell_toml: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     write(&root.join("client/libs/client-core/src/app.rs"), APP_RS);
     write(&root.join("app/Sources/Shell/Shell.swift"), swift);
+    write(
+        &root.join("app/Sources/Shell/Border.swift"),
+        "func send(_ event: Event) {}\n",
+    );
     write(&root.join("app/Sources/notes.txt"), ".pasteText");
     write(&root.join("rules/core.toml"), CORE_TOML);
     write(&root.join("rules/shell.toml"), shell_toml);
@@ -87,6 +91,32 @@ fn does_not_read_a_skipped_folder() {
     let output = run_s2(&root);
     assert_eq!(stdout(&output), "missing: PasteText\n");
     assert_eq!(output.status.code(), Some(1));
+}
+
+// コメントの中だけにある種類は、シェルが扱ったことにならず、出力される。
+#[test]
+fn prints_a_kind_named_only_in_a_comment() {
+    let root = repository(
+        "comment",
+        "send(.start)\n// send(.pasteText(text: t))\n/* send(.pasteText(text: t)) */\n",
+        SHELL_TOML,
+    );
+    let output = run_s2(&root);
+    assert_eq!(stdout(&output), "missing: PasteText\n");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+// 1つのファイルが閉じずに終わったブロックコメントは、ほかのファイルのソースを隠さない。
+#[test]
+fn a_block_comment_left_open_hides_no_other_file() {
+    let root = repository("open-comment", "send(.start) /* left open\n", SHELL_TOML);
+    write(
+        &root.join("app/Sources/Shell/Paste.swift"),
+        "send(.pasteText(text: t)) /* left open\n",
+    );
+    let output = run_s2(&root);
+    assert_eq!(stdout(&output), "");
+    assert_eq!(output.status.code(), Some(0));
 }
 
 // `Event`に無い名前が除外リストにあれば、出力される。

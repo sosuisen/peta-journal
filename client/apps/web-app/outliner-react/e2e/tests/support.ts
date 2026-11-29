@@ -1,15 +1,12 @@
-import {
-  APIRequestContext,
-  Page,
-  expect,
-  test as base,
-} from '@playwright/test';
+import { APIRequestContext, Page, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { serverPort } from '../playwright.config';
+import { test as base } from './atlas-coverage';
 
 /**
  * The tests' own `test`: its `request` names itself to the server, which refuses a change
  * without a client ID (ADR 015). The page in the browser is left alone: the app names itself.
+ * Each counts the lines of atlas.js that run, as the tests of the canvas alone do (#1310).
  */
 export const test = base.extend({
   request: async ({ playwright }, use) => {
