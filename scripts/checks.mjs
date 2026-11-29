@@ -193,6 +193,8 @@ export const JOBS = {
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
       // a change to this shell alone does not pick the client job (#1365)
       { cwd: 'client', run: 'cargo run -q -p shell-check -- s2 outliner-react' },
+      // The check of the common tests (ADR 089), for the same reason (#1371)
+      { cwd: 'client', run: 'cargo run -q -p shell-check -- common outliner-react' },
       { run: 'npm ci' },
       { run: 'npm run border' },
       { run: 'npm run format:check' },

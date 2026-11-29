@@ -364,3 +364,106 @@ fn a_folder_with_neither_docs_nor_journals_is_not_scanned() {
 
     assert_eq!(notes.scan(), ScanSummary::default());
 }
+
+thread_local! {
+    /// The level read by `logged_at` on this thread and the lines kept so far, while it runs
+    static READ_LOG: std::cell::RefCell<Option<(tracing::Level, Vec<u8>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Writes a log line to what `logged_at` reads on this thread.
+struct ThisThread;
+
+impl std::io::Write for ThisThread {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        READ_LOG.with_borrow_mut(|read| {
+            if let Some((_, lines)) = read {
+                lines.extend_from_slice(buf);
+            }
+        });
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What the core logs at the level and above while `run` runs on this thread.
+///
+/// One global subscriber, set once, takes the events of every thread, and keeps those of the
+/// thread that reads. A subscriber of this thread alone (`with_default`) would miss events at
+/// times: while it is the only one, tracing-core decides whether a call site is wanted by the
+/// subscriber of the thread that reaches it first. When another test, with no subscriber,
+/// reaches the call site first, tracing-core keeps "never" for it (tracing-core 0.1.36,
+/// `Dispatchers::rebuilder`). The filter is a dynamic one for the same reason: a plain
+/// `filter_fn` is asked once for each call site, and keeps the answer of that thread.
+fn logged_at(level: tracing::Level, run: impl FnOnce()) -> String {
+    use tracing_subscriber::layer::{Layer, SubscriberExt};
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        let read = tracing_subscriber::filter::dynamic_filter_fn(|event, _| {
+            READ_LOG.with_borrow(|read| read.as_ref().is_some_and(|(at, _)| event.level() <= at))
+        });
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(|| ThisThread)
+                .with_filter(read),
+        );
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+    });
+    READ_LOG.set(Some((level, Vec::new())));
+    run();
+    let (_, lines) = READ_LOG.take().unwrap();
+    String::from_utf8(lines).unwrap()
+}
+
+impl Core {
+    /// A folder whose files are all taken in and written, so that a scan finds nothing to do
+    fn settled() -> Core {
+        let notes = Core::new();
+        let page = notes.new_doc_page("sync-quiet");
+        notes.fill(&page, &["stable"]);
+        notes.exported("sync-quiet");
+        notes.scan();
+        notes
+    }
+}
+
+// 何も取り込まず、競合も消えたファイルも書き出しもない走査は、終わりをinfoで知らせない。
+#[test]
+fn a_scan_that_finds_nothing_to_do_tells_no_info_of_its_end() {
+    let notes = Core::settled();
+
+    let info = logged_at(tracing::Level::INFO, || {
+        assert_eq!(notes.scan(), ScanSummary::default());
+    });
+
+    assert!(!info.contains("Folder scan finished"), "{info}");
+}
+
+// 何もない走査の終わりは、debugで知らせる。
+#[test]
+fn the_end_of_a_scan_with_nothing_to_do_is_told_at_debug() {
+    let notes = Core::settled();
+
+    let debug = logged_at(tracing::Level::DEBUG, || {
+        assert_eq!(notes.scan(), ScanSummary::default());
+    });
+
+    assert!(debug.contains("Folder scan finished"), "{debug}");
+}
+
+// 1件でも取り込んだ走査は、終わりをinfoで知らせる。
+#[test]
+fn a_scan_that_takes_in_a_file_tells_its_end_at_info() {
+    let notes = Core::settled();
+    std::fs::write(notes.root.join("docs").join("sync-new.md"), "from disk\n").unwrap();
+
+    let info = logged_at(tracing::Level::INFO, || {
+        assert_eq!(notes.scan().imported, 1);
+    });
+
+    assert!(info.contains("Folder scan finished"), "{info}");
+    assert!(info.contains("1 imported"), "{info}");
+}

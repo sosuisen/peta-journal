@@ -63,10 +63,38 @@ const under = (page: Page, [x, y]: [number, number]) =>
     [x, y],
   );
 
-/** The view the canvas kept last, once the wheel or the fingers have rested */
+/** Whether the labels of the cards are drawn for the zoom of the view, as once it rests */
+const sharp = (page: Page) =>
+  page.evaluate(() => {
+    const c = (window as any).canvas;
+    return c
+      .cardViews()
+      .every((v: any) =>
+        v.cardLabel.texts.every(
+          (t: any) => t.resolution === c.textResolution(v.scale.x),
+        ),
+      );
+  });
+
+/**
+ * The view the canvas kept, once the wheel or the fingers have rested: the labels are drawn for
+ * the new zoom then, and the view was kept once and no more
+ */
 const keptView = async (page: Page) => {
-  await expect.poll(async () => (await calls(page, ['view'])).length).toBe(1);
-  return (await calls(page, ['view']))[0];
+  await expect.poll(() => sharp(page)).toBe(true);
+  const kept = await calls(page, ['view']);
+  expect(kept).toHaveLength(1);
+  return kept[0];
+};
+
+/** Sends the touches of the fingers, each at its point of the page, to the canvas */
+const fingers = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page);
+  return (type: string, points: [number, number][]) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
 };
 
 // ホイールは、ポインターの下の点を動かさずに拡大し、止まったら視点を残す
@@ -142,18 +170,13 @@ test('the wheel with Ctrl scales what is selected, and keeps its scale once it r
   expect((await view(page)).zoom).toBe(1);
 });
 
-// 2本の指は、間の点を動かさずに拡大し、離したら視点を残す
-test('two fingers spread apart zoom the view around the point between them', async ({
+// 2本の指は、間の点を動かさずに拡大し、離したら視点を1回だけ残す
+test('two fingers spread apart zoom the view around the point between them, and keep it once let go', async ({
   page,
 }) => {
   await drawScene(page, scene);
   const before = await under(page, [300, 200]);
-  const cdp = await page.context().newCDPSession(page);
-  const touch = (type: string, points: [number, number][]) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-    });
+  const touch = await fingers(page);
   await touch('touchStart', [[200, 200]]);
   await touch('touchStart', [
     [200, 200],
@@ -168,6 +191,29 @@ test('two fingers spread apart zoom the view around the point between them', asy
   const after = await under(page, [300, 200]);
   expect(after[0]).toBeCloseTo(before[0], 0);
   expect(after[1]).toBeCloseTo(before[1], 0);
+  const [, , , zoom] = await keptView(page);
+  expect(zoom).toBeCloseTo(1.5, 5);
+});
+
+// 指が途中で止まっても、離すまで視点を残さない
+test('two fingers that rest on the canvas keep the view only once let go', async ({
+  page,
+}) => {
+  await drawScene(page, scene);
+  const touch = await fingers(page);
+  await touch('touchStart', [[200, 200]]);
+  await touch('touchStart', [
+    [200, 200],
+    [400, 200],
+  ]);
+  await touch('touchMove', [
+    [150, 200],
+    [450, 200],
+  ]);
+  // The fingers rest long enough for the labels to be drawn for the new zoom
+  await expect.poll(() => sharp(page)).toBe(true);
+  expect(await calls(page, ['view'])).toEqual([]);
+  await touch('touchEnd', []);
   const [, , , zoom] = await keptView(page);
   expect(zoom).toBeCloseTo(1.5, 5);
 });
