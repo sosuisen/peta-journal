@@ -88,7 +88,7 @@ impl std::str::FromStr for Bounds {
                 height,
                 scale: None,
             }),
-            Some(&[x, y, width, height, scale]) => Ok(Bounds {
+            Some(&[x, y, width, height, scale]) if scale > 0.0 => Ok(Bounds {
                 x,
                 y,
                 width,
