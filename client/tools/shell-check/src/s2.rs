@@ -309,6 +309,26 @@ mod tests {
         assert!(!Language::Rust.reads("peta-journal.el"));
     }
 
+    const LANGUAGES: [Language; 5] = [
+        Language::Swift,
+        Language::CSharp,
+        Language::Kotlin,
+        Language::TypeScript,
+        Language::Rust,
+    ];
+
+    // どの言語でも、行コメントは行の終わりまで消え、改行は残る。
+    #[test]
+    fn a_line_comment_is_removed_up_to_the_end_of_the_line() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(); // send(.undo)\nb();\n"),
+                "a(); \nb();\n",
+                "{language:?}"
+            );
+        }
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
