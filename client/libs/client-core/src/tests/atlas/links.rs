@@ -44,7 +44,8 @@ fn an_item_of_the_atlas_that_is_one_placed_link_out_of_the_folder_is_a_link_card
             x: 10.0,
             y: 20.0,
             width: 0.0,
-            height: 40.0
+            height: 40.0,
+            scale: None,
         }
     );
 }
@@ -92,7 +93,8 @@ fn a_link_card_moves_and_scales_as_a_card() {
             x: 30.0,
             y: -6.0,
             width: 0.0,
-            height: 20.0
+            height: 20.0,
+            scale: None,
         }
     );
 }

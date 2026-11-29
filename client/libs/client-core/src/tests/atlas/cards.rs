@@ -19,7 +19,8 @@ fn a_page_without_bounds_waits_unplaced_and_a_page_with_them_lies_on_the_canvas(
             x: -80.0,
             y: -28.0,
             width: 160.0,
-            height: 56.0
+            height: 56.0,
+            scale: None,
         })
     );
 }
@@ -208,6 +209,7 @@ fn a_dropped_card_takes_the_label_width_and_scale_1_with_its_center_at_the_given
         y: -20.0,
         width: 0.0,
         height: 40.0,
+        scale: None,
     };
     assert_eq!(bounds_of(&h, "a/b/one"), Some(expected));
     assert_eq!(
@@ -412,7 +414,8 @@ fn a_refused_remove_puts_the_card_back_on_the_canvas() {
             x: 0.0,
             y: 0.0,
             width: 120.0,
-            height: 40.0
+            height: 40.0,
+            scale: None,
         })
     );
     assert!(h.ui.iter().any(|op| matches!(op, UiOp::Alert(_))));

@@ -187,6 +187,7 @@ fn placed_at(item: &Item, x: f64, y: f64) -> Bounds {
         y: y.round(),
         width,
         height,
+        scale: None,
     }
 }
 
@@ -218,6 +219,7 @@ fn new_card(model: &Model, target: &str, x: f64, y: f64) -> Option<BatchOpInput>
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT,
+        scale: None,
     };
     Some(new_item(
         atlas_id,
@@ -897,6 +899,7 @@ fn sibling_ops(model: &Model, pieces: &[Piece], target_id: &str) -> Vec<BatchOpI
                 y,
                 width: AUTO_WIDTH,
                 height: CARD_HEIGHT,
+                scale: None,
             });
             let bounds: Vec<(&str, String)> = bounds
                 .map(|bounds| (BOUNDS_KEY, bounds.to_string()))
@@ -1285,6 +1288,7 @@ fn callout_bounds(x: f64, y: f64, scale: f64) -> Bounds {
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT * scale,
+        scale: None,
     }
 }
 
@@ -1536,6 +1540,7 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT,
+        scale: None,
     };
     let card = new_item(
         atlas_id,

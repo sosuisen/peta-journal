@@ -387,6 +387,7 @@ mod tests {
             y,
             width,
             height,
+            scale: None,
         }
     }
 

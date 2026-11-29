@@ -49,6 +49,9 @@ pub struct Bounds {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// The scale of a card whose size was set apart from it, the fifth number. None for four
+    /// numbers, whose height gives the scale.
+    pub scale: Option<f64>,
 }
 
 /// The text is not four finite numbers.
@@ -83,6 +86,14 @@ impl std::str::FromStr for Bounds {
                 y,
                 width,
                 height,
+                scale: None,
+            }),
+            Some(&[x, y, width, height, scale]) => Ok(Bounds {
+                x,
+                y,
+                width,
+                height,
+                scale: Some(scale),
             }),
             _ => Err(NotBounds(text.to_string())),
         }
@@ -131,7 +142,7 @@ impl Bounds {
 
     /// How much the card is scaled, read from the height: the width may be left to the label.
     pub fn scale(&self) -> f64 {
-        self.height / CARD_HEIGHT
+        self.scale.unwrap_or(self.height / CARD_HEIGHT)
     }
 }
 
@@ -279,7 +290,8 @@ pub(crate) mod tests {
                 x: 1.0,
                 y: -2.5,
                 width: 0.0,
-                height: 40.0
+                height: 40.0,
+                scale: None
             })
         );
         assert_eq!(Bounds::parse("1,2,3"), None);
