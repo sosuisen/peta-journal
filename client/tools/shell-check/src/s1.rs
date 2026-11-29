@@ -701,8 +701,19 @@ mod tests {
     #[test]
     fn a_path_in_an_expression_gives_no_name() {
         assert_eq!(
-            paths_of("let r = client_core::view::Row::new();\nlet s = Row::other();"),
-            ["client_core::view::Row::new"]
+            paths_of("let r = client_core::view::Row { id };\nlet s = Row::other();"),
+            ["client_core::view::Row"]
+        );
+    }
+
+    // 空白のない並びの文字のリテラルや、エスケープのある文字のリテラルや生の文字列でも、`#[cfg(test)]`の項目の終わりを誤らない。
+    #[test]
+    fn literals_side_by_side_end_no_item_under_cfg_test() {
+        let code = "#[cfg(test)]\nfn f() { let c = ['}','{','\\u{7d}','\\\\','日','}']; let r = (r\"}\",r#\"{\"#); }\nkept();";
+        assert_eq!(without_tests(code).code, "\nkept();");
+        assert_eq!(
+            without_tests("a();\n#[cfg(test)]\nmod t { '\\x").code,
+            "a();\n"
         );
     }
 }
