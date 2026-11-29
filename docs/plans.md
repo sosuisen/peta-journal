@@ -7,7 +7,7 @@
 
 - [x] 子が1つのグループは、親の位置もblobの形に加える
 - [x] 子が2つ以上のグループは、親の位置を加えない（blobは今のまま）
-- [ ] 子のグループも子に数え、コールアウトは子に数えない
+- [x] 子のグループも子に数え、コールアウトは子に数えない
 - [ ] 子が1つのグループのblobは、親の位置を含む（Playwright、`atlas-canvas.spec.ts`）
 - [ ] 子が1つのグループで子を動かすと、親の位置は動かず、blobの形が変わる（Playwright、`atlas-canvas.spec.ts`）
 - [ ] 親を動かすと、子も一緒に動き、blobの位置は変わるが形は変わらない（Playwright、`atlas-canvas.spec.ts`）

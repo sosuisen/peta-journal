@@ -2007,10 +2007,17 @@ function circleGroups(views) {
 function loneChildGroups(views) {
   const children = new Map();
   for (const view of views) {
-    const group = view.groups.at(-1);
-    children.set(group, (children.get(group) ?? 0) + 1);
+    view.groups.forEach((group, depth) => {
+      // The child of each group the view is in: the group the view is in right under it, or
+      // else the view itself, unless it is a callout
+      const child = depth + 1 < view.groups.length ? view.groups[depth + 1] : view;
+      if (child === view && view.callout) {
+        return;
+      }
+      children.set(group, (children.get(group) ?? new Set()).add(child));
+    });
   }
-  return new Set([...children].filter(([, count]) => count === 1).map(([group]) => group));
+  return new Set([...children].filter(([, of]) => of.size === 1).map(([group]) => group));
 }
 
 // What a drop does, from the mode of its keys (dropMode), the id of the card under the
