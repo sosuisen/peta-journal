@@ -391,6 +391,15 @@ fn a_card_is_resized_no_smaller_than_its_least_size_at_its_scale() {
     assert_eq!(upserts(&h)[0].2, "0,0,60,30,1.5");
 }
 
+// 大きさを変えたカードは、動かしても、大きさと倍率を保つ。
+#[test]
+fn a_resized_card_keeps_its_size_and_scale_when_it_moves() {
+    let mut h = atlas_with(&[("one", Some("0,0,200,80,1.5"))]);
+    place(&mut h, "a/b/one", 5.0, 6.0);
+
+    assert_eq!(upserts(&h)[0].2, "5,6,200,80,1.5");
+}
+
 // 配置の保存が拒否されると、カードは未配置の状態に戻され、アラートが表示される。
 #[test]
 fn a_refused_place_puts_the_card_back() {
