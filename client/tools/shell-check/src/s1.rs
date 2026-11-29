@@ -1,5 +1,7 @@
 //! S1 of ADR 064: a boundary uses only the paths of the core that its allow list names.
 
+use crate::s2::Language;
+
 /// The paths of the crate `core` that `code` names, such as `client_core::view::Row`, in a `use`
 /// or anywhere else. A path through an alias of the crate, such as the `cc::view::Row` after
 /// `use client_core as cc;`, is a path of the crate too.
@@ -142,11 +144,130 @@ pub struct WithoutTests {
     pub code: String,
 }
 
-/// `code` without the items under `#[cfg(test)]`, such as `mod tests { ... }`.
+const CFG_TEST: &[u8] = b"#[cfg(test)]";
+
+/// `code` without the items under `#[cfg(test)]`, such as `mod tests { ... }`. The comments and
+/// the literals are read as Rust reads them, so that a brace or a `;` in them ends no item.
 pub fn without_tests(code: &str) -> WithoutTests {
-    WithoutTests {
-        code: code.to_string(),
+    let bytes = code.as_bytes();
+    let mut kept = String::with_capacity(code.len());
+    let mut from = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at..].starts_with(CFG_TEST) {
+            kept.push_str(&code[from..at]);
+            at = end_of_item(code, at + CFG_TEST.len());
+            from = at;
+        } else {
+            at = next_token(code, at);
+        }
     }
+    kept.push_str(&code[from..]);
+    WithoutTests { code: kept }
+}
+
+/// Where the item whose text, with its other attributes, begins at `from` ends: after its `;` or
+/// its block.
+fn end_of_item(code: &str, from: usize) -> usize {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    let mut at = from;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = depth.saturating_sub(1),
+            b';' if depth == 0 => return at + 1,
+            b'{' if depth == 0 => return end_of_block(code, at + 1),
+            _ => {}
+        }
+        at = next_token(code, at);
+    }
+    bytes.len()
+}
+
+/// Where the block whose text begins at `from`, after its `{`, ends: after its `}`.
+fn end_of_block(code: &str, from: usize) -> usize {
+    let bytes = code.as_bytes();
+    let mut depth = 1usize;
+    let mut at = from;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'{' => depth += 1,
+            b'}' if depth == 1 => return at + 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        at = next_token(code, at);
+    }
+    bytes.len()
+}
+
+/// Where what begins at `at` ends: a comment, a string, a raw string or a char literal as a
+/// whole, or else one character.
+fn next_token(code: &str, at: usize) -> usize {
+    let bytes = code.as_bytes();
+    let after_name = at > 0 && is_name_byte(bytes[at - 1]);
+    match (bytes[at], bytes.get(at + 1)) {
+        (b'/', Some(b'/')) => code[at..].find('\n').map_or(code.len(), |end| at + end),
+        (b'/', Some(b'*')) => Language::Rust.end_of_block_comment(code, at + 2),
+        (b'"', _) => end_of_rust_string(bytes, at + 1),
+        (b'r', Some(b'"' | b'#')) if !after_name || bytes[at - 1] == b'b' => {
+            end_of_raw_string(bytes, at + 1).unwrap_or(at + 1)
+        }
+        (b'\'', _) => end_of_char(code, at + 1),
+        _ => at + code[at..].chars().next().map_or(1, char::len_utf8),
+    }
+}
+
+/// Where the string whose text begins at `from` ends: after its `"`. It may go on across lines.
+fn end_of_rust_string(bytes: &[u8], from: usize) -> usize {
+    let mut at = from;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'"' => return at + 1,
+            _ => at += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// Where the raw string whose hashes begin at `from`, such as the `#"…"#` of `r#"…"#`, ends:
+/// after its last hash. None when no raw string begins there.
+fn end_of_raw_string(bytes: &[u8], from: usize) -> Option<usize> {
+    let hashes = bytes[from..].iter().take_while(|&&b| b == b'#').count();
+    let open = from + hashes;
+    if bytes.get(open) != Some(&b'"') {
+        return None;
+    }
+    let mut close = vec![b'"'];
+    close.extend(std::iter::repeat_n(b'#', hashes));
+    let end = bytes[open + 1..]
+        .windows(close.len())
+        .position(|w| w == close.as_slice())
+        .map_or(bytes.len(), |end| open + 1 + end + close.len());
+    Some(end)
+}
+
+/// Where what follows a `'` at `from` ends: after a char literal such as `'}'` or `'\''`, or at
+/// once after a lifetime such as `'a`.
+fn end_of_char(code: &str, from: usize) -> usize {
+    let bytes = code.as_bytes();
+    if bytes.get(from) == Some(&b'\\') {
+        let mut at = from + 2;
+        while at < bytes.len() && bytes[at] != b'\'' {
+            at += 1;
+        }
+        return (at + 1).min(bytes.len());
+    }
+    match code[from..].chars().next() {
+        Some(c) if bytes.get(from + c.len_utf8()) == Some(&b'\'') => from + c.len_utf8() + 1,
+        _ => from,
+    }
+}
+
+fn is_name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 fn is_name_char(c: char) -> bool {

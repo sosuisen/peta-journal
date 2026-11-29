@@ -124,7 +124,7 @@ impl Language {
 
     /// Where the block comment whose text begins at `from` ends: after its `*/`, or at the end
     /// of `text`. In Swift, Kotlin and Rust a block comment may hold others.
-    fn end_of_block_comment(self, text: &str, from: usize) -> usize {
+    pub(crate) fn end_of_block_comment(self, text: &str, from: usize) -> usize {
         let nests = matches!(self, Language::Swift | Language::Kotlin | Language::Rust);
         let bytes = text.as_bytes();
         let mut depth = 1;
