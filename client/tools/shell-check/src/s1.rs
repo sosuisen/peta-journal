@@ -41,8 +41,22 @@ pub fn check(
     common: &BTreeMap<String, String>,
     own: &[&BTreeMap<String, String>],
 ) -> Report {
-    let _ = (paths, common, own);
-    Report::default()
+    let allowed = |path: &str| {
+        std::iter::once(common)
+            .chain(own.iter().copied())
+            .any(|list| list.keys().any(|entry| is_under(path, entry)))
+    };
+    Report {
+        outside: paths.iter().filter(|path| !allowed(path)).cloned().collect(),
+    }
+}
+
+/// True when `path` is `entry` or under it, as `client_core::view::Row` is under
+/// `client_core::view`. A glob, such as `client_core::view::*`, is the path before it.
+fn is_under(path: &str, entry: &str) -> bool {
+    let path = path.strip_suffix("::*").unwrap_or(path);
+    path.strip_prefix(entry)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
 /// A reader of the trees of paths of the crate `core`, such as `client_core::{drag::DragMove, Event}`.
