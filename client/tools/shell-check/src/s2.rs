@@ -54,10 +54,12 @@ impl Language {
 
     /// True when `text` names the kind `variant` of `Event`.
     ///
-    /// In Swift the name is an implicit member such as `.pasteText`. The dot must not follow a
-    /// name or a closing bracket: `core.pasteImage(...)` is a call of a method, not the event.
-    /// A member of another enum with the same name, such as the `.redo` of `SelectionKey`,
-    /// still counts: the check reads text, not types.
+    /// In Swift the name is an implicit member such as `.pasteText`, given first to a function
+    /// whose first parameter is an `Event`, such as `send(.pasteText(...))` after
+    /// `func send(_ event: Event)`. A member of another enum with the same name, given to another
+    /// function, does not count, such as the `.redo` of `SelectionKey` in `selection(.redo)`.
+    /// The check reads text, not types: a call of another function of the same name, such as
+    /// the `send` of `objectWillChange`, counts too.
     ///
     /// In C# and Kotlin the name is a nested class of `Event`, such as `Event.PasteText`. `Event`
     /// must be a whole name: the `Back` of `KeyEvent.Back` is not the event. In Rust the name
