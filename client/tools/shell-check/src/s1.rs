@@ -121,8 +121,9 @@ impl Tree<'_> {
             if starts_a_path(self.code, at, name) {
                 let before = self.code[..at].trim_end();
                 let before = before.strip_suffix("::").unwrap_or(before).trim_end();
-                self.in_use =
-                    before.ends_with("use") && !before[..before.len() - 3].ends_with(is_name_char);
+                self.in_use = before
+                    .strip_suffix("use")
+                    .is_some_and(|rest| !rest.ends_with(is_name_char));
                 self.at = at + name.len();
                 self.rest(path.to_string());
                 any = true;
@@ -303,29 +304,13 @@ pub fn without_tests(code: &str) -> WithoutTests {
     }
 }
 
-/// Where the attribute at the start of `code`, such as `#[path = "a.rs"]`, ends: after its `]`.
-fn end_of_attribute(code: &str) -> usize {
-    let mut depth = 0usize;
-    let mut at = 1;
-    while at < code.len() {
-        match code.as_bytes()[at] {
-            b'[' => depth += 1,
-            b']' if depth == 1 => return at + 1,
-            b']' => depth -= 1,
-            _ => {}
-        }
-        at = next_token(code, at);
-    }
-    code.len()
-}
-
 /// The module whose file `item` declares, such as `mod tests;` or `#[path = "a.rs"] mod a;`,
 /// with its attributes. None when `item` is no such module.
 fn module_file(item: &str) -> Option<ModuleFile> {
     let mut rest = item.trim_start();
     let mut path = None;
     while rest.starts_with("#[") {
-        let end = end_of_attribute(rest);
+        let end = after_close(rest, "#[".len(), b'[', b']');
         let attribute = &rest[..end];
         if let Some(value) = attribute.strip_prefix("#[path") {
             path = value.split('"').nth(1).map(PathBuf::from);
@@ -357,7 +342,7 @@ fn end_of_item(code: &str, from: usize) -> usize {
             b'(' | b'[' => depth += 1,
             b')' | b']' => depth = depth.saturating_sub(1),
             b';' if depth == 0 => return at + 1,
-            b'{' if depth == 0 => return end_of_block(code, at + 1),
+            b'{' if depth == 0 => return after_close(code, at + 1, b'{', b'}'),
             _ => {}
         }
         at = next_token(code, at);
@@ -365,16 +350,17 @@ fn end_of_item(code: &str, from: usize) -> usize {
     bytes.len()
 }
 
-/// Where the block whose text begins at `from`, after its `{`, ends: after its `}`.
-fn end_of_block(code: &str, from: usize) -> usize {
+/// Where the text that begins at `from`, after an `open` such as `{`, ends: after the `close`
+/// that closes that `open`, such as `}`.
+fn after_close(code: &str, from: usize, open: u8, close: u8) -> usize {
     let bytes = code.as_bytes();
     let mut depth = 1usize;
     let mut at = from;
     while at < bytes.len() {
         match bytes[at] {
-            b'{' => depth += 1,
-            b'}' if depth == 1 => return at + 1,
-            b'}' => depth -= 1,
+            b if b == open => depth += 1,
+            b if b == close && depth == 1 => return at + 1,
+            b if b == close => depth -= 1,
             _ => {}
         }
         at = next_token(code, at);
