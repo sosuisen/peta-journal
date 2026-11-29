@@ -268,6 +268,27 @@ describe('the dialog of a Preview alone', () => {
     expect(escape.defaultPrevented).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(3);
   });
+
+  // 中のリンクは、ふつうのHTMLのリンクである。押したことをダイアログは止めず、ブラウザーに任せる。ダイアログは閉じない。
+  test('a link in it is a plain link of HTML: the click is left to the browser, and the dialog stays', () => {
+    const { cancel, content } = preview(
+      '<p><a href="#there">there</a> <a href="#new" target="_blank">new</a></p>',
+    );
+    const [same, other] = [...content.querySelectorAll('a')];
+    const beyond = vi.fn<(event: MouseEvent) => void>();
+    document.addEventListener('click', beyond);
+
+    const click = createEvent.click(same);
+    fireEvent(same, click);
+    document.removeEventListener('click', beyond);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(beyond).toHaveBeenCalledTimes(1);
+    expect(same.getAttribute('target')).toBeNull();
+    expect(other.getAttribute('target')).toBe('_blank');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+  });
 });
 
 // `[[`のページ名の候補（単体）
