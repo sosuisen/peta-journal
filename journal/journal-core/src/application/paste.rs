@@ -76,6 +76,12 @@ pub fn plan(
         PasteMode::Auto if flatmarkdown::has_unclosed_block(before) => whole(),
         PasteMode::Auto | PasteMode::Flat => split_into_pieces(splitter, text)?,
     };
+    if mode != PasteMode::Flat {
+        // Only what this app copied brings properties: text from outside makes none
+        for piece in &mut pieces {
+            piece.properties.clear();
+        }
+    }
     let last = pieces.len() - 1;
     let pasted_chars = pieces[last].body.chars().count();
     let cursor = if last == 0 {
