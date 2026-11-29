@@ -354,7 +354,7 @@ pub(crate) mod tests {
     fn a_value_that_is_not_bounds_is_refused_with_the_value() {
         assert_eq!(
             "1,2,3".parse::<Bounds>().unwrap_err().to_string(),
-            "Bounds must be four numbers x,y,width,height: 1,2,3"
+            "Bounds must be four numbers x,y,width,height, or five with a positive scale: 1,2,3"
         );
     }
 
