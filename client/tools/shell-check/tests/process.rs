@@ -268,3 +268,46 @@ fn s1_prints_the_paths_outside_and_the_unused_entries_and_exits_with_1() {
     );
     assert_eq!(output.status.code(), Some(1));
 }
+
+// s1は、`#[cfg(test)]`の付いたモジュールのファイルとフォルダーを読まない。何も見つけなければ、何も出力せず0で終わる。
+#[test]
+fn s1_reads_no_test_module_and_exits_with_0_when_it_finds_nothing() {
+    let root = s1_repository(
+        "clean",
+        "use client_core::view::Row;\n\
+         fn f() { client_core::util::utf16::chars_of_utf16(); }\n\
+         #[cfg(test)]\nmod tests;\n",
+        S1_BRIDGE_TOML,
+    );
+    write(
+        &root.join("bridge/src/tests.rs"),
+        "use client_core::testing::plain_item;\nmod more;\n",
+    );
+    write(
+        &root.join("bridge/src/tests/more.rs"),
+        "use client_core::Model;\n",
+    );
+    let output = run_s1(&root);
+    assert_eq!(stdout(&output), "");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+// s1は、境界のルールが無いとき、共通の一覧にその境界のコアが無いとき、ソースのフォルダーが無いときは、動かずに終了コード2で終わる。
+#[test]
+fn s1_exits_with_2_without_its_rules_its_core_or_its_sources() {
+    let no_rules = s1_repository("no-rules", "", S1_BRIDGE_TOML);
+    fs::remove_file(no_rules.join("rules/s1/bridge.toml")).unwrap();
+    let no_core = s1_repository(
+        "no-core",
+        "",
+        &S1_BRIDGE_TOML.replace("core = \"client_core\"", "core = \"journal_core\""),
+    );
+    let no_sources = s1_repository(
+        "no-sources",
+        "",
+        &S1_BRIDGE_TOML.replace("bridge/src", "bridge/missing"),
+    );
+    for root in [no_rules, no_core, no_sources] {
+        assert_eq!(run_s1(&root).status.code(), Some(2), "{}", root.display());
+    }
+}
