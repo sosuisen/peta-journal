@@ -53,3 +53,98 @@ fn renaming_a_page_rewrites_the_links_of_another_page_and_queues_its_file() {
     );
     assert!(notes.core.export.waits(&linking.parse().unwrap()));
 }
+
+// 名前を変えたページ自身の項目のリンクも書き換わる。
+#[test]
+fn renaming_a_page_rewrites_the_links_on_the_page_itself() {
+    let notes = Core::new();
+    let (page, item) = notes.page_with("self-old", "this is [[self-old]]");
+
+    notes.move_to(&page, Some("self-new"), None);
+
+    assert_eq!(notes.body_of(&item), "this is [[self-new]]");
+}
+
+// リンクを書き換えたページは、クライアントに知らされる。
+#[test]
+fn the_clients_hear_of_the_pages_whose_links_were_rewritten() {
+    let notes = Core::new();
+    let target = notes.new_doc_page("told-old");
+    let (linking, _) = notes.page_with("told-linking", "[[told-old]]");
+    let (other, _) = notes.page_with("told-other", "[[told-elsewhere]]");
+
+    let told = notes.times_told(&[&linking, &other], || {
+        notes.move_to(&target, Some("told-new"), None);
+    });
+
+    assert_eq!(told, vec![1, 0]);
+}
+
+// indexページを別のフォルダーへ動かすと、下のページへのリンクも書き換わる。
+#[test]
+fn moving_an_index_page_rewrites_the_links_to_the_pages_under_it() {
+    let notes = Core::new();
+    notes.doc_in("tree/", "leaf");
+    let index = notes.doc_in("tree/", "index");
+    let (_, item) = notes.page_with(
+        "tree-linking",
+        "[[tree]] [[tree/index]] [[tree/leaf]] [[tree/]]",
+    );
+
+    notes.move_to(&index, None, Some("forest/tree/"));
+
+    assert_eq!(
+        notes.body_of(&item),
+        "[[forest/tree]] [[forest/tree/index]] [[forest/tree/leaf]] [[forest/tree/]]"
+    );
+}
+
+// 書き出したファイルは、新しいパスへの相対リンクを持つ。
+#[test]
+fn the_written_file_links_to_the_file_of_the_new_path() {
+    let notes = Core::new();
+    let target = notes.doc_in("a/", "file-old");
+    let linking = notes.doc_in("notes/", "q");
+    notes.fill(&linking, &["see [[a/file-old]]"]);
+
+    notes.move_to(&target, Some("file-new"), Some("b/"));
+    notes.core.export.process_whole_queue();
+
+    let file = std::fs::read_to_string(notes.root.join("docs/notes/q.md")).unwrap();
+    assert!(
+        file.contains("see [b/file-new](../b/file-new.md)"),
+        "{file}"
+    );
+}
+
+// ファイルを手で動かして取り込んでも、リンクは書き換わらない。
+#[test]
+fn a_file_moved_by_hand_rewrites_no_link() {
+    let notes = Core::new();
+    let target = notes.doc_in("a/", "by-hand");
+    let (_, item) = notes.page_with("by-hand-linking", "[[a/by-hand]]");
+    notes.core.export.process_whole_queue();
+    let docs = notes.root.join("docs");
+    std::fs::create_dir_all(docs.join("b")).unwrap();
+    std::fs::rename(docs.join("a/by-hand.md"), docs.join("b/moved.md")).unwrap();
+
+    notes.core.reconcile.scan();
+
+    assert_eq!(notes.page(&target)["page"]["name"], "moved");
+    assert_eq!(notes.body_of(&item), "[[a/by-hand]]");
+}
+
+// トランスクルードした項目は、元の項目の書き換えに従う。
+#[test]
+fn a_transclusion_follows_the_rewrite_of_its_source() {
+    let notes = Core::new();
+    let target = notes.new_doc_page("shown-old");
+    let (_, source) = notes.page_with("shown-source", "[[shown-old]]");
+    let (_, shown) = notes.page_with("shown-host", "");
+    notes.transclude(&shown, &source);
+
+    notes.move_to(&target, Some("shown-new"), None);
+
+    assert_eq!(notes.body_of(&source), "[[shown-new]]");
+    assert_eq!(notes.body_of(&shown), "[[shown-new]]");
+}
