@@ -167,4 +167,31 @@ mod tests {
         assert_eq!(names.len(), 1, "{names:?}");
         assert!(dated.is_match(&names[0]), "{names:?}");
     }
+
+    /// Writes the log files of nine days of November 2025 into the folder, oldest first.
+    fn write_old_logs(dir: &Path) {
+        for day in 1..=9 {
+            std::fs::write(
+                dir.join(format!("journal-server.2025-11-0{day}.log")),
+                "old\n",
+            )
+            .unwrap();
+        }
+    }
+
+    // ファイルを開くとき、古いログのファイルが消され、7日分だけが残る。
+    #[test]
+    fn opening_the_log_removes_the_old_files_and_keeps_seven_days() {
+        let dir = tempfile::tempdir().unwrap();
+        write_old_logs(dir.path());
+
+        appender(dir.path()).unwrap();
+
+        let names = file_names(dir.path());
+        let kept_old: Vec<String> = (4..=9)
+            .map(|day| format!("journal-server.2025-11-0{day}.log"))
+            .collect();
+        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(names[..6], kept_old[..], "{names:?}");
+    }
 }
