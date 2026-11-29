@@ -1,5 +1,7 @@
+import { rmSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { dataDir, serverPort } from '../playwright.config';
+import { atlasRawDir } from './atlas-coverage';
 
 /**
  * Refuses to run the suite against a server that writes outside the throw-away data directory.
@@ -24,4 +26,6 @@ export default async function globalSetup(): Promise<void> {
         'Refusing to run: the tests would write into a real markdown folder.',
     );
   }
+  // What a run before counted of atlas.js is not counted again (#1310)
+  rmSync(atlasRawDir, { recursive: true, force: true });
 }
