@@ -47,13 +47,6 @@ pub struct Report {
     pub unused: Vec<String>,
 }
 
-impl Report {
-    /// True when S1 found nothing.
-    pub fn is_clean(&self) -> bool {
-        self.outside.is_empty() && self.unused.is_empty()
-    }
-}
-
 /// Checks that each of `paths` is under a path that `common`, the list for every boundary into
 /// the core, or one of `own`, the lists of the boundary, names. Each list maps a path to the reason
 /// why the boundary may use what is under it.
@@ -230,7 +223,7 @@ fn starts_a_path(code: &str, at: usize, name: &str) -> bool {
     !before.ends_with(is_name_char)
         && !after_a_path
         && !after.starts_with(is_name_char)
-        && (rest.starts_with("::") || (after.len() > rest.len() && rest.starts_with("as ")))
+        && (rest.starts_with("::") || rest.starts_with("as "))
 }
 
 /// The code of a file of Rust without its tests.
@@ -372,14 +365,11 @@ fn after_close(code: &str, from: usize, open: u8, close: u8) -> usize {
 /// whole, or else one character.
 fn next_token(code: &str, at: usize) -> usize {
     let bytes = code.as_bytes();
-    let after_name = at > 0 && is_name_byte(bytes[at - 1]);
     match (bytes[at], bytes.get(at + 1)) {
         (b'/', Some(b'/')) => code[at..].find('\n').map_or(code.len(), |end| at + end),
         (b'/', Some(b'*')) => Language::Rust.end_of_block_comment(code, at + 2),
         (b'"', _) => end_of_rust_string(bytes, at + 1),
-        (b'r', Some(b'"' | b'#')) if !after_name || bytes[at - 1] == b'b' => {
-            end_of_raw_string(bytes, at + 1).unwrap_or(at + 1)
-        }
+        (b'r', Some(b'"' | b'#')) => end_of_raw_string(bytes, at + 1).unwrap_or(at + 1),
         (b'\'', _) => end_of_char(code, at + 1),
         _ => at + code[at..].chars().next().map_or(1, char::len_utf8),
     }
@@ -430,10 +420,6 @@ fn end_of_char(code: &str, from: usize) -> usize {
         Some(c) if bytes.get(from + c.len_utf8()) == Some(&b'\'') => from + c.len_utf8() + 1,
         _ => from,
     }
-}
-
-fn is_name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 fn is_name_char(c: char) -> bool {
@@ -665,6 +651,5 @@ mod tests {
             report.unused,
             ["client_core::policy", "client_core::util::utf16"]
         );
-        assert!(!report.is_clean());
     }
 }
