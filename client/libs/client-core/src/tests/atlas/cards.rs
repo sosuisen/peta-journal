@@ -400,6 +400,20 @@ fn a_resized_card_keeps_its_size_and_scale_when_it_moves() {
     assert_eq!(upserts(&h)[0].2, "5,6,200,80,1.5");
 }
 
+// 大きさを変えたカードを拡大縮小すると、倍率が変わり、幅と高さも同じ割合で変わる。倍率は1/100に丸め、半分より小さくならない。
+#[test]
+fn a_resized_card_scaled_takes_the_scale_and_its_size_grows_by_the_same_ratio() {
+    let mut h = atlas_with(&[
+        ("one", Some("0,0,200,80,1.5")),
+        ("two", Some("0,0,200,80,1")),
+    ]);
+    scale(&mut h, "a/b/one", 3.004);
+    scale(&mut h, "a/b/two", 0.1);
+
+    let saved: Vec<String> = upserts(&h).into_iter().map(|u| u.2).collect();
+    assert_eq!(saved, ["0,0,400,160,3", "0,0,100,40,0.5"]);
+}
+
 // 配置の保存が拒否されると、カードは未配置の状態に戻され、アラートが表示される。
 #[test]
 fn a_refused_place_puts_the_card_back() {
