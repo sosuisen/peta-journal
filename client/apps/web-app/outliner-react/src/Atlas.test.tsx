@@ -74,6 +74,9 @@ class FakeCanvas {
   setOnScale(f: Handler) {
     this.handlers.onScale = f;
   }
+  setOnResize(f: Handler) {
+    this.handlers.onResize = f;
+  }
   setOnGroupTitle(f: Handler) {
     this.handlers.onGroupTitle = f;
   }
@@ -411,6 +414,7 @@ describe('what is done on the canvas', () => {
     on.onUngroup('["a"]', '[{"id":"a","x":3,"y":4}]');
     on.onMove('["a","b"]', 'g', '[]');
     on.onScale('a', 2);
+    on.onResize('a', 1, 2, 300, 80);
     on.onGroupTitle('g', 'top', 'Plan');
     on.onAddCallout(1, 2, 'left', 'hi');
     on.onCallout('k', 'right', 'bye');
@@ -439,6 +443,14 @@ describe('what is done on the canvas', () => {
         places: [],
       },
       { kind: 'ScaleAtlasCard', card_id: 'a', scale: 2 },
+      {
+        kind: 'ResizeAtlasCard',
+        card_id: 'a',
+        x: 1,
+        y: 2,
+        width: 300,
+        height: 80,
+      },
       { kind: 'SetAtlasGroupTitle', group_id: 'g', side: 'top', title: 'Plan' },
       { kind: 'AddAtlasCallout', x: 1, y: 2, side: 'left', text: 'hi' },
       { kind: 'SetAtlasCallout', key: 'k', side: 'right', text: 'bye' },
