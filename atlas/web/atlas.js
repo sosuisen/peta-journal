@@ -92,6 +92,9 @@ const CARD_MIN_WIDTH = 40;
 const CARD_MAX_WIDTH = 320;
 // The smallest a card can be scaled to, as the core keeps it. A larger card has no limit.
 const MIN_CARD_SCALE = 0.5;
+// How large a handle of a selected card is, and how wide the strip of an edge that grabs it, in
+// pixels of the screen at any zoom and any scale of the card
+const HANDLE_SIZE = 8;
 // The width of the white edge around the characters of a group title
 const TITLE_STROKE = 3;
 // How much of the height of its characters a group title reaches into the area of the group
@@ -1739,6 +1742,12 @@ function handleCursor({ dx, dy }) {
     return 'ew-resize';
   }
   return dx === dy ? 'nwse-resize' : 'nesw-resize';
+}
+
+// How large a handle is in the card, drawn at its scale in a view at `zoom`, so that it is
+// HANDLE_SIZE pixels on the screen
+function handleSpan(zoom, scale) {
+  return HANDLE_SIZE / (zoom * scale);
 }
 
 // The place and the size of a card resized by a handle: `start` is its center and its size in
