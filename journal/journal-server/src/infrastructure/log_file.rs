@@ -2,13 +2,17 @@
 
 use std::path::Path;
 
-use tracing_appender::rolling::RollingFileAppender;
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::EnvFilter;
 
 /// Opens the log file in the folder, which is made when missing.
 pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
-    Ok(RollingFileAppender::builder().build(dir)?)
+    Ok(RollingFileAppender::builder()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("journal-server")
+        .filename_suffix("log")
+        .build(dir)?)
 }
 
 /// The events the log keeps, from the value of `RUST_LOG`. Without it, or when it cannot be
