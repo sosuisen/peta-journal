@@ -35,14 +35,11 @@ use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
 use peta_atlas::plain::{self, Kind};
 
-pub use peta_atlas::marks::{
-    callout_face_svg, group_color, link_blob_svg, tag_blob_svg, tag_icon_svg,
+pub use peta_atlas::Bounds;
+use peta_atlas::{
+    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_SCALE,
+    SIDE_KEY, TYPE_KEY,
 };
-pub use peta_atlas::{
-    card_label as link_label, link_target, Bounds, AUTO_WIDTH, BOUNDS_KEY, CARD_HEIGHT,
-    MIN_CARD_SCALE, SIDES as TITLE_SIDES, SIDE_KEY, TYPE_KEY,
-};
-use peta_atlas::{link_body, side_or_default, CALLOUT_TYPE};
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
 pub const CARD_WIDTH: f64 = 120.0;
@@ -159,7 +156,8 @@ fn placeable(model: &Model, id: &str) -> Option<(Item, Option<(f64, f64)>)> {
 /// puts it back. A parent takes all that is under it along, as their bounds are counted from
 /// it and do not change. An item under an item that is not drawn is not on the canvas, and
 /// is not placed here: it is dropped from the list beside the canvas ([`drop_card`]). A page
-/// of the directory that has no card yet gets a card there.
+/// of the directory that has no card yet gets a card there. A callout is saved as a moved
+/// callout is: its scale stays in hundredths, and its width is left to its text.
 pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
     if !x.is_finite() || !y.is_finite() {
         return done();
@@ -170,7 +168,11 @@ pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
     let Some((frame_x, frame_y)) = frame else {
         return done();
     };
-    let bounds = placed_at(&item, x - frame_x, y - frame_y);
+    let (x, y) = (x - frame_x, y - frame_y);
+    let bounds = match callout_item(model, &item.id) {
+        Some((_, callout)) => callout_bounds(x, y, callout.scale),
+        None => placed_at(&item, x, y),
+    };
     save_bounds(model, &item, bounds)
 }
 
@@ -390,8 +392,12 @@ fn page_items<'a>(model: &'a Model, page_id: &'a str) -> impl Iterator<Item = &'
 
 /// Scales a card, no smaller than [`MIN_CARD_SCALE`]. The card keeps its place. Its height is
 /// stored in whole pixels, so the scale moves in small steps. The width goes back to the
-/// label: a set width would not fit the label at the new scale.
+/// label: a set width would not fit the label at the new scale. A callout, named by its item,
+/// is scaled as `scale_callout` does.
 pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
+    if callout_item(model, &card_id).is_some() {
+        return scale_callout(model, card_id, scale);
+    }
     let Some(item) = card_item(model, &card_id) else {
         return done();
     };
@@ -447,8 +453,8 @@ fn set_property(model: &mut Model, item_id: &str, value: Option<PropertyValue>) 
 /// Takes a card off the canvas: its bounds are removed, and its item stays. A page's card
 /// waits among the pages again; a link card or a plain card waits among what is not on the
 /// atlas. The card leaves at once; a refusal of the server puts it back.
-pub fn remove_card(model: &mut Model, page_id: String) -> Cmd {
-    let Some(item) = card_item(model, &page_id).filter(|i| bounds_of(i).is_some()) else {
+pub fn remove_card(model: &mut Model, card_id: String) -> Cmd {
+    let Some(item) = card_item(model, &card_id).filter(|i| bounds_of(i).is_some()) else {
         return done();
     };
     let item_id = item.id.clone();
@@ -1242,7 +1248,7 @@ pub struct Callout {
     pub y: f64,
     /// How large the whole callout is drawn, no smaller than `MIN_CARD_SCALE` as a card
     pub scale: f64,
-    /// The side of the character the bubble is on, one of `TITLE_SIDES`
+    /// The side of the character the bubble is on, one of `peta_atlas::SIDES`
     pub side: String,
     pub text: String,
     /// The items the callout is under, the outermost first
@@ -1288,26 +1294,9 @@ fn callout_item(model: &Model, key: &str) -> Option<(Item, Callout)> {
     Some(((*item).clone(), callout))
 }
 
-/// Moves a callout of the shown atlas page so the center of its character is at the point of
-/// the canvas. The point is saved counted from the item the callout is under.
-pub fn move_callout(model: &mut Model, key: String, x: f64, y: f64) -> Cmd {
-    let Some((item, callout)) = callout_item(model, &key) else {
-        return done();
-    };
-    // A callout that is shown is under items that are drawn, so there is a point to count from
-    let Some((_, Some((frame_x, frame_y)))) = placeable(model, &key) else {
-        return done();
-    };
-    if !x.is_finite() || !y.is_finite() {
-        return done();
-    }
-    let bounds = callout_bounds(x - frame_x, y - frame_y, callout.scale);
-    save_bounds(model, &item, bounds)
-}
-
 /// Scales a callout of the shown atlas page around the center of its character, no smaller
 /// than a card can be.
-pub fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
+fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
     let Some((item, callout)) = callout_item(model, &key) else {
         return done();
     };
@@ -1559,7 +1548,7 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
 }
 
 /// Deletes a link card or a plain card: its item is deleted, and with it the link.
-pub fn remove_link(model: &mut Model, item_id: String) -> Cmd {
+pub fn delete_card(model: &mut Model, item_id: String) -> Cmd {
     if !link_cards(model).iter().any(|c| c.item_id == item_id) {
         return done();
     }
@@ -1718,10 +1707,25 @@ fn waiting_card(model: &Model, item: &Item, page_id: Option<&str>) -> UnplacedCa
 }
 
 /// The name of the directory above a directory, as the button that goes up shows it: its path
-/// with a slash at the end, or `(root)/` for the root, as in the title of an atlas.
+/// with a slash at the end, or `(root)/` for the root.
 pub fn parent_dir_label(dir_path: &str) -> String {
-    match dir_path.trim_end_matches('/').rsplit_once('/') {
-        Some((parent, _)) => format!("{parent}/"),
+    match parent_dir(dir_path) {
+        Some(parent) => format!("{parent}/"),
         None => "(root)/".to_string(),
     }
+}
+
+/// The path of the index page of the directory above a directory, which the button that goes
+/// up opens: `a/index` above `a/b/`, and `index` of the root above a directory at the top.
+pub fn parent_index_path(dir_path: &str) -> String {
+    match parent_dir(dir_path) {
+        Some(parent) => format!("{parent}/index"),
+        None => "index".to_string(),
+    }
+}
+
+/// The directory above a directory, without the slash at the end; none above one at the top.
+fn parent_dir(dir_path: &str) -> Option<&str> {
+    let (parent, _) = dir_path.trim_end_matches('/').rsplit_once('/')?;
+    Some(parent)
 }

@@ -30,7 +30,7 @@ fn an_atlas_page_without_a_view_record_shows_its_outline_with_the_switch() {
     assert_eq!(switch(&h), AtlasSwitch::Outline);
 }
 
-// atlasのないページと、atlasがfalseのページは、名前がindex_atlasでも、切り替えボタンを持たない。
+// atlasのないページと、atlasがfalseのページは、名前がアトラスのページと同じでも、切り替えボタンを持たない。
 #[test]
 fn a_page_without_atlas_true_has_no_switch_whatever_its_name() {
     let mut not_true = doc("a/b/", "sample");
@@ -115,9 +115,9 @@ fn a_page_whose_view_the_shell_kept_shows_as_an_atlas() {
     );
 }
 
-// atlasのないindex_atlasのページは、カードを描かない。名前ではアトラスにならないからである。
+// アトラスのページと同じ名前でも、atlasのないページは、カードを描かない。名前ではアトラスにならないからである。
 #[test]
-fn a_page_named_index_atlas_without_the_property_draws_no_card() {
+fn a_page_named_as_an_atlas_without_the_property_draws_no_card() {
     let mut h = showing(doc("a/b/", ATLAS_NAME));
     h.model.sidebar.index_pages = vec![child("a")];
     h.model

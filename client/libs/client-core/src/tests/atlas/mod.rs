@@ -73,11 +73,11 @@ fn showing(page: Page) -> Harness {
     h
 }
 
-const ATLAS_ID: &str = "a/b/index_atlas";
+const ATLAS_ID: &str = "a/b/map";
 
-/// The name the server gave the atlas of a directory before ADR 093. The name makes no page an
-/// atlas: its `atlas` property does.
-const ATLAS_NAME: &str = "index_atlas";
+/// The name of the atlas page of the tests. A name makes no page an atlas: its `atlas` property
+/// does (ADR 093).
+const ATLAS_NAME: &str = "map";
 
 /// The atlas page of a directory: a page whose `atlas` property is true (ADR 093)
 fn atlas_doc(dir_path: &str) -> Page {

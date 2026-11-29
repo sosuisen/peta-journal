@@ -29,6 +29,7 @@ interface AtlasCanvas {
   setOnMove(
     onMove: (idsJson: string, parentId: string, placesJson: string) => void,
   ): void;
+  /** A card is named as onPlace names it, a callout by its item */
   setOnScale(onScale: (cardId: string, scale: number) => void): void;
   setOnGroupTitle(
     onGroupTitle: (groupId: string, side: string, title: string) => void,
@@ -39,10 +40,6 @@ interface AtlasCanvas {
   setOnCallout(
     onCallout: (key: string, side: string, text: string) => void,
   ): void;
-  setOnMoveCallout(
-    onMoveCallout: (key: string, x: number, y: number) => void,
-  ): void;
-  setOnScaleCallout(onScaleCallout: (key: string, scale: number) => void): void;
   /**
    * Add Card, the Edit of a card and Delete Card. bodyOf is the body of the item of a card or a
    * group as Markdown, which its Edit shows. A page card is named by its page, any other card
@@ -51,7 +48,7 @@ interface AtlasCanvas {
   setOnCard(
     onAdd: (x: number, y: number, text: string) => void,
     onEdit: (cardId: string, text: string) => void,
-    onRemove: (itemId: string) => void,
+    onDelete: (itemId: string) => void,
     bodyOf: (id: string) => string | undefined,
   ): void;
   /** The dialog of a text that the canvas asks this shell to open; done is called on OK */
@@ -103,8 +100,6 @@ declare global {
       host: HTMLElement,
       onOpen: (path: string, newTab: boolean, newWindow: boolean) => void,
       onPlace: (cardId: string, x: number, y: number) => void,
-      /** No longer called: every menu is drawn on the canvas */
-      onMenu: () => void,
       onView: (x: number, y: number, zoom: number) => void,
       panX: number,
       panY: number,
@@ -333,7 +328,13 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
           <button
             className="atlas-up-btn"
             title="Up"
-            onClick={() => core.send({ kind: 'AtlasUp' })}
+            onClick={() =>
+              core.send({
+                kind: 'GoToPage',
+                path: core.parentIndexPath(dirPath),
+                open_in: { kind: 'Here' },
+              })
+            }
           >
             <svg
               width="14"
@@ -383,9 +384,8 @@ function makeCanvas(
       }
       core.send({ kind: 'GoToPage', path, open_in });
     },
-    // A dragged group is placed as a card is, by the id of its item (ADR 053)
+    // A dragged group or callout is placed as a card is, by the id of its item (ADR 053)
     (card_id, x, y) => core.send({ kind: 'PlaceAtlasCard', card_id, x, y }),
-    () => {},
     (x, y, zoom) => saveView(dir, { x, y, zoom }),
     start.x,
     start.y,
@@ -427,22 +427,14 @@ function makeCanvas(
   made.setOnCallout((key, side, text) =>
     core.send({ kind: 'SetAtlasCallout', key, side, text }),
   );
-  made.setOnMoveCallout((key, x, y) =>
-    core.send({ kind: 'MoveAtlasCallout', key, x, y }),
-  );
-  made.setOnScaleCallout((key, scale) =>
-    core.send({ kind: 'ScaleAtlasCallout', key, scale }),
-  );
   made.setOnCard(
     (x, y, text) => core.send({ kind: 'AddAtlasCard', x, y, text }),
     (card_id, text) => core.send({ kind: 'SetAtlasCardText', card_id, text }),
-    item_id => core.send({ kind: 'RemoveAtlasLink', item_id }),
+    item_id => core.send({ kind: 'DeleteAtlasCard', item_id }),
     bodyOf,
   );
   // The card stays as an item, and waits to be placed again
-  made.setOnRemove(card_id =>
-    core.send({ kind: 'RemoveAtlasCard', page_id: card_id }),
-  );
+  made.setOnRemove(card_id => core.send({ kind: 'RemoveAtlasCard', card_id }));
   // As a click on a link of a page: Ctrl or Command as ctrl, Shift as shift (ADR 083)
   made.setOnFollow((link, newTab, newWindow) =>
     core.send(

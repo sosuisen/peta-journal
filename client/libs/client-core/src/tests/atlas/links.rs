@@ -132,7 +132,7 @@ fn a_link_card_joins_a_group_as_a_card() {
 #[test]
 fn the_item_of_a_removed_link_card_is_deleted() {
     let mut h = atlas_with_link();
-    h.send(Event::RemoveAtlasLink {
+    h.send(Event::DeleteAtlasCard {
         item_id: "l".into(),
     });
 
@@ -143,7 +143,7 @@ fn the_item_of_a_removed_link_card_is_deleted() {
 #[test]
 fn the_item_of_a_deleted_plain_card_is_deleted() {
     let mut h = atlas_of(vec![], vec![link_item("p", "plain text", Some("1,2,0,40"))]);
-    h.send(Event::RemoveAtlasLink {
+    h.send(Event::DeleteAtlasCard {
         item_id: "p".into(),
     });
 
@@ -161,10 +161,10 @@ fn a_link_card_or_a_plain_card_taken_off_the_atlas_keeps_its_item_and_waits() {
         ],
     );
     h.send(Event::RemoveAtlasCard {
-        page_id: "l".into(),
+        card_id: "l".into(),
     });
     h.send(Event::RemoveAtlasCard {
-        page_id: "p".into(),
+        card_id: "p".into(),
     });
 
     assert_eq!(
@@ -223,7 +223,7 @@ fn an_item_whose_last_card_is_removed_loses_its_side_in_the_same_batch() {
                 link("e2"),
             ],
         );
-        h.send(Event::RemoveAtlasLink { item_id: id.into() });
+        h.send(Event::DeleteAtlasCard { item_id: id.into() });
         batches(&h).remove(0)
     };
 
@@ -243,7 +243,7 @@ fn an_item_whose_last_card_is_removed_loses_its_side_in_the_same_batch() {
 #[test]
 fn only_a_link_card_is_removed_as_a_link() {
     let mut h = atlas_with_link();
-    h.send(Event::RemoveAtlasLink {
+    h.send(Event::DeleteAtlasCard {
         item_id: "i-one".into(),
     });
 

@@ -646,10 +646,9 @@ pub enum Event {
     /// "Turn this atlas back into a page" of the page menu: the page loses `atlas` and is
     /// shown as its outline at once (ADR 093).
     TurnAtlasIntoPage,
-    /// The up button of an atlas page: opens the atlas of the directory above.
-    AtlasUp,
-    /// A card dropped on the atlas canvas: the card is placed with its center there. A page
-    /// card is named by its page, a link card by its item.
+    /// A card, a parent or a callout dropped on the atlas canvas: it is placed with its center
+    /// there, the center of the character of a callout. A page card is named by its page; a
+    /// link card, a plain card, a parent and a callout by its item.
     PlaceAtlasCard {
         card_id: String,
         x: f64,
@@ -670,7 +669,8 @@ pub enum Event {
         /// held, or the card under it while Shift and Ctrl are
         parent_id: Option<String>,
     },
-    /// The selected cards scaled with Ctrl and the wheel: the card takes the scale.
+    /// The selected cards and callouts scaled with Ctrl and the wheel: each takes the scale. A
+    /// card is named as `PlaceAtlasCard` names it, a callout by its item.
     ScaleAtlasCard {
         card_id: String,
         scale: f64,
@@ -690,17 +690,6 @@ pub enum Event {
         side: String,
         text: String,
     },
-    /// A callout dragged to a new place: the center of its character
-    MoveAtlasCallout {
-        key: String,
-        x: f64,
-        y: f64,
-    },
-    /// The selected callouts scaled with Ctrl and the wheel
-    ScaleAtlasCallout {
-        key: String,
-        scale: f64,
-    },
     /// The card menu's "Edit": the Markdown written is the body of the card's item. A page
     /// card is named by its page, a link card or a plain card by its item.
     SetAtlasCardText {
@@ -715,7 +704,7 @@ pub enum Event {
         text: String,
     },
     /// The "Delete Card" of a link card or a plain card: its item is deleted
-    RemoveAtlasLink {
+    DeleteAtlasCard {
         item_id: String,
     },
     /// The callout menu's "Edit". An empty text takes the callout away.
@@ -728,7 +717,7 @@ pub enum Event {
     /// A page's card goes back to the pages; a link card or a plain card, named by its item,
     /// waits among what is not on the atlas.
     RemoveAtlasCard {
-        page_id: String,
+        card_id: String,
     },
     /// Cards dropped on another card with Ctrl held: they join the group of that card.
     GroupAtlasCards {
@@ -1581,7 +1570,6 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         ToggleAtlas => screens::page::toggle_atlas(model),
         MakeAtlas => screens::page::make_atlas(model),
         TurnAtlasIntoPage => screens::page::turn_atlas_into_page(model),
-        AtlasUp => screens::page::atlas_up(model),
         PlaceAtlasCard { card_id, x, y } => screens::atlas::place_card(model, card_id, x, y),
         DropAtlasCard {
             card_id,
@@ -1601,13 +1589,11 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         AddAtlasCallout { x, y, side, text } => {
             screens::atlas::add_callout(model, x, y, side, text)
         }
-        MoveAtlasCallout { key, x, y } => screens::atlas::move_callout(model, key, x, y),
-        ScaleAtlasCallout { key, scale } => screens::atlas::scale_callout(model, key, scale),
         SetAtlasCardText { card_id, text } => screens::atlas::set_card_text(model, card_id, text),
         AddAtlasCard { x, y, text } => screens::atlas::add_text_card(model, x, y, text),
-        RemoveAtlasLink { item_id } => screens::atlas::remove_link(model, item_id),
+        DeleteAtlasCard { item_id } => screens::atlas::delete_card(model, item_id),
         SetAtlasCallout { key, side, text } => screens::atlas::set_callout(model, key, side, text),
-        RemoveAtlasCard { page_id } => screens::atlas::remove_card(model, page_id),
+        RemoveAtlasCard { card_id } => screens::atlas::remove_card(model, card_id),
         GroupAtlasCards {
             card_ids,
             target_id,

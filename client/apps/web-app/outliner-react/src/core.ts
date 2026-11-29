@@ -215,6 +215,11 @@ export class Core {
     return this.shell.parentDirLabel(dirPath);
   }
 
+  /** The path of the index page of the folder above the folder `dirPath`. */
+  parentIndexPath(dirPath: string): string {
+    return this.shell.parentIndexPath(dirPath);
+  }
+
   /**
    * How far the outline scrolls in one step while a drag selects items, with the mouse at
    * `y` in a list seen from `top` to `bottom`. Below zero is up; zero outside the bands.

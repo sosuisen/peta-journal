@@ -387,7 +387,7 @@ fn a_refused_place_puts_the_card_back() {
 fn a_removed_card_loses_its_bounds_and_waits_unplaced_again() {
     let mut h = atlas_with(&[("one", Some("0,0,120,40"))]);
     h.send(Event::RemoveAtlasCard {
-        page_id: "a/b/one".into(),
+        card_id: "a/b/one".into(),
     });
 
     assert_eq!(bounds_of(&h, "a/b/one"), None);
@@ -403,7 +403,7 @@ fn a_refused_remove_puts_the_card_back_on_the_canvas() {
     let mut h = atlas_with(&[("one", Some("0,0,120,40"))]);
     h.api.fail_next("DeleteItemProperty", "refused");
     h.send(Event::RemoveAtlasCard {
-        page_id: "a/b/one".into(),
+        card_id: "a/b/one".into(),
     });
 
     assert_eq!(
@@ -512,11 +512,7 @@ fn nothing_is_placed_at_a_point_that_is_no_number() {
             side: "top".into(),
             text: "Hi".into(),
         });
-        h.send(Event::MoveAtlasCallout {
-            key: "c".into(),
-            x,
-            y,
-        });
+        place(&mut h, "c", x, y);
     }
 
     assert!(upserts(&h).is_empty());

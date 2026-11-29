@@ -51,14 +51,13 @@ class FakeCanvas {
     readonly host: HTMLElement,
     onOpen: Handler,
     onPlace: Handler,
-    onMenu: Handler,
     onView: Handler,
     panX: number,
     panY: number,
     zoom: number,
     readonly options: unknown,
   ) {
-    Object.assign(this.handlers, { onOpen, onPlace, onMenu, onView });
+    Object.assign(this.handlers, { onOpen, onPlace, onView });
     this.start = [panX, panY, zoom];
     FakeCanvas.made.push(this);
   }
@@ -84,23 +83,17 @@ class FakeCanvas {
   setOnCallout(f: Handler) {
     this.handlers.onCallout = f;
   }
-  setOnMoveCallout(f: Handler) {
-    this.handlers.onMoveCallout = f;
-  }
-  setOnScaleCallout(f: Handler) {
-    this.handlers.onScaleCallout = f;
-  }
   setOnFollow(f: Handler) {
     this.handlers.onFollow = f;
   }
   setOnRemove(f: Handler) {
     this.handlers.onRemove = f;
   }
-  setOnCard(add: Handler, edit: Handler, remove: Handler, bodyOf: Handler) {
+  setOnCard(add: Handler, edit: Handler, del: Handler, bodyOf: Handler) {
     Object.assign(this.handlers, {
       onAddCard: add,
       onEditCard: edit,
-      onRemoveLink: remove,
+      onDeleteCard: del,
       bodyOf,
     });
   }
@@ -421,11 +414,9 @@ describe('what is done on the canvas', () => {
     on.onGroupTitle('g', 'top', 'Plan');
     on.onAddCallout(1, 2, 'left', 'hi');
     on.onCallout('k', 'right', 'bye');
-    on.onMoveCallout('k', 3, 4);
-    on.onScaleCallout('k', 1.5);
     on.onAddCard(5, 6, '[[x/Foo]]');
     on.onEditCard('l', 'note\nmore');
-    on.onRemoveLink('l');
+    on.onDeleteCard('l');
     on.onRemove('p');
 
     expect(wasm.events).toEqual([
@@ -451,12 +442,10 @@ describe('what is done on the canvas', () => {
       { kind: 'SetAtlasGroupTitle', group_id: 'g', side: 'top', title: 'Plan' },
       { kind: 'AddAtlasCallout', x: 1, y: 2, side: 'left', text: 'hi' },
       { kind: 'SetAtlasCallout', key: 'k', side: 'right', text: 'bye' },
-      { kind: 'MoveAtlasCallout', key: 'k', x: 3, y: 4 },
-      { kind: 'ScaleAtlasCallout', key: 'k', scale: 1.5 },
       { kind: 'AddAtlasCard', x: 5, y: 6, text: '[[x/Foo]]' },
       { kind: 'SetAtlasCardText', card_id: 'l', text: 'note\nmore' },
-      { kind: 'RemoveAtlasLink', item_id: 'l' },
-      { kind: 'RemoveAtlasCard', page_id: 'p' },
+      { kind: 'DeleteAtlasCard', item_id: 'l' },
+      { kind: 'RemoveAtlasCard', card_id: 'p' },
     ]);
   });
 
@@ -1024,14 +1013,16 @@ describe('what waits beside the canvas', () => {
 
 // 上のボタン
 describe('the up button', () => {
-  // 上のボタンは、wasmが決めた、ひとつ上のフォルダを名乗る。押すと、そこへ行く。
-  test('the up button names the folder above, and goes there', async () => {
+  // 上のボタンは、wasmが決めた、ひとつ上のフォルダを名乗る。押すと、wasmが決めた、そのフォルダのindexのページを開く。
+  test('the up button names the folder above, and opens its index page', async () => {
     const { wasm } = await atlas('m/n/');
 
     fireEvent.click(screen.getByTitle('Up'));
 
     expect(screen.getByTitle('Up').textContent).toBe('above m/n/');
-    expect(wasm.events).toEqual([{ kind: 'AtlasUp' }]);
+    expect(wasm.events).toEqual([
+      { kind: 'GoToPage', path: 'index above m/n/', open_in: { kind: 'Here' } },
+    ]);
   });
 
   // 一番上のフォルダには、上のボタンがない。
