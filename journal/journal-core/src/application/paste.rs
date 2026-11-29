@@ -82,6 +82,10 @@ pub fn plan(
             piece.properties.clear();
         }
     }
+    if !body.trim().is_empty() {
+        // An item with text keeps its own properties. An empty one takes those of the piece
+        pieces[0].properties.clear();
+    }
     let last = pieces.len() - 1;
     let pasted_chars = pieces[last].body.chars().count();
     let cursor = if last == 0 {

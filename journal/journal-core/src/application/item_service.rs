@@ -953,9 +953,10 @@ impl ItemService {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         let mut effects = AfterCommit::default();
-        let first = &plan.pieces[0].body;
-        let mut items =
-            vec![self.update_item_in(&tx, &item, Some(first), None, None, &mut effects)?];
+        let first = &plan.pieces[0];
+        let joined = Some(first.body.as_str());
+        let mut items = vec![self.update_item_in(&tx, &item, joined, None, None, &mut effects)?];
+        put_properties_in(&tx, &item.id, &first.properties)?;
         for piece in &plan.pieces[1..] {
             let above = ItemPosition::After(items[items.len() - 1].id.clone());
             let created = self.create_item_in(
