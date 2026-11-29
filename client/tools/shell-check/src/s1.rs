@@ -1,28 +1,47 @@
 //! S1 of ADR 064: a boundary uses only the paths of the core that its allow list names.
 
-/// The paths of the crate `core` that `code` names, such as `client_core::view::Row`.
+/// The paths of the crate `core` that `code` names, such as `client_core::view::Row`, in a `use`
+/// or anywhere else. A path through an alias of the crate, such as the `cc::view::Row` after
+/// `use client_core as cc;`, is a path of the crate too.
 pub fn paths(code: &str, core: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (at, _) in code.match_indices(core) {
-        if !starts_a_path(code, at, core) {
-            continue;
-        }
-        let mut tree = Tree {
-            code,
-            at: at + core.len(),
-        };
-        tree.rest(core.to_string(), &mut found);
+    let mut tree = Tree {
+        code,
+        at: 0,
+        core,
+        found: Vec::new(),
+        aliases: Vec::new(),
+    };
+    tree.read_paths_from(core);
+    let mut read = 0;
+    while read < tree.aliases.len() {
+        let alias = tree.aliases[read].clone();
+        tree.read_paths_from(&alias);
+        read += 1;
     }
-    found
+    tree.found
 }
 
-/// A reader of the tree of paths after a name, such as `::{drag::DragMove, Event}`.
+/// A reader of the trees of paths of the crate `core`, such as `client_core::{drag::DragMove, Event}`.
 struct Tree<'a> {
     code: &'a str,
     at: usize,
+    core: &'a str,
+    found: Vec<String>,
+    /// The other names of the crate, such as the `cc` of `use client_core as cc;`.
+    aliases: Vec<String>,
 }
 
 impl Tree<'_> {
+    /// Reads every path that begins with the name `name` of the crate.
+    fn read_paths_from(&mut self, name: &str) {
+        for (at, _) in self.code.match_indices(name) {
+            if starts_a_path(self.code, at, name) {
+                self.at = at + name.len();
+                self.rest(self.core.to_string());
+            }
+        }
+    }
+
     /// Takes `token` after any white space, if it is there.
     fn eat(&mut self, token: &str) -> bool {
         let rest = self.code[self.at..].trim_start();
@@ -45,11 +64,11 @@ impl Tree<'_> {
         Some(name.to_string())
     }
 
-    /// Reads what follows the path `path`, and adds each path that it ends in to `found`.
-    fn rest(&mut self, mut path: String, found: &mut Vec<String>) {
+    /// Reads what follows the path `path`, and keeps each path that it ends in.
+    fn rest(&mut self, mut path: String) {
         while self.eat("::") {
             if self.eat("{") {
-                self.group(&path, found);
+                self.group(&path);
                 return;
             }
             if self.eat("*") {
@@ -59,8 +78,15 @@ impl Tree<'_> {
             let Some(name) = self.name() else { break };
             path = format!("{path}::{name}");
         }
-        self.alias();
-        found.push(path);
+        match self.alias() {
+            Some(alias) if path == self.core => {
+                if !self.aliases.contains(&alias) {
+                    self.aliases.push(alias);
+                }
+            }
+            _ if path == self.core => {}
+            _ => self.found.push(path),
+        }
     }
 
     /// Takes `as <name>`, if it is there, and gives the name.
@@ -76,17 +102,17 @@ impl Tree<'_> {
     }
 
     /// Reads the trees of a group after `path::{`, up to its `}`.
-    fn group(&mut self, path: &str, found: &mut Vec<String>) {
+    fn group(&mut self, path: &str) {
         while !self.eat("}") {
             if self.eat("{") {
-                self.group(path, found);
+                self.group(path);
             } else if let Some(name) = self.name() {
                 let named = if name == "self" {
                     path.to_string()
                 } else {
                     format!("{path}::{name}")
                 };
-                self.rest(named, found);
+                self.rest(named);
             } else if !self.eat(",") {
                 return;
             }
@@ -94,19 +120,20 @@ impl Tree<'_> {
     }
 }
 
-/// True when the name `core` at `at` of `code` is a whole name that begins a path, as in
-/// `client_core::view` or `::client_core::view`, not in `my_client_core` or `other::client_core`.
-fn starts_a_path(code: &str, at: usize, core: &str) -> bool {
+/// True when the name `name` at `at` of `code` is a whole name that begins a path, as in
+/// `client_core::view`, `::client_core::view` or `client_core as cc`, not in `my_client_core` or
+/// `other::client_core`.
+fn starts_a_path(code: &str, at: usize, name: &str) -> bool {
     let before = &code[..at];
     let after_a_path = before
-        .trim_end()
         .strip_suffix("::")
-        .is_some_and(|path| path.trim_end().ends_with(is_name_char));
-    let after = &code[at + core.len()..];
+        .is_some_and(|path| path.ends_with(|c| is_name_char(c) || c == '>'));
+    let after = &code[at + name.len()..];
+    let rest = after.trim_start();
     !before.ends_with(is_name_char)
         && !after_a_path
         && !after.starts_with(is_name_char)
-        && after.trim_start().starts_with("::")
+        && (rest.starts_with("::") || (after.len() > rest.len() && rest.starts_with("as ")))
 }
 
 fn is_name_char(c: char) -> bool {
