@@ -534,6 +534,30 @@ mod tests {
         );
     }
 
+    /// Any body made of the pieces of links, code and folders, with or without the old path
+    fn any_body() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        let piece = prop::sample::select(vec![
+            "[[", "]]", "|", "#", "`", "```", "\n", "a", "A", "/", "Old", "x", " ", "index",
+        ]);
+        prop::collection::vec(piece, 0..24).prop_map(|pieces| pieces.concat())
+    }
+
+    proptest::proptest! {
+        // 古いパスへのリンクを持たない本文は、ページの名前を変えても変わらない。
+        #[test]
+        fn a_body_without_a_link_to_the_old_path_stays(body in any_body()) {
+            let lower = body.to_ascii_lowercase();
+            let folder = PathRename::Folder { old: "a".to_string(), new: "b".to_string() };
+            if !lower.contains("a/old") {
+                proptest::prop_assert_eq!(rename_wikilinks(&body, &old_to_new()), body.clone());
+            }
+            if !lower.contains("[[a") {
+                proptest::prop_assert_eq!(rename_wikilinks(&body, &folder), body.clone());
+            }
+        }
+    }
+
     // コードの中は変換されない。
     #[test]
     fn code_is_untouched() {
