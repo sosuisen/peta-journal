@@ -533,3 +533,14 @@ test('the hook tells that it put docs/plans.md back even when no job is left to 
   assert.equal(git(repo.remote, 'rev-parse', 'feature'), git(repo.branch, 'rev-parse', 'HEAD'));
   assert.match(answer.additionalContext ?? '', /docs\/plans\.mdを、ギアの行だけに戻し/);
 });
+
+// 改行がCRLFのdocs/plans.mdでも、フックはギアの行を、その改行のまま残す。Windowsの作業ツリーは、CRLFで書かれることがあるためである。
+test('the hook keeps the gear lines with their line ends when docs/plans.md ends its lines with CRLF', () => {
+  const gear = GEAR.replace(/\n/g, '\r\n');
+  const repo = plansRepository(`${gear}\r\n- [ ] a test\r\n`);
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), gear);
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%s'), RESET);
+});
