@@ -105,7 +105,11 @@ impl std::str::FromStr for Bounds {
 impl std::fmt::Display for Bounds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [x, y, width, height] = [self.x, self.y, self.width, self.height].map(number);
-        write!(f, "{x},{y},{width},{height}")
+        write!(f, "{x},{y},{width},{height}")?;
+        match self.scale {
+            Some(scale) => write!(f, ",{}", number(scale)),
+            None => Ok(()),
+        }
     }
 }
 
