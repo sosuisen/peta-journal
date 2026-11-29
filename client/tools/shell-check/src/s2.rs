@@ -83,14 +83,27 @@ impl Language {
 impl Language {
     /// `text` without its comments, so that a name in a comment does not count.
     pub fn without_comments(self, text: &str) -> String {
+        let bytes = text.as_bytes();
         let mut code = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(at) = rest.find("//") {
-            code.push_str(&rest[..at]);
-            rest = &rest[at..];
-            rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
+        let mut kept = 0;
+        let mut at = 0;
+        while at < bytes.len() {
+            match (bytes[at], bytes.get(at + 1)) {
+                (b'/', Some(b'/')) => {
+                    code.push_str(&text[kept..at]);
+                    at = text[at..].find('\n').map_or(text.len(), |end| at + end);
+                    kept = at;
+                }
+                (b'/', Some(b'*')) => {
+                    code.push_str(&text[kept..at]);
+                    code.push(' ');
+                    at = text[at + 2..].find("*/").map_or(text.len(), |end| at + 2 + end + 2);
+                    kept = at;
+                }
+                _ => at += 1,
+            }
         }
-        code.push_str(rest);
+        code.push_str(&text[kept..]);
         code
     }
 }
