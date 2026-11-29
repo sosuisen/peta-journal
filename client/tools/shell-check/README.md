@@ -9,6 +9,11 @@ writes (ADR 089). For them, this crate checks that every shell has the tests.
 (`tests/repository.rs`). It checks every shell that has rules in `rules/`. When a check finds
 something, the test fails and prints what it found.
 
+The `client` job of `scripts/checks.mjs` runs this `cargo test`. A change to the web shell alone
+does not pick that job, so the `outliner-react` job runs S2 of the web shell itself
+(`cargo run -q -p shell-check -- s2 outliner-react`). `scripts/verification.test.mjs` checks
+that a change to the sources of any shell with rules picks a job that runs its S2.
+
 To run a check by hand:
 
 ```
@@ -39,16 +44,30 @@ kind of `Event` as `unknown exclusion: <name>`.
 `rules/core.toml` excludes the kinds that the core sends to itself, such as an answer of the
 server. The rules of a shell exclude the kinds that this shell need not name.
 
-The check reads text, not types. In Swift, a kind is named as an implicit member, such as
-`.pasteText`. A member of another enum with the same name, such as the `.redo` of
-`SelectionKey`, counts as the kind too.
+The check reads text, not types. It reads each source without its comments first, so a name
+in a comment does not count. A comment is a line comment (`//`) or a block comment (`/* */`);
+in Swift, Kotlin and Rust a block comment may hold others. A comment mark in a string, such as
+the `//` of `"https://..."`, starts no comment. The strings are read simply: in `"`, and in
+TypeScript in `'` and `` ` `` too. A string in `"` or `'` ends at the end of its line, so a
+multi-line string, such as `"""` of Swift and Kotlin, is read as code after its first line. A
+comment mark in it then hides the rest of its line. Where this goes wrong, S2 prints a kind as
+missing; it can let a kind pass only when a comment that it takes as code names it.
+
+In Swift, a kind is named as an implicit member, such as `.pasteText`, given first to a function
+whose first parameter is an `Event`, such as `send(.pasteText(...))` after
+`func send(_ event: Event)`. A member of another enum with the same name, given to another
+function, does not count: the `.undo` of `onKey?(.undo)` and of `selection(.undo)`, or the
+`.typed` of `typed(.typed(...))`. A call of another function of the same name, such as the
+`send` of `objectWillChange`, counts too.
 
 In C# and Kotlin, a kind is named as a nested class of `Event`, such as `Event.PasteText(...)`.
 `Event` must be a whole name: the `Back` of `KeyEvent.Back` does not count.
 
-In TypeScript, a kind is named as the string under the key `kind`, such as
-`{ kind: 'PasteText', ... }`, or as the generated function that makes it, such as
-`eventPasteText(...)`. The same string under another key does not count.
+In TypeScript, a kind is named as the string under the key `kind` of the object given to
+`send`, such as `core.send({ kind: 'PasteText', ... })`, or as the generated function that makes
+it, such as `eventPasteText(...)`. The same string under another key, in an object inside, or in
+an object given to another function, such as the `Typed` of `core.typed({ kind: 'Typed', ... })`,
+does not count.
 
 In Rust, a kind is named as a variant of `Event`, such as `Event::PasteText { ... }`. `Event`
 must be a whole name: the `Open` of `SseEvent::Open` does not count. The Emacs outliner is
