@@ -958,7 +958,7 @@ impl ItemService {
             vec![self.update_item_in(&tx, &item, Some(first), None, None, &mut effects)?];
         for piece in &plan.pieces[1..] {
             let above = ItemPosition::After(items[items.len() - 1].id.clone());
-            items.push(self.create_item_in(
+            let created = self.create_item_in(
                 &tx,
                 &item.page_id,
                 &above,
@@ -966,7 +966,9 @@ impl ItemService {
                 &piece.body,
                 None,
                 &mut effects,
-            )?);
+            )?;
+            put_properties_in(&tx, &created.id, &piece.properties)?;
+            items.push(created);
         }
         tx.commit()?;
         self.finish(effects);

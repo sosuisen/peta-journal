@@ -1,8 +1,15 @@
 //! What a pasted text becomes in an item: the pieces it is cut into, joined with the body around
 //! the cursor. Nothing here reads or writes the database.
 
+use crate::domain::property_key::PropertyKey;
+use crate::infrastructure::persistence::property_repository::list_values;
+
+use super::flat_markdown_serializer::{COLLAPSED_KEY, IDX_KEY, TRANSCLUDE_KEY};
 use super::flat_markdown_splitter::FlatMarkdownSplitter;
 use super::tree_markdown;
+
+/// The keys of a metadata line that are fields of the item, not properties.
+const ITEM_FIELD_KEYS: [&str; 3] = [IDX_KEY, COLLAPSED_KEY, TRANSCLUDE_KEY];
 
 /// How a pasted text is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +28,8 @@ pub struct Piece {
     pub body: String,
     /// How many levels below the item pasted into this piece is; never above it.
     pub level: i32,
+    /// The properties the item gets, each with its values: one value for a scalar key.
+    pub properties: Vec<(PropertyKey, Vec<String>)>,
 }
 
 /// What to write for a paste. The first piece is the new body of the item pasted into, and each
@@ -46,6 +55,7 @@ pub fn plan(
         vec![Piece {
             body: text.to_string(),
             level: 0,
+            properties: Vec::new(),
         }]
     };
     let mut pieces = match mode {
@@ -88,13 +98,32 @@ fn split_into_pieces(splitter: &FlatMarkdownSplitter, flat: &str) -> anyhow::Res
         return Ok(vec![Piece {
             body: String::new(),
             level: 0,
+            properties: Vec::new(),
         }]);
     };
     Ok(items
         .into_iter()
         .map(|item| Piece {
             level: (item.level - top_level).max(0),
+            properties: copied_properties(&item.properties),
             body: item.body,
         })
         .collect())
+}
+
+/// The properties a metadata line gives to a pasted item. A key with a letter a key cannot
+/// have is left out.
+fn copied_properties(written: &[(String, String)]) -> Vec<(PropertyKey, Vec<String>)> {
+    written
+        .iter()
+        .filter(|(name, _)| !ITEM_FIELD_KEYS.contains(&name.as_str()))
+        .filter_map(|(name, value)| {
+            let key = PropertyKey::parse(name).ok()?;
+            let values = match key {
+                PropertyKey::List(_) => list_values(value),
+                PropertyKey::Scalar(_) => vec![value.clone()],
+            };
+            Some((key, values))
+        })
+        .collect()
 }
