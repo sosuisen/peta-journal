@@ -5,5 +5,7 @@ export { default as AtlasDialog } from './AtlasDialog';
 export type {
   AtlasDialogMode,
   AtlasDialogProps,
+  AtlasPreviewDialogProps,
+  AtlasTextDialogProps,
   LinkSuggestions,
 } from './AtlasDialog';

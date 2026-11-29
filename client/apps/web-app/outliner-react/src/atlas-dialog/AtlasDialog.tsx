@@ -12,8 +12,11 @@ import './atlas-dialog.css';
 // shows and what it does come in through its props, so a page outside the app, such as a static
 // site, can draw it as it is.
 
-/** `edit` changes the text; `view` only shows it, with Cancel alone */
-export type AtlasDialogMode = 'edit' | 'view';
+/**
+ * `edit` changes the text; `view` only shows it, with Cancel alone; `preview` shows the Preview
+ * alone, of an HTML given without its Markdown
+ */
+export type AtlasDialogMode = AtlasDialogProps['mode'];
 
 /**
  * The page names offered for the `[[wiki link]]` the cursor is in, and what the dialog tells
@@ -50,9 +53,18 @@ export interface LinkSuggestions {
   closed(before: string, text: string, cursor: number): string | undefined;
 }
 
-export interface AtlasDialogProps {
+/** What every form of the dialog takes */
+interface SharedProps {
   readonly name: string;
-  readonly mode: AtlasDialogMode;
+  /** What the Preview does to its HTML once drawn, as sizing its images */
+  readonly drawn?: (content: HTMLElement) => void;
+  /** Cancel, Escape and a press beside the dialog */
+  readonly onCancel: () => void;
+}
+
+/** The dialog of a Markdown, to edit or to view, with a Preview drawn from it */
+export interface AtlasTextDialogProps extends SharedProps {
+  readonly mode: 'edit' | 'view';
   /** The Markdown of the text */
   readonly text: string;
   /**
@@ -62,15 +74,29 @@ export interface AtlasDialogProps {
   readonly side?: string | null;
   /** The HTML the Preview draws for a text, as the body of a page is drawn */
   readonly previewHtml: (text: string) => string;
-  /** What the Preview does to its HTML once drawn, as sizing its images */
-  readonly drawn?: (content: HTMLElement) => void;
   /** The page names for `[[`, in the edit mode; none offers no names */
   readonly links?: LinkSuggestions;
   /** OK of the edit mode, with the side picked (null without one) and the text */
   readonly onOk?: (side: string | null, text: string) => void;
-  /** Cancel, Escape and a press beside the dialog */
-  readonly onCancel: () => void;
 }
+
+/**
+ * The dialog of a Preview alone, for a page that must not be given the Markdown, as a static
+ * site: no text, no tabs and nothing to OK.
+ */
+export interface AtlasPreviewDialogProps extends SharedProps {
+  readonly mode: 'preview';
+  /** The HTML the Preview draws */
+  readonly html: string;
+  readonly text?: never;
+  readonly side?: never;
+  readonly previewHtml?: never;
+  readonly links?: never;
+  readonly onOk?: never;
+}
+
+/** The dialog by its mode: nothing of one form can be given to the other */
+export type AtlasDialogProps = AtlasTextDialogProps | AtlasPreviewDialogProps;
 
 /** The sides a group title or a bubble can take, as the core stores them, with their names */
 const SIDES = [
@@ -80,13 +106,51 @@ const SIDES = [
   ['right', 'Right'],
 ] as const;
 
+/** The dialog of a text of an atlas, in the form of its mode */
+export default function AtlasDialog(props: AtlasDialogProps) {
+  return props.mode === 'preview' ? (
+    <PreviewDialog {...props} />
+  ) : (
+    <TextDialog {...props} />
+  );
+}
+
+/** The dialog of a Preview alone: the name, the HTML drawn, and Cancel */
+function PreviewDialog({
+  name,
+  html,
+  drawn,
+  onCancel,
+}: AtlasPreviewDialogProps) {
+  return (
+    <div className="atlas-dialog-overlay">
+      <div
+        className="atlas-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="atlas-dialog-name"
+      >
+        <div id="atlas-dialog-name" className="atlas-dialog-name">
+          {name}
+        </div>
+        <Preview html={html} drawn={drawn} alone />
+        <div className="atlas-dialog-buttons">
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The dialog of a text: the Markdown in a box of several lines, and a Preview that draws it.
  * Enter breaks the line. OK, or Ctrl or Command with Enter, gives the side and the text to
  * onOk; Cancel, Escape and a press beside the dialog call onCancel, as the confirm dialog of
  * the page closes on Escape.
  */
-export default function AtlasDialog({
+function TextDialog({
   name,
   mode,
   text: start,
@@ -96,7 +160,7 @@ export default function AtlasDialog({
   links,
   onOk,
   onCancel,
-}: AtlasDialogProps) {
+}: AtlasTextDialogProps) {
   const editing = mode === 'edit';
   const [text, setText] = useState(start);
   const [side, setSide] = useState(editing ? (startSide ?? null) : null);
@@ -293,16 +357,19 @@ export default function AtlasDialog({
 function Preview({
   html,
   drawn,
+  alone = false,
 }: {
   readonly html: string;
   readonly drawn?: (content: HTMLElement) => void;
+  /** Without tabs: the Preview is no panel of one */
+  readonly alone?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     drawn?.(content.current as HTMLDivElement);
   }, [html, drawn]);
   return (
-    <div className="atlas-dialog-preview" role="tabpanel">
+    <div className="atlas-dialog-preview" role={alone ? undefined : 'tabpanel'}>
       <app-item-view>
         <div
           ref={content}

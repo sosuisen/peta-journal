@@ -6,15 +6,19 @@ import {
   cleanup,
 } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AtlasDialog, type AtlasDialogProps, type LinkSuggestions } from '.';
+import {
+  AtlasDialog,
+  type AtlasTextDialogProps,
+  type LinkSuggestions,
+} from '.';
 
 afterEach(cleanup);
 
 // The component alone, as a page outside the app draws it: no core, no app state, no provider
-function dialog(props: Partial<AtlasDialogProps> = {}) {
+function dialog(props: Partial<AtlasTextDialogProps> = {}) {
   const ok = vi.fn<(side: string | null, text: string) => void>();
   const cancel = vi.fn<() => void>();
-  const drawnWith = (changes: Partial<AtlasDialogProps>) => (
+  const drawnWith = (changes: Partial<AtlasTextDialogProps>) => (
     <AtlasDialog
       name="Edit"
       mode="edit"
@@ -29,7 +33,7 @@ function dialog(props: Partial<AtlasDialogProps> = {}) {
   const view = render(drawnWith({}));
   const input = () => screen.getByRole<HTMLTextAreaElement>('textbox');
   /** The same dialog given other props, as a shell draws it again */
-  const redraw = (changes: Partial<AtlasDialogProps>) =>
+  const redraw = (changes: Partial<AtlasTextDialogProps>) =>
     view.rerender(drawnWith(changes));
   return { ok, cancel, input, redraw };
 }
