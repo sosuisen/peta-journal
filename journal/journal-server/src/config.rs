@@ -95,6 +95,13 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
+impl Cli {
+    /// The folder of the log files.
+    pub fn log_dir(&self) -> PathBuf {
+        todo!()
+    }
+}
+
 /// Work that is run by hand in place of the server, while the server is stopped.
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
@@ -291,6 +298,14 @@ mod tests {
         assert_eq!(settings.index_dir, root.join("index"));
         assert_eq!(settings.config_dir, root.join("config"));
         assert_eq!(settings.throwaway_dir, Some(root));
+    }
+
+    // `--throwaway-dir`のとき、ログのフォルダーはその下の`logs/`である。
+    #[test]
+    fn the_log_folder_of_a_throw_away_server_is_logs_under_its_folder() {
+        let cli = Cli::parse_from(["journal-server", "--throwaway-dir", "/tmp/e2e"]);
+
+        assert_eq!(cli.log_dir(), PathBuf::from("/tmp/e2e").join("logs"));
     }
 
     // `--throwaway-dir`は、データ、DB、索引、設定のフォルダーの指定と一緒には使えない。
