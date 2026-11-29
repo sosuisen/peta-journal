@@ -26,6 +26,22 @@ fn collect(node: &Node, paths: &mut Vec<String>) {
     }
 }
 
+/// The paths a wikilink may name the page by. An index page is named by its folder too, as
+/// opening `[[a]]` shows `a/index`; a journal by its name alone.
+pub fn link_paths_of(page: &Page) -> Vec<String> {
+    if page.page_type != "doc" {
+        return vec![page.name.clone()];
+    }
+    if page.name == "index" {
+        let dir = page.dir_path.trim_end_matches('/');
+        if dir.is_empty() {
+            return vec!["index".to_string()];
+        }
+        return vec![dir.to_string(), format!("{dir}/index")];
+    }
+    vec![format!("{}{}", page.dir_path, page.name)]
+}
+
 /// How the paths of the wikilinks to a page change when the page is renamed or moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathRename {

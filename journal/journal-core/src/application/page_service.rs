@@ -80,22 +80,6 @@ pub fn validate_file_name(title: &str) -> Result<(), AppError> {
     page_names::check_file_name(title).map_err(|e| AppError::bad_request(e.to_string()))
 }
 
-/// The paths a wikilink may name the page by. An index page is named by its folder too, as
-/// opening `[[a]]` shows `a/index`; a journal by its name alone.
-fn link_paths_of(page: &Page) -> Vec<String> {
-    if page.page_type != "doc" {
-        return vec![page.name.clone()];
-    }
-    if page.name == "index" {
-        let dir = page.dir_path.trim_end_matches('/');
-        if dir.is_empty() {
-            return vec!["index".to_string()];
-        }
-        return vec![dir.to_string(), format!("{dir}/index")];
-    }
-    vec![format!("{}{}", page.dir_path, page.name)]
-}
-
 /// The folder and name of a tag's page. A tag like `a/b` is `b` in the folder `a/`, as the
 /// link of a hashtag is.
 fn tag_page_path(tags_dir: &str, tag: &str) -> (String, String) {
@@ -812,7 +796,7 @@ impl PageService {
                     .find_item_ids_by_tag_value_ignoring_case(&tag, i64::MAX)?,
             );
         }
-        let paths = link_paths_of(&target);
+        let paths = wikilink::link_paths_of(&target);
         for path in &paths {
             for item in self.items.find_by_body_containing_link_to(path)? {
                 let links = wikilink::extract_wikilink_paths(&MarkdownParser.parse(&item.body));
