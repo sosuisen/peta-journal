@@ -377,7 +377,7 @@ AIが決めたことは、次のとおりである。
 - ハンドルの大きさは、ズームとカードの倍率によらず、画面で8ピクセルである。角は白い四角で描き、辺は見えない帯で、カーソルだけが変わる。
 - 大きさを変えている間は、カードとグループの輪郭が、ポインタに付いて描き直される。離したときに、コアが1回だけ保存する。コアには、新しいEvent `ResizeAtlasCard`で、キャンバスの上の中心と大きさを渡す。
 - 入れ子のカードでは、コアが中心を親からの相対に直す。
-- sosuisen.netの変換は、5つの数の`atlas_bounds`を読める。`Bounds::parse`と`scale()`を使うためである。ただし、保存した大きさで描くには、`peta-atlas`の`Card`の`sized`を`atlas.js`に渡す必要がある。sosuisen/sosuisen_net#26で行う。
+- sosuisen.netの変換は、5つの数の`atlas_bounds`を読める。`Bounds::parse`と`scale()`を使うためである。sosuisen.netの変換は、`peta-atlas`の`Card`をserdeでJSONにするので、`sized`もそのまま`atlas.js`に渡る。sosuisen.netは、新しい`peta-atlas`で変換を作り直し、`atlas.js`を同期し直せば、保存した大きさでカードを描く。サイトのキャンバスは書き換えられないので、ハンドルは出ない。
 
 ## Alternatives
 
