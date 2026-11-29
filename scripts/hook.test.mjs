@@ -72,7 +72,16 @@ function runHook({ main, branch, ran }, command = 'gh pr create') {
   const r = spawnSync(process.execPath, [join(main, HOOK)], {
     input: JSON.stringify({ tool_input: { command }, cwd: branch }),
     encoding: 'utf8',
-    env: { ...process.env, RAN: ran, PETA_VERIFY_HANDED: '' },
+    env: {
+      ...process.env,
+      RAN: ran,
+      PETA_VERIFY_HANDED: '',
+      // The hook commits docs/plans.md, and a machine of the CI may have no name for git
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
   });
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : {};
@@ -387,4 +396,36 @@ test('the hook stops when it started from a file older than main, even if the fi
   assert.equal(answer.permissionDecision, 'deny');
   assert.match(answer.permissionDecisionReason, /pull/);
   assert.deepEqual(answer.ran, []);
+});
+
+const PLANS = 'docs/plans.md';
+const GEAR = '2026-11-29 ギア5速：テストもコードもAIが書く\n2026-10-30 ギア3速：ステップごとにレビューする\n';
+const RESET = 'docs: put docs/plans.md back to the gear lines before the pull request';
+
+// A repository where main has the gear lines alone in docs/plans.md, and the branch has `plans`
+// there, pushed to its upstream
+function plansRepository(plans) {
+  const repo = repository();
+  write(repo.main, PLANS, GEAR);
+  commit(repo.main, 'the gear lines');
+  git(repo.main, 'push', '-q', 'origin', 'main');
+  git(repo.branch, 'pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main');
+  write(repo.branch, PLANS, plans);
+  commit(repo.branch, 'a test list');
+  git(repo.branch, 'push', '-q', '-u', 'origin', 'feature');
+  return { ...repo, remote: join(repo.tmp, 'remote.git') };
+}
+
+// docs/plans.mdにギアの行のほかの行があれば、フックはギアの行だけに戻してコミットし、上流へpushしてから、PRを通す。マージしたブランチのテストリストがmainに残り、並ぶブランチの間でぶつかるためである（開発者が決めた、2026-11-29、#1361）。
+test('the hook puts docs/plans.md back to the gear lines, commits it and pushes it before the pull request', () => {
+  const repo = plansRepository(`${GEAR}\n## #1 a task\n\n- [x] a test\n`);
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), GEAR);
+  assert.equal(git(repo.branch, 'log', '-1', '--format=%B'), RESET);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), git(repo.branch, 'rev-parse', 'HEAD'));
+  assert.doesNotMatch(git(repo.branch, 'diff', '--name-only', 'origin/main...HEAD'), /plans/);
+  assert.match(answer.additionalContext, /docs\/plans\.mdを、ギアの行だけに戻し/);
 });
