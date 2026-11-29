@@ -78,6 +78,8 @@ async function canvasWithCard(
       },
     );
     w.asked = [];
+    w.ungrouped = [];
+    canvas.setOnUngroup((ids: string) => w.ungrouped.push(JSON.parse(ids)));
     canvas.setOnFollow((link: unknown) => w.followed.push(link));
     canvas.setOnText((asked: { name: string }) => w.asked.push(asked.name));
     canvas.setOnCard(
@@ -676,4 +678,23 @@ test('a group moved with its card moves its blob and keeps its shape', async ({
     [100, 50],
     [-80, 20],
   ]);
+});
+
+// Ctrlを押したドラッグで、子が1つのグループの子を、blobの外へ出すと、グループから出る（#1303）。blobが親の位置を含んでも変わらない
+test('a card dragged with Ctrl out of the blob of its group of one card leaves the group', async ({
+  page,
+}) => {
+  // The card lies at the middle of the canvas, its item 100 above it
+  await canvasWithCard(page, onlyChild([0, -100], 0, 100));
+  const box = await page.locator('#host canvas').boundingBox();
+  const [x, y] = [box!.x + box!.width / 2, box!.y + box!.height / 2];
+
+  await page.keyboard.down('Control');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 200, y + 150, { steps: 10 });
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+
+  expect(await page.evaluate(() => (window as any).ungrouped)).toEqual([['c']]);
 });
