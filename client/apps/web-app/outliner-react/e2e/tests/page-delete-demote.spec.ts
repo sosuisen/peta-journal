@@ -32,21 +32,21 @@ test.describe('deleting and demoting a page', () => {
     expect(writes.filter(w => w.startsWith('DELETE'))).toHaveLength(1);
   });
 
-  test('the demote button deletes the atlas and renames the index page with one request', async ({
+  test('the demote button renames an index page with no pages under it with one request', async ({
     page,
     request,
   }) => {
     const server = new Server(request);
     const p = await server.newDocPage('demote-page');
-    const atlas = await server.newAtlas(`${p.title}/`);
+    // A page made in the folder turns the page into its index, and goes again
+    const child = await server.newDocIn(`${p.title}/`, 'sample');
+    await server.deletePage(child.id);
     await openPage(page, `${p.title}/index`);
     const writes = writesOf(page);
-    page.on('dialog', d => d.accept());
 
     await page.locator('.demote-btn').click();
 
     await expect(page).toHaveURL(new RegExp(`/pages/${p.title}$`));
-    expect(await server.hasPage(atlas.id)).toBe(false);
     expect(await server.hasPage(p.id)).toBe(true);
     expect(writes[0]).toBe(`POST /api/pages/${p.id}/demote`);
     expect(

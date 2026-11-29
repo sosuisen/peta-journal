@@ -213,7 +213,9 @@ pub struct PageView {
     pub dir_segments: Vec<DirSegment>,
     pub is_index: bool,
     pub is_root_index: bool,
-    pub is_atlas: bool,
+    /// Whether the page has the switch between its outline and its atlas, and which side it
+    /// shows (ADR 093).
+    pub atlas: AtlasSwitch,
     pub can_demote: bool,
     pub demote_name: String,
     pub focus_item_id: Option<String>,
@@ -223,6 +225,19 @@ pub struct PageView {
     /// True when the property rows are shown: the page has some, or the menu opened them.
     pub show_properties: bool,
     pub backlinks: Vec<BacklinkGroup>,
+}
+
+/// The switch of a page between its outline and its atlas (ADR 093). Only a page whose `atlas`
+/// property is true has it.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum AtlasSwitch {
+    /// The page is no atlas: it shows its outline, with no switch.
+    NoAtlas,
+    /// An atlas page that shows its items as an outline.
+    Outline,
+    /// An atlas page that draws its items as an atlas.
+    Atlas,
 }
 
 /// A page that links to the shown page, with its items that link. The items are empty
@@ -501,7 +516,7 @@ pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
                 AtlasCard {
                     page_id: p.id.clone(),
                     label: label.unwrap_or_else(|| sidebar::index_page_name(&p)),
-                    path: atlas::opened_path(model, &p),
+                    path: p.canonical_path(),
                     is_dir: sidebar::is_directory(&p),
                     bounds,
                     icon_tags: atlas::icon_tags(&p, &model.config.tags_dir),
@@ -569,7 +584,7 @@ fn screen(model: &Model) -> ScreenView {
                 dir_segments: page::dir_path_segments(&pg.dir_path),
                 is_index: pg.name == "index",
                 is_root_index: pg.name == "index" && pg.dir_path.is_empty(),
-                is_atlas: page::is_atlas(pg),
+                atlas: page::atlas_switch(model, pg),
                 can_demote: p.can_demote_index,
                 demote_name: page::demote_name(pg),
                 focus_item_id: p.focus_item_id.clone(),

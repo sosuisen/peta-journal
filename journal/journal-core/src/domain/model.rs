@@ -40,19 +40,17 @@ impl Page {
         self.name == "index"
     }
 
-    pub fn is_atlas(&self) -> bool {
+    /// True for a doc page named `index_atlas`: the pages that the move to the plain form of
+    /// ADR 053 picks. The name does not make a page an atlas: its `atlas` property does
+    /// (ADR 093), and the move leaves that property as it is.
+    pub fn has_atlas_name(&self) -> bool {
         self.page_type == "doc" && self.name == ATLAS_NAME
     }
 }
 
-/// The reserved file name of the atlas page of a directory. The atlas page is opened from
-/// its index page, so it is left out of the page-name search.
+/// The name of the pages that the server wrote as the atlas of their directory, before the
+/// atlas became a plain page (ADR 053).
 pub use peta_atlas::ATLAS_NAME;
-
-/// True when a page title, `dir_path + name`, is the title of an atlas page.
-pub fn is_atlas_title(title: &str) -> bool {
-    title == ATLAS_NAME || title.ends_with(&format!("/{ATLAS_NAME}"))
-}
 
 /// One outline item of a page.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -112,6 +112,21 @@ fn a_property_added_by_hand_is_taken_in_and_gives_the_page_a_new_date() {
     assert_ne!(date(&a.file(PAGE)), date(&before));
 }
 
+// front matterの`atlas: true`は、ページのatlasプロパティとして取り込まれ、ファイルにも同じ行で残る。
+#[test]
+fn atlas_true_in_the_front_matter_is_taken_in_as_the_atlas_property_and_written_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b) = two_devices(dir.path());
+    let page = a.doc("a");
+
+    a.add_to_front_matter("atlas: true\n");
+
+    assert_eq!(a.page_property(&page, "atlas").as_deref(), Some("true"));
+    assert_eq!(a.type_of("atlas").as_deref(), Some("checkbox"));
+    a.edit(&page, "edited");
+    assert!(a.file(PAGE).contains("atlas: true\n"), "{}", a.file(PAGE));
+}
+
 // ページに付けられないシステム管理キーは取り込まれず、ほかのプロパティは取り込まれる。
 #[test]
 fn a_key_a_page_cannot_have_is_left_out_and_the_others_are_taken_in() {

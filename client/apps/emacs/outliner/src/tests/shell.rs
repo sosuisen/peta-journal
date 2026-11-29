@@ -1414,21 +1414,33 @@ fn a_loaded_doc_page_tells_emacs_its_path() {
     assert_eq!(driver.page_paths().last(), Some(&Some("notes".to_string())));
 }
 
-// indexとアトラスのページには、変えられるパスがない。名前で役割が決まるページだからである。
+/// The paths a doc page of the folder `a/` tells Emacs once it is loaded
+fn paths_told(name: &str) -> Vec<Option<String>> {
+    let mut driver = Driver::new();
+    driver.send(Inbound::Start {
+        url: format!("/pages/a/{name}"),
+    });
+    let answer = serde_json::from_value(json!({
+        "DocPage": { "page": page_info("a/", name), "items": [], "created": false }
+    }))
+    .unwrap();
+    driver.answer(|op| matches!(op, ApiOp::GetOrCreateDoc { .. }), answer);
+    driver.page_paths()
+}
+
+// indexのページには、変えられるパスがない。名前で役割が決まるページだからである。
 #[test]
-fn an_index_or_atlas_page_has_no_path_to_rename() {
-    for name in ["index", "index_atlas"] {
-        let mut driver = Driver::new();
-        driver.send(Inbound::Start {
-            url: format!("/pages/a/{name}"),
-        });
-        let answer = serde_json::from_value(json!({
-            "DocPage": { "page": page_info("a/", name), "items": [], "created": false }
-        }))
-        .unwrap();
-        driver.answer(|op| matches!(op, ApiOp::GetOrCreateDoc { .. }), answer);
-        assert!(driver.page_paths().iter().all(Option::is_none), "{name}");
-    }
+fn an_index_page_has_no_path_to_rename() {
+    assert!(paths_told("index").iter().all(Option::is_none));
+}
+
+// index_atlasのページは、ほかのページと同じく、変えられるパスを持つ。名前で役割が決まらないからである（ADR 093）。
+#[test]
+fn an_index_atlas_page_tells_emacs_its_path() {
+    assert_eq!(
+        paths_told("index_atlas").last(),
+        Some(&Some("a/index_atlas".to_string()))
+    );
 }
 
 impl Driver {

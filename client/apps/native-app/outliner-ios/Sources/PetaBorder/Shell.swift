@@ -528,8 +528,8 @@ public final class Shell: ObservableObject {
         // It waits for no answer, and the list scrolls by itself only to the edited item
         case .scrollToItem:
             break
-        // The app has no atlas, so it keeps no folders seen as their atlas
-        case .saveAtlasDirs:
+        // The app has no atlas, so it keeps no page seen as its atlas
+        case .saveViews:
             break
         // The app writes the clipboard only for CopyMarkdown, so it began no write to give up
         case .copyFailed:

@@ -3,6 +3,9 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App';
 import {
+  atlasSwitchAtlas,
+  atlasSwitchNoAtlas,
+  atlasSwitchOutline,
   BacklinkGroup,
   BacklinkItem,
   CalendarDay,
@@ -50,7 +53,7 @@ function docPage(
     [],
     false,
     false,
-    false,
+    atlasSwitchNoAtlas(),
     false,
     '',
     null,
@@ -315,6 +318,45 @@ describe('the page menu', () => {
 
     expect(inJournal).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'EditPageProperties' }]);
+  });
+
+  // atlasがtrueでない文書のページは、「このページをアトラスにする」を持ち、選ぶとコアに頼む。「このアトラスをページに戻す」は、ない。日誌には、どちらもない。
+  test('a document page that is no atlas can be made an atlas and not turned back, and a journal can do neither', () => {
+    const { wasm, show } = app({
+      kind: 'Screen',
+      value: { kind: 'Journal', value: journal('Daily') },
+    });
+    fireEvent.click(button('⋮'));
+    const inJournal = [
+      screen.queryByText('Make this page an atlas'),
+      screen.queryByText('Turn this atlas back into a page'),
+    ];
+    show({ kind: 'Screen', value: { kind: 'Page', value: docPage('notes') } });
+    const back = screen.queryByText('Turn this atlas back into a page');
+
+    fireEvent.click(button('Make this page an atlas'));
+
+    expect(inJournal).toEqual([null, null]);
+    expect(back).toBeNull();
+    expect(wasm.events).toEqual([{ kind: 'MakeAtlas' }]);
+  });
+
+  // atlasがtrueのページは、「このアトラスをページに戻す」を持ち、選ぶとコアに頼む。「このページをアトラスにする」は、ない。
+  test('an atlas page can be turned back into a page, and cannot be made an atlas again', () => {
+    for (const atlas of [atlasSwitchOutline(), atlasSwitchAtlas()]) {
+      const { wasm, unmount } = app({
+        kind: 'Screen',
+        value: { kind: 'Page', value: docPage('notes', '', { atlas }) },
+      });
+      fireEvent.click(button('⋮'));
+      const again = screen.queryByText('Make this page an atlas');
+
+      fireEvent.click(button('Turn this atlas back into a page'));
+
+      expect(again).toBeNull();
+      expect(wasm.events).toEqual([{ kind: 'TurnAtlasIntoPage' }]);
+      unmount();
+    }
   });
 
   // 開けなかったページにも、プロパティの編集はない。
@@ -631,10 +673,10 @@ describe('a document page', () => {
     ]);
   });
 
-  // アトラスのページは、項目の代わりに、そのフォルダのキャンバスを出す。
-  test('an atlas page shows the canvas of its folder in place of the items', () => {
+  // アトラスとして描いているページは、項目の代わりに、キャンバスを出す。
+  test('an atlas page drawn as its atlas shows the canvas in place of the items', () => {
     const { container } = page(
-      docPage('index', 'maps/', { is_atlas: true, is_index: true }),
+      docPage('sample', 'maps/', { atlas: atlasSwitchAtlas() }),
     );
 
     expect(container.querySelector('app-page .atlas')).not.toBeNull();
@@ -717,41 +759,48 @@ describe('a document page', () => {
     expect(wasm.events).toEqual([{ kind: 'DemoteIndex' }]);
   });
 
-  // 目次のページには、見出しの行に地図のボタンがある。押すと、そのフォルダのアトラスに切り替わる。
-  test('an index has the map button in its header, which switches to the atlas', () => {
-    const { wasm } = page(
-      docPage('index', 'work/', {
-        is_index: true,
+  // 目次のページには、切り替えボタンがない。atlasを持たないからである。atlasがtrueの目次は、ほかのページと同じくボタンを持つ。
+  test('an index has no switch unless its atlas property is true', () => {
+    const dir_segments = [new DirSegment('work', 'work/', 'work/index')];
+    const { show } = page(
+      docPage('index', 'work/', { is_index: true, dir_segments }),
+    );
+    const plain = screen.queryByTitle('Atlas');
+
+    show({
+      kind: 'Screen',
+      value: {
+        kind: 'Page',
+        value: docPage('index', 'work/', {
+          is_index: true,
+          dir_segments,
+          atlas: atlasSwitchOutline(),
+        }),
+      },
+    });
+
+    expect(plain).toBeNull();
+    expect(screen.getAllByTitle('Atlas')).toHaveLength(1);
+  });
+
+  // アトラスとして描いているページでは、同じボタンが押された形である。題名はページの名前で、道筋も出し、項目の代わりにキャンバスを出す。押すと、コアに切り替えを頼む。
+  test('an atlas page drawn as its atlas has the switch pressed, its name as the title, and the canvas', () => {
+    const { wasm, container } = page(
+      docPage('sample', 'work/', {
+        atlas: atlasSwitchAtlas(),
         dir_segments: [new DirSegment('work', 'work/', 'work/index')],
       }),
     );
 
-    fireEvent.click(screen.getByTitle('Atlas'));
+    fireEvent.click(screen.getByTitle('Outline'));
 
-    expect(screen.getByTitle('Atlas').getAttribute('aria-pressed')).toBe(
-      'false',
-    );
-    expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
-  });
-
-  // アトラスのページでは、同じボタンが押された形で目次に戻る。見出しはフォルダの名前で、道筋と目次の印は出さない。
-  test('an atlas page has the button pressed to go back to the index, and the folder as its title', () => {
-    const { wasm, container } = page(
-      docPage('maps', 'maps/', {
-        is_atlas: true,
-        is_index: true,
-        dir_segments: [new DirSegment('maps', 'maps/', 'maps/index')],
-      }),
-    );
-
-    fireEvent.click(screen.getByTitle('Index'));
-
-    expect(screen.getByTitle('Index').getAttribute('aria-pressed')).toBe(
+    expect(screen.getByTitle('Outline').getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(pageHeading()).toBe('maps');
-    expect(container.querySelector('.dir-path-breadcrumb')).toBeNull();
-    expect(container.querySelector('.index-label')).toBeNull();
+    expect(pageHeading()).toBe('sample');
+    expect(container.querySelector('.dir-path-breadcrumb')).not.toBeNull();
+    expect(container.querySelector('app-page .atlas')).not.toBeNull();
+    expect(container.querySelector('app-outline')).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
@@ -794,18 +843,48 @@ describe('a document page', () => {
     expect(container.querySelector('.dir-path-breadcrumb')).toBeNull();
   });
 
-  // 一番上の目次にも、地図のボタンがある。
-  test('the index at the top has the map button too', () => {
-    const { wasm } = page(
-      docPage('index', 'x/', { is_index: true, is_root_index: true }),
+  // 一番上の目次にも、切り替えボタンはない。atlasがtrueなら、ボタンを持ち、押すとコアに切り替えを頼む。
+  test('the index at the top has no switch unless its atlas property is true', () => {
+    const top = (changes: Partial<PageView>) =>
+      docPage('index', '', { is_index: true, is_root_index: true, ...changes });
+    const { wasm, show } = page(top({}));
+    const plain = screen.queryByTitle('Atlas');
+
+    show({
+      kind: 'Screen',
+      value: { kind: 'Page', value: top({ atlas: atlasSwitchOutline() }) },
+    });
+    fireEvent.click(screen.getByTitle('Atlas'));
+
+    expect(plain).toBeNull();
+    expect(pageHeading()).toBe('(root)/');
+    expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
+  });
+
+  // atlasがtrueのページは、アウトラインとして見ているとき、左上に押されていない切り替えボタンを持ち、項目を出す。押すと、コアに切り替えを頼む。
+  test('an atlas page seen as its outline has the switch at the top left, and shows its items', () => {
+    const { wasm, container } = page(
+      docPage('sample', 'work/', {
+        atlas: atlasSwitchOutline(),
+        dir_segments: [new DirSegment('work', 'work/', 'work/index')],
+      }),
     );
 
     fireEvent.click(screen.getByTitle('Atlas'));
 
+    expect(screen.getByTitle('Atlas').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    expect(
+      container.querySelector('.title-row .atlas-btn + .dir-path-breadcrumb'),
+    ).not.toBeNull();
+    expect(pageHeading()).toBe('sample');
+    expect(container.querySelector('app-outline')).not.toBeNull();
+    expect(container.querySelector('app-page .atlas')).toBeNull();
     expect(wasm.events).toEqual([{ kind: 'ToggleAtlas' }]);
   });
 
-  // 文書のページには、地図のボタンがない。アトラスは、フォルダの目次のものだからである。
+  // atlasのない文書のページには、切り替えボタンがない。
   test('a document page has no map button', () => {
     page(
       docPage('plan', 'work/', {

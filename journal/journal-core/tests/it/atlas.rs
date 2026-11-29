@@ -51,9 +51,9 @@ fn value(value_type: &str, value: &str) -> Value {
     json!({ "valueType": value_type, "value": value })
 }
 
-// アトラスページは、名前で検索しても見つからない。
+// index_atlasのページも、ほかのページと同じく、名前で検索すると見つかる。
 #[test]
-fn an_atlas_page_is_not_found_by_its_name() {
+fn an_index_atlas_page_is_found_by_its_name() {
     let notes = Core::new();
     notes.new_doc_page("atlas-search");
     let dir = "atlas-search/";
@@ -62,32 +62,38 @@ fn an_atlas_page_is_not_found_by_its_name() {
     for query in [format!("{dir}index_atlas"), "index_atlas".to_string()] {
         let found = notes.search_pages(&query);
         let ids = field_of_each(&found, "results", "pageId");
-        assert!(!ids.contains(&json!(atlas_id)), "{query}: {ids:?}");
+        assert!(ids.contains(&json!(atlas_id)), "{query}: {ids:?}");
     }
 }
 
-// アトラスページは改名も移動もできない。
+// index_atlasのページも、ほかのページと同じく、改名も移動もできる。
 #[test]
-fn the_atlas_page_cannot_be_renamed_or_moved() {
+fn an_index_atlas_page_can_be_renamed_and_moved() {
     let notes = Core::new();
     notes.new_doc_page("atlas-rename");
     let atlas_id = notes.atlas_of("atlas-rename/");
 
-    let renamed = notes.move_page(&atlas_id, Some("map"), None);
-    assert!(is_bad_request(&renamed), "{renamed:?}");
-    let moved = notes.move_page(&atlas_id, None, Some("elsewhere/"));
-    assert!(is_bad_request(&moved), "{moved:?}");
+    notes.move_page(&atlas_id, Some("map"), None).unwrap();
+    notes
+        .move_page(&atlas_id, None, Some("elsewhere/"))
+        .unwrap();
+
+    assert_eq!(notes.page(&atlas_id)["page"]["name"], json!("map"));
+    assert_eq!(
+        notes.page(&atlas_id)["page"]["dirPath"],
+        json!("elsewhere/")
+    );
 }
 
-// 他のページはアトラスの名前を取れない。
+// ほかのページも、index_atlasの名前を取れる。普通のページの名前だからである。
 #[test]
-fn no_other_page_can_take_the_atlas_name() {
+fn another_page_can_take_the_name_index_atlas() {
     let notes = Core::new();
     let page = notes.new_doc_page("atlas-reserved");
 
-    let renamed = notes.move_page(&page, Some("index_atlas"), None);
+    notes.move_page(&page, Some("index_atlas"), None).unwrap();
 
-    assert!(is_bad_request(&renamed), "{renamed:?}");
+    assert_eq!(notes.page(&page)["page"]["name"], json!("index_atlas"));
 }
 
 // カードを置いても、そのページは変わらない。

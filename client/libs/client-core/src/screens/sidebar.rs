@@ -3,7 +3,6 @@
 
 use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::model::{IndexSort, IndexSortKey, Page, PropertyValue, SortOrder};
-use crate::screens::page;
 use crate::view::LoadState;
 
 /// Reloads the ten most recent doc pages.
@@ -135,12 +134,10 @@ pub fn show_index_pages(
     model.sidebar.index_state = LoadState::Loaded;
     model.sidebar.index_header = header;
     model.sidebar.index_page = Some(index);
-    // The atlas page is opened by the map button of the index page, not by name
-    let pages = pages.into_iter().filter(|c| !page::is_atlas(c));
     model.sidebar.index_pages = if is_root {
-        pages.filter(|c| c.page_type == "doc").collect()
+        pages.into_iter().filter(|c| c.page_type == "doc").collect()
     } else {
-        pages.collect()
+        pages
     };
     done()
 }

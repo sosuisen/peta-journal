@@ -38,8 +38,11 @@ fn waiting(id: &str, label: &str, path: Option<&str>, is_dir: bool) -> UnplacedC
 #[test]
 fn the_index_of_the_folder_itself_waits_to_be_added_before_the_other_pages() {
     let mut h = Harness::new();
-    let mut atlas = doc("a/b/", ATLAS_NAME);
+    let mut atlas = atlas_doc("a/b/");
     atlas.parent_id = "a/b/index".into();
+    h.model
+        .saved_views
+        .insert(atlas.id.clone(), SavedView::Atlas);
     h.api.answer_next(
         "GetOrCreateDoc",
         Ok(ApiOutput::DocPage(DocPage {
@@ -109,7 +112,7 @@ fn the_pages_that_no_card_links_to_wait_to_be_added() {
     let folder = h.view().atlas_unplaced.remove(0);
     assert_eq!(
         (folder.label.as_str(), folder.path.as_deref(), folder.is_dir),
-        ("c/", Some("a/b/c/index_atlas"), true)
+        ("c/", Some("a/b/c/index"), true)
     );
 }
 
@@ -279,7 +282,7 @@ fn a_link_card_and_a_plain_card_without_a_place_dropped_on_the_atlas_get_their_p
     assert!(no_place(&h).is_empty());
 }
 
-// フォルダ自身のindexのカードのパスは、アトラスではなく、indexのページである。子のフォルダのカードのパスは、そのアトラスである。
+// フォルダ自身のindexのカードのパスも、子のフォルダのカードのパスも、そのindexのページである。
 #[test]
 fn the_card_of_the_index_of_the_folder_itself_names_the_index_page() {
     let h = atlas_with_index(vec![doc("a/b/c/", "index")], vec![]);
@@ -294,7 +297,40 @@ fn the_card_of_the_index_of_the_folder_itself_names_the_index_page() {
         paths,
         [
             Some("a/b/index".to_string()),
-            Some("a/b/c/index_atlas".to_string())
+            Some("a/b/c/index".to_string())
         ]
     );
+}
+
+// 右サイドバーのPagesは、アトラスのページ自身だけを外す。同じフォルダーのほかのアトラスのページや、index_atlasの名前のページは出す。
+#[test]
+fn pages_leave_out_only_the_atlas_page_itself() {
+    let mut other_atlas = child("other");
+    other_atlas.properties.insert("atlas".into(), "true".into());
+    let pages = vec![
+        child("one"),
+        other_atlas,
+        atlas_doc("a/b/"),
+        child("sample"),
+    ];
+    let mut h = atlas_with_index(pages, vec![]);
+    let index = h.model.sidebar.index_page.clone().unwrap();
+    assert_eq!(
+        not_added(&h),
+        ["a/b/index", "a/b/one", "a/b/other", "a/b/sample"]
+    );
+
+    // An index page that is the atlas leaves out itself, and shows the page named index_atlas
+    let mut index_atlas = index.clone();
+    index_atlas.properties.insert("atlas".into(), "true".into());
+    h.model
+        .saved_views
+        .insert(index.id.clone(), SavedView::Atlas);
+    h.model.screen = Screen::Page(PageState {
+        page_name: index.canonical_path(),
+        page: Some(index_atlas),
+        ..PageState::default()
+    });
+    h.model.sidebar.index_pages = vec![child("one"), doc("a/b/", ATLAS_NAME)];
+    assert_eq!(not_added(&h), ["a/b/index_atlas", "a/b/one"]);
 }

@@ -149,6 +149,16 @@ pub enum SortOrder {
     Desc,
 }
 
+/// How a page was last seen, as the shell keeps it for each page (ADR 093). A page with no
+/// view kept shows its outline.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedView {
+    /// `view: atlas`: an atlas page draws its items as an atlas.
+    Atlas,
+}
+
 /// The sort of one directory's index list. The shell keeps one per directory.
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

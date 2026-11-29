@@ -571,7 +571,7 @@ impl JournalMcp {
     // ---- search ----
 
     #[tool(
-        description = "Search pages by name. Index pages whose folder name matches come first with path prefix matches, then fuzzy/token search, then substring matching as fallback. The atlas pages (index_atlas) are not found by name."
+        description = "Search pages by name. Index pages whose folder name matches come first with path prefix matches, then fuzzy/token search, then substring matching as fallback."
     )]
     async fn search_page_names(
         &self,

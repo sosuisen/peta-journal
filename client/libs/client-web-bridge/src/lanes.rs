@@ -25,7 +25,7 @@ pub fn lane_of(op: &UiOp) -> Lane {
         UiOp::ConfirmDestructive(_) => Lane::Question,
         UiOp::LocalNow
         | UiOp::SetTitle(_)
-        | UiOp::SaveAtlasDirs(_)
+        | UiOp::SaveViews(_)
         | UiOp::CopyMarkdown { .. }
         | UiOp::CopyFailed
         | UiOp::ReadClipboardText
@@ -48,7 +48,7 @@ mod tests {
         let ops = [
             UiOp::LocalNow,
             UiOp::SetTitle("notes".into()),
-            UiOp::SaveAtlasDirs(vec!["maps/".into()]),
+            UiOp::SaveViews(Default::default()),
             UiOp::CopyFailed,
             UiOp::ReadClipboardText,
             UiOp::Alert("done".into()),

@@ -16,7 +16,7 @@ fn the_shown_atlas_takes_its_outline_again_when_the_server_writes_it() {
     h.api.answer_next(
         "GetPageById",
         Ok(ApiOutput::Page(crate::model::PageWithItems {
-            page: doc("a/b/", ATLAS_NAME),
+            page: atlas_doc("a/b/"),
             items: vec![atlas_item(
                 "l",
                 1,
@@ -47,7 +47,7 @@ fn the_shown_empty_atlas_takes_its_outline_again_when_another_client_changes_it(
     h.api.answer_next(
         "GetPageById",
         Ok(ApiOutput::Page(crate::model::PageWithItems {
-            page: doc("a/b/", ATLAS_NAME),
+            page: atlas_doc("a/b/"),
             items: vec![atlas_item(
                 "l",
                 1,

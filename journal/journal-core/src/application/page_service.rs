@@ -10,7 +10,7 @@ use super::config_service::ConfigService;
 use super::markdown_parser::MarkdownParser;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::journal_name;
-use crate::domain::model::{BacklinkEntry, Item, Page, ATLAS_NAME};
+use crate::domain::model::{BacklinkEntry, Item, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::PropertyKey;
 use crate::domain::search::SearchIndex;
@@ -253,20 +253,6 @@ impl PageService {
         dir_path: Option<&str>,
         overwrite: bool,
     ) -> Result<Page, AppError> {
-        self.rename_page(page_id, title, dir_path, overwrite, false)
-    }
-
-    /// Updates a page's metadata as [`Self::update_page`] does. With `drop_atlas`, the atlas
-    /// page of an index page is deleted first, in the same transaction: a demotion leaves
-    /// no directory for it to belong to.
-    pub(crate) fn rename_page(
-        &self,
-        page_id: &Hmtid,
-        title: Option<&str>,
-        dir_path: Option<&str>,
-        overwrite: bool,
-        drop_atlas: bool,
-    ) -> Result<Page, AppError> {
         let existing = self.require_page(page_id)?;
 
         let mut file_name = existing.name.clone();
@@ -275,30 +261,9 @@ impl PageService {
             file_name = title.to_string();
         }
 
-        // The atlas page belongs to its directory: it moves only with the directory, and no
-        // other page may take its name
-        let dir_changes = dir_path.is_some_and(|d| d != existing.dir_path);
-        if existing.is_atlas() && (file_name != existing.name || dir_changes) {
-            return Err(AppError::bad_request(
-                "The atlas page cannot be renamed or moved",
-            ));
-        }
-        if !existing.is_atlas() && file_name == ATLAS_NAME && existing.page_type == "doc" {
-            return Err(AppError::bad_request(format!(
-                "'{ATLAS_NAME}' is a reserved page name"
-            )));
-        }
-
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         let mut effects = AfterCommit::default();
-        if drop_atlas {
-            for child in PageRepository::find_by_parent_id_in(&tx, page_id)? {
-                if child.is_atlas() {
-                    self.delete_page_in(&tx, &child, &mut effects)?;
-                }
-            }
-        }
 
         // Prevent demoting an index page that still has children
         if existing.name == "index" && file_name != "index" {

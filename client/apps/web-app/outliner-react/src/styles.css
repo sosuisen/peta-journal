@@ -918,12 +918,6 @@ app-page .page-title:hover {
   border-color: #c6d8fb;
   color: #1a73e8;
 }
-.atlas-title {
-  cursor: default;
-}
-.atlas-title:hover {
-  background: transparent;
-}
 /* The atlas fills the content area under the title, up to the footer */
 .atlas {
   flex: 1;

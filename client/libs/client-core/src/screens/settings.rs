@@ -159,13 +159,12 @@ pub fn set_home_link(model: &mut Model, value: String) -> Cmd {
 }
 
 /// Opens the page of the Home button: the page of its link, or today's journal without one.
-/// A link to a folder's index opens the folder as it was last seen, as the root button does.
 pub fn navigate_home(model: &mut Model) -> Cmd {
     let link = model.config.home_link.trim();
     if link.is_empty() {
         return super::navigate::to_url("/today", false);
     }
-    super::navigate::open_folder(model, link)
+    super::navigate::open_page(link)
 }
 
 /// Opens the server's folder chooser and saves the chosen markdown directory.

@@ -4,7 +4,7 @@
 //! Only the browser runs this file. The code it calls is in [`crate::bridge`], whose tests run
 //! the same code with a fake browser.
 
-use crate::bridge::{Bridge, Done, Host, Listener, ATLAS_DIRS_KEY};
+use crate::bridge::{Bridge, Done, Host, Listener, VIEWS_KEY};
 use client_core::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent, UiOp, UiOutput,
 };
@@ -261,10 +261,10 @@ impl Host for Browser {
                     document.set_title(title);
                 }
             }
-            UiOp::SaveAtlasDirs(dirs) => {
-                let json = serde_json::to_string(dirs).expect("folder names are always written");
+            UiOp::SaveViews(views) => {
+                let json = serde_json::to_string(views).expect("the views are always written");
                 if let Ok(Some(storage)) = window().local_storage() {
-                    let _ = storage.set_item(ATLAS_DIRS_KEY, &json);
+                    let _ = storage.set_item(VIEWS_KEY, &json);
                 }
             }
             UiOp::CopyFailed => {

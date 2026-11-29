@@ -175,7 +175,7 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
   const screen = usePanel('Screen');
   const search = usePanel('Search');
   const [menuOpen, setMenuOpen] = useState(false);
-  const onDocPage = screen?.kind === 'Page' && screen.value !== null;
+  const docPage = screen?.kind === 'Page' ? screen.value : null;
   return (
     <>
       <div className="header-left">
@@ -253,12 +253,28 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
               className="page-menu-dropdown"
               onClick={() => setMenuOpen(false)}
             >
-              {onDocPage && (
+              {docPage !== null && (
                 <button
                   className="page-menu-item"
                   onClick={() => core.send({ kind: 'EditPageProperties' })}
                 >
                   Edit properties
+                </button>
+              )}
+              {docPage !== null && docPage.atlas.kind === 'NoAtlas' && (
+                <button
+                  className="page-menu-item"
+                  onClick={() => core.send({ kind: 'MakeAtlas' })}
+                >
+                  Make this page an atlas
+                </button>
+              )}
+              {docPage !== null && docPage.atlas.kind !== 'NoAtlas' && (
+                <button
+                  className="page-menu-item"
+                  onClick={() => core.send({ kind: 'TurnAtlasIntoPage' })}
+                >
+                  Turn this atlas back into a page
                 </button>
               )}
               <button
@@ -408,15 +424,15 @@ function Journal({ journal }: { readonly journal: JournalView }) {
 }
 
 /**
- * Switches between the index page of a folder and its atlas. The icon names the page the
- * button opens: a map on the index page, a bulleted outline on the atlas page.
+ * Switches an atlas page between its outline and its atlas, on the same page (ADR 093). The
+ * icon names the side the button shows: a map on the outline, a bulleted outline on the atlas.
  */
 function AtlasButton({ atlas }: { readonly atlas: boolean }) {
   const core = useCore();
   return (
     <button
       className={atlas ? 'atlas-btn active' : 'atlas-btn'}
-      title={atlas ? 'Index' : 'Atlas'}
+      title={atlas ? 'Outline' : 'Atlas'}
       aria-pressed={atlas}
       onClick={() => core.send({ kind: 'ToggleAtlas' })}
     >
@@ -583,20 +599,16 @@ function DocPage({ page }: { readonly page: PageView }) {
       </span>
     );
   });
+  // Only a page whose atlas property is true has the switch, and draws its items as an atlas
+  // on the side of the atlas
+  const switchable = page.atlas.kind !== 'NoAtlas';
+  const drawnAsAtlas = page.atlas.kind === 'Atlas';
   let title;
-  if (page.is_atlas) {
-    // The title of an atlas page follows its folder: no path and no index mark
-    title = (
-      <div className="title-row">
-        <AtlasButton atlas />
-        <h2 className="page-title atlas-title">{page.title}</h2>
-      </div>
-    );
-  } else if (page.is_root_index) {
+  if (page.is_root_index) {
     title = (
       <>
         <div className="title-row">
-          <AtlasButton atlas={false} />
+          {switchable && <AtlasButton atlas={drawnAsAtlas} />}
           <h2 className="page-title root-index-title">(root)/</h2>
         </div>
         <div className="index-label">index</div>
@@ -648,11 +660,10 @@ function DocPage({ page }: { readonly page: PageView }) {
           />
         )}
         {edit === null &&
-          !page.is_atlas &&
           !page.is_root_index &&
-          page.page.dir_path !== '' && (
+          (page.page.dir_path !== '' || switchable) && (
             <div className="title-row">
-              {page.is_index && <AtlasButton atlas={false} />}
+              {switchable && <AtlasButton atlas={drawnAsAtlas} />}
               <div
                 className={
                   page.is_index
@@ -666,8 +677,8 @@ function DocPage({ page }: { readonly page: PageView }) {
           )}
         {edit === null && title}
       </div>
-      {/* The canvas takes the place of the items: an atlas page shows its directory */}
-      {page.is_atlas ? (
+      {/* On the side of the atlas, the canvas takes the place of the items */}
+      {drawnAsAtlas ? (
         <Atlas dirPath={page.page.dir_path} />
       ) : (
         <Outline

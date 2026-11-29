@@ -25,16 +25,14 @@
 //! more. Nothing is cleaned up for a change made in the outline or in the `.md`.
 
 use crate::app::{done, run, Cmd, Event, Model};
-use crate::effects::{Api, ApiResult, UiOp};
+use crate::effects::{Api, ApiResult};
 use crate::model::{BatchOpInput, Item, ItemPosition, Page, PropertyValue};
 use crate::model::{ItemExt, PageExt};
 use crate::ops::file_reload;
 use crate::rich_text::{RichBlock, RichRun, RichText};
-use crate::screens::page::{split_doc_path, ATLAS_NAME};
 use crate::screens::sidebar;
-use crate::view::UnplacedCard;
+use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
-use crux_core::Command;
 use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::marks::{
@@ -108,12 +106,6 @@ fn dir_pages(model: &Model) -> impl Iterator<Item = &Page> {
 fn page_of<'a>(model: &'a Model, target: &str) -> Option<&'a Page> {
     let target = target.strip_suffix(".md").unwrap_or(target);
     dir_pages(model).find(|p| format!("{}{}", p.dir_path, p.name) == target)
-}
-
-/// Whether a page is the index page of the directory of the shown atlas itself.
-fn is_own_index(model: &Model, page: &Page) -> bool {
-    let index = model.sidebar.index_page.as_ref();
-    index.is_some_and(|index| index.id == page.id)
 }
 
 /// The cards of the shown atlas page, in the order of its items. The first card that links
@@ -1212,19 +1204,8 @@ fn group_look(model: &Model, parent: &Item) -> GroupLook {
 /// it, of any other page as the link names it. None for a page that is not there.
 fn link_path(model: &Model, link: plain::CardLink) -> Option<String> {
     match page_of(model, link.target) {
-        Some(page) => Some(opened_path(model, page)),
+        Some(page) => Some(page.canonical_path()),
         None => (tone_of(model, Some(link)) != CardTone::Missing).then(|| link.target.to_string()),
-    }
-}
-
-/// The path a click on the card of a page of the directory opens. A folder opens as its atlas,
-/// so the map stays a map on the way down. The index page of the directory itself opens as
-/// the index page: its atlas is the map that is open.
-pub fn opened_path(model: &Model, page: &Page) -> String {
-    if sidebar::is_directory(page) && !is_own_index(model, page) {
-        format!("{}{}", page.dir_path, ATLAS_NAME)
-    } else {
-        page.canonical_path()
     }
 }
 
@@ -1527,8 +1508,10 @@ fn first_line_runs(body: &str, tags_dir: &str) -> Vec<RichRun> {
         .unwrap_or_default()
 }
 
+/// The shown page, when it is drawn as an atlas (ADR 093).
 fn shown_atlas_page(model: &Model) -> Option<&Page> {
-    super::page::shown_doc_page(model).filter(|p| super::page::is_atlas(p))
+    super::page::shown_doc_page(model)
+        .filter(|p| super::page::atlas_switch(model, p) == AtlasSwitch::Atlas)
 }
 
 /// Writes the Markdown of the Edit of a card as the body of its item. An empty text or the
@@ -1631,7 +1614,8 @@ pub fn cards(model: &Model) -> Vec<PageCard> {
 
 /// What waits beside the canvas of the shown atlas page: the pages not added, then the items
 /// without a place (ADR 053).
-/// A page not added waits among the pages: a page of the directory that no card links to, or
+/// A page not added waits among the pages: a page of the directory but the atlas page itself,
+/// other atlas pages too (ADR 093), that no card links to, or
 /// one whose page card has no `atlas_bounds` of its own, in the order the pages are listed. A
 /// page card always goes back to the pages, so the shell names it by its page and its item is
 /// placed again. The link of a parent counts as a link, so no page waits in both lists.
@@ -1639,9 +1623,9 @@ pub fn cards(model: &Model) -> Vec<PageCard> {
 /// `atlas_bounds`, a parent too, and every item under such a parent, whatever its own
 /// `atlas_bounds`. They wait in the order of the items.
 pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
-    if shown_atlas_page(model).is_none() {
+    let Some(atlas_id) = shown_atlas_page(model).map(|atlas| atlas.id.as_str()) else {
         return Vec::new();
-    }
+    };
     let entries = entries(model);
     let linked: Vec<&str> = entries
         .iter()
@@ -1658,6 +1642,8 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         .collect();
     let not_added = sorted_dir_pages(model)
         .into_iter()
+        // The atlas page itself is no card of its own (ADR 093)
+        .filter(|page| page.id != atlas_id)
         .filter(|page| {
             !linked.contains(&page.id.as_str())
                 || back
@@ -1666,7 +1652,7 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         })
         .map(|page| UnplacedCard {
             added: false,
-            ..waiting_page(model, &page, None)
+            ..waiting_page(&page, None)
         });
     let no_place = entries
         .iter()
@@ -1692,11 +1678,11 @@ fn first_line(body: &str) -> &str {
 
 /// A page of the directory as it waits beside the canvas, shown by the label of its card when
 /// it has one, or else by its name.
-fn waiting_page(model: &Model, page: &Page, label: Option<&str>) -> UnplacedCard {
+fn waiting_page(page: &Page, label: Option<&str>) -> UnplacedCard {
     UnplacedCard {
         id: page.id.clone(),
         label: label.map_or_else(|| sidebar::index_page_name(page), str::to_string),
-        path: Some(opened_path(model, page)),
+        path: Some(page.canonical_path()),
         is_dir: sidebar::is_directory(page),
         added: true,
     }
@@ -1719,7 +1705,7 @@ fn waiting_card(model: &Model, item: &Item, page_id: Option<&str>) -> UnplacedCa
     let link = plain::card_link(&item.body);
     let page = page_id.and_then(|id| dir_pages(model).find(|page| page.id == id));
     match (page, link) {
-        (Some(page), link) => waiting_page(model, page, link.and_then(|link| link.label)),
+        (Some(page), link) => waiting_page(page, link.and_then(|link| link.label)),
         (None, Some(link)) => UnplacedCard {
             path: link_path(model, link),
             ..waiting_text(item, link.shown())
@@ -1738,32 +1724,4 @@ pub fn parent_dir_label(dir_path: &str) -> String {
         Some((parent, _)) => format!("{parent}/"),
         None => "(root)/".to_string(),
     }
-}
-
-/// The path a folder opens at: its atlas page when the folder was last seen as a map, so
-/// it opens as it was left. Any other path stays as it is. The map button and the URL open
-/// the index page itself.
-pub fn folder_path(model: &Model, path: &str) -> String {
-    let (dir, name) = split_doc_path(path);
-    if name == "index" && model.sidebar.atlas_dirs.contains(&dir) {
-        format!("{dir}{ATLAS_NAME}")
-    } else {
-        path.to_string()
-    }
-}
-
-/// Notes how a folder is seen when its index page or its atlas page is opened. The shell
-/// keeps the list only when it changes.
-pub fn remember_folder_view(model: &mut Model, path: &str) -> Cmd {
-    let (dir, name) = split_doc_path(path);
-    let changed = match name.as_str() {
-        ATLAS_NAME => model.sidebar.atlas_dirs.insert(dir),
-        "index" => model.sidebar.atlas_dirs.remove(&dir),
-        _ => false,
-    };
-    if !changed {
-        return done();
-    }
-    let dirs = model.sidebar.atlas_dirs.iter().cloned().collect();
-    Command::notify_shell(UiOp::SaveAtlasDirs(dirs)).into()
 }
