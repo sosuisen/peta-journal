@@ -329,6 +329,14 @@ pub(crate) mod tests {
         );
     }
 
+    // 倍率を持つboundsは5つの数で、持たないboundsは今までどおり4つの数で書かれる。
+    #[test]
+    fn bounds_with_a_scale_are_written_as_five_numbers_and_others_as_four() {
+        let written = |text: &str| text.parse::<Bounds>().unwrap().to_string();
+        assert_eq!(written("10,20,200,80,1.25"), "10,20,200,80,1.25");
+        assert_eq!(written("10,20,0,60"), "10,20,0,60");
+    }
+
     // boundsでない値は、その値を添えた理由で断られる
     #[test]
     fn a_value_that_is_not_bounds_is_refused_with_the_value() {
