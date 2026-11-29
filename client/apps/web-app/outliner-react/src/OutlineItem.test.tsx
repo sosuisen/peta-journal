@@ -1367,4 +1367,24 @@ describe('the properties of an item', () => {
     expect(popup()?.textContent).toContain('No properties');
     expect(shownProperties()).toEqual([]);
   });
+
+  // ポップアップは、閉じるボタン、Escape、外の押下で閉じる。中の押下では閉じない。
+  test('the close button, Escape and a press outside close the popup, and a press inside does not', () => {
+    const shown = row('a', 'one', {}, { rating_n: '3' });
+    view(shown);
+    fireEvent.pointerDown(popup()?.querySelector('dt') as Element);
+    const inside = popup() !== null;
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const byButton = popup() === null;
+    fireEvent.click(box('a').querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const escaped = popup() === null;
+    fireEvent.click(box('a').querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    fireEvent.pointerDown(document.body);
+
+    expect([inside, byButton, escaped]).toEqual([true, true, true]);
+    expect(popup()).toBeNull();
+  });
 });
