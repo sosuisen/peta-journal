@@ -372,7 +372,8 @@ function TextDialog({
 
 /**
  * The HTML drawn as the body of a row of a page: inside `app-item-view` and `.item-content`,
- * which the stylesheet of the page body styles. Its links open nothing here.
+ * which the stylesheet of the page body styles. Its links open nothing here, but for a
+ * Preview `alone`, whose links are plain links of HTML that the browser follows.
  */
 function Preview({
   html,
@@ -381,7 +382,7 @@ function Preview({
 }: {
   readonly html: string;
   readonly drawn?: (content: HTMLElement) => void;
-  /** Without tabs: the Preview is no panel of one */
+  /** Without tabs: the Preview is no panel of one, and takes no click from its links */
   readonly alone?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
@@ -394,7 +395,7 @@ function Preview({
         <div
           ref={content}
           className="item-content"
-          onClick={event => event.preventDefault()}
+          onClick={alone ? undefined : event => event.preventDefault()}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </app-item-view>
