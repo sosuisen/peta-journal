@@ -3,3 +3,5 @@ Cargo.lock
 # cargo-mutants writes its logs and results here
 mutants.out
 mutants.out.old
+# The packages of web/, which builds atlas.js from atlas.ts (#1355)
+web/node_modules/

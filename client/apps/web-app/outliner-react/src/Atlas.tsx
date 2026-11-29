@@ -19,105 +19,8 @@ import { highlightCode, sizeImages } from './drawnBody';
 import { checkWikiLink } from './WikiSuggestions';
 import { openInOf } from './keys';
 
-/** The canvas of atlas.js, as this shell uses it. */
-interface AtlasCanvas {
-  /** placesJson is where each was let go on the canvas: [{ id, x, y }] */
-  setOnGroup(
-    onGroup: (idsJson: string, targetId: string, placesJson: string) => void,
-  ): void;
-  setOnUngroup(onUngroup: (idsJson: string, placesJson: string) => void): void;
-  setOnMove(
-    onMove: (idsJson: string, parentId: string, placesJson: string) => void,
-  ): void;
-  /** A card is named as onPlace names it, a callout by its item */
-  setOnScale(onScale: (cardId: string, scale: number) => void): void;
-  /** A card resized by a handle: its center on the canvas and its size there, as scaled */
-  setOnResize(
-    onResize: (
-      cardId: string,
-      x: number,
-      y: number,
-      width: number,
-      height: number,
-    ) => void,
-  ): void;
-  setOnGroupTitle(
-    onGroupTitle: (groupId: string, side: string, title: string) => void,
-  ): void;
-  setOnAddCallout(
-    onAddCallout: (x: number, y: number, side: string, text: string) => void,
-  ): void;
-  setOnCallout(
-    onCallout: (key: string, side: string, text: string) => void,
-  ): void;
-  /**
-   * Add Card, the Edit of a card and Delete Card. bodyOf is the body of the item of a card or a
-   * group as Markdown, which its Edit shows. A page card is named by its page, any other card
-   * and a group by its item.
-   */
-  setOnCard(
-    onAdd: (x: number, y: number, text: string) => void,
-    onEdit: (cardId: string, text: string) => void,
-    onDelete: (itemId: string) => void,
-    bodyOf: (id: string) => string | undefined,
-  ): void;
-  /** The dialog of a text that the canvas asks this shell to open; done is called on OK */
-  setOnText(
-    onText: (
-      asked: TextAsked,
-      done: (side: string | null, text: string) => void,
-    ) => void,
-  ): void;
-  /** link is a link of the first line of a card, as the core names the links of a page */
-  setOnFollow(
-    onFollow: (
-      link: { kind: string; url: string },
-      newTab: boolean,
-      newWindow: boolean,
-    ) => void,
-  ): void;
-  /** Remove from Atlas of a card: a page card named by its page, any other by its item */
-  setOnRemove(onRemove: (cardId: string) => void): void;
-  setCards(json: string): void;
-  setCallouts(json: string): void;
-  /** The point of the cards under a point of the screen; null before PixiJS has started. */
-  toWorldX(clientX: number): number | null;
-  toWorldY(clientY: number): number | null;
-  dragOverFromList(
-    clientX: number,
-    clientY: number,
-    ctrl: boolean,
-    shift: boolean,
-  ): void;
-  endDragFromList(): void;
-  groupTargetFromList(
-    clientX: number,
-    clientY: number,
-    ctrl: boolean,
-  ): string | null;
-  /** The item of the innermost blob under a point, unless a card is there; null without Ctrl. */
-  parentFromList(
-    clientX: number,
-    clientY: number,
-    ctrl: boolean,
-  ): string | null;
-  destroy(): void;
-}
-
-declare global {
-  interface Window {
-    AtlasCanvas: new (
-      host: HTMLElement,
-      onOpen: (path: string, newTab: boolean, newWindow: boolean) => void,
-      onPlace: (cardId: string, x: number, y: number) => void,
-      onView: (x: number, y: number, zoom: number) => void,
-      panX: number,
-      panY: number,
-      zoom: number,
-      options: typeof ATLAS_OPTIONS,
-    ) => AtlasCanvas;
-  }
-}
+// The types of atlas.js (AtlasCanvasApi, AtlasTextAsked, and window.AtlasCanvas) are in
+// atlas/web/atlas-api.d.ts, which atlas.ts implements (#1355)
 
 const ATLAS_VIEWS_KEY = 'atlas-views';
 
@@ -169,22 +72,9 @@ interface Grab {
 
 const NONE: readonly never[] = [];
 
-/**
- * What the canvas of atlas.js asks the dialog of a text to show: the Edit of a card, a group
- * or a callout, Add Card, Add Callout, or View Text. id names the card of View Text. side is
- * null for a card, which has none.
- */
-interface TextAsked {
-  readonly name: string;
-  readonly id: string | null;
-  readonly text: string;
-  readonly side: string | null;
-  readonly mode: 'edit' | 'view';
-}
-
 /** A dialog of a text that the canvas asked for, open until it is closed */
 interface Asking {
-  readonly asked: TextAsked;
+  readonly asked: AtlasTextAsked;
   readonly done: (side: string | null, text: string) => void;
   readonly count: number;
 }
@@ -213,7 +103,7 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
   const callouts = usePanel('AtlasCallouts') ?? NONE;
   const tagsDir = usePanel('Config')?.tags_dir ?? '';
   const host = useRef<HTMLDivElement>(null);
-  const [canvas, setCanvas] = useState<AtlasCanvas | null>(null);
+  const [canvas, setCanvas] = useState<AtlasCanvasApi | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   // The Edit opened later shows the body as it is then
   const panels = useRef<Panels>({ cards, links, callouts });
@@ -223,7 +113,7 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
 
   // The canvas keeps the view of the folder it was made for
   useEffect(() => {
-    let made: AtlasCanvas | undefined;
+    let made: AtlasCanvasApi | undefined;
     let gone = false;
     loadAtlasScripts()
       .then(() => {
@@ -380,7 +270,7 @@ function makeCanvas(
   dir: string,
   core: ReturnType<typeof useCore>,
   bodyOf: (id: string) => string | undefined,
-): AtlasCanvas {
+): AtlasCanvasApi {
   const start = loadViews()[dir] ?? { x: 0, y: 0, zoom: 1 };
   const made = new window.AtlasCanvas(
     host,

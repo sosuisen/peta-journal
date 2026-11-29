@@ -479,8 +479,25 @@ test('the coverage script of atlas.js fails under the floor and leaves nothing o
   assert.ok(fixture.includes(ATLAS_JS.known), 'the fixture knows atlas.js by another mark');
   assert.match(fixture, /\{ auto: true \}/);
   assert.doesNotMatch(read('atlas/web/atlas.js'), /(v8|c8|istanbul) ignore/);
-  // A change of atlas.js is measured
+  // Nor its source, atlas.ts, whose comments the build keeps (#1355)
+  assert.doesNotMatch(read('atlas/web/atlas.ts'), /(v8|c8|istanbul) ignore/);
+  // A change of atlas.js or of atlas.ts is measured
   assert.ok(jobsFor(['atlas/web/atlas.js']).includes('outliner-react-e2e'));
+  assert.ok(jobsFor(['atlas/web/atlas.ts']).includes('outliner-react-e2e'));
+});
+
+// atlas.jsは、atlas.tsからtscで作り、コミットする。atlasのジョブは、作り直して、型の誤りと、コミットされたatlas.jsとの違いで失敗する。Nodeのテストは、作り直したatlas.jsで回る（#1355）。
+test('the atlas job builds atlas.js from atlas.ts and fails when it differs from the committed one', () => {
+  const runs = JOBS.atlas.steps.map((s) => `${s.cwd ?? ''}: ${s.run}`);
+  const build = runs.indexOf('atlas/web: npm run build');
+  assert.ok(runs.indexOf('atlas/web: npm ci') < build && build >= 0);
+  assert.ok(runs.indexOf(': git diff --exit-code -- web/atlas.js') > build);
+  assert.ok(runs.indexOf(': node --test "web/*.test.mjs"') > build);
+  // The build stops at a type error, and writes nothing then
+  const config = read('atlas/web/tsconfig.json');
+  assert.match(config, /"strict": true/);
+  assert.match(config, /"noEmitOnError": true/);
+  assert.ok(jobsFor(['atlas/web/atlas.ts']).includes('atlas'));
 });
 
 // C#のテストのプロジェクトは、9割未満で失敗し、了解した範囲を測る。
