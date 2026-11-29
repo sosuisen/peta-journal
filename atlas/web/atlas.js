@@ -1715,6 +1715,32 @@ window.AtlasCanvas = class AtlasCanvas {
   }
 };
 
+// The handles of a selected card: one at each corner and one along each edge, by the side they
+// grab, as `resized` takes them. The corners come last, so they lie over the ends of the edges.
+function resizeHandles() {
+  return [
+    { dx: 0, dy: -1 },
+    { dx: 1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: -1, dy: -1 },
+    { dx: 1, dy: -1 },
+    { dx: 1, dy: 1 },
+    { dx: -1, dy: 1 },
+  ];
+}
+
+// The cursor of a handle, which points the way it resizes
+function handleCursor({ dx, dy }) {
+  if (dx === 0) {
+    return 'ns-resize';
+  }
+  if (dy === 0) {
+    return 'ew-resize';
+  }
+  return dx === dy ? 'nwse-resize' : 'nesw-resize';
+}
+
 // The place and the size of a card resized by a handle: `start` is its center and its size in
 // its frame before the drag, `handle` the side it is grabbed by, -1 for the left or the top, 1
 // for the right or the bottom and 0 for neither, and `move` how far the pointer has moved in the
