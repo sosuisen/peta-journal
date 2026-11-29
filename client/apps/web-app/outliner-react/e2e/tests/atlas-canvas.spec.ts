@@ -592,3 +592,88 @@ test('the handles of a selected card are as large on the screen at any zoom', as
 
   expect(await onScreen()).toBeCloseTo(atOne, 1);
 });
+
+// 子が1つのグループ（#1316）
+/** The group `g`, whose item lies at the given place of the canvas */
+const groupAt = (x: number, y: number) => ({
+  id: 'g',
+  color: 0x88aaff,
+  title: '',
+  titleSide: 'top',
+  opens: null,
+  links: [],
+  icon: null,
+  character: null,
+  drawSize: 0,
+  x,
+  y,
+});
+
+/** The card `c`, the one child of the group `g` whose item lies at `group`, at `x, y` from it */
+const onlyChild = (group: [number, number], x: number, y: number) => ({
+  ...plainCard('c', 'note'),
+  x,
+  y,
+  group: 'g',
+  groups: [groupAt(...group)],
+});
+
+/**
+ * Draws the cards anew, and gives the blob of the group `g`: its bounds in the frame of the
+ * group, whose origin is the place of its item, whether it holds that place, and where the
+ * frame lies on the canvas
+ */
+async function blobOf(page: Page, card: object) {
+  return page.evaluate(card => {
+    const w = window as unknown as Record<string, any>;
+    w.canvas.setCards(JSON.stringify([card]));
+    const frame = w.canvas.frames.get('g');
+    const { x, y, width, height } = frame.area.getLocalBounds();
+    return {
+      bounds: [x, y, width, height].map(Math.round),
+      holdsItem: frame.area.containsPoint({ x: 0, y: 0 }),
+      frame: [frame.x, frame.y],
+    };
+  }, card);
+}
+
+// 子が1つのグループのblobは、子だけでなく、親の位置も含む
+test('the blob of a group of one card holds the place of its item too', async ({
+  page,
+}) => {
+  const card = onlyChild([100, 50], 0, 150);
+  await canvasWithCard(page, card);
+
+  expect((await blobOf(page, card)).holdsItem).toBe(true);
+});
+
+// 子が1つのグループで子を動かすと、親の位置は動かないので、blobの形が変わる
+test('a card moved alone in its group changes the shape of the blob, as the place of the item stays', async ({
+  page,
+}) => {
+  const below = onlyChild([100, 50], 0, 150);
+  await canvasWithCard(page, below);
+
+  const tall = await blobOf(page, below);
+  const wide = await blobOf(page, onlyChild([100, 50], 150, 0));
+
+  // The width and the height: the bounds of a blob that kept its shape only lie elsewhere
+  expect(tall.bounds.slice(2)).not.toEqual(wide.bounds.slice(2));
+});
+
+// 親を動かすと、子も一緒に動く。blobの位置は変わるが、形は変わらない
+test('a group moved with its card moves its blob and keeps its shape', async ({
+  page,
+}) => {
+  const here = onlyChild([100, 50], 0, 150);
+  await canvasWithCard(page, here);
+
+  const before = await blobOf(page, here);
+  const after = await blobOf(page, onlyChild([-80, 20], 0, 150));
+
+  expect(after.bounds).toEqual(before.bounds);
+  expect([before.frame, after.frame]).toEqual([
+    [100, 50],
+    [-80, 20],
+  ]);
+});
