@@ -10,7 +10,8 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, write
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT } from './checks.mjs';
+import { pathToFileURL } from 'node:url';
+import { ROOT, logFileFor } from './checks.mjs';
 
 const HOOK = '.claude/hooks/verify-before-pr.mjs';
 
@@ -210,6 +211,48 @@ export const runJob = (name, { remote, screen }) => ({
   assert.match(answer.additionalContext, /win: press keys（\{"remote":null,"screen":false\}）/);
   assert.match(answer.additionalContext, /PRのCIが回し/);
   assert.doesNotMatch(answer.additionalContext, /issue/);
+});
+
+// outliner-androidの変更では、フックはcoverage.mjsのテストだけを回す。ほかの段はCIに任せ、段ごとに1行で知らせる。CIは、手元の機械より速く回すためである（開発者が決めた、2026-11-29、#1342）。
+test('the hook runs only the test of coverage.mjs for a change of outliner-android, and tells each step that it left to the ci', () => {
+  const repo = repository();
+  const dir = 'client/apps/native-app/outliner-android';
+  // The real list of checks, with the job of outliner-android alone: the other jobs that the
+  // change touches would run their own steps here
+  const checks = JSON.stringify(pathToFileURL(join(ROOT, 'scripts', 'checks.mjs')).href);
+  write(
+    repo.branch,
+    'scripts/checks.mjs',
+    `export * from ${checks};
+import { jobsFor as touched } from ${checks};
+export const jobsFor = (files) => touched(files).filter((name) => name === 'outliner-android');
+`,
+  );
+  write(repo.branch, `${dir}/coverage.test.mjs`, "import { test } from 'node:test';\ntest('passes', () => {});\n");
+  commit(repo.branch, 'change outliner-android');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.match(answer.additionalContext, /CIと同じ検証が通りました（outliner-android）。/);
+  assert.match(answer.additionalContext, /PRのCIが回し/);
+  const ci = '（フックには重いので、CIだけが回す）';
+  assert.deepEqual(
+    answer.additionalContext.split('\n').filter((line) => line.startsWith('- ')),
+    [
+      `- outliner-android: ./generate.sh${ci}`,
+      `- outliner-android: ./gradlew ktfmtCheck${ci}`,
+      `- outliner-android: node coverage.mjs build${ci}`,
+      `- outliner-android: node coverage.mjs device${ci}`,
+      `- outliner-android: node coverage.mjs report${ci}`,
+    ],
+  );
+  // The log names each step that ran
+  assert.deepEqual(
+    readFileSync(logFileFor(repo.branch), 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('$ ')),
+    [`$ (${dir}) node --test coverage.test.mjs`],
+  );
 });
 
 // betaのために外したジョブは、フックが1行で知らせる。黙って外すと、通ったと取られるためである（ADR 092）。
