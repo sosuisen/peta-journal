@@ -19,9 +19,11 @@
 // The hook skips more (ADR 086): it uses no other machine, and it skips two marks of steps. The
 // required `ci` check of the CI runs them all.
 // - `screen: true`: the step touches the screen, and the developer could not use the PC meanwhile.
-// - `ciOnly: true`: the step is too heavy for the hook, such as the tests in an emulator, or the CI
-//   runs it faster than this machine, as the steps of outliner-android (#1342). Only the CI runs
-//   it. It touches no screen.
+// - `ciOnly: true`: the hook leaves the step to the CI. It is too heavy for the hook, such as the
+//   tests in an emulator, or the CI runs it faster than this machine: the steps of
+//   outliner-android (#1342), the e2e tests of outliner-react, and the coverage steps of journal,
+//   client and emacs-e2e, which run the same tests once more (#1343). It touches no screen. A
+//   mark needs the consent of the developer, and scripts/verification.test.mjs guards the list.
 //
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
 // its own after it, to run them at the same time on more runners: outliner-android runs its tests
@@ -62,13 +64,17 @@ function covEnv() {
   return { RUSTUP_TOOLCHAIN: `${channel}-x86_64-pc-windows-msvc` };
 }
 
-const rust = (args) => [
+// `coverage` are more values of the coverage step: journal and client leave it to the CI
+const rust = (args, coverage = {}) => [
   { run: 'cargo fmt --check' },
   { run: `cargo clippy --all-targets ${args}` },
   { run: `cargo test ${args}` },
   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
-  { run: 'cargo cov --summary-only', env: covEnv() },
+  { ...coverage, run: 'cargo cov --summary-only', env: covEnv() },
 ];
+// The coverage step runs the tests once more, with the counting, in about 100 seconds here. The
+// hook leaves it to the CI, which runs the job faster (the developer decided, 2026-11-29, #1343)
+const COVERAGE_IN_CI = { ciOnly: true };
 
 const emacs = '"$PETA_EMACS"';
 
@@ -84,7 +90,7 @@ export const JOBS = {
     dir: 'journal',
     touchedBy: JOURNAL,
     steps: [
-      ...rust('--workspace'),
+      ...rust('--workspace', COVERAGE_IN_CI),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
       { run: 'cargo test -p journal-core --no-default-features' },
     ],
@@ -104,7 +110,7 @@ export const JOBS = {
     // The web apps have jobs of their own
     notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
     steps: [
-      ...rust('--workspace'),
+      ...rust('--workspace', COVERAGE_IN_CI),
       // What only a native shell needs is behind features: the generation of its types, the
       // examples of the values of its border, and the entrance for another language
       {
@@ -146,8 +152,11 @@ export const JOBS = {
       },
       // Runs the tests of the buffer and the E2E tests once more in one Emacs, and fails below 90%
       // of the lines of the Lisp covered (coverage.mjs, which reads PETA_EMACS). Why once more: the
-      // measurement changes the code that runs, and the steps before this one test it as it is
+      // measurement changes the code that runs, and the steps before this one test it as it is.
+      // The hook leaves it to the CI, as it runs the same tests again (the developer decided,
+      // 2026-11-29, #1343)
       {
+        ciOnly: true,
         cwd: 'client/apps/emacs/outliner',
         programs: [`journal/target/debug/journal-server${EXE}`, `client/target/debug/outliner-emacs${EXE}`],
         env: { PETA_E2E_SERVER: join(ROOT, 'journal', 'target', 'debug', `journal-server${EXE}`) },
@@ -187,7 +196,10 @@ export const JOBS = {
   },
   // The e2e tests of the web shell. Playwright drives the built shell in a browser without a window,
   // against a real journal server that it starts on a port of its own, with all its files in a
-  // temporary folder (e2e/playwright.config.ts). The template extension is copied into that server
+  // temporary folder (e2e/playwright.config.ts). The template extension is copied into that server.
+  // The hook leaves every step to the CI, and says so: the job takes about 400 seconds here, and
+  // the CI runs it faster, at the same time as the other jobs (the developer decided, 2026-11-29,
+  // #1343). Run it by hand before the CI does with: node scripts/checks.mjs run outliner-react-e2e
   'outliner-react-e2e': {
     dir: 'client/apps/web-app/outliner-react/e2e',
     touchedBy: ['client/apps/web-app/outliner-react/', 'ext-functions/auto-template/', ...CLIENT_RUST],
@@ -195,13 +207,13 @@ export const JOBS = {
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
       // to come up. A first build of the server alone can take longer
-      { cwd: 'journal', run: 'cargo build --release' },
+      { ciOnly: true, cwd: 'journal', run: 'cargo build --release' },
       // The build of the shell that Playwright starts needs its packages
-      { cwd: 'client/apps/web-app/outliner-react', run: 'npm ci' },
-      { run: 'npm ci' },
+      { ciOnly: true, cwd: 'client/apps/web-app/outliner-react', run: 'npm ci' },
+      { ciOnly: true, run: 'npm ci' },
       // The browser of the version of Playwright in package-lock.json. It is downloaded once
-      { run: 'npx playwright install chromium' },
-      { run: 'npm run e2e' },
+      { ciOnly: true, run: 'npx playwright install chromium' },
+      { ciOnly: true, run: 'npm run e2e' },
     ],
   },
   'memoview-win': {
@@ -520,7 +532,7 @@ async function runHere(name, { root, strict, screen, ciOnly, log }) {
       continue;
     }
     if (step.ciOnly && !ciOnly) {
-      skipped.push({ step: step.run, why: 'フックには重いので、CIだけが回す', of: step });
+      skipped.push({ step: step.run, why: 'CIが回すので、フックは回さない', of: step });
       continue;
     }
     const why = otherOs(step);
