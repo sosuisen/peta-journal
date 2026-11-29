@@ -100,7 +100,10 @@ impl Language {
                     at = self.end_of_block_comment(text, at + 2);
                     kept = at;
                 }
-                (b'"', _) => at = end_of_string(bytes, at + 1),
+                (b'"', _) => at = end_of_string(bytes, at + 1, b'"'),
+                (quote @ (b'\'' | b'`'), _) if self == Language::TypeScript => {
+                    at = end_of_string(bytes, at + 1, quote);
+                }
                 _ => at += 1,
             }
         }
@@ -135,17 +138,18 @@ impl Language {
     }
 }
 
-/// Where the string whose text begins at `from` ends: after its closing `"`, or at the end of
-/// its line. A backslash keeps the next character in the string. Why not across lines: a
-/// multi-line string, such as `"""` of Swift and Kotlin, is then read as code, where a comment
-/// mark in it only hides a name; a string that does not end would hide all the code after it.
-fn end_of_string(bytes: &[u8], from: usize) -> usize {
+/// Where the string whose text begins at `from` ends: after its closing `quote`, or at the end
+/// of its line. A backslash keeps the next character in the string. Only a template literal of
+/// TypeScript, in `` ` ``, goes on across lines. Why the others do not: a multi-line string, such
+/// as `"""` of Swift and Kotlin, is then read as code, where a comment mark in it only hides a
+/// name; a string that does not end would hide all the code after it.
+fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> usize {
     let mut at = from;
     while at < bytes.len() {
         match bytes[at] {
             b'\\' => at += 2,
-            b'"' => return at + 1,
-            b'\n' => return at,
+            b if b == quote => return at + 1,
+            b'\n' if quote != b'`' => return at,
             _ => at += 1,
         }
     }
