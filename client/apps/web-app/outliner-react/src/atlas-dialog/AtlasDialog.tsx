@@ -126,7 +126,6 @@ function PreviewDialog({
   return (
     <Frame
       name={name}
-      focused
       onCancel={onCancel}
       onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -141,31 +140,29 @@ function PreviewDialog({
 }
 
 /**
+ * The dialog takes the focus as it opens, so that the keys reach it with no box to hold them;
+ * a form with a box moves the focus on to it. Out of the order of Tab, as it is no control.
+ * A function of its own, called once by its ref, not on each drawing.
+ */
+const focus = (dialog: HTMLDivElement | null) => dialog?.focus();
+
+/**
  * What every form of the dialog is drawn in: the overlay, whose press beside the dialog is
  * Cancel, the name, what the form shows, and the buttons: Cancel, and OK when there is one.
  */
 function Frame({
   name,
-  focused = false,
   onKeyDown,
   onOk,
   onCancel,
   children,
 }: {
   readonly name: string;
-  /** The dialog holds the focus itself, with no box to hold it, so that the keys reach it */
-  readonly focused?: boolean;
   readonly onKeyDown: (event: ReactKeyboardEvent) => void;
   readonly onOk?: () => void;
   readonly onCancel: () => void;
   readonly children: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (focused) {
-      box.current?.focus();
-    }
-  }, [focused]);
   return (
     <div
       className="atlas-dialog-overlay"
@@ -177,8 +174,8 @@ function Frame({
       onKeyDown={onKeyDown}
     >
       <div
-        ref={box}
-        tabIndex={focused ? -1 : undefined}
+        ref={focus}
+        tabIndex={-1}
         className="atlas-dialog"
         role="dialog"
         aria-modal="true"
