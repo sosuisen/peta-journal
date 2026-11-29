@@ -2005,7 +2005,12 @@ function circleGroups(views) {
 // The groups that take the place of their item into their blob, from the same views as
 // circleGroups
 function loneChildGroups(views) {
-  return new Set(views.map(view => view.groups.at(-1)));
+  const children = new Map();
+  for (const view of views) {
+    const group = view.groups.at(-1);
+    children.set(group, (children.get(group) ?? 0) + 1);
+  }
+  return new Set([...children].filter(([, count]) => count === 1).map(([group]) => group));
 }
 
 // What a drop does, from the mode of its keys (dropMode), the id of the card under the
