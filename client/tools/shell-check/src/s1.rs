@@ -652,4 +652,57 @@ mod tests {
             ["client_core::policy", "client_core::util::utf16"]
         );
     }
+
+    // `#[cfg(test)]`の項目は、中のコメント、文字列、生の文字列、文字のリテラル、ライフタイム、かっこの中の`;`や`{`があっても、その項目の終わりまでが消える。
+    #[test]
+    fn an_item_under_cfg_test_goes_up_to_its_own_end() {
+        let code = "keep();\n\
+            #[cfg(test)]\nmod tests {\n    // }\n    /* } { */\n    \
+            fn f(a: [u8; 2]) {\n        \
+            let s = \"\\\"}\";\n        \
+            let r = r##\"}\"#{\"##;\n        \
+            let b = br\"}\";\n        \
+            let c = ['}', '\\'', '\\u{7d}', '日', '}'];\n        \
+            let l: &'a str = x;\n    }\n}\n\
+            #[cfg(test)]\nconst A: [u8; 2] = [{ 1 }, 2];\n\
+            #[cfg(test)]\nfn g(a: [u8; 2]) {}\n\
+            kept();\n";
+        assert_eq!(without_tests(code).code, "keep();\n\n\n\nkept();\n");
+    }
+
+    // 閉じていない文字列やブロックのある`#[cfg(test)]`の項目は、テキストの終わりまで消える。
+    #[test]
+    fn an_item_under_cfg_test_left_open_goes_up_to_the_end_of_the_text() {
+        for code in [
+            "a();\n#[cfg(test)]\nmod t { \"open",
+            "a();\n#[cfg(test)]\nmod t { r#\"open",
+            "a();\n#[cfg(test)]\nmod t { '\\",
+            "a();\n#[cfg(test)]\nmod t { {",
+            "a();\n#[cfg(test)]\nconst A: [u8; 2",
+        ] {
+            assert_eq!(without_tests(code).code, "a();\n", "{code:?}");
+        }
+    }
+
+    // `pub(crate)`の付いた`#[cfg(test)]`の`mod`のファイルも読まない。ファイルを持たない項目は、ファイルの一覧に入らない。
+    #[test]
+    fn the_files_of_a_public_module_under_cfg_test_are_not_read() {
+        let code = "#[cfg(test)]\npub(crate) mod fixtures;\n#[cfg(test)]\nfn f() {}\n#[cfg(test)]\nmod inline {}\n";
+        assert_eq!(
+            without_tests(code).test_files(Path::new("src/lib.rs")),
+            [
+                PathBuf::from("src/fixtures.rs"),
+                PathBuf::from("src/fixtures")
+            ]
+        );
+    }
+
+    // `use`でない、式の中の道は、名前をつけない。同じ名前のほかの道は、コアの道に数えない。
+    #[test]
+    fn a_path_in_an_expression_gives_no_name() {
+        assert_eq!(
+            paths_of("let r = client_core::view::Row::new();\nlet s = Row::other();"),
+            ["client_core::view::Row::new"]
+        );
+    }
 }
