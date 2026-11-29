@@ -214,6 +214,8 @@ export const JOBS = {
       // The browser of the version of Playwright in package-lock.json. It is downloaded once
       { ciOnly: true, run: 'npx playwright install chromium' },
       { ciOnly: true, run: 'npm run e2e' },
+      // What the e2e tests counted of atlas.js in Chromium, under 90% of its lines fails (#1310)
+      { ciOnly: true, run: 'node atlas-coverage.mjs' },
     ],
   },
   'memoview-win': {
