@@ -603,6 +603,13 @@ impl WebShell {
         crate::atlas::parent_dir_label(dir_path)
     }
 
+    /// The path of the index page of the folder above the folder `dirPath`, which the up
+    /// button of an atlas opens.
+    #[wasm_bindgen(js_name = parentIndexPath)]
+    pub fn parent_index_path(&self, dir_path: &str) -> String {
+        crate::atlas::parent_index_path(dir_path)
+    }
+
     /// Begins the clipboard write of a copy or a cut of the selection. The shell calls this
     /// from the handler of the user's key or copy event, before the event goes to the core:
     /// Safari lets a page write the clipboard only then. Without `ClipboardItem` (older

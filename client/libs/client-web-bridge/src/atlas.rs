@@ -304,6 +304,12 @@ pub fn parent_dir_label(dir_path: &str) -> String {
     client_core::screens::atlas::parent_dir_label(dir_path)
 }
 
+/// The path of the index page of the folder above the folder `dir_path`, which the up button
+/// of an atlas opens.
+pub fn parent_index_path(dir_path: &str) -> String {
+    client_core::screens::atlas::parent_index_path(dir_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -333,7 +333,13 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
           <button
             className="atlas-up-btn"
             title="Up"
-            onClick={() => core.send({ kind: 'AtlasUp' })}
+            onClick={() =>
+              core.send({
+                kind: 'GoToPage',
+                path: core.parentIndexPath(dirPath),
+                open_in: { kind: 'Here' },
+              })
+            }
           >
             <svg
               width="14"
