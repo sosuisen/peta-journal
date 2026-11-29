@@ -122,9 +122,29 @@ function PreviewDialog({
   drawn,
   onCancel,
 }: AtlasPreviewDialogProps) {
+  // The dialog holds the focus, with no box to hold it, so that Escape reaches it
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    box.current?.focus();
+  }, []);
   return (
-    <div className="atlas-dialog-overlay">
+    <div
+      className="atlas-dialog-overlay"
+      onMouseDown={event => {
+        if (event.target === event.currentTarget) {
+          onCancel();
+        }
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    >
       <div
+        ref={box}
+        tabIndex={-1}
         className="atlas-dialog"
         role="dialog"
         aria-modal="true"
