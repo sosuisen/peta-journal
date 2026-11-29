@@ -1342,6 +1342,7 @@ describe('the properties of an item', () => {
       ['rating_n', ['3']],
       ['zoom', ['1.5']],
     ]);
+    expect(popup()?.textContent).not.toContain('No properties');
   });
 
   // リストの値は、値を1つずつ分けて並べる。
