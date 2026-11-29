@@ -13,7 +13,8 @@ export function ItemProperties({
   close,
 }: {
   readonly row: Row;
-  readonly at: { x: number; y: number };
+  /** Where it opens, from the top left of the item */
+  readonly at: { readonly x: number; readonly y: number };
   readonly close: () => void;
 }) {
   useClosesOnOutside('.item-properties', close);

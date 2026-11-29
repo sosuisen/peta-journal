@@ -31,6 +31,12 @@ import { ItemProperties } from './ItemProperties';
 /** The font size of a heading line in its editor, by the level of the heading. */
 const HEADING_FONT_SIZES = ['1.6em', '1.4em', '1.2em', '1.1em', '1em'];
 
+/** Where a box of an item opens, from the top left of the item. */
+interface Place {
+  readonly x: number;
+  readonly y: number;
+}
+
 interface Props {
   readonly row: Row;
   /** The order of the core to put the cursor into the editor, for the row in edit. */
@@ -50,11 +56,9 @@ export const OutlineItem = memo(function OutlineItem({
 }: Props) {
   const core = useCore();
   const id = row.item.id;
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const [propertiesAt, setPropertiesAt] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [menuAt, setMenuAt] = useState<Place | null>(null);
+  // The properties open where the menu was, which closes as they open
+  const [propertiesAt, setPropertiesAt] = useState<Place | null>(null);
   const host = useRef<HTMLDivElement>(null);
 
   const openMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -254,7 +258,7 @@ function ItemMenu({
   viewProperties,
 }: {
   readonly row: Row;
-  readonly at: { x: number; y: number };
+  readonly at: Place;
   readonly close: () => void;
   readonly viewProperties: () => void;
 }) {
