@@ -105,4 +105,17 @@ mod tests {
             ]
         );
     }
+
+    // まとまりの中の`self`は、まとまりの前の道を指す。`*`は、その前の道の全体として出る。
+    #[test]
+    fn self_names_the_path_before_its_group_and_a_glob_names_all_of_it() {
+        assert_eq!(
+            paths_of("use client_core::typing::{self, Typing};\nuse client_core::view::*;"),
+            [
+                "client_core::typing",
+                "client_core::typing::Typing",
+                "client_core::view::*",
+            ]
+        );
+    }
 }
