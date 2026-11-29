@@ -4,6 +4,9 @@
 pub fn paths(code: &str, core: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, _) in code.match_indices(core) {
+        if !starts_a_path(code, at, core) {
+            continue;
+        }
         let mut tree = Tree {
             code,
             at: at + core.len(),
@@ -89,6 +92,21 @@ impl Tree<'_> {
             }
         }
     }
+}
+
+/// True when the name `core` at `at` of `code` is a whole name that begins a path, as in
+/// `client_core::view` or `::client_core::view`, not in `my_client_core` or `other::client_core`.
+fn starts_a_path(code: &str, at: usize, core: &str) -> bool {
+    let before = &code[..at];
+    let after_a_path = before
+        .trim_end()
+        .strip_suffix("::")
+        .is_some_and(|path| path.trim_end().ends_with(is_name_char));
+    let after = &code[at + core.len()..];
+    !before.ends_with(is_name_char)
+        && !after_a_path
+        && !after.starts_with(is_name_char)
+        && after.trim_start().starts_with("::")
 }
 
 fn is_name_char(c: char) -> bool {
