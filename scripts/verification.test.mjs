@@ -329,6 +329,40 @@ test('a change to the sources of any shell with rules picks a job that runs s2 f
   }
 });
 
+// ルールのあるどのシェルのソース、テストのフォルダー、共通のテストのファイルを変えても、そのシェルの共通のテストの検査を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 089、#1371）。
+// clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべてのシェルの検査を回す。
+test('a change to the sources or the tests of any shell with rules picks a job that runs the common check for that shell', () => {
+  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
+  const commonSteps = (shell) => [
+    'client: cargo test --workspace',
+    `client: cargo run -q -p shell-check -- common ${shell}`,
+  ];
+  const runsCommon = (job, shell) =>
+    JOBS[job].steps.some(
+      (s) =>
+        s.os === undefined && !s.ciOnly && !s.screen && commonSteps(shell).includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
+    );
+  const shells = readdirSync(rules).filter((name) => name.endsWith('.toml') && name !== 'core.toml');
+  assert.ok(shells.length > 0);
+  for (const name of shells) {
+    const shell = name.replace(/\.toml$/, '');
+    const text = readFileSync(join(rules, name), 'utf8');
+    const sources = text.match(/^sources = \[([^\]]*)\]/m)?.[1];
+    assert.ok(sources, `${shell}: no sources in its rules`);
+    const tests = text.match(/^\[common\]\r?\ntests = \[([^\]]*)\]/m)?.[1];
+    assert.ok(tests, `${shell}: no tests under [common] in its rules`);
+    const folders = [...`${sources},${tests}`.matchAll(/"([^"]+)"/g)].map((m) => `${m[1]}/a`);
+    const files = [...text.matchAll(/^test = "([^"]+)"/gm)].map((m) => m[1]);
+    assert.ok(files.length > 0, shell);
+    for (const file of [...folders, ...files]) {
+      assert.ok(
+        jobsFor([file]).some((job) => runsCommon(job, shell)),
+        `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs the common check for ${shell}`,
+      );
+    }
+  }
+});
+
 // e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
 // フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
 test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {
