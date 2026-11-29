@@ -364,3 +364,55 @@ fn a_folder_with_neither_docs_nor_journals_is_not_scanned() {
 
     assert_eq!(notes.scan(), ScanSummary::default());
 }
+
+/// Keeps the log lines written to it.
+#[derive(Clone, Default)]
+struct LogLines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogLines {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What the core logs at the level and above while `run` runs on this thread.
+fn logged_at(level: tracing::Level, run: impl FnOnce()) -> String {
+    let lines = LogLines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, run);
+    let text = lines.0.lock().unwrap().clone();
+    String::from_utf8(text).unwrap()
+}
+
+impl Core {
+    /// A folder whose files are all taken in and written, so that a scan finds nothing to do
+    fn settled() -> Core {
+        let notes = Core::new();
+        let page = notes.new_doc_page("sync-quiet");
+        notes.fill(&page, &["stable"]);
+        notes.exported("sync-quiet");
+        notes.scan();
+        notes
+    }
+}
+
+// 何も取り込まず、競合も消えたファイルも書き出しもない走査は、終わりをinfoで知らせない。
+#[test]
+fn a_scan_that_finds_nothing_to_do_tells_no_info_of_its_end() {
+    let notes = Core::settled();
+
+    let info = logged_at(tracing::Level::INFO, || {
+        assert_eq!(notes.scan(), ScanSummary::default());
+    });
+
+    assert!(!info.contains("Folder scan finished"), "{info}");
+}
