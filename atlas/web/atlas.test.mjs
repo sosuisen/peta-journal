@@ -157,14 +157,26 @@ test('the blocks of a body stack down with a gap, as wide as the widest', () => 
   assert.deepEqual(layout.texts.map(t => t.y), [0, 17.5]);
 });
 
-// 字下げのない段落と見出しは、全体の幅の中で真ん中に置く
-test('a paragraph or a heading in nothing is centered in the width of the body', () => {
+// 段落と見出しは、左にそろえる（#1339）
+test('a paragraph or a heading is at the left of the body', () => {
   const layout = laid([text('ab'), text('abcdef', { look: 'heading' })]);
+  assert.deepEqual(places(layout), [
+    ['ab', 0, 0],
+    ['abcdef', 0, 17.5],
+  ]);
+  assert.deepEqual(layout.texts.map(t => t.align), ['left', 'left']);
+});
+
+// 中央そろえを頼まれた本文では、字下げのない段落と見出しを、全体の幅の中で真ん中に置く
+test('in a body asked to be centered, a paragraph or a heading in nothing is centered in its width', () => {
+  const blocks = [text('ab'), text('abcdef', { look: 'heading' }), text('abcd', { nest: ['quote'] })];
+  const layout = plain(atlas.mdLayout(blocks, { width: 100, fontSize: 10, align: 'center' }, measure));
   assert.deepEqual(places(layout), [
     ['ab', 20, 0],
     ['abcdef', 0, 17.5],
+    ['abcd', 8, 35],
   ]);
-  assert.deepEqual(layout.texts.map(t => t.align), ['center', 'center']);
+  assert.deepEqual(layout.texts.map(t => t.align), ['center', 'center', 'left']);
 });
 
 // 段落は、使える幅から字下げを引いた幅で折り返す

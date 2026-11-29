@@ -411,3 +411,56 @@ test('a body that is only the own link of a card keeps the color of its tone', a
 
   expect((await cardTexts(page)).map(t => t.link)).toEqual([0x888888]);
 });
+
+/**
+ * Where the body of the card drawn lies in its card: the room at its left and at its right,
+ * the padding of a card, and how the lines of each of its texts are aligned
+ */
+const cardBodyPlace = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const view = w.canvas.cardViews()[0];
+    const label = view.cardLabel;
+    const left = label.position.x - label.pivot.x;
+    return {
+      left,
+      right: view.cardWidth - left - label.textWidth,
+      // A constant of atlas.js, which a script of the page reads by its name
+      padding: (0, eval)('CARD_PADDING') as number,
+      aligns: label.texts.map((t: any) => t.style.align) as string[],
+    };
+  });
+
+// 段落と見出しは、文字より幅の広いカードでも、カードの左の余白から始まる（#1339）
+test('the paragraphs and the headings of a card wider than its text start at its left', async ({
+  page,
+}) => {
+  await canvasWithCard(page, {
+    ...plainCard('c', 'Plan', { html: '<h2>Plan</h2>\n<p>a</p>\n' }),
+    width: 300,
+  });
+
+  const place = await cardBodyPlace(page);
+  expect(place.left).toBe(place.padding);
+  expect(place.right).toBeGreaterThan(place.left);
+  expect(place.aligns).toEqual(['left', 'left']);
+});
+
+// 本文が1つのリンクだけのカードは、文字をカードの真ん中に置く（#1339）
+test('a body that is one link alone is centered in a card wider than its text', async ({
+  page,
+}) => {
+  await canvasWithCard(page, {
+    ...plainCard('c', 'site', {
+      html: '<p><a href="https://example.com/">site</a></p>\n',
+      links: [site],
+      linkOnly: true,
+    }),
+    width: 300,
+  });
+
+  const place = await cardBodyPlace(page);
+  expect(place.right).toBeCloseTo(place.left);
+  expect(place.left).toBeGreaterThan(place.padding);
+  expect(place.aligns).toEqual(['center']);
+});
