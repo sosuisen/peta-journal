@@ -107,4 +107,16 @@ mod tests {
         assert!(text.contains("sample warning"), "{text}");
         assert!(!text.contains('\x1b'), "{text:?}");
     }
+
+    // `RUST_LOG`を渡すと、その水準の出来事が書かれる。
+    #[test]
+    fn with_rust_log_the_events_of_its_level_are_written() {
+        let dir = tempfile::tempdir().unwrap();
+
+        log_into(dir.path(), Some("debug"), || {
+            tracing::debug!("sample detail")
+        });
+
+        assert!(log_text(dir.path()).contains("sample detail"));
+    }
 }
