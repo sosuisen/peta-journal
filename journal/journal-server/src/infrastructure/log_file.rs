@@ -18,15 +18,19 @@ pub fn filter(_rust_log: Option<&str>) -> EnvFilter {
 
 /// The subscriber that writes each event the filter lets through to the screen and to the file.
 pub fn subscriber<S, F>(
-    _filter: EnvFilter,
-    _screen: S,
-    _file: F,
+    filter: EnvFilter,
+    screen: S,
+    file: F,
 ) -> impl tracing::Subscriber + Send + Sync + 'static
 where
     S: for<'w> MakeWriter<'w> + Send + Sync + 'static,
     F: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
+    use tracing_subscriber::layer::SubscriberExt;
     tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(screen))
+        .with(tracing_subscriber::fmt::layer().with_writer(file))
 }
 
 #[cfg(test)]
