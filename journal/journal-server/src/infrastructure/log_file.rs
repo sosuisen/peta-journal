@@ -6,12 +6,17 @@ use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::EnvFilter;
 
+/// The number of days of log files kept, today's file among them. The developer chose seven
+/// days on 2026-11-29: at the present pace of the development, a fault shows within a week.
+pub const DAYS_KEPT: usize = 7;
+
 /// Opens the log file in the folder, which is made when missing.
 pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
     Ok(RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix("journal-server")
         .filename_suffix("log")
+        .max_log_files(DAYS_KEPT)
         .build(dir)?)
 }
 
