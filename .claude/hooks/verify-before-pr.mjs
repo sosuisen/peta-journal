@@ -24,6 +24,13 @@
 //   files, and its hook and its list of checks run. So a job that the branch adds runs too.
 // - A beta job is not run, whatever files changed (ADR 092). The answer names it in one line, so
 //   that its silence is not taken for a pass.
+// - docs/plans.md is put back to its gear lines (the leading `YYYY-MM-DD ギア…` lines, kept byte for
+//   byte), committed in one line and pushed to the upstream of the branch, without force, before
+//   the checks (#1361). Else the test list of a merged branch stays on main, and the branches
+//   that go on side by side change the same lines. A file of gear lines alone, or none, is left
+//   as it is; a file with no gear line too, and the answer says why. A branch with no upstream,
+//   or a push that fails, stops the pull request; the commit of a failed push is taken back, so
+//   that the next try does it again.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -180,6 +187,7 @@ try {
 // The files of the checks: the hook, its setting, the list of checks, and the tests that guard it
 const VERIFICATION = ['.claude/hooks/', '.claude/settings.json', 'scripts/'];
 const HOOK = '.claude/hooks/verify-before-pr.mjs';
+const PLANS = 'docs/plans.md';
 // Set when the hook of main hands the work to the newer hook of the branch
 const HANDED = 'PETA_VERIFY_HANDED';
 
@@ -230,12 +238,70 @@ if (!process.env[HANDED]) {
   }
 }
 
+// Each step that needs no checks to run is told before the result of the checks
+const notices = [putPlansBack()].filter(Boolean);
+
+// Puts docs/plans.md back to its gear lines, commits it and pushes it, so that the test list of
+// the branch does not stay on main after the merge (the developer decided, 2026-11-29, #1361).
+// It comes after the checks of main and the handover: a branch behind main is stopped first, with
+// nothing done, and only one hook does it. It comes before the files are read, so that the jobs
+// are picked from the diff without it and run on the new commit. Returns what it tells, if any
+function putPlansBack() {
+  const path = join(root, PLANS);
+  if (!existsSync(path)) return undefined;
+  const plans = readFileSync(path, 'utf8');
+  const gear = plans.match(/^(?:\d{4}-\d{2}-\d{2} ギア.*(?:\r?\n|$))+/)?.[0];
+  if (gear === undefined) {
+    // Writing the file empty would lose the gear, which only the developer knows
+    return `${PLANS}の先頭にギアの行がないので、戻す先が分からず、そのままにしました。ギアの行を1行目に書いてください。`;
+  }
+  if (gear === plans) return undefined;
+  // Asked first, so that a branch without one is stopped with no commit made
+  const upstream = upstreamOf(root);
+  if (!upstream) {
+    answer(
+      'deny',
+      `${PLANS}をギアの行だけに戻してpushしようとしましたが、このブランチには上流がありません。git push -u origin <ブランチ> を、PRを作るコマンドとは別に実行してから、PRを作り直してください。`,
+    );
+  }
+  writeFileSync(path, gear);
+  git(root, 'commit', '-q', '-m', `docs: put ${PLANS} back to the gear lines before the pull request`, '--', PLANS);
+  // No force: a branch that moved on the remote is taken in by the developer
+  const push = spawnSync('git', ['push', '-q', upstream.remote, `HEAD:${upstream.merge}`], { cwd: root, encoding: 'utf8' });
+  if (push.status !== 0) {
+    // A commit left here would look done the next time, and the pull request would go without it
+    git(root, 'reset', '-q', '--keep', 'HEAD~1');
+    answer(
+      'deny',
+      `${PLANS}をギアの行だけに戻すコミットの、pushに失敗しました（${upstream.remote} ${upstream.merge}）。コミットは取り消しました。上流を取り込むなどしてpushできるようにしてから、PRを作り直してください。\n${(push.stderr ?? '').slice(-2000)}`,
+    );
+  }
+  return `${PLANS}を、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`;
+}
+
+// The remote and the ref that the branch pushes to, or undefined for a detached HEAD or a branch
+// with no upstream. The ref is named, as `git push` alone refuses a branch of another name
+function upstreamOf(dir) {
+  try {
+    const branch = git(dir, 'symbolic-ref', '--short', 'HEAD');
+    return {
+      remote: git(dir, 'config', '--get', `branch.${branch}.remote`),
+      merge: git(dir, 'config', '--get', `branch.${branch}.merge`),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 // The list of checks of the branch. It is the newest: main has none newer (above)
 const { JOBS, jobsFor, betaLeftOut, runJob, logFileFor } = await import(pathToFileURL(join(root, 'scripts', 'checks.mjs')).href);
 
 const files = git(root, 'diff', '--name-only', `origin/${base}...HEAD`).split('\n').filter(Boolean);
 const jobs = jobsFor(files);
-if (jobs.length === 0) process.exit(0);
+if (jobs.length === 0) {
+  if (notices.length > 0) answer(undefined, undefined, notices.join('\n'));
+  process.exit(0);
+}
 // The beta jobs that the files touch: neither this hook nor the CI runs them (ADR 092)
 const beta = betaLeftOut(files);
 const betaNotice =
@@ -289,6 +355,7 @@ const stepsOf = (name) => [JOBS[name], ...(JOBS[name]?.then ?? []).map((part) =>
 const left = jobs.filter((name) => stepsOf(name).length > 0 && skipped.filter((s) => s.job === name).length === stepsOf(name).length);
 const passed = jobs.filter((name) => !left.includes(name));
 const done = [
+  ...notices,
   ...(passed.length === 0 ? [] : [`CIと同じ検証が通りました（${passed.join('、')}）。`]),
   ...(left.length === 0 ? [] : [`次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: ${left.join('、')}。`]),
   ...betaNotice,
