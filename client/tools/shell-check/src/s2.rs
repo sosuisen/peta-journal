@@ -78,10 +78,15 @@ impl Language {
             }
         }
     }
-}
 
-impl Language {
-    /// `text` without its comments, so that a name in a comment does not count.
+    /// `text` without its comments, so that a name in a comment does not count. A line comment
+    /// goes up to the end of its line, which stays. A block comment becomes one space.
+    ///
+    /// A comment mark inside a string is no comment, such as the `//` of `"https://..."`. The
+    /// strings are read simply: in `"`, and in TypeScript in `'` and `` ` `` too, with a
+    /// backslash before a quote that does not end it. Where this goes wrong, as in a regular
+    /// expression of TypeScript with a quote in it, more is taken as code or as a comment than
+    /// should be. A comment taken as code can only let a kind pass that the comment names.
     pub fn without_comments(self, text: &str) -> String {
         let bytes = text.as_bytes();
         let mut code = String::with_capacity(text.len());
