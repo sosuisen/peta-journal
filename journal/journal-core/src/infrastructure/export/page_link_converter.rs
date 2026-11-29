@@ -518,6 +518,22 @@ mod tests {
         assert_eq!(rename_wikilinks("[[A/OLD]]", &old_to_new()), "[[b/New]]");
     }
 
+    // 名前の前の部分だけが同じリンクは変わらない。
+    #[test]
+    fn a_link_whose_path_only_starts_with_the_old_path_stays() {
+        let body = "[[a/Oldish]] [[a/Old/x]] [[x/a/Old]]";
+        assert_eq!(rename_wikilinks(body, &old_to_new()), body);
+    }
+
+    // コードブロックとインラインコードの中のリンクは変わらない。
+    #[test]
+    fn a_link_in_code_stays() {
+        assert_eq!(
+            rename_wikilinks("```\n[[a/Old]]\n```\n`[[a/Old]]` [[a/Old]]", &old_to_new()),
+            "```\n[[a/Old]]\n```\n`[[a/Old]]` [[b/New]]"
+        );
+    }
+
     // コードの中は変換されない。
     #[test]
     fn code_is_untouched() {
