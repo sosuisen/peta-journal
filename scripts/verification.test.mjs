@@ -302,64 +302,62 @@ test('each shell with rules runs the common tests in a step of its job, which ru
   }
 });
 
+// The rules of each shell with rules in client/tools/shell-check/rules, as its name and the text
+function shellRules() {
+  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
+  const shells = readdirSync(rules)
+    .filter((name) => name.endsWith('.toml') && name !== 'core.toml')
+    .map((name) => ({ shell: name.replace(/\.toml$/, ''), text: readFileSync(join(rules, name), 'utf8') }));
+  assert.ok(shells.length > 0);
+  return shells;
+}
+
+// The folders in a list of TOML, such as `sources` of the rules
+const foldersIn = (list) => [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+// Fails unless each of the files picks a job with a step that runs the check `check` of shell-check
+// for `shell`, on every OS, in the hook and in the CI. The `cargo test --workspace` of client runs
+// every check for every shell (tests/repository.rs)
+function assertPicksAJobThatRuns(check, shell, files) {
+  const steps = ['client: cargo test --workspace', `client: cargo run -q -p shell-check -- ${check} ${shell}`];
+  const runs = (job) =>
+    JOBS[job].steps.some(
+      (s) => s.os === undefined && !s.ciOnly && !s.screen && steps.includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
+    );
+  for (const file of files) {
+    assert.ok(
+      jobsFor([file]).some(runs),
+      `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs ${check} for ${shell}`,
+    );
+  }
+}
+
 // ルールのあるどのシェルのソースを変えても、そのシェルのS2を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 064、#1365）。
 // clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべてのシェルのS2を回す。
 test('a change to the sources of any shell with rules picks a job that runs s2 for that shell', () => {
-  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
-  const s2Steps = (shell) => ['client: cargo test --workspace', `client: cargo run -q -p shell-check -- s2 ${shell}`];
-  const runsS2 = (job, shell) =>
-    JOBS[job].steps.some(
-      (s) => s.os === undefined && !s.ciOnly && !s.screen && s2Steps(shell).includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
-    );
-  const shells = readdirSync(rules).filter((name) => name.endsWith('.toml') && name !== 'core.toml');
-  assert.ok(shells.length > 0);
-  for (const name of shells) {
-    const shell = name.replace(/\.toml$/, '');
-    const sources = readFileSync(join(rules, name), 'utf8').match(/^sources = \[([^\]]*)\]/m)?.[1];
+  for (const { shell, text } of shellRules()) {
+    const sources = text.match(/^sources = \[([^\]]*)\]/m)?.[1];
     assert.ok(sources, `${shell}: no sources in its rules`);
-    const folders = [...sources.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const folders = foldersIn(sources);
     assert.ok(folders.length > 0, shell);
-    for (const folder of folders) {
-      const file = `${folder}/a`;
-      assert.ok(
-        jobsFor([file]).some((job) => runsS2(job, shell)),
-        `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs s2 for ${shell}`,
-      );
-    }
+    assertPicksAJobThatRuns('s2', shell, folders.map((folder) => `${folder}/a`));
   }
 });
 
 // ルールのあるどのシェルのソース、テストのフォルダー、共通のテストのファイルを変えても、そのシェルの共通のテストの検査を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 089、#1371）。
 // clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべてのシェルの検査を回す。
 test('a change to the sources or the tests of any shell with rules picks a job that runs the common check for that shell', () => {
-  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
-  const commonSteps = (shell) => [
-    'client: cargo test --workspace',
-    `client: cargo run -q -p shell-check -- common ${shell}`,
-  ];
-  const runsCommon = (job, shell) =>
-    JOBS[job].steps.some(
-      (s) =>
-        s.os === undefined && !s.ciOnly && !s.screen && commonSteps(shell).includes(`${s.cwd ?? JOBS[job].dir}: ${s.run}`),
-    );
-  const shells = readdirSync(rules).filter((name) => name.endsWith('.toml') && name !== 'core.toml');
-  assert.ok(shells.length > 0);
-  for (const name of shells) {
-    const shell = name.replace(/\.toml$/, '');
-    const text = readFileSync(join(rules, name), 'utf8');
+  for (const { shell, text } of shellRules()) {
     const sources = text.match(/^sources = \[([^\]]*)\]/m)?.[1];
     assert.ok(sources, `${shell}: no sources in its rules`);
     const tests = text.match(/^\[common\]\r?\ntests = \[([^\]]*)\]/m)?.[1];
     assert.ok(tests, `${shell}: no tests under [common] in its rules`);
-    const folders = [...`${sources},${tests}`.matchAll(/"([^"]+)"/g)].map((m) => `${m[1]}/a`);
     const files = [...text.matchAll(/^test = "([^"]+)"/gm)].map((m) => m[1]);
     assert.ok(files.length > 0, shell);
-    for (const file of [...folders, ...files]) {
-      assert.ok(
-        jobsFor([file]).some((job) => runsCommon(job, shell)),
-        `${shell}: ${file} picks ${jobsFor([file]).join(', ')}, and none runs the common check for ${shell}`,
-      );
-    }
+    assertPicksAJobThatRuns('common', shell, [
+      ...[...foldersIn(sources), ...foldersIn(tests)].map((folder) => `${folder}/a`),
+      ...files,
+    ]);
   }
 });
 
