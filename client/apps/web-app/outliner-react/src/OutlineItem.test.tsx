@@ -401,6 +401,25 @@ describe('the menu of an item', () => {
     expect(listeners).toHaveLength(2);
   });
 
+  // View propertiesを選ぶと、メニューが閉じて、プロパティのポップアップがメニューと同じ場所に開く。
+  test('View properties closes the menu and opens the properties where the menu was', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        return this.classList.contains('item-menu')
+          ? new DOMRect(30, 40, 10, 10)
+          : new DOMRect(10, 20, 500, 30);
+      },
+    );
+    const { wasm } = open(row('a', 'one'));
+
+    choose('View properties');
+
+    const popup = document.querySelector<HTMLElement>('.item-properties');
+    expect(menu()).toBeNull();
+    expect([popup?.style.left, popup?.style.top]).toEqual(['20px', '30px']);
+    expect(wasm.events).toEqual([]);
+  });
+
   // メニューの外を押すのとEscapeは、メニューを閉じる。メニューの中のクリックは閉じない。
   test('a press outside and Escape close the menu, and a click inside does not', () => {
     open(row('a', 'one'));
