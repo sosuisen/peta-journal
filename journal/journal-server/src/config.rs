@@ -101,7 +101,7 @@ impl Cli {
     /// command line alone, so that the log is open before the settings are made.
     pub fn log_dir(&self) -> PathBuf {
         match &self.throwaway_dir {
-            Some(root) => root.join("logs"),
+            Some(root) => root.join("data").join("logs"),
             None => peta_journal_home().join("logs"),
         }
     }
