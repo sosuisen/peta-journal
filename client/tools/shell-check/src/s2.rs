@@ -416,6 +416,28 @@ mod tests {
         }
     }
 
+    // どの言語でも、`"`の文字列の中の`//`や`/*`は、コメントの始まりではない。`\"`は文字列を閉じない。閉じていない文字列は、行の終わりで終わる。
+    #[test]
+    fn a_comment_mark_in_a_string_is_no_comment() {
+        for language in LANGUAGES {
+            assert_eq!(
+                language.without_comments("a(\"http://x\", \"/*\"); // .undo\nb();"),
+                "a(\"http://x\", \"/*\"); \nb();",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("a(\"\\\"//\"); // .undo"),
+                "a(\"\\\"//\"); ",
+                "{language:?}"
+            );
+            assert_eq!(
+                language.without_comments("a(\"x\n// .undo\nb();"),
+                "a(\"x\n\nb();",
+                "{language:?}"
+            );
+        }
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
