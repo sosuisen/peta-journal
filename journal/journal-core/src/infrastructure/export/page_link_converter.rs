@@ -69,8 +69,14 @@ pub fn rename_wikilinks(body: &str, rename: &PathRename) -> String {
                 let whole = m.get(0).map(|g| g.as_str()).unwrap_or("");
                 let target = m.get(1).map(|g| g.as_str()).unwrap_or("");
                 let label = m.get(2).map(|g| format!("|{}", g.as_str()));
-                match rename.renamed(target) {
-                    Some(path) => format!("[[{path}{}]]", label.unwrap_or_default()),
+                let (path, item) = page_urls::split_wikilink(target);
+                let item = item.map(|item| format!("#{item}"));
+                match rename.renamed(path) {
+                    Some(path) => format!(
+                        "[[{path}{}{}]]",
+                        item.unwrap_or_default(),
+                        label.unwrap_or_default()
+                    ),
                     None => whole.to_string(),
                 }
             })
