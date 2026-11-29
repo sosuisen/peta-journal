@@ -199,3 +199,24 @@ fn a_rewrite_that_fails_leaves_neither_the_rename_nor_any_rewrite() {
     assert!(!notes.core.export.waits(&first_page.parse().unwrap()));
     assert!(!notes.core.export.waits(&target.parse().unwrap()));
 }
+
+// タグページの名前の変更が途中で失敗すると、タグの付け替えも残らない。
+#[test]
+fn a_tag_rename_that_fails_leaves_no_tag_renamed() {
+    let notes = Core::new();
+    let old = "tag-tx-old";
+    let tagged = notes.new_doc_page("tag-tx-tagged");
+    notes.set_tags(&tagged, old);
+    let (_, item) = notes.page_with("tag-tx-body", &format!("#{old}"));
+    let tag_page = notes.doc_page_named(old).unwrap();
+    notes.refuse_new_bodies_of(&item);
+
+    let renamed = notes.try_move_to(&tag_page, Some("tag-tx-new"), None);
+
+    assert!(renamed.is_err(), "{renamed:?}");
+    assert_eq!(
+        notes.page(&tagged)["page"]["properties"]["tags"],
+        serde_json::json!([old])
+    );
+    assert_eq!(notes.doc_page_named(old), Some(tag_page));
+}
