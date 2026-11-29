@@ -1964,11 +1964,16 @@ function uiText(text, fontSize = UI_FONT_SIZE) {
 // a page that is not there in gray
 const LABEL_COLORS = { link: LINK_LABEL_COLOR, missing: 0x888888 };
 
+// How the body of a card is aligned: its paragraphs and its headings at the left, or, for a body
+// that is one link alone, as of most page cards, centered (#1339)
+function cardAlign(data) {
+  return data.linkOnly ? 'center' : 'left';
+}
+
 // The text of a card: the body of its item, laid out from its HTML as blocks of Text, wrapped
 // to the width of the card (mdText). The text takes the color of the tone of the card. A link in
 // it takes the color of a link; a body that is only the link of a page card or a link card keeps
-// the color of its tone, as its label always had. The paragraphs and the headings of the body
-// are at its left; a body that is one link alone, as of most page cards, is centered (#1339).
+// the color of its tone, as its label always had.
 function cardText(data, resolution, fontFamily, setWidth) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
   const root = new DOMParser().parseFromString(cardHtml(data), 'text/html').body;
@@ -1976,7 +1981,7 @@ function cardText(data, resolution, fontFamily, setWidth) {
     width: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
     fontFamily,
     fontSize: CARD_FONT_SIZE,
-    align: data.linkOnly ? 'center' : 'left',
+    align: cardAlign(data),
     fill: color,
     linkFill: data.linkOnly && data.tone !== 'plain' ? color : LINK_LABEL_COLOR,
     fadedFill: CARD_STRUCK_COLOR,
@@ -2422,7 +2427,7 @@ function card(data, resolution, iconResolution, fontFamily) {
   // width or by its icon, it starts at the padding of the card; a body that is one link alone is
   // in the middle of the width too (#1339).
   text.pivot.set(0, text.textHeight / 2);
-  text.position.set(data.linkOnly ? (width - text.textWidth) / 2 : CARD_PADDING, height / 2);
+  text.position.set(cardAlign(data) === 'center' ? (width - text.textWidth) / 2 : CARD_PADDING, height / 2);
   // The card handles the press; the text only shows that it opens its link. The text is one
   // target over all its blocks, the Text of each block none of its own.
   text.hitArea = new PIXI.Rectangle(0, 0, text.textWidth, text.textHeight);
