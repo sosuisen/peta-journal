@@ -69,7 +69,6 @@ async function canvasWithCard(
       (path: string) => w.opened.push(path),
       () => {},
       () => {},
-      () => {},
       0,
       0,
       1,

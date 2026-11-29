@@ -145,17 +145,16 @@ const MASKED_ALPHA = 0.7;
 
 window.AtlasCanvas = class AtlasCanvas {
   // onOpen(path, newTab, newWindow) opens the page of a card whose label is clicked.
-  // onPlace(id, x, y) places a card with its center at a point of the canvas, or a group, named
-  // by the id of its item, with the place of its item there.
-  // onMenu is no longer called: every menu is drawn on the canvas. It keeps its place among the
-  // arguments, as the pages that make the canvas pass it.
+  // onPlace(id, x, y) places a card with its center at a point of the canvas, or a group or a
+  // callout, named by the id of its item, with the place of its item there. The place of a
+  // callout is the center of its character.
   // onView(panX, panY, zoom) keeps the view once the hand tool or the wheel has stopped.
   // panX, panY and zoom are the view to start with, as onView last gave them.
   // options: { editable, labelFont, titleFont }. editable is true unless it is false. A font is
   // { family, url }; labelFont is the font of the labels of the cards, and the cards are drawn
   // once it has come, so a label takes the width it has in that font. Without it, the labels
   // take the font of the page. titleFont is the font of the group titles and the callouts.
-  constructor(host, onOpen, onPlace, onMenu, onView, panX, panY, zoom, options = {}) {
+  constructor(host, onOpen, onPlace, onView, panX, panY, zoom, options = {}) {
     this.onOpen = onOpen;
     this.onPlace = onPlace;
     this.onView = onView;
@@ -399,9 +398,9 @@ window.AtlasCanvas = class AtlasCanvas {
         for (const view of views) {
           this.onScale(view.cardData.id, view.scale.x);
         }
-      }
-      for (const view of extras) {
-        view.saveScale(view.scale.x);
+        for (const view of extras) {
+          this.onScale(view.extraId, view.scale.x);
+        }
       }
     }, SHARPEN_DELAY);
   }
@@ -873,11 +872,7 @@ window.AtlasCanvas = class AtlasCanvas {
       return;
     }
     for (const piece of action.place) {
-      if (piece.save) {
-        piece.save(piece.x, piece.y);
-      } else {
-        this.onPlace(piece.id, piece.x, piece.y);
-      }
+      this.onPlace(piece.id, piece.x, piece.y);
     }
     if (action.leave.length > 0) {
       this.onUngroup?.(ids(action.leave), places(action.leave));
@@ -1107,7 +1102,8 @@ window.AtlasCanvas = class AtlasCanvas {
     this.onUngroup = onUngroup;
   }
 
-  // onScale(cardId, scale) scales a card
+  // onScale(id, scale) scales a card, named as onPlace names it, or a callout, named by the id
+  // of its item, around the center of its character
   setOnScale(onScale) {
     this.onScale = onScale;
   }
@@ -1125,16 +1121,6 @@ window.AtlasCanvas = class AtlasCanvas {
   // onCallout(key, side, text) changes a callout; an empty text takes it away
   setOnCallout(onCallout) {
     this.onCallout = onCallout;
-  }
-
-  // onMoveCallout(key, x, y) moves a callout so the center of its character is at a point
-  setOnMoveCallout(onMoveCallout) {
-    this.onMoveCallout = onMoveCallout;
-  }
-
-  // onScaleCallout(key, scale) scales a callout around the center of its character
-  setOnScaleCallout(onScaleCallout) {
-    this.onScaleCallout = onScaleCallout;
   }
 
   // The callouts as JSON: [{ key, x, y, scale, side, text, character, drawSize, groups }], where
@@ -1156,8 +1142,6 @@ window.AtlasCanvas = class AtlasCanvas {
       view.extraId = data.key;
       view.extraLabel = view.calloutText;
       view.extraSelection = view.calloutSelection;
-      view.saveMove = (x, y) => this.onMoveCallout?.(data.key, x, y);
-      view.saveScale = scale => this.onScaleCallout?.(data.key, scale);
       if (this.editable) {
         this.makeDraggable(view, data);
       }
@@ -1631,7 +1615,7 @@ window.AtlasCanvas = class AtlasCanvas {
           const v = o.view;
           const data = dataOf(v);
           const group = groupsOf(data).at(-1)?.id ?? null;
-          return { id: v.extraId ?? data.id, ...onCanvas(v.frameNode, v.x, v.y), group, save: v.saveMove };
+          return { id: v.extraId ?? data.id, ...onCanvas(v.frameNode, v.x, v.y), group };
         });
         this.drop(
           dropAction({
