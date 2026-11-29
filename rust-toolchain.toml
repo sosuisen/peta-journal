@@ -6,6 +6,6 @@
 # The targets of the phones are not listed. Every machine would download them, CI too.
 # Add them on the machine that builds the phone apps: see BUILD.md.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]
