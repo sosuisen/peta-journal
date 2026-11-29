@@ -141,8 +141,9 @@ npx playwright install chromium   # downloads the browser once for each version 
 npm run e2e
 ```
 
-The CI runs the suite in the `outliner-react-e2e` job on Linux, and the hook before a pull request
-runs the same steps on your machine (`scripts/checks.mjs`). The browser has no window, and the
+The CI runs the suite in the `outliner-react-e2e` job on Linux. The hook before a pull request
+leaves the job to the CI, which runs it faster (#1343). `node scripts/checks.mjs run
+outliner-react-e2e` runs the same steps on your machine. The browser has no window, and the
 server has a port and a folder of its own, so the run touches neither your screen nor your notes.
 Two runs at once on one machine fail: both want port 8187. The version of the browser follows
 `@playwright/test` in `e2e/package-lock.json`. On Linux, the browser needs some packages of the
