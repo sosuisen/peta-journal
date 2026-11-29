@@ -50,6 +50,10 @@ export const OutlineItem = memo(function OutlineItem({
   const core = useCore();
   const id = row.item.id;
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [propertiesAt, setPropertiesAt] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const host = useRef<HTMLDivElement>(null);
 
   const openMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -145,7 +149,18 @@ export const OutlineItem = memo(function OutlineItem({
         </div>
       </div>
       {menuAt !== null && (
-        <ItemMenu row={row} at={menuAt} close={() => setMenuAt(null)} />
+        <ItemMenu
+          row={row}
+          at={menuAt}
+          close={() => setMenuAt(null)}
+          viewProperties={() => setPropertiesAt(menuAt)}
+        />
+      )}
+      {propertiesAt !== null && (
+        <div
+          className="item-properties"
+          style={{ left: `${propertiesAt.x}px`, top: `${propertiesAt.y}px` }}
+        />
       )}
     </app-outline-item>
   );
@@ -234,10 +249,12 @@ function ItemMenu({
   row,
   at,
   close,
+  viewProperties,
 }: {
   readonly row: Row;
   readonly at: { x: number; y: number };
   readonly close: () => void;
+  readonly viewProperties: () => void;
 }) {
   const core = useCore();
   const id = row.item.id;
@@ -290,6 +307,7 @@ function ItemMenu({
           Reset Zoom
         </button>
       )}
+      <button onClick={act(viewProperties)}>View properties</button>
     </div>
   );
 }
