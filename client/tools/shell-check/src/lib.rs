@@ -6,6 +6,7 @@
 
 pub mod common;
 pub mod events;
+pub mod s1;
 pub mod s2;
 
 use std::collections::BTreeMap;
