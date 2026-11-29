@@ -1,0 +1,23 @@
+{
+  // atlas.ts is the source of atlas.js, a plain script with the global PIXI of pixi.min.js. tsc
+  // only takes the types off: no bundler, no module, and the syntax stays as it is (#1355).
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "auto",
+    "types": [],
+    "strict": true,
+    "noEmitOnError": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "useDefineForClassFields": true,
+    "removeComments": false,
+    "newLine": "lf",
+    "rootDir": ".",
+    "outDir": "."
+  },
+  "files": ["atlas.ts", "atlas-api.d.ts", "pixi-global.d.ts"]
+}

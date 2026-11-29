@@ -1,0 +1,13 @@
+{
+  "name": "atlas-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "atlas.js, built from atlas.ts with tsc alone (#1355)",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "devDependencies": {
+    "pixi.js": "8.22.0",
+    "typescript": "~7.0.2"
+  }
+}
