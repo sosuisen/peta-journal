@@ -33,4 +33,4 @@
 ### Web版
 
 - [x] `atlas.js`の`onResize`は、コアに`ResizeAtlasCard`を渡す
-- [ ] 選んだカードのハンドルのドラッグで、中心と大きさが `onResize` に渡り、グループの輪郭が付いてくる（Playwright、`atlas-canvas.spec.ts`）
+- [x] 選んだカードのハンドルのドラッグで、中心と大きさが `onResize` に渡り、グループの輪郭が付いてくる（Playwright、`atlas-canvas.spec.ts`）
