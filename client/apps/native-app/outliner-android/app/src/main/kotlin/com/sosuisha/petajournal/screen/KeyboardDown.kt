@@ -21,4 +21,9 @@ internal class KeyboardDown {
         armed = false
         return ends
     }
+
+    /** The edit ended otherwise, as by the tool: the keyboard that goes down belongs to it. */
+    fun editEnded() {
+        armed = false
+    }
 }
