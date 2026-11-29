@@ -80,6 +80,21 @@ impl Language {
     }
 }
 
+impl Language {
+    /// `text` without its comments, so that a name in a comment does not count.
+    pub fn without_comments(self, text: &str) -> String {
+        let mut code = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find("//") {
+            code.push_str(&rest[..at]);
+            rest = &rest[at..];
+            rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
+        }
+        code.push_str(rest);
+        code
+    }
+}
+
 /// `name` starts with an ASCII letter, as every kind of `Event` does.
 fn lower_camel(name: &str) -> String {
     let mut lower = name.to_string();
