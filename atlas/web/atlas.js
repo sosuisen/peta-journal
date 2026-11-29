@@ -1422,7 +1422,9 @@ window.AtlasCanvas = class AtlasCanvas {
   // for its area and one for its frame. A callout does not shape it, however deep in it: the
   // callout is drawn at its own place in the frame of its group and moves with it. A group whose
   // children are only callouts is drawn as a circle around the place of its item
-  // (circleGroups), and the groups around it are drawn around that circle. The outline is
+  // (circleGroups), and the groups around it are drawn around that circle. A group of one child
+  // is drawn around the place of its item too, as a card of no size is (loneChildGroups): around
+  // its child alone, it would move as the child moves, and show the item where it is not. The outline is
   // drawn in the frame of the group: its points are counted from the
   // place of the group, so the outline moves with the group and is not drawn again for it.
   // The frame is drawn in white and colored by its tint, so a change of its
@@ -1438,9 +1440,8 @@ window.AtlasCanvas = class AtlasCanvas {
     const dragged = new Set(origins.keys());
     const touched = drag ? this.groupsOfDrag(drag) : null;
     const views = [...this.cardViews(), ...this.extras()];
-    const circles = circleGroups(
-      views.map(view => ({ groups: groupsOf(dataOf(view)).map(g => g.id), callout: Boolean(view.calloutData) })),
-    );
+    const kinds = views.map(view => ({ groups: groupsOf(dataOf(view)).map(g => g.id), callout: Boolean(view.calloutData) }));
+    const circles = circleGroups(kinds);
     // What shapes the outlines: each card, and the circle of each group of callouts only, which
     // lies at the origin of the frame of its group
     const shapes = views
@@ -1459,6 +1460,16 @@ window.AtlasCanvas = class AtlasCanvas {
       if (circles.delete(circle?.id)) {
         shapes.push({ view: null, frameNode: this.frames.get(circle.id), chain, x: 0, y: 0, circle: true });
       }
+    }
+    // The place of the item of each group of one child, at the origin of the frame of its group
+    const lone = loneChildGroups(kinds);
+    for (const view of views) {
+      const chain = groupsOf(dataOf(view));
+      chain.forEach((group, depth) => {
+        if (lone.delete(group.id)) {
+          shapes.push({ view: null, frameNode: this.frames.get(group.id), chain: chain.slice(0, depth + 1), x: 0, y: 0, width: 0, height: 0 });
+        }
+      });
     }
     const corners = new Map();
     const groups = new Map();
@@ -2000,6 +2011,27 @@ function circleGroups(views) {
   }
   circles.delete(undefined);
   return circles;
+}
+
+// The groups of one child, which take the place of their item into their blob, from the same
+// views as circleGroups. A child is a card right in the group or a group right in it; a
+// callout does not shape a blob, so it is none. A group of callouts only has no child: it is
+// drawn as a circle around that place already. A blob of two children or more is drawn around
+// them alone (ADR 053).
+function loneChildGroups(views) {
+  const children = new Map();
+  for (const view of views) {
+    view.groups.forEach((group, depth) => {
+      // The child of each group the view is in: the group the view is in right under it, or
+      // else the view itself, unless it is a callout
+      const child = depth + 1 < view.groups.length ? view.groups[depth + 1] : view;
+      if (child === view && view.callout) {
+        return;
+      }
+      children.set(group, (children.get(group) ?? new Set()).add(child));
+    });
+  }
+  return new Set([...children].filter(([, of]) => of.size === 1).map(([group]) => group));
 }
 
 // What a drop does, from the mode of its keys (dropMode), the id of the card under the
