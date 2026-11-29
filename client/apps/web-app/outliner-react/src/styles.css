@@ -1544,6 +1544,65 @@ app-outline-item .outline-item.selected {
   background: #f0f0f0;
 }
 
+/* ---- the properties of an item (ItemProperties.tsx), where its menu was ---- */
+.item-properties {
+  position: absolute;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  padding: 8px 12px;
+  min-width: 200px;
+  max-width: min(480px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow-y: auto;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.item-properties p {
+  margin: 0;
+  color: #888;
+}
+.item-properties dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.item-properties dl:empty {
+  display: none;
+}
+.item-properties dt {
+  color: #555;
+  font-family: monospace;
+}
+.item-properties dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* The values of a list are apart, each in its own box; a text is plain */
+.item-properties dd.item-property-list .item-property-value {
+  background: #f0f0f0;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.item-properties button {
+  align-self: flex-end;
+  padding: 4px 12px;
+  font-size: 13px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #f5f5f5;
+  cursor: pointer;
+}
+
 /* ---- item editor (item-editor.ts) ---- */
 app-item-editor {
   display: flex;

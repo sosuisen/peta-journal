@@ -401,6 +401,25 @@ describe('the menu of an item', () => {
     expect(listeners).toHaveLength(2);
   });
 
+  // View propertiesを選ぶと、メニューが閉じて、プロパティのポップアップがメニューと同じ場所に開く。
+  test('View properties closes the menu and opens the properties where the menu was', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        return this.classList.contains('item-menu')
+          ? new DOMRect(30, 40, 10, 10)
+          : new DOMRect(10, 20, 500, 30);
+      },
+    );
+    const { wasm } = open(row('a', 'one'));
+
+    choose('View properties');
+
+    const popup = document.querySelector<HTMLElement>('.item-properties');
+    expect(menu()).toBeNull();
+    expect([popup?.style.left, popup?.style.top]).toEqual(['20px', '30px']);
+    expect(wasm.events).toEqual([]);
+  });
+
   // メニューの外を押すのとEscapeは、メニューを閉じる。メニューの中のクリックは閉じない。
   test('a press outside and Escape close the menu, and a click inside does not', () => {
     open(row('a', 'one'));
@@ -1284,5 +1303,89 @@ describe('the height of the editor', () => {
       '80px',
       '90px',
     ]);
+  });
+});
+
+// 項目のプロパティのポップアップ
+describe('the properties of an item', () => {
+  function view(shown: Row) {
+    const drawn = item(shown);
+    fireEvent.click(box(shown.item.id).querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    return drawn;
+  }
+
+  function popup(): HTMLElement | null {
+    return document.querySelector('.item-properties');
+  }
+
+  /** The keys and the values the popup shows, each value as its parts. */
+  function shownProperties(): [string, string[]][] {
+    return [...(popup() as HTMLElement).querySelectorAll('dt')].map(key => [
+      key.textContent,
+      [
+        ...(key.nextElementSibling as HTMLElement).querySelectorAll(
+          '.item-property-value',
+        ),
+      ].map(value => value.textContent),
+    ]);
+  }
+
+  // キーと値を、コアが渡す順に並べる。システム管理キーも並べる。
+  test('shows the keys and the values in the order of the core, system keys included', () => {
+    view(
+      row('a', 'one', {}, { atlas_side: 'top', rating_n: '3', zoom: '1.5' }),
+    );
+
+    expect(shownProperties()).toEqual([
+      ['atlas_side', ['top']],
+      ['rating_n', ['3']],
+      ['zoom', ['1.5']],
+    ]);
+    expect(popup()?.textContent).not.toContain('No properties');
+  });
+
+  // リストの値は、値を1つずつ分けて並べる。
+  test('shows the values of a list one by one', () => {
+    const shown = row('a', 'one #alpha #beta', {}, { rating_n: '3' });
+    shown.item.properties.set('tags', {
+      kind: 'List',
+      value: ['alpha', 'beta'],
+    });
+
+    view(shown);
+
+    expect(shownProperties()).toEqual([
+      ['rating_n', ['3']],
+      ['tags', ['alpha', 'beta']],
+    ]);
+  });
+
+  // プロパティのない項目では、No propertiesと出る。
+  test('an item without properties shows No properties', () => {
+    view(row('a', 'one'));
+
+    expect(popup()?.textContent).toContain('No properties');
+    expect(shownProperties()).toEqual([]);
+  });
+
+  // ポップアップは、閉じるボタン、Escape、外の押下で閉じる。中の押下では閉じない。
+  test('the close button, Escape and a press outside close the popup, and a press inside does not', () => {
+    const shown = row('a', 'one', {}, { rating_n: '3' });
+    view(shown);
+    fireEvent.pointerDown(popup()?.querySelector('dt') as Element);
+    const inside = popup() !== null;
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const byButton = popup() === null;
+    fireEvent.click(box('a').querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const escaped = popup() === null;
+    fireEvent.click(box('a').querySelector('.item-menu') as Element);
+    fireEvent.click(screen.getByText('View properties'));
+    fireEvent.pointerDown(document.body);
+
+    expect([inside, byButton, escaped]).toEqual([true, true, true]);
+    expect(popup()).toBeNull();
   });
 });
