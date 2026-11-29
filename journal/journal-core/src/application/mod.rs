@@ -1,4 +1,3 @@
-pub mod atlas_service;
 pub mod combined_search;
 pub mod config_service;
 pub mod confirm_service;
