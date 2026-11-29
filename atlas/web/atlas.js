@@ -2440,7 +2440,7 @@ function card(data, resolution, iconResolution, fontFamily) {
 //   mdBlocks(root) reads the blocks of the HTML under a DOM node: paragraphs, headings, items of
 //     lists, quotes, code, rules and tables. The text of a block is a string with the tags of its
 //     looks, as tagStyles of a Text read them: <b>, <i>, <s> (struck), <code> and <a>.
-//   mdLayout(blocks, { width, fontSize }, measure) places them down a column `width` wide,
+//   mdLayout(blocks, { width, fontSize, align }, measure) places them down a column `width` wide,
 //     measured by `measure(piece, wrap)`: it knows nothing of PixiJS, so it is tested in Node.
 //   mdText(blocks, style) makes the Text and the Graphics of that layout.
 // A block is one Text, which PixiJS wraps with its looks mixed in it. A Text cannot strike a
@@ -2594,11 +2594,12 @@ function mdEscape(text) {
 // Where each block goes: the pieces of text, each { text, look, header, align, wrap, x, y,
 // width, height } to be drawn wrapped at `wrap`, the bars of the quotes { x, y, height } and the
 // rules { x, y, width }, and the width and the height of them all. measure(piece, wrap) gives
-// the { width, height } of a piece of text wrapped at a width. A paragraph or a heading in
-// nothing is centered in the width of the whole; anything else lies at the left of its indent.
-// The whole is no wider than its widest piece, so a body laid out again at the width it took
-// breaks its lines as before.
-function mdLayout(blocks, { width, fontSize }, measure) {
+// the { width, height } of a piece of text wrapped at a width. Each block lies at the left of
+// its indent, its lines at the left too (#1339). With align 'center', a paragraph or a heading
+// in nothing is centered in the width of the whole instead, and so are its lines; anything else
+// stays at the left. The whole is no wider than its widest piece, so a body laid out again at
+// the width it took breaks its lines as before.
+function mdLayout(blocks, { width, fontSize, align = 'left' }, measure) {
   const em = value => value * fontSize;
   const room = kind => em(kind === 'list' ? MD_LIST_INDENT : MD_QUOTE_INDENT);
   const leftOf = (nest, upTo = nest.length) => nest.slice(0, upTo).reduce((sum, kind) => sum + room(kind), 0);
@@ -2632,7 +2633,7 @@ function mdLayout(blocks, { width, fontSize }, measure) {
       right = Math.max(right, left + table.width);
       height = table.height;
     } else {
-      const centered = block.nest.length === 0 && block.look !== 'code';
+      const centered = align === 'center' && block.nest.length === 0 && block.look !== 'code';
       const placed = place({ text: block.text, look: block.look, align: centered ? 'center' : 'left' }, wrap, left);
       height = placed.height;
       if (block.marker) {
