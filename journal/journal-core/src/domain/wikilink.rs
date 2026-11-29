@@ -35,7 +35,10 @@ impl PathRename {
     /// page.
     pub fn renamed(&self, path: &str) -> Option<String> {
         match self {
-            PathRename::Exact { old, new } => old.iter().any(|o| o == path).then(|| new.clone()),
+            PathRename::Exact { old, new } => old
+                .iter()
+                .any(|o| o.eq_ignore_ascii_case(path))
+                .then(|| new.clone()),
         }
     }
 }
