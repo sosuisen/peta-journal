@@ -465,6 +465,35 @@ mod tests {
         assert_eq!(card["masked"], false);
     }
 
+    // 大きさを変えたカード（5つの数のbounds）は、sizedが真で、保存した幅と高さと倍率を持つ。4つの数のカードのsizedは偽である。
+    #[test]
+    fn a_resized_card_is_sized_with_its_stored_size_and_scale() {
+        let card =
+            |bounds| Card::page(Body::default(), &page("P1", "One", &[], false), bounds, &[]);
+        let resized = card(Bounds {
+            scale: Some(1.5),
+            ..bounds(1.0, 2.0, 200.0, 80.0)
+        });
+        let kept = card(bounds(1.0, 2.0, 0.0, 60.0));
+
+        let json: serde_json::Value = serde_json::from_str(&cards_json(&[resized, kept])).unwrap();
+        let shown = |card: &serde_json::Value| {
+            (
+                card["sized"].clone(),
+                card["width"].clone(),
+                card["height"].clone(),
+                card["scale"].clone(),
+            )
+        };
+        assert_eq!(
+            [shown(&json[0]), shown(&json[1])],
+            [
+                (true.into(), 200.0.into(), 80.0.into(), 1.5.into()),
+                (false.into(), 0.0.into(), 60.0.into(), 1.5.into())
+            ]
+        );
+    }
+
     // カードは、その上のグループをすべて、外から順に、色とタイトルとともに持つ。いちばん内のグループが、カードのグループである。
     #[test]
     fn a_card_carries_every_group_it_is_under_from_the_outermost() {
