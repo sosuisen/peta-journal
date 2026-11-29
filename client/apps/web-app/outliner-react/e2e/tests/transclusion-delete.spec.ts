@@ -221,7 +221,7 @@ test.describe('deleting a selected transclusion', () => {
     );
     expect(resp.ok()).toBe(true);
     await openPage(page, hostPage.title);
-    await expect(page.getByText('child')).toBeVisible();
+    await expect(page.getByText('child', { exact: true })).toBeVisible();
   });
 
   for (const key of ['Delete', 'Backspace', 'Control+x']) {

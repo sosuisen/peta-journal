@@ -41,7 +41,7 @@ test('a card put under another with Ctrl and Shift, dragged alone in its group, 
   request,
 }) => {
   const server = new Server(request);
-  const folder = await server.newDocPage('only-child');
+  const folder = await server.newDocPage('atlas-drag');
   const dir = `${folder.title}/`;
   const atlas = await server.newDocIn(dir, 'sample-map');
   const [parent, child] = await server.fill(atlas.id, [
