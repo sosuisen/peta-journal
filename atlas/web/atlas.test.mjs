@@ -344,3 +344,15 @@ test('a drag of a corner changes the width and the height, and the opposite corn
 
   assert.deepEqual(plain(grown), { x: 10, y: 5, width: 120, height: 50 });
 });
+
+// 辺をドラッグすると、その向きの大きさだけが変わり、反対の辺は動かない
+test('a drag of an edge changes the size across it only, and the opposite edge stays', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const wider = atlas.resized(start, { dx: -1, dy: 0 }, { x: -10, y: 30 }, least);
+  const lower = atlas.resized(start, { dx: 0, dy: -1 }, { x: 30, y: 10 }, least);
+
+  assert.deepEqual(plain(wider), { x: -5, y: 0, width: 110, height: 40 });
+  assert.deepEqual(plain(lower), { x: 0, y: 5, width: 100, height: 30 });
+});
