@@ -459,3 +459,16 @@ test('the hook commits nothing when docs/plans.md has the gear lines alone', () 
   assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
   assert.doesNotMatch(answer.additionalContext, /plans/);
 });
+
+// docs/plans.mdの先頭にギアの行がなければ、フックはファイルを変えず、PRも止めない。戻す先が分からないことを知らせる。
+test('the hook leaves docs/plans.md as it is when it starts with no gear line, and tells why', () => {
+  const plans = '# plans\n\n- [ ] a test\n';
+  const repo = plansRepository(plans);
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(readFileSync(join(repo.branch, PLANS), 'utf8'), plans);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.match(answer.additionalContext, /docs\/plans\.mdの先頭にギアの行がない/);
+});
