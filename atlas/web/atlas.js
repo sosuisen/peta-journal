@@ -2018,11 +2018,11 @@ function cardAlign(data) {
 // to the width of the card (mdText). The text takes the color of the tone of the card. A link in
 // it takes the color of a link; a body that is only the link of a page card or a link card keeps
 // the color of its tone, as its label always had.
-function cardText(data, resolution, fontFamily, setWidth) {
+function cardText(data, resolution, fontFamily) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
   const root = new DOMParser().parseFromString(cardHtml(data), 'text/html').body;
   return mdText(mdBlocks(root), {
-    width: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
+    width: cardWrap(data),
     fontFamily,
     fontSize: CARD_FONT_SIZE,
     align: cardAlign(data),
@@ -2409,6 +2409,33 @@ function cross() {
     .stroke({ color: 0x999999, width: 1.5 });
 }
 
+// The scale of a card, 1 for none it can be drawn at
+function cardScale(data) {
+  return data.scale > 0 ? data.scale : 1;
+}
+
+// The width the body of a card wraps at: its stored width, unscaled, less its padding, or else
+// the widest a card grows to
+function cardWrap(data) {
+  const setWidth = data.width > 0 ? data.width / cardScale(data) : CARD_MAX_WIDTH;
+  return Math.max(1, setWidth - 2 * CARD_PADDING);
+}
+
+// The size of a card at scale 1 and where its body starts, given the size of the body. A resized
+// card (`sized`) is as tall as it is stored, however tall its body; any other is taller when its
+// body needs it. The body is in the middle of the height, or at the top when it is taller than
+// the card, whose inside cuts off the rest.
+function cardBox(data, text) {
+  const scale = cardScale(data);
+  const grown = Math.ceil(text.textHeight + 2 * CARD_TEXT_MARGIN);
+  const height = data.sized ? data.height / scale : Math.max(data.height / scale, grown);
+  const width =
+    data.width > 0
+      ? data.width / scale
+      : Math.ceil(Math.max(data.icon ? data.iconSize : 0, text.textWidth + 2 * CARD_PADDING, CARD_MIN_WIDTH));
+  return { width, height, textTop: Math.max(CARD_TEXT_MARGIN, (height - text.textHeight) / 2) };
+}
+
 // A card with a stored width of 0 is as wide as its label, between the width of its icon and
 // CARD_MAX_WIDTH; a longer name wraps. Any other stored width is the width of the card, and the
 // name wraps to fit it. A card is as tall as its stored height, or taller when the whole text
@@ -2417,14 +2444,10 @@ function cross() {
 // back into the data, which the outlines of the groups read.
 function card(data, resolution, iconResolution, fontFamily) {
   const { icon, blob, iconSize, iconDrawSize, masked } = data;
-  const scale = data.scale > 0 ? data.scale : 1;
-  const setWidth = data.width > 0 ? data.width / scale : null;
-  const text = cardText(data, resolution, fontFamily, setWidth);
-  const height = Math.max(data.height / scale, Math.ceil(text.textHeight + 2 * CARD_TEXT_MARGIN));
+  const scale = cardScale(data);
+  const text = cardText(data, resolution, fontFamily);
+  const { width, height, textTop } = cardBox(data, text);
   data.height = height * scale;
-  const width =
-    setWidth ??
-    Math.ceil(Math.max(icon ? iconSize : 0, text.textWidth + 2 * CARD_PADDING, CARD_MIN_WIDTH));
   data.width = width * scale;
   const c = new PIXI.Container();
   c.scale.set(scale);
@@ -2470,8 +2493,7 @@ function card(data, resolution, iconResolution, fontFamily) {
   // The body is in the middle of the height of the card. In a card wider than its text, by a set
   // width or by its icon, it starts at the padding of the card; a body that is one link alone is
   // in the middle of the width too (#1339).
-  text.pivot.set(0, text.textHeight / 2);
-  text.position.set(cardAlign(data) === 'center' ? (width - text.textWidth) / 2 : CARD_PADDING, height / 2);
+  text.position.set(cardAlign(data) === 'center' ? (width - text.textWidth) / 2 : CARD_PADDING, textTop);
   // The card handles the press; the text only shows that it opens its link. The text is one
   // target over all its blocks, the Text of each block none of its own.
   text.hitArea = new PIXI.Rectangle(0, 0, text.textWidth, text.textHeight);
