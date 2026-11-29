@@ -356,3 +356,14 @@ test('a drag of an edge changes the size across it only, and the opposite edge s
   assert.deepEqual(plain(wider), { x: -5, y: 0, width: 110, height: 40 });
   assert.deepEqual(plain(lower), { x: 0, y: 5, width: 100, height: 30 });
 });
+
+// ドラッグしても、一番小さい大きさより小さくならない。そのときも、反対の辺は動かない
+test('a drag makes a card no smaller than its least size, and the opposite edges stay', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const smallest = atlas.resized(start, { dx: 1, dy: -1 }, { x: -200, y: 200 }, least);
+
+  // The left edge stays at -50, and the bottom at 20
+  assert.deepEqual(plain(smallest), { x: -30, y: 10, width: 40, height: 20 });
+});
