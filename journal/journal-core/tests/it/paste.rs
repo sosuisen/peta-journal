@@ -410,3 +410,32 @@ fn a_paste_in_auto_mode_makes_no_properties_from_the_marks_of_the_text() {
     );
     assert_eq!(notes.outline_of(&page), vs(&["1:first", "2:second"]));
 }
+
+impl Core {
+    /// A page with one item `first`, which has a plan and a zoom, copied as Flat Markdown
+    fn copied_item_with_a_plan_and_a_zoom(&self, title: &str) -> String {
+        let source = self.new_doc_page(title);
+        let rows = self.fill(&source, &["first"]);
+        self.set(&rows[0], "plan", "2026-03-01");
+        self.set(&rows[0], "zoom", "1.5");
+        self.copied(&[id(&rows[0])])
+    }
+}
+
+// 空でない項目に貼ると、その項目は自分のプロパティを保つ。1つ目の断片のプロパティは写されない。
+#[test]
+fn an_item_with_text_keeps_its_own_properties_when_pasted_into() {
+    let notes = Core::new();
+    let flat = notes.copied_item_with_a_plan_and_a_zoom("items-paste-kept-source");
+    let page = notes.new_doc_page("items-paste-kept");
+    let rows = notes.fill(&page, &["host"]);
+    notes.set(&rows[0], "plan", "2026-04-01");
+
+    let pasted = notes.pasted(&id(&rows[0]), "host", 4, &flat, "flat");
+
+    assert_eq!(pasted["items"][0]["body"], json!("hostfirst"));
+    assert_eq!(
+        pasted["items"][0]["properties"],
+        json!({ "plan": "2026-04-01" })
+    );
+}
