@@ -259,6 +259,18 @@ fn a_moved_callout_keeps_its_scale() {
     assert_eq!(h.view().atlas_callouts[0].x, -30.0);
 }
 
+// カードと同じく項目のidで置いた吹き出しは、吹き出しの境界で保存される。倍率は1/100に丸められ、幅は自動に戻る。
+#[test]
+fn a_callout_placed_by_its_item_is_saved_with_the_bounds_of_a_callout() {
+    let mut h = atlas_with_callouts(vec![callout_item("c", "Hello", "10,20,30,41.1")]);
+    place(&mut h, "c", -30.4, 40.6);
+
+    assert_eq!(
+        upserts(&h),
+        [("c".into(), "atlas_bounds".into(), "-30,41,0,41.2".into())]
+    );
+}
+
 // 吹き出しは半分より小さくは縮まず、拡大には上限がない。
 #[test]
 fn a_callout_shrinks_no_smaller_than_half_and_grows_without_limit() {
