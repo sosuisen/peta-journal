@@ -120,6 +120,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov@0.9.2
+      # The atlas job builds atlas.js from atlas.ts with tsc, in atlas/web (#1355)
+      - if: matrix.workspace == 'atlas'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
       # The Emacs mode of client/apps/emacs/outliner is checked in the client job.
       # The Emacs is the snap, not the apt package. The apt Emacs of Ubuntu is 30. The indent of
       # Emacs 30 differs from Emacs 31, which the developer uses, so the format check fails there.

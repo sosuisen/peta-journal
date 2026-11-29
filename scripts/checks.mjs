@@ -100,6 +100,12 @@ export const JOBS = {
     touchedBy: ATLAS,
     steps: [
       ...rust('--all-features'),
+      // atlas.js is built from atlas.ts by tsc and committed (#1355). The build fails on a type
+      // error, and a built atlas.js that differs from the committed one fails the diff: atlas.ts
+      // was changed without building it, or atlas.js was changed by hand
+      { cwd: 'atlas/web', run: 'npm ci' },
+      { cwd: 'atlas/web', run: 'npm run build' },
+      { run: 'git diff --exit-code -- web/atlas.js' },
       // The judgements of atlas.js that need no PixiJS, run in Node (atlas/web/atlas.test.mjs)
       { run: 'node --test "web/*.test.mjs"' },
     ],
