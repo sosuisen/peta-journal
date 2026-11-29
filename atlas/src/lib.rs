@@ -40,6 +40,11 @@ pub const AUTO_WIDTH: f64 = 0.0;
 /// The smallest a card can be scaled to. A larger card has no limit.
 pub const MIN_CARD_SCALE: f64 = 0.5;
 
+/// The narrowest and the lowest a card can be resized to at scale 1. A card of another scale
+/// takes these times its scale (#1328).
+pub const MIN_CARD_WIDTH: f64 = 40.0;
+pub const MIN_CARD_HEIGHT: f64 = 20.0;
+
 /// The place and size of a card or a callout. `x` and `y` are its center; `y` grows
 /// downward, as on the screen. With four numbers, the height gives the scale, and a card is
 /// drawn taller when its text needs it. With five, `width` and `height` are the size of the

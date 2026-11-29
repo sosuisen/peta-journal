@@ -37,8 +37,8 @@ use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_SCALE,
-    SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_HEIGHT,
+    MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -434,12 +434,13 @@ pub fn resize_card(
     let Some((_, Some((frame_x, frame_y)))) = placeable(model, &card_id) else {
         return done();
     };
+    let scale = before.scale();
     let bounds = Bounds {
         x: (x - frame_x).round(),
         y: (y - frame_y).round(),
-        width: width.round(),
-        height: height.round(),
-        scale: Some(before.scale()),
+        width: width.max(MIN_CARD_WIDTH * scale).round(),
+        height: height.max(MIN_CARD_HEIGHT * scale).round(),
+        scale: Some(scale),
     };
     save_bounds(model, &item, bounds)
 }
