@@ -241,14 +241,16 @@ impl MarkdownReconcileService {
             );
             self.prompt.notify_new_missing();
         }
-        tracing::info!(
-            "Folder scan finished in {} ms: {} imported, {} conflicts, {} missing, {} queued for export",
-            started.elapsed().as_millis(),
-            summary.imported,
-            summary.conflicts,
-            summary.new_missing,
-            summary.exported
-        );
+        if summary != ScanSummary::default() {
+            tracing::info!(
+                "Folder scan finished in {} ms: {} imported, {} conflicts, {} missing, {} queued for export",
+                started.elapsed().as_millis(),
+                summary.imported,
+                summary.conflicts,
+                summary.new_missing,
+                summary.exported
+            );
+        }
         summary
     }
 
