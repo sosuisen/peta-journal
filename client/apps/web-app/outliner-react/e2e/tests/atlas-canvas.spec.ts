@@ -463,3 +463,132 @@ test('a body that is one link alone is centered in a card wider than its text', 
   expect(place.left).toBeGreaterThan(place.padding);
   expect(place.aligns).toEqual(['center']);
 });
+
+/** The group a card of `resizable` lies in, with its item at the middle of the canvas */
+const group = {
+  id: 'G',
+  color: '#CFE3FF',
+  title: null,
+  titleSide: null,
+  opens: null,
+  links: [],
+  icon: null,
+  character: null,
+  drawSize: 100,
+  x: 0,
+  y: 0,
+};
+
+/**
+ * A canvas with a card of 100 by 40 at its middle, in a group, that keeps what onResize gives.
+ * The canvas is at the top left of the page, 600 by 400, so the corners of the card lie at
+ * 250,180 and 350,220 of the page.
+ */
+async function resizable(page: Page) {
+  await canvasWithCard(page, {
+    ...plainCard('c', 'note'),
+    width: 100,
+    height: 40,
+    sized: true,
+    group: 'G',
+    groups: [group],
+  });
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    // Not `resized`: atlas.js has a function of that name, which a script of the page sees
+    w.resizes = [];
+    w.canvas.setOnResize((...args: unknown[]) => w.resizes.push(args));
+  });
+  // A click selects the card, and its handles show from the next frame
+  await page.mouse.click(300, 200);
+  await page.waitForTimeout(100);
+}
+
+/** The width and the height of the outline of the group, on the canvas */
+const groupSize = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const { width, height } = w.canvas.frames.get('G').area.getLocalBounds();
+    return { width, height };
+  });
+
+// 選んだカードの角をドラッグすると、反対の角は動かずに、幅と高さが変わる。中心と大きさがonResizeで渡る
+test('a drag of a corner of a selected card resizes it, and the opposite corner stays', async ({
+  page,
+}) => {
+  await resizable(page);
+
+  await page.mouse.move(350, 220);
+  await page.mouse.down();
+  await page.mouse.move(380, 240, { steps: 3 });
+  await page.mouse.up();
+
+  const resized = await page.evaluate(
+    () => (window as unknown as Record<string, any>).resizes,
+  );
+  expect(resized).toEqual([['c', 15, 10, 130, 60]]);
+});
+
+// 辺をドラッグすると、その向きの大きさだけが変わる。カーソルは向きに合わせて変わる
+test('a drag of an edge resizes the card across it only, with the cursor of its way', async ({
+  page,
+}) => {
+  await resizable(page);
+
+  await page.mouse.move(250, 200);
+  const cursor = await page.evaluate(
+    () =>
+      (window as unknown as Record<string, any>).canvas.app.canvas.style.cursor,
+  );
+  await page.mouse.down();
+  await page.mouse.move(230, 210, { steps: 3 });
+  await page.mouse.up();
+
+  const resized = await page.evaluate(
+    () => (window as unknown as Record<string, any>).resizes,
+  );
+  expect(cursor).toBe('ew-resize');
+  expect(resized).toEqual([['c', -10, 0, 120, 40]]);
+});
+
+// 大きさを変えている間、グループの輪郭は、カードの新しい大きさに合わせて描き直され、広がる
+test('the outline of the group of a card follows the card while it is resized', async ({
+  page,
+}) => {
+  await resizable(page);
+  const before = await groupSize(page);
+
+  await page.mouse.move(350, 220);
+  await page.mouse.down();
+  await page.mouse.move(400, 260, { steps: 3 });
+  const during = await groupSize(page);
+  await page.mouse.up();
+
+  // The outline is a rounded shape around the card, not its box: it grows by about as much
+  expect(during.width).toBeGreaterThan(before.width + 40);
+  expect(during.height).toBeGreaterThan(before.height + 30);
+});
+
+// ハンドルの大きさは、ズームによらず、画面で同じである
+test('the handles of a selected card are as large on the screen at any zoom', async ({
+  page,
+}) => {
+  await resizable(page);
+  const onScreen = () =>
+    page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      const view = w.canvas.cardViews()[0];
+      const corner = view.cardHandles.children.find(
+        (h: any) => h.way.dx !== 0 && h.way.dy !== 0,
+      );
+      return corner.getBounds().width;
+    });
+  const atOne = await onScreen();
+
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.canvas.zoomTo(2.5, 300, 200);
+  });
+
+  expect(await onScreen()).toBeCloseTo(atOne, 1);
+});
