@@ -333,3 +333,14 @@ test('a group with a card or a group among its children is not drawn as a circle
   ]);
   assert.deepEqual(sorted(circles), ['inner']);
 });
+
+// カードの大きさを変える
+// 角をドラッグすると幅と高さが変わり、反対の角は動かない。中心は、その分だけ動く
+test('a drag of a corner changes the width and the height, and the opposite corner stays', () => {
+  const start = { x: 0, y: 0, width: 100, height: 40 };
+  const least = { width: 40, height: 20 };
+
+  const grown = atlas.resized(start, { dx: 1, dy: 1 }, { x: 20, y: 10 }, least);
+
+  assert.deepEqual(plain(grown), { x: 10, y: 5, width: 120, height: 50 });
+});
