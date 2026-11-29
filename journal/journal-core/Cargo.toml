@@ -58,7 +58,7 @@ uuid = "1.29.2"
 [dev-dependencies]
 tempfile = "3"
 # A test reads the events the core logs
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
 # Checks that two versions of the definitions put together give the same result on every
 # device, whatever comes first (ADR 046)
 proptest = "1.12.0"
