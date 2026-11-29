@@ -169,13 +169,24 @@ mod tests {
     }
 
     /// Writes the log files of nine days of November 2025 into the folder, oldest first.
+    ///
+    /// The appender takes the oldest files by their creation time. The file system gives that
+    /// time with a coarse clock, so a file made right after another may get the same time.
+    /// Each file is made again until its time is later than that of the file before it.
     fn write_old_logs(dir: &Path) {
+        let mut before = std::time::SystemTime::UNIX_EPOCH;
         for day in 1..=9 {
-            std::fs::write(
-                dir.join(format!("journal-server.2025-11-0{day}.log")),
-                "old\n",
-            )
-            .unwrap();
+            let path = dir.join(format!("journal-server.2025-11-0{day}.log"));
+            loop {
+                std::fs::write(&path, "old\n").unwrap();
+                let created = std::fs::metadata(&path).unwrap().created().unwrap();
+                if created > before {
+                    before = created;
+                    break;
+                }
+                std::fs::remove_file(&path).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         }
     }
 
