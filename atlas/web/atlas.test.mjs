@@ -383,3 +383,12 @@ test('a card has a handle at each corner and each edge, each with the cursor of 
     [1, 1, 'nwse-resize'],
   ]);
 });
+
+// ハンドルの大きさは、画面のピクセルで一定である。ズームとカードの倍率によらない
+test('a handle is as large on the screen at any zoom and any scale of its card', () => {
+  const onScreen = (zoom, scale) => atlas.handleSpan(zoom, scale) * zoom * scale;
+
+  assert.equal(onScreen(1, 1), atlas.handleSpan(1, 1));
+  assert.equal(onScreen(2, 1.5), onScreen(1, 1));
+  assert.equal(onScreen(0.25, 0.5), onScreen(1, 1));
+});
