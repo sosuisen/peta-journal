@@ -202,4 +202,20 @@ mod tests {
             ["client_core::Event::Undo"]
         );
     }
+
+    // クレートの別名（`use client_core as cc;`）を通した道も、コアの道として出る。別名そのものは道ではない。
+    #[test]
+    fn a_path_through_an_alias_of_the_core_is_a_path_of_the_core() {
+        assert_eq!(
+            paths_of(
+                "use client_core as cc;\nuse ::client_core::{self as core};\n\
+                 let a = cc::util::date::today();\nuse core::drag::{DragMove};\n\
+                 let b = my_cc::x;"
+            ),
+            [
+                "client_core::util::date::today",
+                "client_core::drag::DragMove",
+            ]
+        );
+    }
 }
