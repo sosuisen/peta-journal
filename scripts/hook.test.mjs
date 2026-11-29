@@ -448,3 +448,14 @@ test('the hook checks the commit that put docs/plans.md back, and picks the jobs
   assert.equal(git(repo.branch, 'log', '-1', '--format=%s'), RESET);
   assert.equal(existsSync(join(repo.tmp, `old-${head}`)), true);
 });
+
+// docs/plans.mdがギアの行だけのときは、フックは何もコミットせず、何も知らせない。
+test('the hook commits nothing when docs/plans.md has the gear lines alone', () => {
+  const repo = plansRepository(`2026-11-30 ギア4速：まとめてレビューする\n${GEAR}`);
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.doesNotMatch(answer.additionalContext, /plans/);
+});
