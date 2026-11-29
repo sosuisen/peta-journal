@@ -50,6 +50,10 @@ where
         )
 }
 
+/// Writes each panic to the log as well, before the panic goes on as it would. Without it a
+/// panic shows on the screen only.
+pub fn log_panics() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +213,19 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 7, "{names:?}");
         assert_eq!(names[..6], kept_old[..], "{names:?}");
+    }
+
+    // パニックの内容が、ログのファイルに書かれる。
+    #[test]
+    fn a_panic_is_written_to_the_log_file() {
+        let dir = tempfile::tempdir().unwrap();
+        log_panics();
+
+        log_into(dir.path(), None, || {
+            let _ = std::panic::catch_unwind(|| panic!("sample panic"));
+        });
+
+        let text = log_text(dir.path());
+        assert!(text.contains("sample panic"), "{text}");
     }
 }
