@@ -40,8 +40,8 @@ impl PathRename {
     /// How the links to the page `old` change when it becomes `new`. None when no link does.
     pub fn of(old: &Page, new: &Page) -> Option<PathRename> {
         let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
-        if !new.is_index() {
-            // The page leaves its folder, which has no page left in it
+        if !(old.is_index() && new.is_index()) {
+            // An index page that becomes a plain page leaves its folder with no page in it
             let old_paths = if old.is_index() {
                 vec![folder(old), old.title()]
             } else {
@@ -109,6 +109,14 @@ mod tests {
         let (old, new) = (doc("a/", "Old"), doc("b/", "New"));
         assert_eq!(renamed(&old, &new, "a/old"), Some("b/New".to_string()));
         assert_eq!(renamed(&old, &new, "a"), None);
+    }
+
+    // 普通のページをindexページにすると、そのパスへのリンクだけが新しいパスになる。
+    #[test]
+    fn a_plain_page_made_an_index_page_takes_only_the_links_to_its_path_along() {
+        let (old, new) = (doc("a/", "Old"), doc("c/", "index"));
+        assert_eq!(renamed(&old, &new, "a/Old"), Some("c/index".to_string()));
+        assert_eq!(renamed(&old, &new, "a/x"), None);
     }
 
     // indexページを動かすと、[[a]]と[[a/index]]は、書き方を保って新しいフォルダーになる。
