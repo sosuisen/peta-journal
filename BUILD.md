@@ -461,6 +461,23 @@ branch left it, the hook stops until the branch takes main in. Then the hook and
 checks of the branch run, so a job that the branch adds runs too. `scripts/hook.test.mjs` tests
 this.
 
+Before the checks, the hook puts `docs/plans.md` back to its gear lines: the leading lines of the
+form `YYYY-MM-DD ギア…`, kept as they are. When the file has more than them, the hook commits the
+change in the checkout of the branch (`docs: put docs/plans.md back to the gear lines before the
+pull request`) and pushes it to the upstream of the branch, with no force. The checks then run on
+that commit, and the pull request does not change `docs/plans.md` when main has the gear lines
+alone. Else the test list of a merged branch stays on main, and two branches made side by side
+change the same lines (#1361).
+
+- A file of gear lines alone, or no file, is left as it is.
+- A file that starts with no gear line is left as it is too, and the hook says why: it cannot tell
+  what to put back.
+- A branch with no upstream stops the pull request, with no commit made. Push the branch
+  (`git push -u origin <branch>`) in a command of its own, then make the pull request again: the
+  hook runs before the whole command, so a push in the same command comes too late.
+- A push that fails stops the pull request. The hook takes its commit back, so that the next try
+  puts the file back and pushes again. Take in the upstream of the branch first.
+
 A job run by hand on Windows runs its steps for macOS on your Mac over SSH, when you have one
 (`scripts/mac.mjs`). Use it to try Swift code without waiting for the CI. The job is run there by
 the list of checks of the same commit. A failure there fails the job. Nothing about the Mac is in
