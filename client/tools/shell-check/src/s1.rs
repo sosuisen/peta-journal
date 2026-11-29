@@ -152,4 +152,24 @@ mod tests {
             ]
         );
     }
+
+    // `use`なしで式や型の中に書いた道も取り出される。
+    #[test]
+    fn a_path_in_an_expression_or_a_type_is_taken_too() {
+        assert_eq!(
+            paths_of(
+                "let n = client_core::util::utf16::chars_of_utf16(&text, units);\n\
+                 pub type App = client_core::PetaApp<client_core::RichText>;\n\
+                 let v = client_core::view::Row { id };\n\
+                 let d = client_core::drag::edge_step::<f64>(y);"
+            ),
+            [
+                "client_core::util::utf16::chars_of_utf16",
+                "client_core::PetaApp",
+                "client_core::RichText",
+                "client_core::view::Row",
+                "client_core::drag::edge_step",
+            ]
+        );
+    }
 }
