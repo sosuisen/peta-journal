@@ -30,7 +30,11 @@ where
     tracing_subscriber::registry()
         .with(filter)
         .with(tracing_subscriber::fmt::layer().with_writer(screen))
-        .with(tracing_subscriber::fmt::layer().with_writer(file))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(file),
+        )
 }
 
 #[cfg(test)]
