@@ -154,7 +154,7 @@ function card(
       id.toUpperCase(),
       `m/${id}`,
       false,
-      placed ? new Bounds(1, 2, 0, 0) : null,
+      placed ? new Bounds(1, 2, 0, 0, null) : null,
       [],
       [],
       false,
@@ -275,7 +275,7 @@ describe('the canvas of an atlas', () => {
       cardToneLink(),
       [],
       '',
-      new Bounds(0, 0, 0, 0),
+      new Bounds(0, 0, 0, 0, null),
       [],
     );
     const { canvas, show } = await atlas(
@@ -479,7 +479,7 @@ describe('what is done on the canvas', () => {
       cardTonePlain(),
       [],
       'note **x**',
-      new Bounds(0, 0, 0, 0),
+      new Bounds(0, 0, 0, 0, null),
       [],
     );
     const { canvas, show } = await atlas(
