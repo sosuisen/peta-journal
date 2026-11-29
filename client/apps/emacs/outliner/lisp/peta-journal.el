@@ -1424,7 +1424,7 @@ On an index page, PATH is the new path of its folder, and FOLDER is non-nil."
      (cond
       (current (list (read-string "Rename page to: " current) nil))
       (index (list (read-string "Rename folder to: " index) t))
-      (t (user-error "A journal, the root index or an atlas cannot be renamed")))))
+      (t (user-error "A journal or the root index cannot be renamed")))))
   (if folder
       (peta-journal--go "rename_folder" :path path)
     (peta-journal--go "rename_page" :path path)))

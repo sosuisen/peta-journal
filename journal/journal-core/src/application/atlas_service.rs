@@ -1,6 +1,8 @@
-//! The atlas pages. An `index_atlas` page is a plain page (ADR 053): the server writes nothing
-//! into it by itself. What is left here moves the atlas pages that the server wrote before to
-//! the form of a plain page, and gives the parents that have none their `atlas_bounds`.
+//! The atlas pages. An atlas page is a plain page (ADR 053): the server writes nothing into it
+//! by itself. What is left here moves the atlas pages that the server wrote before to the form
+//! of a plain page, and gives the parents that have none their `atlas_bounds`. The move picks
+//! its pages by the name `index_atlas`, as the server wrote them, and leaves the `atlas`
+//! property of a page, which makes it an atlas (ADR 093), as it is.
 
 use std::sync::Arc;
 
@@ -66,7 +68,12 @@ impl AtlasService {
     /// (ADR 053). A page of the plain form whose parents have no `atlas_bounds` yet moves too.
     pub fn move_to_plain_form(&self) -> Result<(), AppError> {
         let _guard = self.lock.lock();
-        for atlas in self.pages.find_all()?.into_iter().filter(Page::is_atlas) {
+        for atlas in self
+            .pages
+            .find_all()?
+            .into_iter()
+            .filter(Page::has_atlas_name)
+        {
             self.move_locked(atlas)?;
         }
         Ok(())

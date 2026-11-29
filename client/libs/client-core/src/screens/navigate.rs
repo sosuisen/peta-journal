@@ -4,7 +4,6 @@ use crate::app::{Cmd, Model};
 use crate::effects::{NavigateOp, UiOp};
 use crate::keys::{Held, OpenIn};
 use crate::rich_text::RichLink;
-use crate::screens::atlas::folder_path;
 use client_page_links::AppLinks;
 use crux_core::Command;
 
@@ -59,11 +58,6 @@ pub fn open_page(path: &str) -> Cmd {
 /// Opens a page in this tab in place of the current URL, so the back button skips it.
 pub fn replace_page(path: &str) -> Cmd {
     to_page(path, true, None)
-}
-
-/// Opens a folder's page as the folder was last seen: its atlas or its index.
-pub fn open_folder(model: &Model, path: &str) -> Cmd {
-    open_page(&folder_path(model, path))
 }
 
 pub fn to_url(url: impl Into<String>, replace: bool) -> Cmd {

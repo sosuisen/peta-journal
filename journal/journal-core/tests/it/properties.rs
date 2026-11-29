@@ -195,6 +195,19 @@ fn property_definitions_list_the_system_keys_and_accept_user_keys() {
     }
 }
 
+// atlasは、ページだけに付けられるシステム管理キーで、型はcheckboxである。
+#[test]
+fn atlas_is_a_system_checkbox_key_for_pages_only() {
+    let notes = Core::new();
+
+    let resp = definitions(notes.core.journal.property_definitions().unwrap());
+
+    let atlas = definition(&resp, "atlas").unwrap();
+    assert_eq!(atlas["system"], json!(true));
+    assert_eq!(atlas["page"], json!(true));
+    assert_eq!(resp["propertyDefinitions"]["atlas"], json!("checkbox"));
+}
+
 // キーは、名前の接尾辞から決まる型でだけ定義できる。
 #[test]
 fn a_key_is_defined_only_with_the_type_its_suffix_gives() {

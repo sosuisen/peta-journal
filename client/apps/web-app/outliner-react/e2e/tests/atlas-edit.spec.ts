@@ -1,5 +1,5 @@
 import { Page, expect } from '@playwright/test';
-import { Server, test } from './support';
+import { Server, makeAtlas, openPage, test } from './support';
 import { serverPort } from '../playwright.config';
 
 const base = `http://localhost:${serverPort}`;
@@ -33,15 +33,15 @@ test.describe('Edit and Add Card of the canvas', () => {
     const dir = `${folder.title}/`;
     // A page that a link of the new card names
     const target = await server.newDocPage('link-target');
-    const atlas = await server.newAtlas(dir);
+    const atlas = await server.newDocIn(dir, 'sample-map');
     const [plain] = await server.fill(atlas.id, ['plain note']);
     const placed = await request.put(
       `${base}/api/items/${plain.id}/properties/atlas_bounds`,
       { data: { valueType: 'bounds', value: '0,0,0,40' } },
     );
     expect(placed.ok()).toBe(true);
-    await page.goto(`/pages/${dir}index_atlas`);
-    await expect(page.locator('.atlas-canvas canvas')).toBeVisible();
+    await openPage(page, `${dir}sample-map`);
+    await makeAtlas(page);
 
     // Add Card where nothing is. The menu of the canvas needs no card to be drawn.
     const [ex, ey] = await onScreen(page, 0, 120);

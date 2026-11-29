@@ -4,6 +4,7 @@
 
 // アトラスを開く
 mod navigation;
+mod switching;
 
 // 項目を描き分ける
 mod kinds;
@@ -38,9 +39,10 @@ use crate::app::{Event, PageState, Screen};
 use crate::effects::{ApiOp, ApiOutput, UiOp};
 use crate::harness::Harness;
 use crate::model::PageExt;
-use crate::model::{BatchOpInput, Item, ItemPosition, Page, PageWithItems};
+use crate::model::{BatchOpInput, Item, ItemPosition, Page, PageWithItems, SavedView};
 use crate::screens::atlas::{AtlasGroup, Bounds, Callout, GroupTitle};
-use crate::screens::page::{page_title, ATLAS_NAME};
+use crate::screens::page::page_title;
+use peta_atlas::ATLAS_NAME;
 
 /// The id of the item a card is right under
 fn group_of(groups: &[AtlasGroup]) -> Option<String> {
@@ -73,6 +75,20 @@ fn showing(page: Page) -> Harness {
 }
 
 const ATLAS_ID: &str = "a/b/index_atlas";
+
+/// The atlas page of a directory: a page whose `atlas` property is true (ADR 093)
+fn atlas_doc(dir_path: &str) -> Page {
+    let mut page = doc(dir_path, ATLAS_NAME);
+    page.properties.insert("atlas".into(), "true".into());
+    page
+}
+
+/// The page shown as its atlas: the shell kept `view: atlas` for it
+fn showing_atlas(page: Page) -> Harness {
+    let mut h = showing(page.clone());
+    h.model.saved_views.insert(page.id, SavedView::Atlas);
+    h
+}
 
 /// An item of the atlas page with the given properties
 fn atlas_item(id: &str, level: i32, body: &str, props: &[(&str, &str)]) -> Item {
@@ -112,7 +128,7 @@ fn child(name: &str) -> Page {
 
 /// The atlas of `a/b/` showing the pages and the items of its outline
 fn atlas_of(pages: Vec<Page>, items: Vec<Item>) -> Harness {
-    let mut h = showing(doc("a/b/", ATLAS_NAME));
+    let mut h = showing_atlas(atlas_doc("a/b/"));
     h.model.sidebar.index_pages = pages;
     h.model.state.set_items(items);
     h
@@ -336,7 +352,7 @@ fn answer_outline(h: &mut Harness, items: Vec<Item>) {
     h.api.answer_next(
         "GetPageById",
         Ok(ApiOutput::Page(PageWithItems {
-            page: doc("a/b/", ATLAS_NAME),
+            page: atlas_doc("a/b/"),
             items,
             ..Default::default()
         })),

@@ -225,6 +225,29 @@ fn an_old_atlas_moves_when_the_core_starts() {
     );
 }
 
+// 起動のときに移したアトラスも、移すもののないindex_atlasも、atlasプロパティを持たない。移行は、ページをアトラスにはしないからである。
+#[test]
+fn the_start_gives_no_index_atlas_page_the_atlas_property() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b) = with_an_old_atlas(dir.path());
+    let plain = a
+        .core
+        .page_service
+        .get_or_create_doc(Some("index_atlas"), Some("e/"))
+        .unwrap()
+        .page
+        .id;
+
+    a.core.start_up();
+
+    for page in [a.atlas_id(), plain] {
+        let (scalars, _) = a.core.page_service.page_properties(&page).unwrap();
+        let props = scalars.get(page.as_str()).cloned().unwrap_or_default();
+        assert_eq!(props.get("atlas"), None, "{page}");
+    }
+    assert!(!a.file(ATLAS).contains("atlas: true"));
+}
+
 // 取り込んだindex_atlas.mdが古い形なら、新しい形に移してから取り込まれる。
 #[test]
 fn an_old_atlas_taken_in_from_a_file_moves_to_the_plain_form() {

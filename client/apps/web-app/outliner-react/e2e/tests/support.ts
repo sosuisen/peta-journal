@@ -82,13 +82,29 @@ export class Server {
     }));
   }
 
-  /** Makes the atlas page of a directory, which turns the page of that name into its index page. */
-  async newAtlas(dirPath: string): Promise<{ id: string }> {
+  /**
+   * Makes a doc page in a directory, which turns the page of that name into its index page.
+   * It becomes an atlas only when its `atlas` property is true (ADR 093).
+   */
+  async newDocIn(dirPath: string, title: string): Promise<{ id: string }> {
     const resp = await this.request.post(`${this.base}/api/pages/doc`, {
-      data: { title: 'index_atlas', dirPath },
+      data: { title, dirPath },
     });
     expect(resp.ok()).toBe(true);
     return { id: (await resp.json()).page.id };
+  }
+
+  /** The properties of a page, as the server keeps them. */
+  async pageProperties(pageId: string): Promise<Record<string, unknown>> {
+    const resp = await this.request.get(`${this.base}/api/pages/${pageId}`);
+    expect(resp.ok()).toBe(true);
+    return (await resp.json()).page.properties ?? {};
+  }
+
+  /** Deletes a page the way another client does. */
+  async deletePage(pageId: string): Promise<void> {
+    const resp = await this.request.delete(`${this.base}/api/pages/${pageId}`);
+    expect(resp.ok()).toBe(true);
   }
 
   /** Whether the server still has the page. */
@@ -181,6 +197,13 @@ export async function shownBodies(page: Page): Promise<string[]> {
         ).trim(),
       ),
     );
+}
+
+/** Makes the shown page an atlas from the page menu, and waits for its canvas. */
+export async function makeAtlas(page: Page): Promise<void> {
+  await page.locator('.page-menu-btn').click();
+  await page.getByRole('button', { name: 'Make this page an atlas' }).click();
+  await expect(page.locator('.atlas-canvas canvas')).toBeVisible();
 }
 
 /** Opens a page of the app and waits for its outline. */

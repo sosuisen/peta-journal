@@ -193,20 +193,19 @@ betaのジョブは、PRの前のフックでも、CIでも回さない。どの
   </thead>
   <tbody>
     <tr><td><code>screen: true</code></td><td>画面に触れる。回している間、開発者がPCを使えない（ADR 086）</td><td><code>stickies-win</code>のカバレッジの段</td></tr>
-    <tr><td><code>ciOnly: true</code></td><td>フックには重いので、CIだけが回す。画面には触れない</td><td><code>outliner-android</code>のカバレッジの3つの段（作る段、エミュレーターで画面のテストを回す段、まとめて9割を見る段）</td></tr>
+    <tr><td><code>ciOnly: true</code></td><td>フックには重いか、CIのほうが手元の機械より速いので、フックはCIに任せる。画面には触れない。フックの知らせは「CIが回すので、フックは回さない」</td><td><code>outliner-react-e2e</code>のすべての段、<code>client</code>と<code>journal</code>のカバレッジの段（<code>cargo cov</code>）、<code>emacs-e2e</code>のカバレッジの段（<code>node coverage.mjs</code>）（#1343）。<code>outliner-android</code>の5つの段：<code>./generate.sh</code>、<code>./gradlew ktfmtCheck</code>（#1342）と、カバレッジの3つの段（作る段、エミュレーターで画面のテストを回す段、まとめて9割を見る段）</td></tr>
   </tbody>
 </table>
-<h2>CIが飛ばす段</h2>
-<p>CIは、次の印の段を飛ばし、飛ばした理由をログに書く。同じジョブの<code>ciOnly: true</code>の段が、同じことをもう一度するためである。フックはその段を飛ばすので、この印の段を回す。</p>
-<table>
-  <thead>
-    <tr><th>印</th><th>意味</th><th>付いた段</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><code>hookOnly: true</code></td><td>CIでは、<code>ciOnly: true</code>の段が同じことをするので、フックだけが回す（#1279）</td><td><code>outliner-android</code>のJVMのテストの段と、アプリと画面のテストを作る段（どちらも<code>node coverage.mjs build</code>がもう一度する）</td></tr>
-  </tbody>
-</table>
-<p>どの段にどの印が付くかは、<code>scripts/verification.test.mjs</code>が見張る。</p>
+<p>フックが<code>outliner-android</code>で回すのは、<code>node --test coverage.test.mjs</code>だけである。数秒で済み、端末が要らない。<br>
+ほかの段は、CIに任せる。#1333のあと、CIは<code>outliner-android</code>を約12分で回し、開発者の機械で回すより速いためである（開発者が決めた、2026-11-29、#1342、ADR 086）。<br>
+JVMのテスト（共通のテストを含む）と、アプリと画面のテストのビルドは、<code>node coverage.mjs build</code>が行う。<br>
+CIが飛ばす段はない。フックだけが回す段の印（<code>hookOnly</code>）は、使う段がなくなったので消した。</p>
+<p>e2eのテスト（<code>outliner-react-e2e</code>）と、<code>client</code>、<code>journal</code>、<code>emacs-e2e</code>のカバレッジの段も、CIに任せる（開発者が決めた、2026-11-29、#1343、ADR 086）。<br>
+フックでは、<code>outliner-react-e2e</code>に404秒（中央値）、<code>cargo cov</code>に約100秒ずつ、<code>emacs-e2e</code>の<code>node coverage.mjs</code>に約41秒かかっていた。CIは、ジョブを同時に回すので、同じ段をより速く終える。<br>
+フックに残るのは、整形の検査、clippy、単体テスト、Emacsのe2eのテスト、<code>guard</code>である。<code>atlas</code>、<code>todo</code>、<code>outliner-react</code>、<code>memoview-win</code>は、カバレッジの段も今までどおりフックが回す。<br>
+e2eの失敗と、9割の基準を割ったことには、PRを作ったあとのCIで気づく。先に確かめたいときは、<code>node scripts/checks.mjs run &lt;job&gt;</code>を手で回す。手で回すと、印のある段もすべて回る。<br>
+どの段も飛ばしたジョブについて、フックは通ったと言わない。「この機械では段を1つも回していません」と1行で知らせる。</p>
+<p>どの段にどの印が付くかは、<code>scripts/verification.test.mjs</code>が見張る。印を足すには、開発者の了解が要る。</p>
 
 <h2>CIで分けて回すジョブ</h2>
 <p><code>scripts/checks.mjs</code>のジョブは、続きのジョブを<code>then</code>に書ける。<br>

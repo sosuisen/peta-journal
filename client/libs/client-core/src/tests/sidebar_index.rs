@@ -70,14 +70,14 @@ fn asked_for(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-// フォルダの index ページを開くと、そのフォルダの子ページが並ぶ。サブフォルダはフォルダとして先に並び、地図のページは出ない。
+// フォルダの index ページを開くと、そのフォルダの子ページが並ぶ。サブフォルダはフォルダとして先に並び、index_atlasのページもほかのページと同じく並ぶ。
 #[test]
 fn an_index_page_lists_the_pages_of_its_folder() {
     let mut h = Harness::new();
     let pages = vec![
         doc("notes/", "Idea"),
         doc("notes/sub/", "index"),
-        doc("notes/", crate::screens::page::ATLAS_NAME),
+        doc("notes/", peta_atlas::ATLAS_NAME),
     ];
     // The page asks once more whether it can be demoted
     children(&mut h, pages.clone());
@@ -87,7 +87,7 @@ fn an_index_page_lists_the_pages_of_its_folder() {
     assert_eq!(asked_for(&h), ["notes/index", "notes/index"]);
     assert_eq!(h.view().index_pages.header, "notes/");
     assert_eq!(h.view().index_pages.parent_path.as_deref(), Some("index"));
-    assert_eq!(listed(&h), ["sub/", "Idea"]);
+    assert_eq!(listed(&h), ["sub/", "Idea", "index_atlas"]);
     assert!(h.view().index_pages.pages[0].is_dir);
 }
 
@@ -115,6 +115,19 @@ fn the_answer_whether_a_page_left_behind_can_be_demoted_does_not_change_the_show
         page_id: "empty/index".into(),
         can_demote: true,
     });
+
+    assert!(!can_demote(&h));
+}
+
+// index_atlasのページだけを持つindexページも、ほかの子のページを持つときと同じく、降格できない。
+#[test]
+fn an_index_page_with_only_an_index_atlas_page_cannot_be_demoted() {
+    let mut h = Harness::new();
+    let pages = vec![doc("maps/", peta_atlas::ATLAS_NAME)];
+    children(&mut h, pages.clone());
+    children(&mut h, pages);
+
+    open(&mut h, doc("maps/", "index"));
 
     assert!(!can_demote(&h));
 }

@@ -4,15 +4,12 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PageState, Screen};
 use crate::effects::{Api, ApiError, PageUpdate, UiOp};
 use crate::model::PageExt;
-use crate::model::{list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue};
+use crate::model::{list_type_of, BacklinkEntry, Page, PageWithItems, PropertyValue, SavedView};
 use crate::screens::{navigate, sidebar};
 use crate::util::filename::validate_file_name;
-use crate::view::{DirSegment, LoadState};
+use crate::view::{AtlasSwitch, DirSegment, LoadState};
 use crux_core::Command;
 use std::collections::BTreeMap;
-
-/// The reserved file name of the atlas page of a directory.
-pub use peta_atlas::ATLAS_NAME;
 
 /// Splits a path like `cat/01.md` into `("cat/", "01")`, as `ApiService.getOrCreateDoc` did.
 pub fn split_doc_path(title: &str) -> (String, String) {
@@ -51,7 +48,6 @@ fn shown_doc_page_mut(model: &mut Model) -> Option<&mut Page> {
 
 /// Shows a doc page by its path; the fragment is the item to scroll to.
 pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
-    let remember = crate::screens::atlas::remember_folder_view(model, name);
     model.screen = Screen::Page(PageState {
         page_name: name.to_string(),
         focus_item_id: fragment.filter(|f| !f.is_empty()),
@@ -86,12 +82,7 @@ pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
         });
         // A non-root index page can be demoted when it has no children
         if p.name == "index" && !p.dir_path.is_empty() {
-            // The atlas page does not stop the demotion: it is deleted on demoting
-            let can_demote = api
-                .get_child_pages(&p.id)
-                .await
-                .map(|c| c.iter().all(is_atlas))
-                .unwrap_or(false);
+            let can_demote = api.get_child_pages(&p.id).await.is_ok_and(|c| c.is_empty());
             api.send_event(Event::CanDemoteLoaded {
                 page_id: p.id.clone(),
                 can_demote,
@@ -109,7 +100,7 @@ pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
             }
         }
     });
-    Command::all([remember, load])
+    load
 }
 
 /// The server answered the page of the path the screen opened: the screen shows it. An
@@ -125,10 +116,15 @@ pub fn show_page(model: &mut Model, page: Page, created: bool) -> Cmd {
     let mut cmds = vec![
         navigate::set_title(model, full_page_title(&page)),
         sidebar::set_current_page(model, Some(page.clone())),
-        load_backlinks(page.id),
+        load_backlinks(page.id.clone()),
     ];
     if created {
         cmds.push(sidebar::refresh_recent_pages());
+    }
+    // A page that is no atlas keeps no view: `atlas: true` added by hand later shows its
+    // outline (ADR 093)
+    if !is_atlas(&page) && model.saved_views.remove(&page.id).is_some() {
+        cmds.push(Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into());
     }
     Command::all(cmds)
 }
@@ -231,39 +227,69 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     .into()
 }
 
-/// True when the page is the atlas page of its directory.
+/// True when the page is an atlas: its `atlas` property is true (ADR 093). Its name does not
+/// count.
 pub fn is_atlas(p: &Page) -> bool {
-    p.page_type == "doc" && p.name == ATLAS_NAME
+    p.properties.get("atlas").and_then(PropertyValue::as_text) == Some("true")
 }
 
-/// The fixed title of an atlas page: `Atlas of a/b/`.
-pub fn atlas_title(p: &Page) -> String {
-    let dir = if p.dir_path.is_empty() {
-        "(root)/"
-    } else {
-        p.dir_path.as_str()
-    };
-    format!("Atlas of {dir}")
+/// The switch of a page: none for a page that is no atlas, else the side it was last seen at,
+/// its outline when the shell keeps no view of it (ADR 093).
+pub fn atlas_switch(model: &Model, p: &Page) -> AtlasSwitch {
+    if !is_atlas(p) {
+        return AtlasSwitch::NoAtlas;
+    }
+    match model.saved_views.get(&p.id) {
+        Some(SavedView::Atlas) => AtlasSwitch::Atlas,
+        None => AtlasSwitch::Outline,
+    }
 }
 
-/// Opens the atlas page of the directory of the shown index page, or the index page of the
-/// shown atlas page. The atlas page is created when it is opened for the first time.
+/// Switches the shown atlas page between its outline and its atlas, on the same page, and
+/// has the shell keep the side it shows (ADR 093). A page that is no atlas has no switch.
 pub fn toggle_atlas(model: &mut Model) -> Cmd {
-    let Some(p) = shown_doc_page(model) else {
+    let Some(p) = shown_doc_page(model).filter(|p| is_atlas(p)) else {
         return done();
     };
-    let target = if p.name == "index" {
-        ATLAS_NAME
-    } else if is_atlas(p) {
-        "index"
-    } else {
-        return done();
-    };
-    navigate::open_page(&format!("{}{target}", p.dir_path))
+    let id = p.id.clone();
+    if model.saved_views.remove(&id).is_none() {
+        model.saved_views.insert(id, SavedView::Atlas);
+    }
+    Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into()
 }
 
-/// Opens the atlas page of the directory above the shown atlas page. The map stays a map
-/// on the way up. The root atlas has no directory above.
+/// Makes the shown page an atlas: sets its `atlas` property to true, and has the shell keep
+/// `view: atlas` for it, so it is drawn as an atlas at once (ADR 093).
+pub fn make_atlas(model: &mut Model) -> Cmd {
+    let Some(id) = shown_doc_page(model)
+        .filter(|p| !is_atlas(p))
+        .map(|p| p.id.clone())
+    else {
+        return done();
+    };
+    model.saved_views.insert(id, SavedView::Atlas);
+    let save = Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into();
+    let set = set_property(model, "atlas".into(), "checkbox".into(), "true".into());
+    Command::all([save, set])
+}
+
+/// Turns the shown atlas page back into a page: takes its `atlas` property away, and has the
+/// shell forget its view, so its outline is shown at once (ADR 093).
+pub fn turn_atlas_into_page(model: &mut Model) -> Cmd {
+    let Some(id) = shown_doc_page(model)
+        .filter(|p| is_atlas(p))
+        .map(|p| p.id.clone())
+    else {
+        return done();
+    };
+    model.saved_views.remove(&id);
+    let save = Command::notify_shell(UiOp::SaveViews(model.saved_views.clone())).into();
+    let delete = delete_property(model, "atlas".into());
+    Command::all([save, delete])
+}
+
+/// Opens the index page of the folder above the shown atlas page, as a page, as a folder card
+/// opens the index of its folder. An atlas in the root folder has no folder above.
 pub fn atlas_up(model: &mut Model) -> Cmd {
     let Some(p) = shown_doc_page(model) else {
         return done();
@@ -276,16 +302,13 @@ pub fn atlas_up(model: &mut Model) -> Cmd {
         Some((parent, _)) => format!("{parent}/"),
         None => String::new(),
     };
-    navigate::open_page(&format!("{parent}{ATLAS_NAME}"))
+    navigate::open_page(&format!("{parent}index"))
 }
 
 /// The display title: journals as dates, index pages as their directory, docs as their name.
 pub fn page_title(p: &Page) -> String {
     if p.page_type == "journal" {
         return crate::util::date::format_journal_date(&p.name);
-    }
-    if is_atlas(p) {
-        return atlas_title(p);
     }
     if p.name == "index" && !p.dir_path.is_empty() {
         let last = p
@@ -303,9 +326,6 @@ pub fn page_title(p: &Page) -> String {
 pub fn full_page_title(p: &Page) -> String {
     if p.page_type == "journal" {
         return crate::util::date::format_journal_date(&p.name);
-    }
-    if is_atlas(p) {
-        return atlas_title(p);
     }
     if p.name == "index" {
         return if p.dir_path.is_empty() {
@@ -630,30 +650,14 @@ pub fn demote_index(model: &mut Model) -> Cmd {
     };
     let path = format!("{parent_dir}{name}");
     run(move |api| async move {
-        // Asked again here: an atlas page may have been made since the button was shown
-        let has_atlas = match api.get_child_pages(&p.id).await {
-            Ok(children) => children.iter().any(is_atlas),
-            Err(e) => return api.alert(e.0),
-        };
-        if has_atlas
-            && !api
-                .confirm(&format!(
-                    "Rename to \"{name}\" and delete the atlas page of {}?",
-                    p.dir_path
-                ))
-                .await
-        {
-            return;
-        }
         if demote_page(&api, &p.id, &path).await {
             api.send_event(Event::Demoted { path });
         }
     })
 }
 
-/// Demotes the page with one request: the server deletes the atlas page and renames the
-/// page in one write. Asks before overwriting a page that has the new name. True when the
-/// page was demoted.
+/// Demotes the page with one request. Asks before overwriting a page that has the new name.
+/// True when the page was demoted.
 async fn demote_page(api: &Api<Event>, page_id: &str, new_path: &str) -> bool {
     let mut overwrite = false;
     loop {

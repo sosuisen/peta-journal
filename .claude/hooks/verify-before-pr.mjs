@@ -9,9 +9,12 @@
 // - A job that passed on the same commit is not run again. The marks are in .git/peta-verify/.
 // - Only the steps that this machine can run are run. A step for another OS is skipped, and so is
 //   a step that touches the screen (`screen: true`): the developer could not use the PC meanwhile.
-//   A step too heavy for the hook (`ciOnly: true`, such as the tests in an emulator) is skipped
-//   too: `screen: false` skips both, as `runJob` takes `ciOnly` from `screen`. No step runs on the Mac of the developer. A skipped step does not stop the pull request, as
-//   the CI runs it. A program that is not set up stops it.
+//   A step left to the CI (`ciOnly: true`: too heavy for the hook, or faster in the CI) is skipped
+//   too: `screen: false` skips both, as `runJob` takes `ciOnly` from `screen`. No step runs on the
+//   Mac of the developer. A skipped step does not stop the pull request, as the CI runs it. A
+//   program that is not set up stops it.
+// - A job of which every step was skipped is not said to have passed: the answer names it in one
+//   line. Its mark holds only the list of the skipped steps, and only this hook reads it.
 // - A hook that throws lets the command run: Claude Code does not take a crash as a "no". So an
 //   error in the checks answers "deny", and the pull request waits until it is fixed.
 // - The newer of main and the branch is used, for every file of the checks (VERIFICATION).
@@ -280,7 +283,16 @@ for (const name of jobs) {
   skipped.push(...result.skipped.map((s) => ({ job: name, ...s })));
 }
 
-const done = [`CIと同じ検証が通りました（${jobs.join('、')}）。`, ...betaNotice].join('\n');
+// A job of which every step was skipped ran nothing here: it did not pass. Its steps are those of
+// the jobs that go on with it too (`then`)
+const stepsOf = (name) => [JOBS[name], ...(JOBS[name]?.then ?? []).map((part) => JOBS[part])].flatMap((job) => job?.steps ?? []);
+const left = jobs.filter((name) => stepsOf(name).length > 0 && skipped.filter((s) => s.job === name).length === stepsOf(name).length);
+const passed = jobs.filter((name) => !left.includes(name));
+const done = [
+  ...(passed.length === 0 ? [] : [`CIと同じ検証が通りました（${passed.join('、')}）。`]),
+  ...(left.length === 0 ? [] : [`次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: ${left.join('、')}。`]),
+  ...betaNotice,
+].join('\n');
 if (skipped.length === 0) answer(undefined, undefined, done);
 answer(
   undefined,

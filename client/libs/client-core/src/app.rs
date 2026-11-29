@@ -14,7 +14,7 @@ use crate::screens;
 use crate::util::filename::JournalType;
 use crux_core::command::CommandContext;
 use crux_core::{render, App, Command};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
 
@@ -637,8 +637,15 @@ pub enum Event {
     Demoted {
         path: String,
     },
-    /// The map button: switches between the index page and the atlas page of a directory.
+    /// The switch of an atlas page: shows the page as its atlas, or as its outline again
+    /// (ADR 093).
     ToggleAtlas,
+    /// "Make this page an atlas" of the page menu: the page gets `atlas: true` and is drawn
+    /// as an atlas at once (ADR 093).
+    MakeAtlas,
+    /// "Turn this atlas back into a page" of the page menu: the page loses `atlas` and is
+    /// shown as its outline at once (ADR 093).
+    TurnAtlasIntoPage,
     /// The up button of an atlas page: opens the atlas of the directory above.
     AtlasUp,
     /// A card dropped on the atlas canvas: the card is placed with its center there. A page
@@ -847,8 +854,8 @@ pub enum Event {
     // ---- sidebar ----
     /// The shell restored the per-directory sorts it had stored.
     IndexSortsRestored(HashMap<String, IndexSort>),
-    /// The folders last seen as their atlas, as the browser stored them.
-    AtlasDirsRestored(Vec<String>),
+    /// How each page was last seen, by its id, as the shell kept it (ADR 093).
+    SavedViewsRestored(HashMap<String, SavedView>),
     /// The user chose a sort for the directory the index list shows.
     SetIndexSort {
         dir: String,
@@ -1082,9 +1089,6 @@ pub struct SidebarState {
     pub index_state: crate::view::LoadState,
     /// The sort of each directory's index list, by its header (`dir/` or `(root)/`).
     pub index_sorts: HashMap<String, IndexSort>,
-    /// The folders last seen as their atlas page, by dir path (empty for the root). A
-    /// folder opens as it was last seen.
-    pub atlas_dirs: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1118,6 +1122,8 @@ pub struct Model {
     /// Whether the items of the page on screen arrived, which the headings are made from.
     pub headings_state: crate::view::LoadState,
     pub sidebar: SidebarState,
+    /// How each page was last seen, by its id (ADR 093). The shell keeps them.
+    pub saved_views: HashMap<String, SavedView>,
     pub search: SearchState,
     pub wiki: WikiState,
     pub config: ConfigState,
@@ -1165,6 +1171,7 @@ impl Default for Model {
             recent_pages_state: crate::view::LoadState::Loading,
             headings_state: crate::view::LoadState::Loading,
             sidebar: SidebarState::default(),
+            saved_views: HashMap::new(),
             search: SearchState::default(),
             wiki: WikiState::default(),
             config: ConfigState::default(),
@@ -1572,6 +1579,8 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             screens::page::put_properties_back(model, &page_id, before)
         }
         ToggleAtlas => screens::page::toggle_atlas(model),
+        MakeAtlas => screens::page::make_atlas(model),
+        TurnAtlasIntoPage => screens::page::turn_atlas_into_page(model),
         AtlasUp => screens::page::atlas_up(model),
         PlaceAtlasCard { card_id, x, y } => screens::atlas::place_card(model, card_id, x, y),
         DropAtlasCard {
@@ -1653,14 +1662,11 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         IndexPagesFailed => screens::sidebar::index_pages_failed(model),
         SseReconnect => screens::sse::connect(model),
         NavigateHome => screens::settings::navigate_home(model),
-        NavigateToRoot => screens::navigate::open_folder(model, "index"),
-        NavigateToTags => {
-            screens::navigate::open_folder(model, &format!("{}index", model.config.tags_dir))
+        NavigateToRoot => screens::navigate::open_page("index"),
+        NavigateToTags => screens::navigate::open_page(&format!("{}index", model.config.tags_dir)),
+        GoToPage { path, open_in } => {
+            screens::navigate::open_url_in(screens::navigate::page_url(&path, None), open_in)
         }
-        GoToPage { path, open_in } => screens::navigate::open_url_in(
-            screens::navigate::page_url(&screens::atlas::folder_path(model, &path), None),
-            open_in,
-        ),
         JournalNav(nav) => screens::journal::nav(model, nav),
         CalendarNav(nav) => screens::calendar::nav(model, nav),
 
@@ -1676,8 +1682,8 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             model.sidebar.index_sorts = sorts;
             done()
         }
-        AtlasDirsRestored(dirs) => {
-            model.sidebar.atlas_dirs = dirs.into_iter().collect();
+        SavedViewsRestored(views) => {
+            model.saved_views = views;
             done()
         }
         SetIndexSort { dir, sort } => {

@@ -176,15 +176,15 @@ fn a_page_with_no_card_waits_in_the_list_with_the_pages_whose_card_has_no_place(
     );
 }
 
-// フォルダのカードはそのフォルダのアトラスを開き、ページのカードはそのページを開く。
+// フォルダのカードはそのフォルダのindexのページを開き、ページのカードはそのページを開く。フォルダにアトラスの決まった名前はないからである（ADR 093）。
 #[test]
-fn a_folder_card_opens_the_atlas_of_the_folder_and_a_page_card_the_page() {
+fn a_folder_card_opens_the_index_of_the_folder_and_a_page_card_the_page() {
     let h = atlas_of(vec![doc("a/b/c/", "index"), child("one")], vec![]);
 
     let cards = h.view().atlas_cards;
     assert_eq!(
         cards.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
-        vec!["a/b/c/index_atlas", "a/b/one"]
+        vec!["a/b/c/index", "a/b/one"]
     );
 }
 

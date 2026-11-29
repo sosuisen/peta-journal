@@ -646,7 +646,7 @@ impl<H: Host> Shell<H> {
             UiOp::OpenInBrowser { address } => self.host.emit(Outbound::Browse { address }),
             // Emacs sends no keys with a click, so the core asks for no new view (ADR 083)
             UiOp::OpenNewView { .. }
-            | UiOp::SaveAtlasDirs(_)
+            | UiOp::SaveViews(_)
             | UiOp::CopyFailed
             | UiOp::Prompt(_)
             | UiOp::ReadClipboardText => {}
@@ -751,9 +751,7 @@ impl<H: Host> Shell<H> {
 
     fn tell_page_path(&mut self, view: &ViewModel<SharedText>) {
         let path = match &view.screen {
-            ScreenView::Page(Some(page)) if !page.is_index && !page.is_atlas => {
-                Some(page.page.canonical_path())
-            }
+            ScreenView::Page(Some(page)) if !page.is_index => Some(page.page.canonical_path()),
             _ => None,
         };
         if path != self.sent.page_path {

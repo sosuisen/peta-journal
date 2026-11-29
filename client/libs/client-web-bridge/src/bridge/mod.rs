@@ -29,8 +29,9 @@ const TODAY: &str = "/today";
 /// The key of the local storage that keeps the sort of each folder's index list.
 pub const INDEX_SORTS_KEY: &str = "sidebar-index-sort";
 
-/// The key of the local storage that keeps the folders last seen as their atlas.
-pub const ATLAS_DIRS_KEY: &str = "atlas-dirs";
+/// The key of the local storage that keeps how each page was last seen, by its id: `atlas`
+/// for `view: atlas` (ADR 093).
+pub const VIEWS_KEY: &str = "page-views";
 
 /// What the browser calls once it has the answer.
 pub type Done<T> = Box<dyn FnOnce(T)>;
@@ -144,7 +145,7 @@ impl<H: Host> Bridge<H> {
     pub fn start(&self, url: &str) -> String {
         self.in_call(|| {
             self.send(Event::IndexSortsRestored(self.stored(INDEX_SORTS_KEY)));
-            self.send(Event::AtlasDirsRestored(self.stored(ATLAS_DIRS_KEY)));
+            self.send(Event::SavedViewsRestored(self.stored(VIEWS_KEY)));
             let client_id = self.client_id.clone();
             self.send(Event::Start {
                 client_id,

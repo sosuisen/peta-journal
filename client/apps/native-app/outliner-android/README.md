@@ -103,11 +103,16 @@ build`, and hands the app, its tests and the counts of the JVM to the other jobs
 `outliner-android-device` runs `node coverage.mjs device` in 4 shards, one job for each, each
 with an emulator on its runner. `outliner-android-coverage` runs `node coverage.mjs report` on
 what they all counted. Anywhere else, the job `outliner-android` runs the steps of the other two
-after its own (`then`). The hook before a pull request skips the three steps of `coverage.mjs`
-(`ciOnly: true`): the emulator is too heavy for the hook. The CI skips the steps that `coverage.mjs
-build` does again, the tests of the JVM and the build (`hookOnly: true`). It keeps the results
-of each shard and the logs as the artifacts `outliner-android-device-<n>` and
-`outliner-android-emulator-<n>`.
+after its own (`then`). The CI keeps the results of each shard and the logs as the artifacts
+`outliner-android-device-<n>` and `outliner-android-emulator-<n>`.
+
+The hook before a pull request runs only `node --test coverage.test.mjs` of this job. It leaves
+the other steps to the CI (`ciOnly: true`), and names each of them: `./generate.sh`, `./gradlew
+ktfmtCheck` and the three steps of `coverage.mjs`. The CI runs the job in about 12 minutes,
+faster than the machine of the developer, and the emulator is too heavy for the hook (#1342,
+ADR 086). So run `./gradlew ktfmtCheck` and `./gradlew :app:testDebugUnitTest` by hand to find a
+failure before the CI does, or all of the job with `node scripts/checks.mjs run
+outliner-android`.
 
 The mutation tests are PIT, through the Gradle plugin `pl.droidsonroids.pitest`. Run them before
 each pull request. PIT runs only the tests in `app/src/test`, on the JVM, so it mutates only the

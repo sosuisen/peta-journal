@@ -141,8 +141,9 @@ npx playwright install chromium   # downloads the browser once for each version 
 npm run e2e
 ```
 
-The CI runs the suite in the `outliner-react-e2e` job on Linux, and the hook before a pull request
-runs the same steps on your machine (`scripts/checks.mjs`). The browser has no window, and the
+The CI runs the suite in the `outliner-react-e2e` job on Linux. The hook before a pull request
+leaves the job to the CI, which runs it faster (#1343). `node scripts/checks.mjs run
+outliner-react-e2e` runs the same steps on your machine. The browser has no window, and the
 server has a port and a folder of its own, so the run touches neither your screen nor your notes.
 Two runs at once on one machine fail: both want port 8187. The version of the browser follows
 `@playwright/test` in `e2e/package-lock.json`. On Linux, the browser needs some packages of the
@@ -322,8 +323,8 @@ agree on. A change to it changes both sides in one pull request (ADR 038).
 
 The server and the frontend both use the crate, and so can
 another program that shows an atlas, such as a static site. It reads the outline of an
-`index_atlas` page, draws the marks of the atlas as SVG, and writes the scene that
-`atlas.js` draws. Its features choose what is built:
+atlas page, a page whose `atlas` property is true (ADR 093), draws the marks of the atlas as
+SVG, and writes the scene that `atlas.js` draws. Its features choose what is built:
 
 - no feature: reading the outline only, as the server does
 - `marks`: the SVG marks and the scene, as the frontend uses them
