@@ -230,6 +230,22 @@ if (!process.env[HANDED]) {
   }
 }
 
+const notices = [];
+const PLANS = join(root, 'docs', 'plans.md');
+if (existsSync(PLANS)) {
+  const plans = readFileSync(PLANS, 'utf8');
+  const gear = plans.match(/^(?:\d{4}-\d{2}-\d{2} ギア.*(?:\r?\n|$))+/)?.[0];
+  if (gear !== plans) {
+    writeFileSync(PLANS, gear);
+    git(root, 'commit', '-q', '-m', 'docs: put docs/plans.md back to the gear lines before the pull request', '--', 'docs/plans.md');
+    const branch = git(root, 'symbolic-ref', '--short', 'HEAD');
+    const remote = git(root, 'config', '--get', `branch.${branch}.remote`);
+    const merge = git(root, 'config', '--get', `branch.${branch}.merge`);
+    execFileSync('git', ['push', '-q', remote, `HEAD:${merge}`], { cwd: root, stdio: 'ignore' });
+    notices.push(`docs/plans.mdを、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`);
+  }
+}
+
 // The list of checks of the branch. It is the newest: main has none newer (above)
 const { JOBS, jobsFor, betaLeftOut, runJob, logFileFor } = await import(pathToFileURL(join(root, 'scripts', 'checks.mjs')).href);
 
@@ -289,6 +305,7 @@ const stepsOf = (name) => [JOBS[name], ...(JOBS[name]?.then ?? []).map((part) =>
 const left = jobs.filter((name) => stepsOf(name).length > 0 && skipped.filter((s) => s.job === name).length === stepsOf(name).length);
 const passed = jobs.filter((name) => !left.includes(name));
 const done = [
+  ...notices,
   ...(passed.length === 0 ? [] : [`CIと同じ検証が通りました（${passed.join('、')}）。`]),
   ...(left.length === 0 ? [] : [`次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: ${left.join('、')}。`]),
   ...betaNotice,
