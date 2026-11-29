@@ -1359,4 +1359,12 @@ describe('the properties of an item', () => {
       ['tags', ['alpha', 'beta']],
     ]);
   });
+
+  // プロパティのない項目では、No propertiesと出る。
+  test('an item without properties shows No properties', () => {
+    view(row('a', 'one'));
+
+    expect(popup()?.textContent).toContain('No properties');
+    expect(shownProperties()).toEqual([]);
+  });
 });
