@@ -17,8 +17,8 @@ internal class KeyboardDown {
             armed = editing
             return false
         }
-        // While the keyboard comes up, the window may tell for a moment that it is gone, with no way
-        // down: that is not the user, and the keyboard comes up again (#1338)
+        // While the keyboard comes up, the window may tell for a moment that it is gone, with no
+        // way down: that is not the user, and the keyboard comes up again (#1338)
         if (source == 0) return false
         val ends = armed && editing
         armed = false
