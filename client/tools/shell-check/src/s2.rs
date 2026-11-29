@@ -66,8 +66,10 @@ impl Language {
     /// is a variant of `Event`, such as `Event::PasteText`, and `SseEvent::Open` is not the
     /// event.
     ///
-    /// In TypeScript the name is the string under the key `kind`, such as `kind: 'PasteText'`.
-    /// The same string under another key, or as an argument, is not the event. Prettier writes
+    /// In TypeScript the name is the string under the key `kind` of the object given to `send`,
+    /// such as `core.send({ kind: 'PasteText', ... })`. The same string under another key, as an
+    /// argument, in an object inside, or in an object given to another function, such as the
+    /// `Typed` of `core.typed({ kind: 'Typed', ... })`, is not the event. Prettier writes
     /// the strings with single quotes. The name is also the generated function that makes the
     /// event, such as `eventPasteText(...)`.
     pub fn names(self, text: &str, variant: &str) -> bool {
