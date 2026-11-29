@@ -89,6 +89,19 @@ fn does_not_read_a_skipped_folder() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+// コメントの中だけにある種類は、シェルが扱ったことにならず、出力される。
+#[test]
+fn prints_a_kind_named_only_in_a_comment() {
+    let root = repository(
+        "comment",
+        "send(.start)\n// send(.pasteText(text: t))\n/* send(.pasteText(text: t)) */\n",
+        SHELL_TOML,
+    );
+    let output = run_s2(&root);
+    assert_eq!(stdout(&output), "missing: PasteText\n");
+    assert_eq!(output.status.code(), Some(1));
+}
+
 // `Event`に無い名前が除外リストにあれば、出力される。
 #[test]
 fn prints_an_exclusion_that_is_no_kind_of_event() {
