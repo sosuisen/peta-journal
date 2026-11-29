@@ -367,3 +367,19 @@ test('a drag makes a card no smaller than its least size, and the opposite edges
   // The left edge stays at -50, and the bottom at 20
   assert.deepEqual(plain(smallest), { x: -30, y: 10, width: 40, height: 20 });
 });
+
+// ハンドルは四隅と四辺の8つで、カーソルは向きに合わせて変わる
+test('a card has a handle at each corner and each edge, each with the cursor of its way', () => {
+  const cursors = atlas.resizeHandles().map(handle => [handle.dx, handle.dy, atlas.handleCursor(handle)]);
+
+  assert.deepEqual(plain(cursors).sort(), [
+    [-1, -1, 'nwse-resize'],
+    [-1, 0, 'ew-resize'],
+    [-1, 1, 'nesw-resize'],
+    [0, -1, 'ns-resize'],
+    [0, 1, 'ns-resize'],
+    [1, -1, 'nesw-resize'],
+    [1, 0, 'ew-resize'],
+    [1, 1, 'nwse-resize'],
+  ]);
+});
