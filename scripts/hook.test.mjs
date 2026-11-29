@@ -505,3 +505,18 @@ test('the hook takes back its commit and stops the pull request when the push fa
   assert.equal(git(repo.branch, 'status', '--porcelain'), '');
   assert.deepEqual(answer.ran, []);
 });
+
+// mainの検証のファイルが新しいときは、フックはdocs/plans.mdを戻さずにPRを止める。mainを取り込んだあとの新しい検証が、戻すかどうかを決めるためである。
+test('the hook does not put docs/plans.md back when main has newer checks', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(repo.main, 'scripts/checks.mjs', stub(['old', 'new']));
+  commit(repo.main, 'add a job');
+  git(repo.main, 'push', '-q', 'origin', 'main');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /mainを取り込んで/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), before);
+});
