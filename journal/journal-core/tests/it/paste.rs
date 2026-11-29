@@ -411,6 +411,20 @@ fn a_paste_in_auto_mode_makes_no_properties_from_the_marks_of_the_text() {
     assert_eq!(notes.outline_of(&page), vs(&["1:first", "2:second"]));
 }
 
+// `raw`で貼った文字列がプロパティの印を持っていても、プロパティは作られない。印も、本文の文字として入る。
+#[test]
+fn a_raw_paste_makes_no_properties_from_the_marks_of_the_text() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-paste-raw-marks");
+    let empty = notes.items(&page)[0].clone();
+    let text = "<!-- @ plan=\"2026-03-01\" -->\nfirst";
+
+    let pasted = notes.pasted(&id(&empty), "", 0, text, "raw");
+
+    assert_eq!(pasted["items"][0]["properties"], json!({}));
+    assert_eq!(pasted["items"][0]["body"], json!(text));
+}
+
 impl Core {
     /// A page with one item `first`, which has a plan and a zoom, copied as Flat Markdown
     fn copied_item_with_a_plan_and_a_zoom(&self, title: &str) -> String {
