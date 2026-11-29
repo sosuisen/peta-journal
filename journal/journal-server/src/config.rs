@@ -100,7 +100,7 @@ impl Cli {
     pub fn log_dir(&self) -> PathBuf {
         match &self.throwaway_dir {
             Some(root) => root.join("logs"),
-            None => todo!(),
+            None => home_dir().join(".peta-journal").join("logs"),
         }
     }
 }
