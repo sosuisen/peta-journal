@@ -223,15 +223,8 @@ fn a_callout_under_a_parent_is_counted_from_the_parent() {
         .collect();
     assert_eq!(groups, [("g", 100.0, 200.0)]);
 
-    h.send(Event::MoveAtlasCallout {
-        key: "c".into(),
-        x: 150.0,
-        y: 260.0,
-    });
-    h.send(Event::ScaleAtlasCallout {
-        key: "c".into(),
-        scale: 2.0,
-    });
+    place(&mut h, "c", 150.0, 260.0);
+    scale(&mut h, "c", 2.0);
 
     assert_eq!(
         upserts(&h),
@@ -246,11 +239,7 @@ fn a_callout_under_a_parent_is_counted_from_the_parent() {
 #[test]
 fn a_moved_callout_keeps_its_scale() {
     let mut h = atlas_with_callout();
-    h.send(Event::MoveAtlasCallout {
-        key: "c".into(),
-        x: -30.4,
-        y: 40.6,
-    });
+    place(&mut h, "c", -30.4, 40.6);
 
     assert_eq!(
         upserts(&h),
@@ -287,14 +276,8 @@ fn a_callout_scaled_by_its_item_keeps_its_place_and_a_scale_in_hundredths() {
 #[test]
 fn a_callout_shrinks_no_smaller_than_half_and_grows_without_limit() {
     let mut h = atlas_with_callout();
-    h.send(Event::ScaleAtlasCallout {
-        key: "c".into(),
-        scale: 0.2,
-    });
-    h.send(Event::ScaleAtlasCallout {
-        key: "c".into(),
-        scale: 2.504,
-    });
+    scale(&mut h, "c", 0.2);
+    scale(&mut h, "c", 2.504);
 
     let values: Vec<String> = upserts(&h).into_iter().map(|(_, _, value)| value).collect();
     assert_eq!(values, ["10,20,0,20", "10,20,0,100"]);
@@ -304,20 +287,9 @@ fn a_callout_shrinks_no_smaller_than_half_and_grows_without_limit() {
 #[test]
 fn a_callout_that_does_not_change_is_not_saved() {
     let mut h = atlas_with_callout();
-    h.send(Event::MoveAtlasCallout {
-        key: "c".into(),
-        x: 10.2,
-        y: 19.8,
-    });
-    h.send(Event::ScaleAtlasCallout {
-        key: "c".into(),
-        scale: 1.501,
-    });
-    h.send(Event::MoveAtlasCallout {
-        key: "none".into(),
-        x: 0.0,
-        y: 0.0,
-    });
+    place(&mut h, "c", 10.2, 19.8);
+    scale(&mut h, "c", 1.501);
+    place(&mut h, "none", 0.0, 0.0);
 
     assert!(upserts(&h).is_empty());
 }
@@ -327,11 +299,7 @@ fn a_callout_that_does_not_change_is_not_saved() {
 fn a_refused_move_of_a_callout_puts_it_back() {
     let mut h = atlas_with_callout();
     h.api.fail_next("UpsertItemProperty", "refused");
-    h.send(Event::MoveAtlasCallout {
-        key: "c".into(),
-        x: 0.0,
-        y: 0.0,
-    });
+    place(&mut h, "c", 0.0, 0.0);
 
     assert_eq!(h.view().atlas_callouts[0].x, 10.0);
 }

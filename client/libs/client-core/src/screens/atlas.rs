@@ -1295,26 +1295,9 @@ fn callout_item(model: &Model, key: &str) -> Option<(Item, Callout)> {
     Some(((*item).clone(), callout))
 }
 
-/// Moves a callout of the shown atlas page so the center of its character is at the point of
-/// the canvas. The point is saved counted from the item the callout is under.
-pub fn move_callout(model: &mut Model, key: String, x: f64, y: f64) -> Cmd {
-    let Some((item, callout)) = callout_item(model, &key) else {
-        return done();
-    };
-    // A callout that is shown is under items that are drawn, so there is a point to count from
-    let Some((_, Some((frame_x, frame_y)))) = placeable(model, &key) else {
-        return done();
-    };
-    if !x.is_finite() || !y.is_finite() {
-        return done();
-    }
-    let bounds = callout_bounds(x - frame_x, y - frame_y, callout.scale);
-    save_bounds(model, &item, bounds)
-}
-
 /// Scales a callout of the shown atlas page around the center of its character, no smaller
 /// than a card can be.
-pub fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
+fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
     let Some((item, callout)) = callout_item(model, &key) else {
         return done();
     };

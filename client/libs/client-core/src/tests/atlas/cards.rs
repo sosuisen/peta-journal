@@ -512,11 +512,7 @@ fn nothing_is_placed_at_a_point_that_is_no_number() {
             side: "top".into(),
             text: "Hi".into(),
         });
-        h.send(Event::MoveAtlasCallout {
-            key: "c".into(),
-            x,
-            y,
-        });
+        place(&mut h, "c", x, y);
     }
 
     assert!(upserts(&h).is_empty());

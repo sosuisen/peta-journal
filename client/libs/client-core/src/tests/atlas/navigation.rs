@@ -84,44 +84,6 @@ fn a_refused_demotion_is_told_and_the_page_stays() {
     assert!(h.navigations.is_empty());
 }
 
-// アトラスの上へボタンは、一つ上のフォルダのindexを、ページとして開く。フォルダのカードと同じである。
-#[test]
-fn the_up_button_of_an_atlas_opens_the_index_of_the_folder_above() {
-    let mut h = showing(atlas_doc("a/b/"));
-    h.send(Event::AtlasUp);
-
-    assert_eq!(h.navigations.len(), 1);
-    assert_eq!(h.navigations[0].url, "/pages/a/index");
-}
-
-// 最上位のフォルダの上へボタンは、ルートのindexを開く。
-#[test]
-fn the_up_button_of_a_top_folder_opens_the_root_index() {
-    let mut h = showing(atlas_doc("a/"));
-    h.send(Event::AtlasUp);
-
-    assert_eq!(h.navigations.len(), 1);
-    assert_eq!(h.navigations[0].url, "/pages/index");
-}
-
-// ルートのアトラスには上のディレクトリがなく、上へボタンでは遷移しない。
-#[test]
-fn the_root_atlas_has_no_directory_above() {
-    let mut h = showing(atlas_doc(""));
-    h.send(Event::AtlasUp);
-
-    assert!(h.navigations.is_empty());
-}
-
-// atlasのないindex_atlasのページでは、上へボタンは何もしない。名前ではアトラスにならないからである。
-#[test]
-fn the_up_button_does_nothing_on_a_page_that_is_no_atlas() {
-    let mut h = showing(doc("a/b/", ATLAS_NAME));
-    h.send(Event::AtlasUp);
-
-    assert!(h.navigations.is_empty());
-}
-
 // アトラスの上へボタンが開くのは、一つ上のフォルダのindexのページである。最上位のフォルダでは、ルートのindexである。
 #[test]
 fn the_up_button_goes_to_the_index_of_the_folder_above() {
