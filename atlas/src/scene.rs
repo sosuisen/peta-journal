@@ -714,6 +714,23 @@ mod tests {
         );
     }
 
+    // 大きさを変えたカードは、ラベルを伏せても、保存した幅を保つ。
+    #[test]
+    fn a_resized_card_with_a_hidden_label_keeps_its_stored_width() {
+        let resized = Card::page(
+            Body::default(),
+            &page("P1", "Draft", &[], false),
+            Bounds {
+                scale: Some(1.5),
+                ..bounds(0.0, 0.0, 200.0, 80.0)
+            },
+            &[],
+        );
+
+        let hidden = resized.hide_label(100.0);
+        assert_eq!((hidden.width, hidden.height), (200.0, 80.0));
+    }
+
     // グループは、自分の項目の位置を、1つ上のグループからの相対の座標で持つ。カードとコールアウトの座標は、すぐ上のグループからの相対である。
     #[test]
     fn a_group_carries_the_place_of_its_item_counted_from_the_group_above_it() {
