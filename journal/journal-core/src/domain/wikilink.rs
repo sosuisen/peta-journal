@@ -33,8 +33,10 @@ pub enum PathRename {
 impl PathRename {
     /// The path a link names once the page is renamed. None when the link does not name the
     /// page.
-    pub fn renamed(&self, _path: &str) -> Option<String> {
-        None
+    pub fn renamed(&self, path: &str) -> Option<String> {
+        match self {
+            PathRename::Exact { old, new } => old.iter().any(|o| o == path).then(|| new.clone()),
+        }
     }
 }
 

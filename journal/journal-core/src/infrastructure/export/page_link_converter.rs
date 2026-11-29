@@ -62,8 +62,19 @@ pub fn rename_hashtags(body: &str, old: &str, new: &str) -> String {
 
 /// Gives the wikilinks of a body that name a renamed page the path they name it by now, as
 /// `PathRename::renamed` says. Code stays as it is.
-pub fn rename_wikilinks(body: &str, _rename: &PathRename) -> String {
-    body.to_string()
+pub fn rename_wikilinks(body: &str, rename: &PathRename) -> String {
+    map_outside_code(body, &|text| {
+        WIKILINK
+            .replace_all(text, |m: &Captures| {
+                let whole = m.get(0).map(|g| g.as_str()).unwrap_or("");
+                let target = m.get(1).map(|g| g.as_str()).unwrap_or("");
+                match rename.renamed(target) {
+                    Some(path) => format!("[[{path}]]"),
+                    None => whole.to_string(),
+                }
+            })
+            .into_owned()
+    })
 }
 
 // ---- export direction ----
