@@ -14,6 +14,7 @@ use crate::domain::model::{Item, ItemPatch, ItemPlacement, ItemPosition, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::{ListKey, PropertyKey};
 use crate::domain::search::SearchIndex;
+use crate::domain::wikilink::{self, PathRename};
 use crate::error::AppError;
 use crate::infrastructure::export::export_service::MarkdownExportService;
 use crate::infrastructure::export::page_link_converter;
@@ -1449,11 +1450,33 @@ impl ItemService {
         let page = self
             .page_service
             .update_page(page_id, title, dir_path, overwrite)?;
-        let changed = match rename {
+        let mut changed = match rename {
             Some((old, new)) => self.rename_tag(&old, &new)?,
             None => Vec::new(),
         };
+        changed.extend(self.follow_links(&existing, &page)?);
         Ok((page, changed))
+    }
+
+    /// Gives the wikilinks to the page `old`, which is now `new`, the path they name it by now.
+    /// Returns the pages that changed.
+    fn follow_links(&self, old: &Page, new: &Page) -> Result<Vec<Hmtid>, AppError> {
+        let Some(rename) = PathRename::of(old, new) else {
+            return Ok(Vec::new());
+        };
+        let mut changed = BTreeSet::new();
+        for path in rename.old_paths() {
+            for item in self.items.find_by_body_containing_link_to(path)? {
+                let links = wikilink::extract_wikilink_paths(&self.parser.parse(&item.body));
+                if !links.iter().any(|l| rename.renamed(l).is_some()) {
+                    continue;
+                }
+                let body = page_link_converter::rename_wikilinks(&item.body, &rename);
+                self.update_item(&item.id, Some(&body), None, None)?;
+                changed.insert(item.page_id);
+            }
+        }
+        Ok(changed.into_iter().collect())
     }
 
     /// Renames the tag `old`, and the tags under it, in the tags of the pages and in the

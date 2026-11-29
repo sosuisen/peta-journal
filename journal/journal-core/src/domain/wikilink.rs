@@ -67,6 +67,14 @@ impl PathRename {
         (old != new).then_some(PathRename::Folder { old, new })
     }
 
+    /// The paths that a link to the page starts with.
+    pub fn old_paths(&self) -> Vec<&str> {
+        match self {
+            PathRename::Exact { old, .. } => old.iter().map(String::as_str).collect(),
+            PathRename::Folder { old, .. } => vec![old.as_str()],
+        }
+    }
+
     /// The path a link names once the page is renamed. None when the link does not name the
     /// page.
     pub fn renamed(&self, path: &str) -> Option<String> {
