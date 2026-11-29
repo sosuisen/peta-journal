@@ -5,9 +5,9 @@
 
 ## #1371 共通のテストの検査が、outliner-reactだけの変更でも回る
 
-- [ ] ルールのあるどのシェルの`sources`のフォルダーを変えても、そのシェルの共通のテストの検査を回す段のあるジョブが選ばれる
-- [ ] ルールのあるどのシェルの`[common]`の`tests`のフォルダーを変えても、同じジョブが選ばれる
-- [ ] ルールのあるどのシェルの共通のテストのファイル（`test`）を変えても、同じジョブが選ばれる
-- [ ] 数える段は、clientの`cargo test --workspace`か、clientの`cargo run -q -p shell-check -- common <シェル>`で、os・ciOnly・screenの印がない
-- [ ] outliner-reactのジョブに、clientで`cargo run -q -p shell-check -- common outliner-react`の段がある
-- [ ] READMEとADR 089を合わせる
+- [x] ルールのあるどのシェルの`sources`のフォルダーを変えても、そのシェルの共通のテストの検査を回す段のあるジョブが選ばれる
+- [x] ルールのあるどのシェルの`[common]`の`tests`のフォルダーを変えても、同じジョブが選ばれる
+- [x] ルールのあるどのシェルの共通のテストのファイル（`test`）を変えても、同じジョブが選ばれる
+- [x] 数える段は、clientの`cargo test --workspace`か、clientの`cargo run -q -p shell-check -- common <シェル>`で、os・ciOnly・screenの印がない
+- [x] outliner-reactのジョブに、clientで`cargo run -q -p shell-check -- common outliner-react`の段がある
+- [x] READMEとADR 089を合わせる
