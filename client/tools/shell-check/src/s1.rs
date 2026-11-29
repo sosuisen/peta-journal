@@ -2,8 +2,23 @@
 
 /// The paths of the crate `core` that `code` names, such as `client_core::view::Row`.
 pub fn paths(code: &str, core: &str) -> Vec<String> {
-    let _ = (code, core);
-    Vec::new()
+    let mut found = Vec::new();
+    for (at, _) in code.match_indices(core) {
+        let mut path = core.to_string();
+        let mut rest = &code[at + core.len()..];
+        while let Some(after) = rest.strip_prefix("::") {
+            let name = &after[..after.len() - after.trim_start_matches(is_name_char).len()];
+            path.push_str("::");
+            path.push_str(name);
+            rest = &after[name.len()..];
+        }
+        found.push(path);
+    }
+    found
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
 #[cfg(test)]
