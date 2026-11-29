@@ -512,6 +512,12 @@ mod tests {
         );
     }
 
+    // 大文字と小文字だけが違うリンクも書き換わる。
+    #[test]
+    fn a_link_that_differs_only_in_case_is_rewritten() {
+        assert_eq!(rename_wikilinks("[[A/OLD]]", &old_to_new()), "[[b/New]]");
+    }
+
     // コードの中は変換されない。
     #[test]
     fn code_is_untouched() {
