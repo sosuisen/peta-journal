@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from 'react';
 import './atlas-dialog.css';
 
@@ -122,11 +123,49 @@ function PreviewDialog({
   drawn,
   onCancel,
 }: AtlasPreviewDialogProps) {
-  // The dialog holds the focus, with no box to hold it, so that Escape reaches it
+  return (
+    <Frame
+      name={name}
+      focused
+      onCancel={onCancel}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    >
+      <Preview html={html} drawn={drawn} alone />
+    </Frame>
+  );
+}
+
+/**
+ * What every form of the dialog is drawn in: the overlay, whose press beside the dialog is
+ * Cancel, the name, what the form shows, and the buttons: Cancel, and OK when there is one.
+ */
+function Frame({
+  name,
+  focused = false,
+  onKeyDown,
+  onOk,
+  onCancel,
+  children,
+}: {
+  readonly name: string;
+  /** The dialog holds the focus itself, with no box to hold it, so that the keys reach it */
+  readonly focused?: boolean;
+  readonly onKeyDown: (event: ReactKeyboardEvent) => void;
+  readonly onOk?: () => void;
+  readonly onCancel: () => void;
+  readonly children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current?.focus();
-  }, []);
+    if (focused) {
+      box.current?.focus();
+    }
+  }, [focused]);
   return (
     <div
       className="atlas-dialog-overlay"
@@ -135,16 +174,11 @@ function PreviewDialog({
           onCancel();
         }
       }}
-      onKeyDown={event => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onCancel();
-        }
-      }}
+      onKeyDown={onKeyDown}
     >
       <div
         ref={box}
-        tabIndex={-1}
+        tabIndex={focused ? -1 : undefined}
         className="atlas-dialog"
         role="dialog"
         aria-modal="true"
@@ -153,11 +187,16 @@ function PreviewDialog({
         <div id="atlas-dialog-name" className="atlas-dialog-name">
           {name}
         </div>
-        <Preview html={html} drawn={drawn} alone />
+        {children}
         <div className="atlas-dialog-buttons">
           <button type="button" onClick={onCancel}>
             Cancel
           </button>
+          {onOk !== undefined && (
+            <button type="button" className="atlas-dialog-ok" onClick={onOk}>
+              OK
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -253,120 +292,97 @@ function TextDialog({
   };
 
   return (
-    <div
-      className="atlas-dialog-overlay"
-      onMouseDown={event => {
-        if (event.target === event.currentTarget) {
-          onCancel();
-        }
-      }}
+    <Frame
+      name={name}
       onKeyDown={pressed}
+      onOk={editing ? ok : undefined}
+      onCancel={onCancel}
     >
-      <div
-        className="atlas-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="atlas-dialog-name"
-      >
-        <div id="atlas-dialog-name" className="atlas-dialog-name">
-          {name}
-        </div>
-        <div className="atlas-dialog-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!previewing}
-            onClick={() => setPreviewing(false)}
-          >
-            {editing ? 'Edit' : 'Text'}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={previewing}
-            onClick={() => setPreviewing(true)}
-          >
-            Preview
-          </button>
-        </div>
-        {previewing ? (
-          <Preview html={previewHtml(text)} drawn={drawn} />
-        ) : (
-          <textarea
-            ref={input}
-            className="atlas-dialog-text"
-            placeholder={editing ? 'Text' : undefined}
-            readOnly={!editing}
-            value={text}
-            onChange={event => {
-              const box = event.target;
-              const typedIn =
-                (event.nativeEvent as InputEvent).inputType === 'insertText';
-              const closed = typedIn
-                ? links?.closed(text, box.value, box.selectionStart)
-                : undefined;
-              cursor.current = box.selectionStart;
-              setText(closed ?? box.value);
-              links?.typed(box);
-            }}
-            onSelect={event => {
-              cursor.current = event.currentTarget.selectionStart;
-              links?.typed(event.currentTarget);
-            }}
-          />
-        )}
-        {shown !== null && shown.titles.length > 0 && !previewing && (
-          <div
-            className="atlas-dialog-suggestions"
-            style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
-          >
-            {shown.titles.map((title, i) => (
-              <div
-                key={`${i}:${title}`}
-                className={
-                  i === shown.selected
-                    ? 'atlas-dialog-suggestion selected'
-                    : 'atlas-dialog-suggestion'
-                }
-                onMouseDown={event => {
-                  // The box keeps the focus and its cursor
-                  event.preventDefault();
-                  event.stopPropagation();
-                  pick(title);
-                }}
-              >
-                {title}
-              </div>
-            ))}
-          </div>
-        )}
-        {side !== null && (
-          <div className="atlas-dialog-sides" role="radiogroup">
-            {SIDES.map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="atlas-dialog-side"
-                  checked={side === value}
-                  onChange={() => setSide(value)}
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="atlas-dialog-buttons">
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-          {editing && (
-            <button type="button" className="atlas-dialog-ok" onClick={ok}>
-              OK
-            </button>
-          )}
-        </div>
+      <div className="atlas-dialog-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!previewing}
+          onClick={() => setPreviewing(false)}
+        >
+          {editing ? 'Edit' : 'Text'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={previewing}
+          onClick={() => setPreviewing(true)}
+        >
+          Preview
+        </button>
       </div>
-    </div>
+      {previewing ? (
+        <Preview html={previewHtml(text)} drawn={drawn} />
+      ) : (
+        <textarea
+          ref={input}
+          className="atlas-dialog-text"
+          placeholder={editing ? 'Text' : undefined}
+          readOnly={!editing}
+          value={text}
+          onChange={event => {
+            const box = event.target;
+            const typedIn =
+              (event.nativeEvent as InputEvent).inputType === 'insertText';
+            const closed = typedIn
+              ? links?.closed(text, box.value, box.selectionStart)
+              : undefined;
+            cursor.current = box.selectionStart;
+            setText(closed ?? box.value);
+            links?.typed(box);
+          }}
+          onSelect={event => {
+            cursor.current = event.currentTarget.selectionStart;
+            links?.typed(event.currentTarget);
+          }}
+        />
+      )}
+      {shown !== null && shown.titles.length > 0 && !previewing && (
+        <div
+          className="atlas-dialog-suggestions"
+          style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
+        >
+          {shown.titles.map((title, i) => (
+            <div
+              key={`${i}:${title}`}
+              className={
+                i === shown.selected
+                  ? 'atlas-dialog-suggestion selected'
+                  : 'atlas-dialog-suggestion'
+              }
+              onMouseDown={event => {
+                // The box keeps the focus and its cursor
+                event.preventDefault();
+                event.stopPropagation();
+                pick(title);
+              }}
+            >
+              {title}
+            </div>
+          ))}
+        </div>
+      )}
+      {side !== null && (
+        <div className="atlas-dialog-sides" role="radiogroup">
+          {SIDES.map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="atlas-dialog-side"
+                checked={side === value}
+                onChange={() => setSide(value)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </Frame>
   );
 }
 
