@@ -2,6 +2,8 @@
 
 use flatmarkdown_ast::Node;
 
+use crate::domain::model::Page;
+
 /// Collects the page path of every wikilink under `ast`, deduplicated and in order.
 /// `[[a/b#<item id>|label]]` gives `a/b`: the item id names an item, not the page. Any other
 /// `#` is a part of the name, as in `[[C#]]`.
@@ -31,6 +33,11 @@ pub enum PathRename {
 }
 
 impl PathRename {
+    /// How the links to the page `old` change when it becomes `new`. None when no link does.
+    pub fn of(_old: &Page, _new: &Page) -> Option<PathRename> {
+        None
+    }
+
     /// The path a link names once the page is renamed. None when the link does not name the
     /// page.
     pub fn renamed(&self, path: &str) -> Option<String> {
@@ -61,6 +68,28 @@ mod tests {
     fn a_hash_is_a_part_of_the_name_unless_an_item_id_follows_it() {
         let ast = MarkdownParser.parse("[[C#]] [[C##20260426035700_QZ998PX]] [[F#入門]]");
         assert_eq!(extract_wikilink_paths(&ast), vec!["C#", "F#入門"]);
+    }
+
+    /// A document page in the folder
+    fn doc(dir_path: &str, name: &str) -> Page {
+        let id = hmtid::Hmtid::parse("2026-11-29-00-00-00-AAAAAAA").unwrap();
+        Page::new(id, dir_path, name, "doc", 0)
+    }
+
+    /// The path a link names once the page `old` becomes `new`
+    fn renamed(old: &Page, new: &Page, link: &str) -> Option<String> {
+        PathRename::of(old, new)?.renamed(link)
+    }
+
+    // indexページを動かすと、[[a]]と[[a/index]]は、書き方を保って新しいフォルダーになる。
+    #[test]
+    fn a_moved_index_page_keeps_the_form_of_each_link() {
+        let (old, new) = (doc("a/", "index"), doc("b/c/", "index"));
+        assert_eq!(renamed(&old, &new, "a"), Some("b/c".to_string()));
+        assert_eq!(
+            renamed(&old, &new, "a/index"),
+            Some("b/c/index".to_string())
+        );
     }
 
     // 空の本文からはパスが取れない。
