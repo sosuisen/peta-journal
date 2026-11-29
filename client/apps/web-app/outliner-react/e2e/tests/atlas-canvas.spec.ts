@@ -1,4 +1,5 @@
-import { Page, expect, test } from '@playwright/test';
+import { Page, expect } from '@playwright/test';
+import { test } from './atlas-coverage';
 import { resolve } from 'node:path';
 
 // atlas.js alone in Chromium, on an empty page: what a press does before PixiJS has drawn the
