@@ -38,7 +38,7 @@ pub struct DocResult {
 /// What a page operation does outside the database, once its transaction is committed: the
 /// search index, the files and the tag pages.
 #[derive(Default)]
-struct AfterCommit {
+pub(crate) struct AfterCommit {
     /// Pages to index anew, each with the items to index under its title.
     indexed: Vec<(Page, Vec<Item>)>,
     removed_page_ids: Vec<String>,
@@ -47,6 +47,14 @@ struct AfterCommit {
     deleted: Vec<Page>,
     /// The tags before and after, for the tag pages.
     tag_changes: Vec<(Vec<String>, Vec<String>)>,
+}
+
+impl AfterCommit {
+    /// The pages whose files are to be written, taken out, for a caller that queues them in
+    /// its transaction.
+    pub(crate) fn take_exported(&mut self) -> BTreeSet<Hmtid> {
+        std::mem::take(&mut self.exported)
+    }
 }
 
 pub struct PageService {
@@ -78,22 +86,6 @@ pub fn validate_title(title: &str) -> Result<(), AppError> {
 /// before they ask.
 pub fn validate_file_name(title: &str) -> Result<(), AppError> {
     page_names::check_file_name(title).map_err(|e| AppError::bad_request(e.to_string()))
-}
-
-/// The paths a wikilink may name the page by. An index page is named by its folder too, as
-/// opening `[[a]]` shows `a/index`; a journal by its name alone.
-fn link_paths_of(page: &Page) -> Vec<String> {
-    if page.page_type != "doc" {
-        return vec![page.name.clone()];
-    }
-    if page.name == "index" {
-        let dir = page.dir_path.trim_end_matches('/');
-        if dir.is_empty() {
-            return vec!["index".to_string()];
-        }
-        return vec![dir.to_string(), format!("{dir}/index")];
-    }
-    vec![format!("{}{}", page.dir_path, page.name)]
 }
 
 /// The folder and name of a tag's page. A tag like `a/b` is `b` in the folder `a/`, as the
@@ -243,17 +235,21 @@ impl PageService {
         )
     }
 
-    /// Updates a page's metadata. Only the given parameters are applied.
+    /// Updates a page's metadata in the transaction. Only the given parameters are applied.
     /// When another page has the new name, the update is refused as a conflict unless
-    /// `overwrite` is set; then that page is deleted and this one takes its place.
-    pub fn update_page(
+    /// `overwrite` is set; then that page is deleted and this one takes its place. What it
+    /// changes outside the database goes into `effects`.
+    pub(crate) fn update_page_in(
         &self,
+        tx: &Connection,
         page_id: &Hmtid,
         title: Option<&str>,
         dir_path: Option<&str>,
         overwrite: bool,
+        effects: &mut AfterCommit,
     ) -> Result<Page, AppError> {
-        let existing = self.require_page(page_id)?;
+        let existing = PageRepository::find_by_id_in(tx, page_id)?
+            .ok_or_else(|| AppError::bad_request(format!("Page not found: {page_id}")))?;
 
         let mut file_name = existing.name.clone();
         if let Some(title) = title {
@@ -261,13 +257,9 @@ impl PageService {
             file_name = title.to_string();
         }
 
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-
         // Prevent demoting an index page that still has children
         if existing.name == "index" && file_name != "index" {
-            let children = PageRepository::find_by_parent_id_in(&tx, page_id)?;
+            let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
                     "Cannot rename index page with {} child page(s). Delete or move child pages first.",
@@ -280,7 +272,7 @@ impl PageService {
 
         // Names are matched ignoring case, as the files of both would be one file on Windows
         let taken: Vec<Page> = PageRepository::find_by_type_dir_path_file_name_ignoring_case_in(
-            &tx,
+            tx,
             &existing.page_type,
             &new_dir_path,
             &file_name,
@@ -294,12 +286,12 @@ impl PageService {
             )));
         }
         for page in &taken {
-            self.delete_page_in(&tx, page, &mut effects)?;
+            self.delete_page_in(tx, page, effects)?;
         }
 
         // Ensure ancestor index pages exist for the new dir_path
         if dir_path.is_some() && file_name != "index" {
-            self.make_ancestor_pages_in(&tx, &new_dir_path, true, &mut effects)?;
+            self.make_ancestor_pages_in(tx, &new_dir_path, true, effects)?;
         }
 
         // Detect dir_path change for index pages to propagate to descendants
@@ -312,26 +304,18 @@ impl PageService {
             modified_date: self.items.db().now_millis(),
             ..existing.clone()
         };
-        let updated = PageRepository::save_in(&tx, &updated)?;
+        let updated = PageRepository::save_in(tx, &updated)?;
         // The items are indexed again under the new page title
         effects.indexed.push((
             updated.clone(),
-            ItemRepository::find_by_page_id_in(&tx, page_id)?,
+            ItemRepository::find_by_page_id_in(tx, page_id)?,
         ));
 
         if dir_path_changed {
-            self.propagate_dir_path_change_in(
-                &tx,
-                page_id,
-                &old_dir_path,
-                &new_dir_path,
-                &mut effects,
-            )?;
+            self.propagate_dir_path_change_in(tx, page_id, &old_dir_path, &new_dir_path, effects)?;
         }
 
         effects.exported.insert(page_id.clone());
-        tx.commit()?;
-        self.finish(effects);
         Ok(updated)
     }
 
@@ -700,7 +684,7 @@ impl PageService {
     }
 
     /// The work that lives outside the database, done once the commit is through.
-    fn finish(&self, effects: AfterCommit) {
+    pub(crate) fn finish(&self, effects: AfterCommit) {
         for id in &effects.removed_page_ids {
             self.search.remove_page(id);
         }
@@ -812,17 +796,11 @@ impl PageService {
                     .find_item_ids_by_tag_value_ignoring_case(&tag, i64::MAX)?,
             );
         }
-        let paths = link_paths_of(&target);
-        for path in &paths {
-            for item in self.items.find_by_body_containing_link_to(path)? {
-                let links = wikilink::extract_wikilink_paths(&MarkdownParser.parse(&item.body));
-                if links
-                    .iter()
-                    .any(|l| paths.iter().any(|p| l.eq_ignore_ascii_case(p)))
-                {
-                    linking_items.insert(item.id.to_string());
-                }
-            }
+        let paths = wikilink::link_paths_of(&target);
+        let starts: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let links_to_target = |l: &str| paths.iter().any(|p| l.eq_ignore_ascii_case(p));
+        for item in self.items_linking(&starts, links_to_target)? {
+            linking_items.insert(item.id.to_string());
         }
 
         // Source page id -> (does its tags property link, its linking items)
@@ -872,6 +850,26 @@ impl PageService {
             }
         }
         Ok(entries)
+    }
+
+    /// The items with a wikilink whose path `links_to` takes, each once. They are looked for
+    /// among the bodies with a wikilink that starts with one of `starts`, ignoring case, and
+    /// their links are read as the parser reads them, so a link in code is not one.
+    pub(crate) fn items_linking(
+        &self,
+        starts: &[&str],
+        links_to: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Item>, AppError> {
+        let mut found: BTreeMap<String, Item> = BTreeMap::new();
+        for start in starts {
+            for item in self.items.find_by_body_containing_link_to(start)? {
+                let links = wikilink::extract_wikilink_paths(&MarkdownParser.parse(&item.body));
+                if links.iter().any(|l| links_to(l)) {
+                    found.insert(item.id.to_string(), item);
+                }
+            }
+        }
+        Ok(found.into_values().collect())
     }
 
     /// The tag whose tag page this is, when the page lies under the tag directory. A tag with

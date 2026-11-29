@@ -59,9 +59,9 @@ fn a_new_page_gets_no_card_on_the_atlas() {
     assert_eq!(notes.outline_of(&atlas_id), before);
 }
 
-// ページを消しても、名前を変えても、そのページへのカードの項目はそのまま残る。本文も書き換わらない。
+// ページを消しても、名前を変えても、そのページへのカードの項目は残る。名前を変えたページへのリンクだけが、新しい名前になる（ADR 094）。
 #[test]
-fn a_card_stays_as_it_is_when_its_page_is_renamed_or_deleted() {
+fn a_card_stays_when_its_page_is_renamed_or_deleted_and_follows_the_new_name() {
     let notes = Core::new();
     let (dir, atlas_id) = notes.dir_with_atlas("plain-keep");
     let a = notes.open_doc_in("a", &dir)["page"]["id"]
@@ -75,6 +75,7 @@ fn a_card_stays_as_it_is_when_its_page_is_renamed_or_deleted() {
     notes.create_item(&atlas_id, "last", 1, &format!("[[{dir}a]]"));
     notes.create_item(&atlas_id, "last", 1, &format!("[[{dir}b]]"));
     let before = notes.outline_of(&atlas_id);
+    assert_eq!(before.len(), 3, "{before:?}");
 
     notes
         .core
@@ -87,7 +88,9 @@ fn a_card_stays_as_it_is_when_its_page_is_renamed_or_deleted() {
         .delete_page(&b, &by_the_client())
         .unwrap();
 
-    assert_eq!(notes.outline_of(&atlas_id), before);
+    let renamed = format!("1:[[{dir}renamed]]");
+    let after = [before[0].clone(), renamed, before[2].clone()];
+    assert_eq!(notes.outline_of(&atlas_id), after);
 }
 
 // 新しく作ったアトラスのページは、ほかのページと同じく、空の項目を1つ持つ。

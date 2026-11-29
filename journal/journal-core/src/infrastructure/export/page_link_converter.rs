@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::domain::wikilink::PathRename;
 use crate::domain::{hashtag, journal_name};
 
 use super::path_mapper;
@@ -52,6 +53,30 @@ pub fn rename_hashtags(body: &str, old: &str, new: &str) -> String {
                 let tag = trim_trailing_slashes(raw);
                 match hashtag::renamed(tag, old, new) {
                     Some(renamed) => format!("{lead}#{renamed}{}", &raw[tag.len()..]),
+                    None => whole.to_string(),
+                }
+            })
+            .into_owned()
+    })
+}
+
+/// Gives the wikilinks of a body that name a renamed page the path they name it by now, as
+/// `PathRename::renamed` says. Code stays as it is.
+pub fn rename_wikilinks(body: &str, rename: &PathRename) -> String {
+    map_outside_code(body, &|text| {
+        WIKILINK
+            .replace_all(text, |m: &Captures| {
+                let whole = m.get(0).map(|g| g.as_str()).unwrap_or("");
+                let target = m.get(1).map(|g| g.as_str()).unwrap_or("");
+                let label = m.get(2).map(|g| format!("|{}", g.as_str()));
+                let (path, item) = page_urls::split_wikilink(target);
+                let item = item.map(|item| format!("#{item}"));
+                match rename.renamed(path) {
+                    Some(path) => format!(
+                        "[[{path}{}{}]]",
+                        item.unwrap_or_default(),
+                        label.unwrap_or_default()
+                    ),
                     None => whole.to_string(),
                 }
             })
@@ -446,6 +471,91 @@ mod tests {
             rename_hashtags("#old/\n```\n#old\n```\n`#old`", "old", "new"),
             "#new/\n```\n#old\n```\n`#old`"
         );
+    }
+
+    /// The rename of the page `a/Old` to `b/New`
+    fn old_to_new() -> PathRename {
+        PathRename::Exact {
+            old: vec!["a/Old".to_string()],
+            new: "b/New".to_string(),
+        }
+    }
+
+    // ラベルのないページへのリンクは、新しいパスになる。
+    #[test]
+    fn a_link_without_a_label_takes_the_new_path() {
+        assert_eq!(
+            rename_wikilinks("see [[a/Old]] here", &old_to_new()),
+            "see [[b/New]] here"
+        );
+    }
+
+    // ラベルのあるリンクは、ラベルを残して新しいパスになる。
+    #[test]
+    fn a_link_with_a_label_keeps_its_label() {
+        assert_eq!(
+            rename_wikilinks("[[a/Old|the label]]", &old_to_new()),
+            "[[b/New|the label]]"
+        );
+    }
+
+    // 項目へのリンクは、#IDとラベルを残して新しいパスになる。
+    #[test]
+    fn a_link_to_an_item_keeps_the_item_id_and_the_label() {
+        let id = "20260426035700_QZ998PX";
+        assert_eq!(
+            rename_wikilinks(
+                &format!("[[a/Old#{id}]] [[a/Old#{id}|the label]]"),
+                &old_to_new()
+            ),
+            format!("[[b/New#{id}]] [[b/New#{id}|the label]]")
+        );
+    }
+
+    // 大文字と小文字だけが違うリンクも書き換わる。
+    #[test]
+    fn a_link_that_differs_only_in_case_is_rewritten() {
+        assert_eq!(rename_wikilinks("[[A/OLD]]", &old_to_new()), "[[b/New]]");
+    }
+
+    // 名前の前の部分だけが同じリンクは変わらない。
+    #[test]
+    fn a_link_whose_path_only_starts_with_the_old_path_stays() {
+        let body = "[[a/Oldish]] [[a/Old/x]] [[x/a/Old]]";
+        assert_eq!(rename_wikilinks(body, &old_to_new()), body);
+    }
+
+    // コードブロックとインラインコードの中のリンクは変わらない。
+    #[test]
+    fn a_link_in_code_stays() {
+        assert_eq!(
+            rename_wikilinks("```\n[[a/Old]]\n```\n`[[a/Old]]` [[a/Old]]", &old_to_new()),
+            "```\n[[a/Old]]\n```\n`[[a/Old]]` [[b/New]]"
+        );
+    }
+
+    /// Any body made of the pieces of links, code and folders, with or without the old path
+    fn any_body() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        let piece = prop::sample::select(vec![
+            "[[", "]]", "|", "#", "`", "```", "\n", "a", "A", "/", "Old", "x", " ", "index",
+        ]);
+        prop::collection::vec(piece, 0..24).prop_map(|pieces| pieces.concat())
+    }
+
+    proptest::proptest! {
+        // 古いパスへのリンクを持たない本文は、ページの名前を変えても変わらない。
+        #[test]
+        fn a_body_without_a_link_to_the_old_path_stays(body in any_body()) {
+            let lower = body.to_ascii_lowercase();
+            let folder = PathRename::Folder { old: "a".to_string(), new: "b".to_string() };
+            if !lower.contains("a/old") {
+                proptest::prop_assert_eq!(rename_wikilinks(&body, &old_to_new()), body.clone());
+            }
+            if !lower.contains("[[a") {
+                proptest::prop_assert_eq!(rename_wikilinks(&body, &folder), body.clone());
+            }
+        }
     }
 
     // コードの中は変換されない。

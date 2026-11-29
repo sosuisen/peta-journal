@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use hmtid::Hmtid;
-use rusqlite::params;
+use rusqlite::{params, Connection};
 
 use crate::error::AppError;
 use crate::infrastructure::persistence::db::Db;
@@ -48,6 +48,16 @@ impl ExportQueueRepository {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Queues the page in the transaction of a change, so the change and its place in the
+    /// queue are committed together or not at all.
+    pub fn enqueue_in(conn: &Connection, page_id: &Hmtid, now: i64) -> Result<(), AppError> {
+        conn.execute(
+            "INSERT INTO export_queue (page_id, queued_at) VALUES (?, ?) ON CONFLICT(page_id) DO UPDATE SET queued_at = ?",
+            params![page_id.as_str(), now, now],
+        )?;
         Ok(())
     }
 
