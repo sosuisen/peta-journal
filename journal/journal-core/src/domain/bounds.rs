@@ -29,7 +29,7 @@ mod tests {
     // 4つの有限な数でなければ、boundsにならない。
     #[test]
     fn anything_but_four_finite_numbers_is_not_bounds() {
-        for text in ["1,2,3", "1,2,3,4,5", "1,2,x,4", "", "1,2,3,inf"] {
+        for text in ["1,2,3", "1,2,3,4,5,6", "1,2,x,4", "", "1,2,3,inf"] {
             assert!(text.parse::<Bounds>().is_err(), "{text}");
         }
     }

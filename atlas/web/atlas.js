@@ -92,6 +92,15 @@ const CARD_MIN_WIDTH = 40;
 const CARD_MAX_WIDTH = 320;
 // The smallest a card can be scaled to, as the core keeps it. A larger card has no limit.
 const MIN_CARD_SCALE = 0.5;
+// The narrowest and the lowest a card can be resized to at scale 1, as the core keeps it. A card
+// of another scale takes these times its scale.
+const MIN_CARD_WIDTH = 40;
+const MIN_CARD_HEIGHT = 20;
+// The color of the ring of a selected card, and of the line of its handles
+const SELECTION_COLOR = 0x3b82f6;
+// How large a handle of a selected card is, and how wide the strip of an edge that grabs it, in
+// pixels of the screen at any zoom and any scale of the card
+const HANDLE_SIZE = 8;
 // The width of the white edge around the characters of a group title
 const TITLE_STROKE = 3;
 // How much of the height of its characters a group title reaches into the area of the group
@@ -364,6 +373,11 @@ window.AtlasCanvas = class AtlasCanvas {
     };
     this.zoom = zoom;
     this.center();
+    for (const view of this.cardViews()) {
+      if (view.cardHandles?.visible) {
+        this.layHandles(view);
+      }
+    }
     // Drawing every label again on each step of the wheel or the fingers would make the zoom
     // stutter. The view is kept then too, not on each step.
     clearTimeout(this.sharpenTimer);
@@ -383,6 +397,7 @@ window.AtlasCanvas = class AtlasCanvas {
       view.scale.set(scale);
       view.cardData.width = view.cardWidth * scale;
       view.cardData.height = view.cardHeight * scale;
+      this.layHandles(view);
     }
     const extras = this.extras().filter(v => this.selected.has(v.extraId));
     for (const view of extras) {
@@ -937,7 +952,12 @@ window.AtlasCanvas = class AtlasCanvas {
 
   showSelection() {
     for (const view of this.cardViews()) {
-      view.cardSelection.visible = this.selected.has(view.cardData.id);
+      const selected = this.selected.has(view.cardData.id);
+      view.cardSelection.visible = selected;
+      if (view.cardHandles) {
+        view.cardHandles.visible = selected;
+        this.layHandles(view);
+      }
     }
     for (const view of this.extras()) {
       view.extraSelection.visible = this.selected.has(view.extraId);
@@ -1107,6 +1127,12 @@ window.AtlasCanvas = class AtlasCanvas {
     this.onScale = onScale;
   }
 
+  // onResize(id, x, y, width, height) resizes a card, named as onPlace names it, by a handle:
+  // x and y are its new center on the canvas, and width and height its size there, as scaled
+  setOnResize(onResize) {
+    this.onResize = onResize;
+  }
+
   // onGroupTitle(groupId, side, title) gives a group a title along a side of its outline
   setOnGroupTitle(onGroupTitle) {
     this.onGroupTitle = onGroupTitle;
@@ -1208,8 +1234,9 @@ window.AtlasCanvas = class AtlasCanvas {
   // groups, nested as the groups are, and their views in those frames.
   build() {
     // The dragged card is destroyed with the others: a new list wins over the drag, of a
-    // group too
+    // group too, and over a resize
     this.drag = null;
+    this.stopResize();
     if (this.groupDrag) {
       this.groupDrag = null;
       this.app.stage.cursor = 'default';
@@ -1221,23 +1248,7 @@ window.AtlasCanvas = class AtlasCanvas {
     this.root.interactiveChildren = this.panning === null;
     this.frames = new Map();
     for (const data of this.data) {
-      // The icons of a card scaled up are drawn in more pixels too
-      const view = card(
-        data,
-        this.textResolution(data.scale),
-        this.iconResolution() * Math.max(1, data.scale),
-        this.fonts().label,
-      );
-      view.position.set(data.x, data.y);
-      if (data.isLink) {
-        view.linkData = data;
-      }
-      if (this.editable) {
-        this.makeDraggable(view, data);
-      } else {
-        // The groups and the clicks find the data of a card here
-        view.cardData = data;
-      }
+      const view = this.cardView(data);
       view.frameNode = this.frameOf(groupsOf(data));
       view.frameNode.cardLayer.addChild(view);
     }
@@ -1245,6 +1256,159 @@ window.AtlasCanvas = class AtlasCanvas {
     this.keepSelection();
     this.drawGroups();
     this.drawNow();
+  }
+
+  // The view of a card, with what a press on it does. An editable canvas gives it its handles.
+  cardView(data) {
+    // The icons of a card scaled up are drawn in more pixels too
+    const view = card(
+      data,
+      this.textResolution(data.scale),
+      this.iconResolution() * Math.max(1, data.scale),
+      this.fonts().label,
+    );
+    view.position.set(data.x, data.y);
+    if (data.isLink) {
+      view.linkData = data;
+    }
+    if (this.editable) {
+      this.makeDraggable(view, data);
+      this.addHandles(view);
+    } else {
+      // The groups and the clicks find the data of a card here
+      view.cardData = data;
+    }
+    return view;
+  }
+
+  // The handles of a card, which show while it is selected: a drag of one resizes the card
+  // (#1328). A corner is a small square; an edge is a strip along it that shows nothing but its
+  // cursor. Only a card has them: no callout, and no group.
+  addHandles(view) {
+    const handles = new PIXI.Container();
+    handles.visible = false;
+    for (const way of resizeHandles()) {
+      const handle = new PIXI.Graphics();
+      if (way.dx !== 0 && way.dy !== 0) {
+        handle
+          .rect(-HANDLE_SIZE / 2, -HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
+          .fill(0xffffff)
+          .stroke({ color: SELECTION_COLOR, width: 1 });
+      }
+      handle.way = way;
+      handle.eventMode = 'static';
+      handle.cursor = handleCursor(way);
+      handle.on('pointerdown', e => {
+        if (e.button !== 0) {
+          return;
+        }
+        // The card would start a drag of its own, and the stage a pan
+        e.stopPropagation();
+        this.startResize(view, way, e.global);
+      });
+      handles.addChild(handle);
+    }
+    view.cardHandles = handles;
+    view.addChild(handles);
+  }
+
+  // The handles lie at the corners and along the edges of the card, HANDLE_SIZE pixels on the
+  // screen at any zoom and scale. While they show, the card takes a press on the half of each
+  // handle that lies outside it too: a container takes no press outside its own hitArea.
+  layHandles(view) {
+    const handles = view.cardHandles;
+    if (!handles) {
+      return;
+    }
+    const span = handleSpan(this.zoom, view.scale.x);
+    const width = view.cardWidth;
+    const height = view.cardHeight;
+    for (const handle of handles.children) {
+      const { dx, dy } = handle.way;
+      const x = (width * (1 + dx)) / 2;
+      const y = (height * (1 + dy)) / 2;
+      if (dx !== 0 && dy !== 0) {
+        handle.position.set(x, y);
+        handle.scale.set(span / HANDLE_SIZE);
+      } else if (dx === 0) {
+        handle.hitArea = new PIXI.Rectangle(0, y - span / 2, width, span);
+      } else {
+        handle.hitArea = new PIXI.Rectangle(x - span / 2, 0, span, height);
+      }
+    }
+    const reach = handles.visible ? span / 2 : 0;
+    view.hitArea = new PIXI.Rectangle(-reach, -reach, width + 2 * reach, height + 2 * reach);
+  }
+
+  // A press on a handle starts a resize. The pointer is followed on the window, not on PixiJS:
+  // the card is drawn anew on each move, and the handle pressed goes with the old view.
+  startResize(view, way, global) {
+    this.closeMenu();
+    const data = view.cardData;
+    const rect = this.app.canvas.getBoundingClientRect();
+    const resizing = {
+      id: data.id,
+      way,
+      // A plain copy: `global` is reused for the next event
+      from: { x: global.x, y: global.y },
+      start: { x: view.x, y: view.y, width: data.width, height: data.height },
+      scale: view.scale.x,
+      frameNode: view.frameNode,
+      shown: null,
+    };
+    const move = e => this.moveResize(e.clientX - rect.left, e.clientY - rect.top);
+    const end = () => this.endResize();
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    resizing.stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    this.resizing = resizing;
+  }
+
+  // The card follows the pointer at its new size, its body wrapped anew, and the outlines of its
+  // groups follow it. The pointer moves in pixels of the screen, the card in units of the scaled
+  // view; no frame is scaled.
+  moveResize(px, py) {
+    const resizing = this.resizing;
+    if (!resizing) {
+      return;
+    }
+    const move = { x: (px - resizing.from.x) / this.zoom, y: (py - resizing.from.y) / this.zoom };
+    const least = { width: MIN_CARD_WIDTH * resizing.scale, height: MIN_CARD_HEIGHT * resizing.scale };
+    resizing.shown = resized(resizing.start, resizing.way, move, least);
+    const old = this.cardViews().find(v => v.cardData.id === resizing.id);
+    const data = this.data.find(d => d.id === resizing.id);
+    if (!old || !data) {
+      return;
+    }
+    // A copy: the data of the list stays as the core gave it until the core gives the new size
+    const view = this.cardView({ ...data, ...resizing.shown, sized: true });
+    view.frameNode = old.frameNode;
+    old.parent.addChildAt(view, old.parent.getChildIndex(old));
+    old.destroy({ children: true, context: true });
+    this.showSelection();
+    this.drawGroups();
+  }
+
+  // The card is let go: the core saves its center on the canvas and its size, and gives the new
+  // list of cards, which draws it as saved
+  endResize() {
+    const resizing = this.resizing;
+    this.stopResize();
+    if (!resizing?.shown) {
+      return;
+    }
+    const { x, y } = onCanvas(resizing.frameNode, resizing.shown.x, resizing.shown.y);
+    this.onResize?.(resizing.id, x, y, resizing.shown.width, resizing.shown.height);
+  }
+
+  stopResize() {
+    this.resizing?.stop();
+    this.resizing = null;
   }
 
   // PixiJS finds what a press lands on from the places that drawing a frame works out. Drawn at
@@ -1704,6 +1868,7 @@ window.AtlasCanvas = class AtlasCanvas {
     this.closeMenu();
     clearTimeout(this.sharpenTimer);
     clearTimeout(this.scaleTimer);
+    this.stopResize();
     this.resizeObserver?.disconnect();
     if (this.dropKeys) {
       window.removeEventListener('keydown', this.dropKeys);
@@ -1714,6 +1879,54 @@ window.AtlasCanvas = class AtlasCanvas {
     }
   }
 };
+
+// The handles of a selected card: one at each corner and one along each edge, by the side they
+// grab, as `resized` takes them. The corners come last, so they lie over the ends of the edges.
+function resizeHandles() {
+  return [
+    { dx: 0, dy: -1 },
+    { dx: 1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: -1, dy: -1 },
+    { dx: 1, dy: -1 },
+    { dx: 1, dy: 1 },
+    { dx: -1, dy: 1 },
+  ];
+}
+
+// The cursor of a handle, which points the way it resizes
+function handleCursor({ dx, dy }) {
+  if (dx === 0) {
+    return 'ns-resize';
+  }
+  if (dy === 0) {
+    return 'ew-resize';
+  }
+  return dx === dy ? 'nwse-resize' : 'nesw-resize';
+}
+
+// How large a handle is in the card, drawn at its scale in a view at `zoom`, so that it is
+// HANDLE_SIZE pixels on the screen
+function handleSpan(zoom, scale) {
+  return HANDLE_SIZE / (zoom * scale);
+}
+
+// The place and the size of a card resized by a handle: `start` is its center and its size in
+// its frame before the drag, `handle` the side it is grabbed by, -1 for the left or the top, 1
+// for the right or the bottom and 0 for neither, and `move` how far the pointer has moved in the
+// frame. The side opposite the handle stays where it was, so the center moves half as far. The
+// card is no smaller than `least`, whose side stays too.
+function resized(start, handle, move, least) {
+  const width = Math.max(least.width, start.width + handle.dx * move.x);
+  const height = Math.max(least.height, start.height + handle.dy * move.y);
+  return {
+    x: start.x + (handle.dx * (width - start.width)) / 2,
+    y: start.y + (handle.dy * (height - start.height)) / 2,
+    width,
+    height,
+  };
+}
 
 // What a drop does by the keys held: with Ctrl (Command on a Mac) the dragged cards become
 // siblings of what they are let go on, with Shift too they become children of it, and without
@@ -1967,11 +2180,11 @@ function cardAlign(data) {
 // to the width of the card (mdText). The text takes the color of the tone of the card. A link in
 // it takes the color of a link; a body that is only the link of a page card or a link card keeps
 // the color of its tone, as its label always had.
-function cardText(data, resolution, fontFamily, setWidth) {
+function cardText(data, resolution, fontFamily) {
   const color = LABEL_COLORS[data.tone] ?? 0x222222;
   const root = new DOMParser().parseFromString(cardHtml(data), 'text/html').body;
   return mdText(mdBlocks(root), {
-    width: Math.max(1, (setWidth ?? CARD_MAX_WIDTH) - 2 * CARD_PADDING),
+    width: cardWrap(data),
     fontFamily,
     fontSize: CARD_FONT_SIZE,
     align: cardAlign(data),
@@ -2358,6 +2571,33 @@ function cross() {
     .stroke({ color: 0x999999, width: 1.5 });
 }
 
+// The scale of a card, 1 for none it can be drawn at
+function cardScale(data) {
+  return data.scale > 0 ? data.scale : 1;
+}
+
+// The width the body of a card wraps at: its stored width, unscaled, less its padding, or else
+// the widest a card grows to
+function cardWrap(data) {
+  const setWidth = data.width > 0 ? data.width / cardScale(data) : CARD_MAX_WIDTH;
+  return Math.max(1, setWidth - 2 * CARD_PADDING);
+}
+
+// The size of a card at scale 1 and where its body starts, given the size of the body. A resized
+// card (`sized`) is as tall as it is stored, however tall its body; any other is taller when its
+// body needs it. The body is in the middle of the height, or at the top when it is taller than
+// the card, whose inside cuts off the rest.
+function cardBox(data, text) {
+  const scale = cardScale(data);
+  const grown = Math.ceil(text.textHeight + 2 * CARD_TEXT_MARGIN);
+  const height = data.sized ? data.height / scale : Math.max(data.height / scale, grown);
+  const width =
+    data.width > 0
+      ? data.width / scale
+      : Math.ceil(Math.max(data.icon ? data.iconSize : 0, text.textWidth + 2 * CARD_PADDING, CARD_MIN_WIDTH));
+  return { width, height, textTop: Math.max(CARD_TEXT_MARGIN, (height - text.textHeight) / 2) };
+}
+
 // A card with a stored width of 0 is as wide as its label, between the width of its icon and
 // CARD_MAX_WIDTH; a longer name wraps. Any other stored width is the width of the card, and the
 // name wraps to fit it. A card is as tall as its stored height, or taller when the whole text
@@ -2366,14 +2606,10 @@ function cross() {
 // back into the data, which the outlines of the groups read.
 function card(data, resolution, iconResolution, fontFamily) {
   const { icon, blob, iconSize, iconDrawSize, masked } = data;
-  const scale = data.scale > 0 ? data.scale : 1;
-  const setWidth = data.width > 0 ? data.width / scale : null;
-  const text = cardText(data, resolution, fontFamily, setWidth);
-  const height = Math.max(data.height / scale, Math.ceil(text.textHeight + 2 * CARD_TEXT_MARGIN));
+  const scale = cardScale(data);
+  const text = cardText(data, resolution, fontFamily);
+  const { width, height, textTop } = cardBox(data, text);
   data.height = height * scale;
-  const width =
-    setWidth ??
-    Math.ceil(Math.max(icon ? iconSize : 0, text.textWidth + 2 * CARD_PADDING, CARD_MIN_WIDTH));
   data.width = width * scale;
   const c = new PIXI.Container();
   c.scale.set(scale);
@@ -2385,7 +2621,7 @@ function card(data, resolution, iconResolution, fontFamily) {
   // A ring outside the frame, so it does not cover the frame's own color
   c.cardSelection = new PIXI.Graphics()
     .roundRect(-3, -3, width + 6, height + 6, 10)
-    .stroke({ color: 0x3b82f6, width: 2 });
+    .stroke({ color: SELECTION_COLOR, width: 2 });
   c.cardSelection.visible = false;
   c.addChild(c.cardSelection);
   // A card has no line and no background; only the target of a Ctrl drop shows one. The whole
@@ -2419,8 +2655,7 @@ function card(data, resolution, iconResolution, fontFamily) {
   // The body is in the middle of the height of the card. In a card wider than its text, by a set
   // width or by its icon, it starts at the padding of the card; a body that is one link alone is
   // in the middle of the width too (#1339).
-  text.pivot.set(0, text.textHeight / 2);
-  text.position.set(cardAlign(data) === 'center' ? (width - text.textWidth) / 2 : CARD_PADDING, height / 2);
+  text.position.set(cardAlign(data) === 'center' ? (width - text.textWidth) / 2 : CARD_PADDING, textTop);
   // The card handles the press; the text only shows that it opens its link. The text is one
   // target over all its blocks, the Text of each block none of its own.
   text.hitArea = new PIXI.Rectangle(0, 0, text.textWidth, text.textHeight);

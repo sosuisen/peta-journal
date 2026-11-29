@@ -425,6 +425,16 @@ fn scale(h: &mut Harness, card_id: &str, scale: f64) {
     });
 }
 
+fn resize(h: &mut Harness, card_id: &str, x: f64, y: f64, width: f64, height: f64) {
+    h.send(Event::ResizeAtlasCard {
+        card_id: card_id.into(),
+        x,
+        y,
+        width,
+        height,
+    });
+}
+
 fn group(h: &mut Harness, card_ids: &[&str], target_id: &str) {
     h.send(Event::GroupAtlasCards {
         card_ids: card_ids.iter().map(|id| id.to_string()).collect(),

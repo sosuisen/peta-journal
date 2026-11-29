@@ -17,8 +17,9 @@ pub mod plain;
 #[cfg(feature = "marks")]
 pub mod scene;
 
-/// Where an item lies: `x,y,width,height`, where `x` and `y` are counted from the place of the
-/// item it is right under, or from the center of the canvas at the top (ADR 053).
+/// Where an item lies: `x,y,width,height`, or `x,y,width,height,scale` for a card whose size
+/// was set apart from its scale, where `x` and `y` are counted from the place of the item it is
+/// right under, or from the center of the canvas at the top (ADR 053).
 pub const BOUNDS_KEY: &str = "atlas_bounds";
 /// What an item that is no card is: `callout`.
 pub const TYPE_KEY: &str = "atlas_type";
@@ -39,8 +40,15 @@ pub const AUTO_WIDTH: f64 = 0.0;
 /// The smallest a card can be scaled to. A larger card has no limit.
 pub const MIN_CARD_SCALE: f64 = 0.5;
 
+/// The narrowest and the lowest a card can be resized to at scale 1. A card of another scale
+/// takes these times its scale (#1328).
+pub const MIN_CARD_WIDTH: f64 = 40.0;
+pub const MIN_CARD_HEIGHT: f64 = 20.0;
+
 /// The place and size of a card or a callout. `x` and `y` are its center; `y` grows
-/// downward, as on the screen.
+/// downward, as on the screen. With four numbers, the height gives the scale, and a card is
+/// drawn taller when its text needs it. With five, `width` and `height` are the size of the
+/// card on the canvas, and the fifth number is its scale (#1328).
 #[cfg_attr(feature = "marks", derive(serde::Serialize))]
 #[cfg_attr(feature = "facet", derive(facet::Facet))]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,9 +57,12 @@ pub struct Bounds {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// The scale of a card whose size was set apart from it, the fifth number. None for four
+    /// numbers, whose height gives the scale.
+    pub scale: Option<f64>,
 }
 
-/// The text is not four finite numbers.
+/// The text is not four finite numbers, or five with a positive scale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotBounds(String);
 
@@ -59,7 +70,7 @@ impl std::fmt::Display for NotBounds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Bounds must be four numbers x,y,width,height: {}",
+            "Bounds must be four numbers x,y,width,height, or five with a positive scale: {}",
             self.0
         )
     }
@@ -67,7 +78,8 @@ impl std::fmt::Display for NotBounds {
 
 impl std::error::Error for NotBounds {}
 
-/// Reads `x,y,width,height`, with or without spaces around the numbers. The journal and its
+/// Reads `x,y,width,height` or `x,y,width,height,scale`, with or without spaces around the
+/// numbers. The journal and its
 /// clients both read the value of the `bounds` property here.
 impl std::str::FromStr for Bounds {
     type Err = NotBounds;
@@ -83,6 +95,14 @@ impl std::str::FromStr for Bounds {
                 y,
                 width,
                 height,
+                scale: None,
+            }),
+            Some(&[x, y, width, height, scale]) if scale > 0.0 => Ok(Bounds {
+                x,
+                y,
+                width,
+                height,
+                scale: Some(scale),
             }),
             _ => Err(NotBounds(text.to_string())),
         }
@@ -94,7 +114,11 @@ impl std::str::FromStr for Bounds {
 impl std::fmt::Display for Bounds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [x, y, width, height] = [self.x, self.y, self.width, self.height].map(number);
-        write!(f, "{x},{y},{width},{height}")
+        write!(f, "{x},{y},{width},{height}")?;
+        match self.scale {
+            Some(scale) => write!(f, ",{}", number(scale)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -114,8 +138,8 @@ fn number(n: f64) -> String {
 }
 
 impl Bounds {
-    /// Reads a bounds value. A value that is not four numbers counts as no value, so the card
-    /// can be placed again.
+    /// Reads a bounds value. A value that is not bounds counts as no value, so the card can be
+    /// placed again.
     pub fn parse(value: &str) -> Option<Bounds> {
         value.parse().ok()
     }
@@ -129,9 +153,10 @@ impl Bounds {
         }
     }
 
-    /// How much the card is scaled, read from the height: the width may be left to the label.
+    /// How much the card is scaled: the fifth number, or else read from the height, as the
+    /// width may be left to the label.
     pub fn scale(&self) -> f64 {
-        self.height / CARD_HEIGHT
+        self.scale.unwrap_or(self.height / CARD_HEIGHT)
     }
 }
 
@@ -279,12 +304,31 @@ pub(crate) mod tests {
                 x: 1.0,
                 y: -2.5,
                 width: 0.0,
-                height: 40.0
+                height: 40.0,
+                scale: None
             })
         );
         assert_eq!(Bounds::parse("1,2,3"), None);
         assert_eq!(Bounds::parse("1,2,x,4"), None);
         assert_eq!(Bounds::parse("1,2,inf,4"), None);
+    }
+
+    // 5つの数の値は、カードの幅と高さと、倍率を持つboundsである。倍率は5つ目の数で、高さからは読まない。
+    #[test]
+    fn five_numbers_are_bounds_with_a_size_and_a_scale() {
+        let bounds = Bounds::parse("1, -2.5,200,80,1.5").unwrap();
+
+        assert_eq!(
+            bounds,
+            Bounds {
+                x: 1.0,
+                y: -2.5,
+                width: 200.0,
+                height: 80.0,
+                scale: Some(1.5)
+            }
+        );
+        assert_eq!(bounds.scale(), 1.5);
     }
 
     // 値は、空白なしで、数のプロパティと同じ書き方で書かれる。大きすぎる整数には「.0」が付く
@@ -299,12 +343,28 @@ pub(crate) mod tests {
         );
     }
 
+    // 4つでも5つでもない数の値と、倍率が正でない5つの数の値は、boundsでない。
+    #[test]
+    fn neither_four_numbers_nor_five_with_a_positive_scale_are_bounds() {
+        for text in ["1,2,3,4,5,6", "1,2,3,4,0", "1,2,3,4,-1", "1,2,3,4,inf"] {
+            assert_eq!(Bounds::parse(text), None, "{text}");
+        }
+    }
+
+    // 倍率を持つboundsは5つの数で、持たないboundsは今までどおり4つの数で書かれる。
+    #[test]
+    fn bounds_with_a_scale_are_written_as_five_numbers_and_others_as_four() {
+        let written = |text: &str| text.parse::<Bounds>().unwrap().to_string();
+        assert_eq!(written("10,20,200,80,1.25"), "10,20,200,80,1.25");
+        assert_eq!(written("10,20,0,60"), "10,20,0,60");
+    }
+
     // boundsでない値は、その値を添えた理由で断られる
     #[test]
     fn a_value_that_is_not_bounds_is_refused_with_the_value() {
         assert_eq!(
             "1,2,3".parse::<Bounds>().unwrap_err().to_string(),
-            "Bounds must be four numbers x,y,width,height: 1,2,3"
+            "Bounds must be four numbers x,y,width,height, or five with a positive scale: 1,2,3"
         );
     }
 

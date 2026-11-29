@@ -19,7 +19,8 @@ fn a_page_without_bounds_waits_unplaced_and_a_page_with_them_lies_on_the_canvas(
             x: -80.0,
             y: -28.0,
             width: 160.0,
-            height: 56.0
+            height: 56.0,
+            scale: None,
         })
     );
 }
@@ -208,6 +209,7 @@ fn a_dropped_card_takes_the_label_width_and_scale_1_with_its_center_at_the_given
         y: -20.0,
         width: 0.0,
         height: 40.0,
+        scale: None,
     };
     assert_eq!(bounds_of(&h, "a/b/one"), Some(expected));
     assert_eq!(
@@ -371,6 +373,89 @@ fn an_unplaced_or_unchanged_card_is_not_scaled() {
     assert!(upserts(&h).is_empty());
 }
 
+// 大きさを変えたカードは、中心と大きさを5つの数で保存する。倍率は今のままで、数は整数に丸める。
+#[test]
+fn a_resized_card_saves_its_center_and_size_as_five_numbers_with_its_scale() {
+    let mut h = atlas_with(&[("one", Some("0,0,0,60"))]);
+    resize(&mut h, "a/b/one", 10.4, -20.6, 200.4, 80.6);
+
+    assert_eq!(upserts(&h)[0].2, "10,-21,200,81,1.5");
+}
+
+// カードは、一番小さい大きさより小さくならない。一番小さい大きさは、倍率1で幅40、高さ20で、倍率を掛ける。
+#[test]
+fn a_card_is_resized_no_smaller_than_its_least_size_at_its_scale() {
+    let mut h = atlas_with(&[("one", Some("0,0,0,60"))]);
+    resize(&mut h, "a/b/one", 0.0, 0.0, 1.0, -5.0);
+
+    assert_eq!(upserts(&h)[0].2, "0,0,60,30,1.5");
+}
+
+// 大きさを変えたカードは、動かしても、大きさと倍率を保つ。
+#[test]
+fn a_resized_card_keeps_its_size_and_scale_when_it_moves() {
+    let mut h = atlas_with(&[("one", Some("0,0,200,80,1.5"))]);
+    place(&mut h, "a/b/one", 5.0, 6.0);
+
+    assert_eq!(upserts(&h)[0].2, "5,6,200,80,1.5");
+}
+
+// 大きさを変えたカードを拡大縮小すると、倍率が変わり、幅と高さも同じ割合で変わる。倍率は1/100に丸め、半分より小さくならない。
+#[test]
+fn a_resized_card_scaled_takes_the_scale_and_its_size_grows_by_the_same_ratio() {
+    let mut h = atlas_with(&[
+        ("one", Some("0,0,200,80,1.5")),
+        ("two", Some("0,0,200,80,1")),
+    ]);
+    scale(&mut h, "a/b/one", 3.004);
+    scale(&mut h, "a/b/two", 0.1);
+
+    let saved: Vec<String> = upserts(&h).into_iter().map(|u| u.2).collect();
+    assert_eq!(saved, ["0,0,400,160,3", "0,0,100,40,0.5"]);
+}
+
+// グループの中のカードは、キャンバスの上の中心を、親からの相対の座標にして保存する。
+#[test]
+fn a_resized_card_in_a_group_saves_its_center_from_its_parent() {
+    let mut h = atlas_of(
+        vec![child("one")],
+        vec![
+            parent_item("g", 1, "Group", &[("atlas_bounds", "100,50,0,40")]),
+            card_item("one", 2, Some("0,0,0,40")),
+        ],
+    );
+    resize(&mut h, "a/b/one", 130.0, 70.0, 200.0, 80.0);
+
+    assert_eq!(upserts(&h)[0].2, "30,20,200,80,1");
+}
+
+// コールアウト、親の項目、置かれていないカードは、大きさが変わらない。数でない大きさでも、何も変わらない。
+#[test]
+fn a_callout_a_parent_an_unplaced_card_or_no_number_resizes_nothing() {
+    let mut h = atlas_of(
+        vec![child("one"), child("two"), child("three")],
+        vec![
+            card_item("one", 1, None),
+            card_item("two", 1, Some("0,0,0,40")),
+            parent_item("g", 1, "Group", &[]),
+            card_item("three", 2, Some("0,0,0,40")),
+            atlas_item(
+                "c",
+                1,
+                "Hi",
+                &[("atlas_bounds", "0,0,0,40"), ("atlas_type", "callout")],
+            ),
+        ],
+    );
+    resize(&mut h, "a/b/one", 0.0, 0.0, 100.0, 50.0);
+    resize(&mut h, "a/b/two", f64::NAN, 0.0, 100.0, 50.0);
+    resize(&mut h, "a/b/two", 0.0, 0.0, f64::INFINITY, 50.0);
+    resize(&mut h, "g", 0.0, 0.0, 100.0, 50.0);
+    resize(&mut h, "c", 0.0, 0.0, 100.0, 50.0);
+
+    assert!(upserts(&h).is_empty());
+}
+
 // 配置の保存が拒否されると、カードは未配置の状態に戻され、アラートが表示される。
 #[test]
 fn a_refused_place_puts_the_card_back() {
@@ -412,7 +497,8 @@ fn a_refused_remove_puts_the_card_back_on_the_canvas() {
             x: 0.0,
             y: 0.0,
             width: 120.0,
-            height: 40.0
+            height: 40.0,
+            scale: None,
         })
     );
     assert!(h.ui.iter().any(|op| matches!(op, UiOp::Alert(_))));

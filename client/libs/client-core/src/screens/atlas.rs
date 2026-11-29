@@ -37,8 +37,8 @@ use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_SCALE,
-    SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_HEIGHT,
+    MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -179,14 +179,17 @@ pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
 /// The bounds of an item placed with its center at a point. It keeps its size when it moves;
 /// whole pixels keep the stored value short.
 fn placed_at(item: &Item, x: f64, y: f64) -> Bounds {
-    let (width, height) = bounds_of(item)
-        .map(|b| (b.width, b.height))
-        .unwrap_or((AUTO_WIDTH, CARD_HEIGHT));
+    let size = bounds_of(item).unwrap_or(Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: AUTO_WIDTH,
+        height: CARD_HEIGHT,
+        scale: None,
+    });
     Bounds {
         x: x.round(),
         y: y.round(),
-        width,
-        height,
+        ..size
     }
 }
 
@@ -218,6 +221,7 @@ fn new_card(model: &Model, target: &str, x: f64, y: f64) -> Option<BatchOpInput>
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT,
+        scale: None,
     };
     Some(new_item(
         atlas_id,
@@ -392,8 +396,10 @@ fn page_items<'a>(model: &'a Model, page_id: &'a str) -> impl Iterator<Item = &'
 
 /// Scales a card, no smaller than [`MIN_CARD_SCALE`]. The card keeps its place. Its height is
 /// stored in whole pixels, so the scale moves in small steps. The width goes back to the
-/// label: a set width would not fit the label at the new scale. A callout, named by its item,
-/// is scaled as `scale_callout` does.
+/// label: a set width would not fit the label at the new scale. A resized card, whose bounds
+/// have five numbers, keeps its look instead: its scale goes in hundredths, and its width and
+/// height grow or shrink by the same ratio. A callout, named by its item, is scaled as
+/// `scale_callout` does.
 pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     if callout_item(model, &card_id).is_some() {
         return scale_callout(model, card_id, scale);
@@ -404,10 +410,56 @@ pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
     let Some(before) = bounds_of(&item).filter(|_| scale.is_finite()) else {
         return done();
     };
+    let bounds = match before.scale {
+        Some(was) => {
+            let scale = scale_in_hundredths(scale);
+            let ratio = scale / was;
+            Bounds {
+                width: (before.width * ratio).round(),
+                height: (before.height * ratio).round(),
+                scale: Some(scale),
+                ..before
+            }
+        }
+        None => Bounds {
+            width: AUTO_WIDTH,
+            height: (CARD_HEIGHT * scale.max(MIN_CARD_SCALE)).round(),
+            ..before
+        },
+    };
+    save_bounds(model, &item, bounds)
+}
+
+/// Resizes a card: its center goes to the point of the canvas, saved counted from the item it
+/// is under, and it takes the size on the canvas. Its bounds are written with five numbers, so
+/// the scale it has stays apart from its size. Whole pixels keep the stored value short.
+pub fn resize_card(
+    model: &mut Model,
+    card_id: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Cmd {
+    if ![x, y, width, height].iter().all(|n| n.is_finite()) {
+        return done();
+    }
+    let Some(item) = card_item(model, &card_id) else {
+        return done();
+    };
+    let Some(before) = bounds_of(&item) else {
+        return done();
+    };
+    let Some((_, Some((frame_x, frame_y)))) = placeable(model, &card_id) else {
+        return done();
+    };
+    let scale = before.scale();
     let bounds = Bounds {
-        width: AUTO_WIDTH,
-        height: (CARD_HEIGHT * scale.max(MIN_CARD_SCALE)).round(),
-        ..before
+        x: (x - frame_x).round(),
+        y: (y - frame_y).round(),
+        width: width.max(MIN_CARD_WIDTH * scale).round(),
+        height: height.max(MIN_CARD_HEIGHT * scale).round(),
+        scale: Some(scale),
     };
     save_bounds(model, &item, bounds)
 }
@@ -897,6 +949,7 @@ fn sibling_ops(model: &Model, pieces: &[Piece], target_id: &str) -> Vec<BatchOpI
                 y,
                 width: AUTO_WIDTH,
                 height: CARD_HEIGHT,
+                scale: None,
             });
             let bounds: Vec<(&str, String)> = bounds
                 .map(|bounds| (BOUNDS_KEY, bounds.to_string()))
@@ -1279,13 +1332,20 @@ pub fn shown_callouts(model: &Model) -> Vec<Callout> {
 /// The bounds of a callout: the place in whole units and the height of its scale to a
 /// hundredth, so a small move of the pointer does not show as a change.
 fn callout_bounds(x: f64, y: f64, scale: f64) -> Bounds {
-    let scale = (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0;
+    let scale = scale_in_hundredths(scale);
     Bounds {
         x: x.round(),
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT * scale,
+        scale: None,
     }
+}
+
+/// A scale no smaller than [`MIN_CARD_SCALE`], in whole hundredths, so a small move of the
+/// wheel does not show as a change, and the stored value stays short.
+fn scale_in_hundredths(scale: f64) -> f64 {
+    (scale.max(MIN_CARD_SCALE) * 100.0).round() / 100.0
 }
 
 fn callout_item(model: &Model, key: &str) -> Option<(Item, Callout)> {
@@ -1536,6 +1596,7 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
         y: y.round(),
         width: AUTO_WIDTH,
         height: CARD_HEIGHT,
+        scale: None,
     };
     let card = new_item(
         atlas_id,

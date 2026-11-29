@@ -31,6 +31,16 @@ interface AtlasCanvas {
   ): void;
   /** A card is named as onPlace names it, a callout by its item */
   setOnScale(onScale: (cardId: string, scale: number) => void): void;
+  /** A card resized by a handle: its center on the canvas and its size there, as scaled */
+  setOnResize(
+    onResize: (
+      cardId: string,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+    ) => void,
+  ): void;
   setOnGroupTitle(
     onGroupTitle: (groupId: string, side: string, title: string) => void,
   ): void;
@@ -417,6 +427,9 @@ function makeCanvas(
   );
   made.setOnScale((card_id, scale) =>
     core.send({ kind: 'ScaleAtlasCard', card_id, scale }),
+  );
+  made.setOnResize((card_id, x, y, width, height) =>
+    core.send({ kind: 'ResizeAtlasCard', card_id, x, y, width, height }),
   );
   made.setOnGroupTitle((group_id, side, title) =>
     core.send({ kind: 'SetAtlasGroupTitle', group_id, side, title }),
