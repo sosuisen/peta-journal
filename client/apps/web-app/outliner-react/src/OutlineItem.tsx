@@ -160,7 +160,20 @@ export const OutlineItem = memo(function OutlineItem({
         <div
           className="item-properties"
           style={{ left: `${propertiesAt.x}px`, top: `${propertiesAt.y}px` }}
-        />
+        >
+          <dl>
+            {[...row.item.properties].map(([key, value]) => (
+              <Fragment key={key}>
+                <dt>{key}</dt>
+                <dd>
+                  <span className="item-property-value">
+                    {value.kind === 'Text' ? value.value : ''}
+                  </span>
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
       )}
     </app-outline-item>
   );
