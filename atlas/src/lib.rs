@@ -287,6 +287,24 @@ pub(crate) mod tests {
         assert_eq!(Bounds::parse("1,2,inf,4"), None);
     }
 
+    // 5つの数の値は、カードの幅と高さと、倍率を持つboundsである。倍率は5つ目の数で、高さからは読まない。
+    #[test]
+    fn five_numbers_are_bounds_with_a_size_and_a_scale() {
+        let bounds = Bounds::parse("1, -2.5,200,80,1.5").unwrap();
+
+        assert_eq!(
+            bounds,
+            Bounds {
+                x: 1.0,
+                y: -2.5,
+                width: 200.0,
+                height: 80.0,
+                scale: Some(1.5)
+            }
+        );
+        assert_eq!(bounds.scale(), 1.5);
+    }
+
     // 値は、空白なしで、数のプロパティと同じ書き方で書かれる。大きすぎる整数には「.0」が付く
     #[test]
     fn bounds_are_written_without_spaces_as_number_properties_are() {
