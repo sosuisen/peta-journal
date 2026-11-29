@@ -180,6 +180,7 @@ try {
 // The files of the checks: the hook, its setting, the list of checks, and the tests that guard it
 const VERIFICATION = ['.claude/hooks/', '.claude/settings.json', 'scripts/'];
 const HOOK = '.claude/hooks/verify-before-pr.mjs';
+const PLANS = 'docs/plans.md';
 // Set when the hook of main hands the work to the newer hook of the branch
 const HANDED = 'PETA_VERIFY_HANDED';
 
@@ -230,37 +231,58 @@ if (!process.env[HANDED]) {
   }
 }
 
-const notices = [];
-const PLANS = join(root, 'docs', 'plans.md');
-if (existsSync(PLANS)) {
-  const plans = readFileSync(PLANS, 'utf8');
+// Each step that needs no checks to run is told before the result of the checks
+const notices = [putPlansBack()].filter(Boolean);
+
+// Puts docs/plans.md back to its gear lines, commits it and pushes it, so that the test list of
+// the branch does not stay on main after the merge (the developer decided, 2026-11-29, #1361).
+// It comes after the checks of main and the handover: a branch behind main is stopped first, with
+// nothing done, and only one hook does it. It comes before the files are read, so that the jobs
+// are picked from the diff without it and run on the new commit. Returns what it tells, if any
+function putPlansBack() {
+  const path = join(root, PLANS);
+  if (!existsSync(path)) return undefined;
+  const plans = readFileSync(path, 'utf8');
   const gear = plans.match(/^(?:\d{4}-\d{2}-\d{2} ギア.*(?:\r?\n|$))+/)?.[0];
   if (gear === undefined) {
-    notices.push('docs/plans.mdの先頭にギアの行がないので、戻す先が分からず、そのままにしました。ギアの行を1行目に書いてください。');
-  } else if (gear !== plans) {
-    let remote, merge;
-    try {
-      const branch = git(root, 'symbolic-ref', '--short', 'HEAD');
-      remote = git(root, 'config', '--get', `branch.${branch}.remote`);
-      merge = git(root, 'config', '--get', `branch.${branch}.merge`);
-    } catch {
-      answer(
-        'deny',
-        'docs/plans.mdをギアの行だけに戻してpushしようとしましたが、このブランチには上流がありません。git push -u origin <ブランチ> を、PRを作るコマンドとは別に実行してから、PRを作り直してください。',
-      );
-    }
-    writeFileSync(PLANS, gear);
-    git(root, 'commit', '-q', '-m', 'docs: put docs/plans.md back to the gear lines before the pull request', '--', 'docs/plans.md');
-    const push = spawnSync('git', ['push', '-q', remote, `HEAD:${merge}`], { cwd: root, encoding: 'utf8' });
-    if (push.status !== 0) {
-      // A commit left here would look done the next time, and the pull request would go without it
-      git(root, 'reset', '-q', '--keep', 'HEAD~1');
-      answer(
-        'deny',
-        `docs/plans.mdをギアの行だけに戻すコミットの、pushに失敗しました（${remote} ${merge}）。コミットは取り消しました。上流を取り込むなどしてpushできるようにしてから、PRを作り直してください。\n${(push.stderr ?? '').slice(-2000)}`,
-      );
-    }
-    notices.push(`docs/plans.mdを、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`);
+    // Writing the file empty would lose the gear, which only the developer knows
+    return `${PLANS}の先頭にギアの行がないので、戻す先が分からず、そのままにしました。ギアの行を1行目に書いてください。`;
+  }
+  if (gear === plans) return undefined;
+  // Asked first, so that a branch without one is stopped with no commit made
+  const upstream = upstreamOf(root);
+  if (!upstream) {
+    answer(
+      'deny',
+      `${PLANS}をギアの行だけに戻してpushしようとしましたが、このブランチには上流がありません。git push -u origin <ブランチ> を、PRを作るコマンドとは別に実行してから、PRを作り直してください。`,
+    );
+  }
+  writeFileSync(path, gear);
+  git(root, 'commit', '-q', '-m', `docs: put ${PLANS} back to the gear lines before the pull request`, '--', PLANS);
+  // No force: a branch that moved on the remote is taken in by the developer
+  const push = spawnSync('git', ['push', '-q', upstream.remote, `HEAD:${upstream.merge}`], { cwd: root, encoding: 'utf8' });
+  if (push.status !== 0) {
+    // A commit left here would look done the next time, and the pull request would go without it
+    git(root, 'reset', '-q', '--keep', 'HEAD~1');
+    answer(
+      'deny',
+      `${PLANS}をギアの行だけに戻すコミットの、pushに失敗しました（${upstream.remote} ${upstream.merge}）。コミットは取り消しました。上流を取り込むなどしてpushできるようにしてから、PRを作り直してください。\n${(push.stderr ?? '').slice(-2000)}`,
+    );
+  }
+  return `${PLANS}を、ギアの行だけに戻し、コミットしてpushしました（${git(root, 'rev-parse', '--short', 'HEAD')}）。`;
+}
+
+// The remote and the ref that the branch pushes to, or undefined for a detached HEAD or a branch
+// with no upstream. The ref is named, as `git push` alone refuses a branch of another name
+function upstreamOf(dir) {
+  try {
+    const branch = git(dir, 'symbolic-ref', '--short', 'HEAD');
+    return {
+      remote: git(dir, 'config', '--get', `branch.${branch}.remote`),
+      merge: git(dir, 'config', '--get', `branch.${branch}.merge`),
+    };
+  } catch {
+    return undefined;
   }
 }
 
