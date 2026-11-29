@@ -2,15 +2,15 @@
 
 use super::*;
 
-// index_atlasのページも、アトラスのページも、ほかのページと同じく、名前を題名にする。
+// アトラスのページは、atlasのない同じ名前のページと同じく、名前を題名にする。
 #[test]
-fn an_index_atlas_page_and_an_atlas_page_are_titled_by_their_names() {
+fn an_atlas_page_is_titled_by_its_name_as_a_page_without_atlas() {
     use crate::screens::page::full_page_title;
     for page in [doc("a/b/", ATLAS_NAME), atlas_doc("a/b/")] {
-        assert_eq!(page_title(&page), "index_atlas");
-        assert_eq!(full_page_title(&page), "a/b/index_atlas");
+        assert_eq!(page_title(&page), "map");
+        assert_eq!(full_page_title(&page), "a/b/map");
     }
-    assert_eq!(page_title(&atlas_doc("")), "index_atlas");
+    assert_eq!(page_title(&atlas_doc("")), "map");
 }
 
 /// The demotions sent, each the page and whether it may overwrite
