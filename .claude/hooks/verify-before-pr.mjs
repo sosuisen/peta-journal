@@ -24,6 +24,13 @@
 //   files, and its hook and its list of checks run. So a job that the branch adds runs too.
 // - A beta job is not run, whatever files changed (ADR 092). The answer names it in one line, so
 //   that its silence is not taken for a pass.
+// - docs/plans.md is put back to its gear lines (the leading `YYYY-MM-DD ギア…` lines, kept byte for
+//   byte), committed in one line and pushed to the upstream of the branch, without force, before
+//   the checks (#1361). Else the test list of a merged branch stays on main, and the branches
+//   that go on side by side change the same lines. A file of gear lines alone, or none, is left
+//   as it is; a file with no gear line too, and the answer says why. A branch with no upstream,
+//   or a push that fails, stops the pull request; the commit of a failed push is taken back, so
+//   that the next try does it again.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
