@@ -414,6 +414,33 @@ fn a_resized_card_scaled_takes_the_scale_and_its_size_grows_by_the_same_ratio() 
     assert_eq!(saved, ["0,0,400,160,3", "0,0,100,40,0.5"]);
 }
 
+// コールアウト、親の項目、置かれていないカードは、大きさが変わらない。数でない大きさでも、何も変わらない。
+#[test]
+fn a_callout_a_parent_an_unplaced_card_or_no_number_resizes_nothing() {
+    let mut h = atlas_of(
+        vec![child("one"), child("two"), child("three")],
+        vec![
+            card_item("one", 1, None),
+            card_item("two", 1, Some("0,0,0,40")),
+            parent_item("g", 1, "Group", &[]),
+            card_item("three", 2, Some("0,0,0,40")),
+            atlas_item(
+                "c",
+                1,
+                "Hi",
+                &[("atlas_bounds", "0,0,0,40"), ("atlas_type", "callout")],
+            ),
+        ],
+    );
+    resize(&mut h, "a/b/one", 0.0, 0.0, 100.0, 50.0);
+    resize(&mut h, "a/b/two", f64::NAN, 0.0, 100.0, 50.0);
+    resize(&mut h, "a/b/two", 0.0, 0.0, f64::INFINITY, 50.0);
+    resize(&mut h, "g", 0.0, 0.0, 100.0, 50.0);
+    resize(&mut h, "c", 0.0, 0.0, 100.0, 50.0);
+
+    assert!(upserts(&h).is_empty());
+}
+
 // 配置の保存が拒否されると、カードは未配置の状態に戻され、アラートが表示される。
 #[test]
 fn a_refused_place_puts_the_card_back() {
