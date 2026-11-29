@@ -522,6 +522,28 @@ mod tests {
         );
     }
 
+    // `use`で取り込んだコアのモジュールを通した道は、モジュールの中の道として出る。モジュールそのものは道として出ない。ほかの道の後ろの同じ名前は数えない。
+    #[test]
+    fn a_path_through_a_module_of_the_core_taken_in_by_a_use_is_a_path_in_the_module() {
+        assert_eq!(
+            paths_of(
+                "use client_core::screens::atlas::{self as core_atlas, Callout};\n\
+                 use client_core::typing::{self, Typing};\n\
+                 let a = core_atlas::GroupLook::Text;\n\
+                 let e = typing::event_of(t);\n\
+                 let p = client_core::screens::atlas::parent_dir_label(d);\n\
+                 let x = crate::typing::y;"
+            ),
+            [
+                "client_core::screens::atlas::Callout",
+                "client_core::typing::Typing",
+                "client_core::screens::atlas::parent_dir_label",
+                "client_core::screens::atlas::GroupLook::Text",
+                "client_core::typing::event_of",
+            ]
+        );
+    }
+
     // `#[cfg(test)]`の付いた項目は読まない。中の文字列や文字の括弧で、項目の終わりを誤らない。
     #[test]
     fn an_item_under_cfg_test_is_not_read() {
