@@ -392,3 +392,15 @@ test('a handle is as large on the screen at any zoom and any scale of its card',
   assert.equal(onScreen(2, 1.5), onScreen(1, 1));
   assert.equal(onScreen(0.25, 0.5), onScreen(1, 1));
 });
+
+// 大きさを変えたカードは、保存した大きさで描き、本文はその幅で折り返す。本文が収まらなければ上から並べる。変えていないカードは、本文に合わせて高くなる
+test('a resized card is drawn at its stored size, its body wrapped at its width, and another grows to its body', () => {
+  const body = { textWidth: 50, textHeight: 100 };
+  const resized = { width: 300, height: 60, scale: 1.5, sized: true, icon: null, iconSize: 48 };
+  const kept = { width: 0, height: 40, scale: 1, sized: false, icon: null, iconSize: 48 };
+
+  assert.equal(atlas.cardWrap(resized), 200 - 2 * 12);
+  // The body is taller than the card: it starts at the top, and the rest is cut off
+  assert.deepEqual(plain(atlas.cardBox(resized, body)), { width: 200, height: 40, textTop: 4 });
+  assert.deepEqual(plain(atlas.cardBox(kept, body)), { width: 74, height: 108, textTop: 4 });
+});
