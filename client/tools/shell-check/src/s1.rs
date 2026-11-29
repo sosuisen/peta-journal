@@ -1,5 +1,7 @@
 //! S1 of ADR 064: a boundary uses only the paths of the core that its allow list names.
 
+use std::path::{Path, PathBuf};
+
 use crate::s2::Language;
 
 /// The paths of the crate `core` that `code` names, such as `client_core::view::Row`, in a `use`
@@ -142,6 +144,14 @@ fn starts_a_path(code: &str, at: usize, name: &str) -> bool {
 pub struct WithoutTests {
     /// The code without the items under `#[cfg(test)]`.
     pub code: String,
+}
+
+impl WithoutTests {
+    /// The files and folders of the modules under `#[cfg(test)]` that `file` declares.
+    pub fn test_files(&self, file: &Path) -> Vec<PathBuf> {
+        let _ = file;
+        Vec::new()
+    }
 }
 
 const CFG_TEST: &[u8] = b"#[cfg(test)]";
@@ -391,6 +401,29 @@ mod tests {
         assert_eq!(
             paths_of(&without_tests(code).code),
             ["client_core::Event", "client_core::view::Row"]
+        );
+    }
+
+    // `#[cfg(test)]`の付いた`mod tests;`のファイルとフォルダーは読まない。`#[path]`があれば、そのファイルを読まない。
+    #[test]
+    fn the_files_of_a_module_under_cfg_test_are_not_read() {
+        let code = "#[cfg(test)]\nmod tests;\n#[cfg(test)]\n#[path = \"cloud_tests.rs\"]\nmod cloud;\n";
+        let skipped = |file: &str| without_tests(code).test_files(Path::new(file));
+        assert_eq!(
+            skipped("src/lib.rs"),
+            [
+                PathBuf::from("src/tests.rs"),
+                PathBuf::from("src/tests"),
+                PathBuf::from("src/cloud_tests.rs"),
+            ]
+        );
+        assert_eq!(
+            skipped("src/bridge/mod.rs")[..2],
+            [PathBuf::from("src/bridge/tests.rs"), PathBuf::from("src/bridge/tests")]
+        );
+        assert_eq!(
+            skipped("src/atlas.rs")[..2],
+            [PathBuf::from("src/atlas/tests.rs"), PathBuf::from("src/atlas/tests")]
         );
     }
 }
