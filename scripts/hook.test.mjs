@@ -520,3 +520,16 @@ test('the hook does not put docs/plans.md back when main has newer checks', () =
   assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
   assert.equal(git(repo.remote, 'rev-parse', 'feature'), before);
 });
+
+// 戻したあとに回すジョブがなくても、フックはdocs/plans.mdを戻してpushしたことを知らせる。docs/plans.mdだけを変えたブランチが、そうなる。
+test('the hook tells that it put docs/plans.md back even when no job is left to run', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  write(repo.branch, 'scripts/checks.mjs', stub([]));
+  commit(repo.branch, 'no job');
+  git(repo.branch, 'push', '-q');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.equal(git(repo.remote, 'rev-parse', 'feature'), git(repo.branch, 'rev-parse', 'HEAD'));
+  assert.match(answer.additionalContext ?? '', /docs\/plans\.mdを、ギアの行だけに戻し/);
+});
