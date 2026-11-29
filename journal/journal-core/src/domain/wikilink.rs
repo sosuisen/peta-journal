@@ -42,8 +42,13 @@ impl PathRename {
         let folder = |page: &Page| page.dir_path.trim_end_matches('/').to_string();
         if !new.is_index() {
             // The page leaves its folder, which has no page left in it
+            let old_paths = if old.is_index() {
+                vec![folder(old), old.title()]
+            } else {
+                vec![old.title()]
+            };
             return Some(PathRename::Exact {
-                old: vec![folder(old), old.title()],
+                old: old_paths,
                 new: new.title(),
             });
         }
@@ -96,6 +101,14 @@ mod tests {
     /// The path a link names once the page `old` becomes `new`
     fn renamed(old: &Page, new: &Page, link: &str) -> Option<String> {
         PathRename::of(old, new)?.renamed(link)
+    }
+
+    // 普通のページの名前を変えると、そのパスへのリンクだけが新しいパスになる。フォルダーへのリンクは変わらない。
+    #[test]
+    fn a_renamed_plain_page_takes_only_the_links_to_its_path_along() {
+        let (old, new) = (doc("a/", "Old"), doc("b/", "New"));
+        assert_eq!(renamed(&old, &new, "a/old"), Some("b/New".to_string()));
+        assert_eq!(renamed(&old, &new, "a"), None);
     }
 
     // indexページを動かすと、[[a]]と[[a/index]]は、書き方を保って新しいフォルダーになる。
