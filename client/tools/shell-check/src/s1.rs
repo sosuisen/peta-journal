@@ -39,7 +39,7 @@ pub struct Report {
 impl Report {
     /// True when S1 found nothing.
     pub fn is_clean(&self) -> bool {
-        self.outside.is_empty()
+        self.outside.is_empty() && self.unused.is_empty()
     }
 }
 
@@ -58,7 +58,12 @@ pub fn check(
     };
     Report {
         outside: paths.iter().filter(|path| !allowed(path)).cloned().collect(),
-        unused: Vec::new(),
+        unused: own
+            .iter()
+            .flat_map(|list| list.keys())
+            .filter(|entry| !paths.iter().any(|path| is_under(path, entry)))
+            .cloned()
+            .collect(),
     }
 }
 
