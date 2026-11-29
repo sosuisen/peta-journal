@@ -57,7 +57,11 @@ pub fn check(
             .any(|list| list.keys().any(|entry| is_under(path, entry)))
     };
     Report {
-        outside: paths.iter().filter(|path| !allowed(path)).cloned().collect(),
+        outside: paths
+            .iter()
+            .filter(|path| !allowed(path))
+            .cloned()
+            .collect(),
         unused: own
             .iter()
             .flat_map(|list| list.keys())
@@ -591,7 +595,11 @@ mod tests {
         );
         assert_eq!(
             report.outside,
-            ["client_core::*", "client_core::util::date::today", "client_core::viewer::Map"]
+            [
+                "client_core::*",
+                "client_core::util::date::today",
+                "client_core::viewer::Map"
+            ]
         );
     }
 
@@ -607,7 +615,10 @@ mod tests {
             ],
         );
         assert!(report.outside.is_empty());
-        assert_eq!(report.unused, ["client_core::policy", "client_core::util::utf16"]);
+        assert_eq!(
+            report.unused,
+            ["client_core::policy", "client_core::util::utf16"]
+        );
         assert!(!report.is_clean());
     }
 }
