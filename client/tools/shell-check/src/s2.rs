@@ -456,6 +456,16 @@ mod tests {
         }
     }
 
+    // TypeScriptでは、`'`の文字列と、複数行にわたる`` ` ``の文字列の中の`//`や`/*`も、コメントの始まりではない。
+    #[test]
+    fn a_comment_mark_in_a_typescript_string_is_no_comment() {
+        assert_eq!(
+            Language::TypeScript
+                .without_comments("a('http://x', `/*\n${b}//`); // kind: 'Undo'\nc('\\'//');"),
+            "a('http://x', `/*\n${b}//`); \nc('\\'//');"
+        );
+    }
+
     // ソースに出てこず、除外リストにも無い種類が、問題として出る。
     #[test]
     fn a_kind_neither_named_nor_excluded_is_missing() {
