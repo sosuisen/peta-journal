@@ -88,6 +88,14 @@ impl Core {
             .to_string()
     }
 
+    /// A doc page in the directory. Gives its id.
+    pub fn doc_in(&self, dir: &str, title: &str) -> String {
+        self.open_doc_in(title, dir)["page"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     /// A new document page of the title; it starts with one empty item. Gives its id.
     pub fn new_doc_page(&self, title: &str) -> String {
         self.open_doc(title)["page"]["id"]

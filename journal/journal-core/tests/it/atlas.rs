@@ -9,14 +9,6 @@ use crate::common::pages::by_the_client;
 use crate::common::Core;
 
 impl Core {
-    /// A doc page in the directory. Gives its id.
-    fn doc_in(&self, dir: &str, title: &str) -> String {
-        self.open_doc_in(title, dir)["page"]["id"]
-            .as_str()
-            .unwrap()
-            .to_string()
-    }
-
     /// A directory with the pages `b` and `a` and the folder `z`, and its atlas page.
     fn atlas_dir(&self, prefix: &str) -> (String, String) {
         self.new_doc_page(prefix);

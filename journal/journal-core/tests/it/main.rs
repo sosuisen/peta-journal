@@ -19,6 +19,7 @@ mod export_queue;
 mod extensions;
 mod find_doc;
 mod folder_sync;
+mod following_links;
 mod group_delete;
 mod item_merge;
 mod journals;
