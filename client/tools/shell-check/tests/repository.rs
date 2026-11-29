@@ -127,3 +127,59 @@ fn s1_finds_nothing_in_any_boundary_with_rules() {
         found.join("\n")
     );
 }
+
+/// Copies the files under `from` to `to`.
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_folder(&path, &target);
+        } else {
+            fs::copy(&path, &target).unwrap();
+        }
+    }
+}
+
+/// The two problems of the web shell that ADR 064 began with (`898c0a1e` and `58e24f0f`), as
+/// they would be in client-web-bridge today: the bridge closes an opening and works out the dates
+/// of the month calendar itself, with the functions of the core.
+const PAST_PROBLEMS: &str =
+    "//! The month calendar and the closing of an opening, in the bridge.\n\
+use client_core::util::date::{shift_iso_date, LocalDateTime};\n\
+\n\
+pub fn closed(body: &str, cursor: usize) -> Option<String> {\n\
+    client_core::util::auto_close(body, cursor)\n\
+}\n\
+\n\
+pub fn next_day(date: &str) -> String {\n\
+    shift_iso_date(date, 1)\n\
+}\n";
+
+// 手順1：今のclient-web-bridgeに、コアの`util::auto_close`と`util::date`を直接使うコードを足すと、S1はその道だけを出す（ADR 064の2026-11-24の追記）。
+#[test]
+fn s1_finds_the_past_problems_of_the_web_shell_in_client_web_bridge() {
+    let root = std::env::temp_dir().join(format!("shell-check-s1-past-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let sources = "client/libs/client-web-bridge/src";
+    copy_folder(
+        &manifest().join("../../..").join(sources),
+        &root.join(sources),
+    );
+    fs::write(root.join(sources).join("calendar.rs"), PAST_PROBLEMS).unwrap();
+
+    let report =
+        shell_check::run_s1(&root, &manifest().join("rules"), "client-web-bridge").unwrap();
+
+    assert_eq!(
+        report.outside,
+        [
+            "client_core::util::auto_close",
+            "client_core::util::date::LocalDateTime",
+            "client_core::util::date::shift_iso_date",
+        ]
+    );
+    assert!(report.unused.is_empty());
+    fs::remove_dir_all(&root).unwrap();
+}
