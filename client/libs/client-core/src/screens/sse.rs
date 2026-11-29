@@ -78,13 +78,11 @@ fn on_pages_updated(
     let by_this_client = client_id.as_deref() == Some(model.client_id.as_str());
     // A change that this client did not make is read again. Another client names itself with
     // a change through the API (ADR-015). An MCP tool is never this client. An extension writes
-    // items after a tag add, and the server writes the outline of an atlas page by itself, as
-    // when a page of its directory is made. Each tells so with its own source
+    // items after a tag add. Each tells so with its own source
     let reload = match source {
         ChangeSource::App if by_this_client => done(),
         ChangeSource::App | ChangeSource::Mcp => reload_for_another_client(model, &page_id),
         ChangeSource::File | ChangeSource::Extension => file_reload::reload_page(model, &page_id),
-        ChangeSource::Server => atlas::reload_atlas(model, &page_id),
         ChangeSource::Other => done(),
     };
     Command::all([
@@ -96,7 +94,7 @@ fn on_pages_updated(
 }
 
 /// Reads again the page that another client changed. An atlas that shows no item yet has
-/// nothing for `reload_page` to replace, so it is read as the server's own changes to it are.
+/// nothing for `reload_page` to replace, so the atlas itself is read again.
 fn reload_for_another_client(model: &mut Model, page_id: &str) -> Cmd {
     if model.state.items().iter().any(|i| i.page_id == page_id) {
         file_reload::reload_page(model, page_id)

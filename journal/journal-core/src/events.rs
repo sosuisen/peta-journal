@@ -8,7 +8,6 @@ use std::sync::Arc;
 use hmtid::Hmtid;
 use journal_api_types::{ChangeSource, ClientMessage};
 
-use crate::application::atlas_service::AtlasEvents;
 use crate::application::confirm_service::ConfirmEvents;
 use crate::application::extension_service::ExtensionEvents;
 use crate::infrastructure::export::import_service::ImportEvents;
@@ -75,12 +74,6 @@ impl JournalEvents for ClientMessages {
     }
 }
 
-impl AtlasEvents for ClientMessages {
-    fn atlas_changed(&self, atlas_id: &Hmtid) {
-        self.page_changed_from(atlas_id, ChangeSource::Server);
-    }
-}
-
 /// A file of the markdown folder changed the page, so a client that shows it reads it again.
 impl ImportEvents for ClientMessages {
     fn page_changed(&self, page_id: &Hmtid) {
@@ -95,7 +88,7 @@ impl ImportEvents for ClientMessages {
 /// Extensions write items after the answer of a tag add, so a client that shows the page
 /// reads it again.
 impl ExtensionEvents for ClientMessages {
-    /// Its own source: the clients reload the page, as `server` would reload only an atlas.
+    /// Its own source: no client made the change, so every client reloads the page.
     fn page_changed(&self, page_id: &Hmtid) {
         self.page_changed_from(page_id, ChangeSource::Extension);
     }
@@ -199,7 +192,6 @@ mod tests {
             told(|m| JournalEvents::page_changed(m, &page(), &ChangedBy::Mcp)),
             from("mcp")
         );
-        assert_eq!(told(|m| m.atlas_changed(&page())), from("server"));
         assert_eq!(
             told(|m| ImportEvents::page_changed(m, &page())),
             from("file")

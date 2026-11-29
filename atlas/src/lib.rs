@@ -2,9 +2,8 @@
 //! property is true (ADR 093). The frontend and other programs, such as a static site, read
 //! that outline and draw it with `atlas.js`.
 //!
-//! - The crate root reads the outline as the server wrote it: what each item is and which
-//!   group a card is in. The server reads it so until it has moved every atlas to the plain
-//!   form (ADR 053).
+//! - The crate root has what the readers share: the keys of the atlas properties, the bounds
+//!   of an item, the side of a title or a bubble, and the link of a card.
 //! - [`plain`] reads the outline of an atlas that is a plain page, as the clients draw it.
 //! - [`marks`] draws the icons, blobs and faces as SVG (feature `marks`).
 //! - [`scene`] writes the cards and callouts as `atlas.js` reads them (feature `marks`).
@@ -21,15 +20,11 @@ pub mod scene;
 /// Where an item lies: `x,y,width,height`, where `x` and `y` are counted from the place of the
 /// item it is right under, or from the center of the canvas at the top (ADR 053).
 pub const BOUNDS_KEY: &str = "atlas_bounds";
-/// The id of the page a page card stands for.
-pub const PAGE_KEY: &str = "atlas_page";
-/// What an item that is no card is: `group`, `callouts` or `callout`.
+/// What an item that is no card is: `callout`.
 pub const TYPE_KEY: &str = "atlas_type";
 /// The side of a group its title lies along, or the side of a callout its bubble is on.
 pub const SIDE_KEY: &str = "atlas_side";
 
-pub const GROUP_TYPE: &str = "group";
-pub const CALLOUTS_TYPE: &str = "callouts";
 pub const CALLOUT_TYPE: &str = "callout";
 
 /// The sides a title or a bubble can take, the first by default.
@@ -40,10 +35,6 @@ pub const CARD_HEIGHT: f64 = 40.0;
 /// The stored width that lets the label set the width of a card. Any other width is the
 /// width of the card. A card first placed takes this one.
 pub const AUTO_WIDTH: f64 = 0.0;
-/// The name of the pages that the server wrote as the atlas of their directory, before the
-/// atlas became a plain page (ADR 053). The move to the plain form picks its pages by this name.
-/// The name makes no page an atlas: its `atlas` property does (ADR 093).
-pub const ATLAS_NAME: &str = "index_atlas";
 
 /// The smallest a card can be scaled to. A larger card has no limit.
 pub const MIN_CARD_SCALE: f64 = 0.5;

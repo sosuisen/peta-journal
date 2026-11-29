@@ -42,8 +42,29 @@ fn run(conn: &Connection, ids: &IdGenerator) -> anyhow::Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     migrate(conn)?;
     ensure_root_index(conn, ids)?;
+    retire_atlas_page(conn)?;
     seed_system_keys(conn)?;
     type_user_keys_by_name(conn)?;
+    Ok(())
+}
+
+/// Clean-up for #1325, to be removed once every device has started this version once: the
+/// system key `atlas_page`, which named the page of a card on an atlas before the atlas became
+/// a plain page (ADR 053), goes from the database with the values the items still have. No
+/// file holds the key any more, so no import brings a value back, and the dates of the items
+/// stay as they are. Only the system key goes: a definition a user makes under this name
+/// later is no system key, and stays with its values.
+fn retire_atlas_page(conn: &Connection) -> rusqlite::Result<()> {
+    const WAS_SYSTEM_KEY: &str =
+        "key = 'atlas_page' AND key IN (SELECT key FROM property_definitions WHERE is_system = 1)";
+    conn.execute(
+        &format!("DELETE FROM properties WHERE {WAS_SYSTEM_KEY}"),
+        [],
+    )?;
+    conn.execute(
+        "DELETE FROM property_definitions WHERE key = 'atlas_page' AND is_system = 1",
+        [],
+    )?;
     Ok(())
 }
 
@@ -289,10 +310,10 @@ fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
 /// task dates and times and the zoom are item-only; `created` and `modified` are the page's
 /// own dates, which a page property write changes in place; `published` is the date-time
 /// the user publishes a page at, which the sidebar can sort pages by. The `atlas_` keys are
-/// on the items of an atlas page: where a card or a callout lies, the page a card stands
-/// for, what an item that is no card is, and the side of a title or a bubble. `atlas` is on
+/// on the items of an atlas page: where a card or a callout lies, what an item that is no
+/// card is, and the side of a title or a bubble. `atlas` is on
 /// a page: the page is an atlas when it is true (ADR 093).
-pub const SYSTEM_KEYS: [(&str, &str, bool); 16] = [
+pub const SYSTEM_KEYS: [(&str, &str, bool); 15] = [
     ("tags", "tags", true),
     ("begin", "datetime", false),
     ("end", "datetime", false),
@@ -305,7 +326,6 @@ pub const SYSTEM_KEYS: [(&str, &str, bool); 16] = [
     ("modified", "datetime", true),
     ("published", "datetime", true),
     ("atlas_bounds", "bounds", false),
-    ("atlas_page", "text", false),
     ("atlas_type", "text", false),
     ("atlas_side", "text", false),
     ("atlas", "checkbox", true),
@@ -461,6 +481,70 @@ mod tests {
         };
         assert_eq!(type_of("members"), "list");
         assert_eq!(type_of("owner_list"), "text");
+    }
+
+    /// A database as a version before #1325 left it: `atlas_page` is a system key, and an
+    /// item has a value of it next to a value of another key
+    fn with_the_system_key_atlas_page(conn: &Connection) {
+        run(conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO property_definitions (key, value_type, is_system, for_page)
+                 VALUES ('atlas_page', 'text', 1, 0);
+             INSERT INTO properties (target_type, target_id, key, value)
+                 VALUES ('item', 'i1', 'atlas_page', 'p1'), ('item', 'i1', 'atlas_side', 'left');",
+        )
+        .unwrap();
+    }
+
+    fn keys_of_values(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT key FROM properties ORDER BY key")
+            .unwrap();
+        let keys = stmt.query_map([], |r| r.get(0)).unwrap();
+        keys.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    // 起動すると、システムのキーだったatlas_pageの定義と、その値が消える。ほかのキーの値は残る。
+    #[test]
+    fn the_retired_system_key_atlas_page_and_its_values_go_on_start() {
+        let conn = Connection::open_in_memory().unwrap();
+        with_the_system_key_atlas_page(&conn);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM property_definitions WHERE key = 'atlas_page'"
+            ),
+            0
+        );
+        assert_eq!(keys_of_values(&conn), ["atlas_side"]);
+    }
+
+    // ユーザーがあとで定義したatlas_pageと、その値は、起動しても残る。システムのキーにも戻らない。
+    #[test]
+    fn a_user_definition_named_atlas_page_and_its_values_stay_on_start() {
+        let conn = Connection::open_in_memory().unwrap();
+        with_the_system_key_atlas_page(&conn);
+        run(&conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT INTO property_definitions (key, value_type) VALUES ('atlas_page', 'text');
+             INSERT INTO properties (target_type, target_id, key, value)
+                 VALUES ('item', 'i1', 'atlas_page', 'p1');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM property_definitions WHERE key = 'atlas_page' AND is_system = 0"
+            ),
+            1
+        );
+        assert_eq!(keys_of_values(&conn), ["atlas_page", "atlas_side"]);
     }
 
     // 版1のデータベースを開くと、消した項目の表ができ、版が上がる。

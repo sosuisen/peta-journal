@@ -42,7 +42,6 @@ use crate::model::PageExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, Page, PageWithItems, SavedView};
 use crate::screens::atlas::{AtlasGroup, Bounds, Callout, GroupTitle};
 use crate::screens::page::page_title;
-use peta_atlas::ATLAS_NAME;
 
 /// The id of the item a card is right under
 fn group_of(groups: &[AtlasGroup]) -> Option<String> {
@@ -75,6 +74,10 @@ fn showing(page: Page) -> Harness {
 }
 
 const ATLAS_ID: &str = "a/b/index_atlas";
+
+/// The name the server gave the atlas of a directory before ADR 093. The name makes no page an
+/// atlas: its `atlas` property does.
+const ATLAS_NAME: &str = "index_atlas";
 
 /// The atlas page of a directory: a page whose `atlas` property is true (ADR 093)
 fn atlas_doc(dir_path: &str) -> Page {
