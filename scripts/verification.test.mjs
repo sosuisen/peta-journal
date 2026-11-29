@@ -92,7 +92,7 @@ const COMMON_TESTS_STEP = {
 };
 
 // The job and the step that run the e2e tests of each shell that the developer decided to run in
-// the CI and in the hook (2026-11-27, #1083)
+// the CI (2026-11-27, #1083). The hook leaves them to the CI (2026-11-29, #1343)
 const E2E_STEP = {
   'outliner-react': { job: 'outliner-react-e2e', run: 'npm run e2e', config: 'client/apps/web-app/outliner-react/e2e/playwright.config.ts' },
 };
@@ -290,15 +290,20 @@ test('each shell with rules runs the common tests in a step of its job, which ru
   }
 });
 
-// e2eのテストは、CIでもフックでも飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
-test('the e2e tests run in a step that neither the ci nor the hook skips, when the shell or the server changes', () => {
+// e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
+// フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
+test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {
   for (const [shell, { job, run }] of Object.entries(E2E_STEP)) {
     const step = JOBS[job]?.steps.find((s) => s.run === run);
     assert.ok(step, `${shell}: the job ${job} has no step "${run}"`);
     assert.equal(step.os, undefined, shell);
     assert.equal(step.screen, undefined, shell);
-    assert.equal(step.ciOnly, undefined, shell);
     assert.equal(step.needs, undefined, shell);
+    assert.deepEqual(
+      JOBS[job].steps.map((s) => s.ciOnly),
+      JOBS[job].steps.map(() => true),
+      shell,
+    );
     for (const file of [`${JOBS[job].dir}/tests/outline.spec.ts`, 'client/apps/web-app/outliner-react/src/App.tsx', 'journal/journal-server/src/main.rs']) {
       assert.ok(jobsFor([file]).includes(job), `${shell}: ${file}`);
     }
@@ -546,18 +551,66 @@ test('a step for the ci only is skipped only by the hook', async () => {
   }
 });
 
-// CIだけが回す段は、outliner-androidの5つの段だけである。フックは、outliner-androidの段をCIに任せる。CIは、手元の機械より速く回すためである（開発者が決めた、2026-11-29、#1342）。
-// カバレッジの3つの段は、エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
-// CIでは、作る段、シャードごとに端末のテストを回す段、まとめて9割を見る段が、それぞれのジョブで回る（#1333）。
-test('only the steps of outliner-android that the hook leaves to the ci are for the ci only', () => {
+// CIだけが回す段は、次の段だけである。フックは、これらをCIに任せる。CIは、手元の機械より速く回すためである。
+// - journalとclientのカバレッジの段、emacs-e2eのカバレッジの段、outliner-react-e2eのすべての段（開発者が決めた、2026-11-29、#1343）。
+//   カバレッジの段は、同じテストをもう一度、数えながら回す。整形、clippy、テストの段は、フックに残る。atlasのカバレッジの段も残る。
+// - outliner-androidの5つの段（開発者が決めた、2026-11-29、#1342）。
+//   そのカバレッジの3つの段は、エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
+//   CIでは、作る段、シャードごとに端末のテストを回す段、まとめて9割を見る段が、それぞれのジョブで回る（#1333）。
+test('only the steps that the developer agreed to leave to the ci are for the ci only', () => {
   const ciOnly = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.ciOnly).map((s) => `${job}: ${s.run}`));
   assert.deepEqual(ciOnly, [
+    'journal: cargo cov --summary-only',
+    'client: cargo cov --summary-only',
+    'emacs-e2e: node coverage.mjs',
+    'outliner-react-e2e: cargo build --release',
+    'outliner-react-e2e: npm ci',
+    'outliner-react-e2e: npm ci',
+    'outliner-react-e2e: npx playwright install chromium',
+    'outliner-react-e2e: npm run e2e',
     'outliner-android: ./generate.sh',
     'outliner-android: ./gradlew ktfmtCheck',
     'outliner-android: node coverage.mjs build',
     'outliner-android-device: node coverage.mjs device',
     'outliner-android-coverage: node coverage.mjs report',
   ]);
+});
+
+// フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
+test('the hook keeps the format, the lint and the tests of the rust jobs, and the builds and the tests of emacs-e2e', () => {
+  const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
+  assert.deepEqual(kept('journal'), [
+    'cargo fmt --check',
+    'cargo clippy --all-targets --workspace',
+    'cargo test --workspace',
+    'cargo test -p journal-core --no-default-features',
+  ]);
+  assert.deepEqual(kept('client').slice(0, 3), ['cargo fmt --check', 'cargo clippy --all-targets --workspace', 'cargo test --workspace']);
+  assert.equal(kept('client').length, JOBS.client.steps.length - 1);
+  assert.deepEqual(kept('emacs-e2e'), [
+    'cargo build -p journal-server',
+    'cargo build -p outliner-emacs',
+    '"$PETA_EMACS" -Q --batch -L lisp -L lisp/test -l lisp/test/peta-journal-e2e.el -f ert-run-tests-batch-and-exit',
+  ]);
+  assert.deepEqual(kept('atlas'), JOBS.atlas.steps.map((s) => s.run));
+  assert.ok(kept('atlas').includes('cargo cov --summary-only'));
+  for (const job of ['guard', 'todo', 'outliner-react', 'memoview-win']) {
+    assert.deepEqual(JOBS[job].steps.filter((s) => s.ciOnly), [], job);
+  }
+});
+
+// CIに任せた段の知らせは、どの段にも当てはまる文である。重いからとは限らず、CIのほうが速いからでもある（#1343）。
+test('the notice of a step left to the ci tells that the ci runs it, whatever the reason', async () => {
+  JOBS['test-ci-only'] = { dir: '.', touchedBy: [], steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
+  try {
+    const hook = await runJob('test-ci-only', { log: () => {}, screen: false });
+    assert.deepEqual(
+      hook.skipped.map((s) => s.why),
+      ['CIが回すので、フックは回さない'],
+    );
+  } finally {
+    delete JOBS['test-ci-only'];
+  }
 });
 
 // フックがoutliner-androidで回す段は、coverage.mjsのテストだけである。数秒で済み、端末が要らない。ほかの段は、CIだけが回す（開発者が決めた、2026-11-29、#1342）。

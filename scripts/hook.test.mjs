@@ -235,7 +235,7 @@ export const jobsFor = (files) => touched(files).filter((name) => name === 'outl
   assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
   assert.match(answer.additionalContext, /CIと同じ検証が通りました（outliner-android）。/);
   assert.match(answer.additionalContext, /PRのCIが回し/);
-  const ci = '（フックには重いので、CIだけが回す）';
+  const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
     answer.additionalContext.split('\n').filter((line) => line.startsWith('- ')),
     [
@@ -253,6 +253,53 @@ export const jobsFor = (files) => touched(files).filter((name) => name === 'outl
       .filter((line) => line.startsWith('$ ')),
     [`$ (${dir}) node --test coverage.test.mjs`],
   );
+});
+
+// どの段もCIに任せたジョブは、PRを止めないが、通ったとは言わない。段ごとの知らせのほかに、この機械では1つも回していないことを1行で知らせる（#1343）。
+test('the hook does not say that a job passed when it left every step of it to the ci', () => {
+  const repo = repository();
+  // The real list of checks, with the jobs of the e2e tests and of outliner-android alone
+  const checks = JSON.stringify(pathToFileURL(join(ROOT, 'scripts', 'checks.mjs')).href);
+  write(
+    repo.branch,
+    'scripts/checks.mjs',
+    `export * from ${checks};
+import { jobsFor as touched } from ${checks};
+export const jobsFor = () => touched(['client/libs/client-core/src/app.rs']).filter((name) => ['outliner-react-e2e', 'outliner-android'].includes(name));
+`,
+  );
+  write(repo.branch, 'client/apps/native-app/outliner-android/coverage.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");
+  commit(repo.branch, 'change the core');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  const lines = answer.additionalContext.split('\n');
+  assert.equal(lines[0], 'CIと同じ検証が通りました（outliner-android）。');
+  assert.deepEqual(
+    lines.filter((line) => line.includes('1つも回していません')),
+    ['次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: outliner-react-e2e。'],
+  );
+  const ci = '（CIが回すので、フックは回さない）';
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith('- outliner-react-e2e: ')),
+    ['cargo build --release', 'npm ci', 'npm ci', 'npx playwright install chromium', 'npm run e2e'].map((step) => `- outliner-react-e2e: ${step}${ci}`),
+  );
+  // The second time, the marks answer for the jobs, and the hook says the same
+  assert.deepEqual(runHook(repo).additionalContext.split('\n'), lines);
+});
+
+// 回した段のないジョブだけのときは、通った検証があるとは言わない（#1343）。
+test('the hook names no check as passed when it ran no step at all', () => {
+  const repo = repository();
+  const checks = JSON.stringify(pathToFileURL(join(ROOT, 'scripts', 'checks.mjs')).href);
+  write(repo.branch, 'scripts/checks.mjs', `export * from ${checks};\nexport const jobsFor = () => ['outliner-react-e2e'];\n`);
+  commit(repo.branch, 'change the e2e tests');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.doesNotMatch(answer.additionalContext, /検証が通りました/);
+  assert.match(answer.additionalContext, /この機械では段を1つも回していません。通ったことにはなりません: outliner-react-e2e。/);
+  assert.match(answer.additionalContext, /PRのCIが回し/);
 });
 
 // betaのために外したジョブは、フックが1行で知らせる。黙って外すと、通ったと取られるためである（ADR 092）。
