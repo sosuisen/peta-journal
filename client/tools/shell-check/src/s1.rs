@@ -127,4 +127,16 @@ mod tests {
             ]
         );
     }
+
+    // `as`の別名は、道を変えない。
+    #[test]
+    fn an_alias_does_not_change_the_path() {
+        assert_eq!(
+            paths_of("use client_core::screens::atlas::{self as core_atlas, Callout as C};"),
+            [
+                "client_core::screens::atlas",
+                "client_core::screens::atlas::Callout",
+            ]
+        );
+    }
 }
