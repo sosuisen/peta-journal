@@ -330,9 +330,12 @@ window.AtlasCanvas = class AtlasCanvas {
     pinch.distance = distance;
   }
 
-  // The finger that stays may go on alone; it starts no pan, as its press has passed
+  // The finger that stays may go on alone; it starts no pan, as its press has passed. The view
+  // is kept here once for the whole pinch: the wait of zoomTo would keep it a second time.
   endPinch() {
     this.pinch = null;
+    clearTimeout(this.sharpenTimer);
+    this.sharpenText();
     this.keepView();
   }
 
@@ -379,11 +382,14 @@ window.AtlasCanvas = class AtlasCanvas {
       }
     }
     // Drawing every label again on each step of the wheel or the fingers would make the zoom
-    // stutter. The view is kept then too, not on each step.
+    // stutter. The view is kept then too, not on each step. Fingers that rest are not let go
+    // yet: they keep the view once, when they are (endPinch).
     clearTimeout(this.sharpenTimer);
     this.sharpenTimer = setTimeout(() => {
       this.sharpenText();
-      this.keepView();
+      if (!this.pinch) {
+        this.keepView();
+      }
     }, SHARPEN_DELAY);
   }
 
