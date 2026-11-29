@@ -1,5 +1,6 @@
 package com.sosuisha.petajournal.screen
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,5 +18,16 @@ class KeyboardDownTest {
         down.moved(source = 900, target = 900, editing = true)
 
         assertTrue(down.moved(source = 900, target = 0, editing = true))
+    }
+
+    // 終わった編集のキーボードが下がる動きは、次の編集を終えない。
+    @Test
+    fun the_keyboard_of_an_edit_that_ended_does_not_end_the_next() {
+        down.moved(source = 0, target = 900, editing = true)
+        down.moved(source = 900, target = 900, editing = true)
+        // The tool hides the keyboard, and the next edit starts before it has gone down
+        down.editEnded()
+
+        assertFalse(down.moved(source = 900, target = 0, editing = true))
     }
 }
