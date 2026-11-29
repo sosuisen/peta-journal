@@ -2,26 +2,34 @@ use axum::serve::ListenerExt;
 use clap::Parser;
 use journal_server::application::{asset_names, page_files};
 use journal_server::config::{Cli, Command, Settings};
+use journal_server::infrastructure::log_file;
 use journal_server::listen::{self, Listeners, Reach};
 use journal_server::state::{AppState, BuildOptions};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // tantivy logs every segment file it deletes at INFO; that is noise for a journal server
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,tantivy=warn")),
-        )
-        .init();
-
     let mut cli = Cli::parse();
+    // The log is open before the settings are made, which may warn
+    let log_dir = cli.log_dir();
+    let rust_log = std::env::var("RUST_LOG").ok();
+    // The appender removes the old files before it makes the folder, and on the first start
+    // it would print an error about the missing folder
+    std::fs::create_dir_all(&log_dir)?;
+    log_file::subscriber(
+        log_file::filter(rust_log.as_deref()),
+        std::io::stdout,
+        log_file::appender(&log_dir)?,
+    )
+    .try_init()?;
+    log_file::log_panics();
+
     let command = cli.command.take();
     let settings = Settings::from_cli(cli);
     tracing::info!("Data: {}", settings.db_path.display());
     tracing::info!("Index: {}", settings.index_dir.display());
     tracing::info!("Config: {}", settings.config_dir.display());
+    tracing::info!("Log: {}", log_dir.display());
     match &settings.frontend_dir {
         Some(dir) => tracing::info!("Frontend: {}", dir.display()),
         None => tracing::info!("Frontend: not served (no --frontend-dir)"),

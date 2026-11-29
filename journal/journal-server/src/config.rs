@@ -95,6 +95,25 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
+impl Cli {
+    /// The folder of the log files: `logs/` in the data folder. A second server with data of
+    /// its own then has a log of its own, and the place tells whose log it is. It is known
+    /// from the command line alone, so that the log is open before the settings are made.
+    pub fn log_dir(&self) -> PathBuf {
+        self.data_dir().join("logs")
+    }
+
+    /// The data folder: the given one, `data/` under the folder of a throw-away server, or
+    /// else `~/.peta-journal/data`.
+    fn data_dir(&self) -> PathBuf {
+        match (&self.throwaway_dir, &self.data_dir) {
+            (Some(root), _) => root.join("data"),
+            (None, Some(given)) => given.clone(),
+            (None, None) => peta_journal_home().join("data"),
+        }
+    }
+}
+
 /// Work that is run by hand in place of the server, while the server is stopped.
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
@@ -156,6 +175,11 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// `~/.peta-journal`, which holds the folders of a user's server by default.
+fn peta_journal_home() -> PathBuf {
+    home_dir().join(".peta-journal")
+}
+
 /// The folder of the web frontend: the given one, or else `frontend/` beside the executable,
 /// where a distributed server has it.
 fn frontend_dir(given: Option<PathBuf>, executable: std::io::Result<PathBuf>) -> Option<PathBuf> {
@@ -167,19 +191,20 @@ fn frontend_dir(given: Option<PathBuf>, executable: std::io::Result<PathBuf>) ->
 
 impl Settings {
     pub fn from_cli(cli: Cli) -> Settings {
+        let data_dir = cli.data_dir();
         if let Some(root) = cli.throwaway_dir.clone() {
             return Settings {
                 throwaway_dir: Some(root.clone()),
                 ..Settings::with_folders(
                     cli,
-                    root.join("data"),
+                    data_dir,
                     None,
                     root.join("index"),
                     root.join("config"),
                 )
             };
         }
-        let home = home_dir().join(".peta-journal");
+        let home = peta_journal_home();
         if cli.data_dir.is_some() && cli.config_dir.is_none() {
             // A throw-away data dir with the user's config.json still exports into the user's
             // markdown folder, so a test or a second instance can overwrite real pages there.
@@ -188,7 +213,6 @@ impl Settings {
                 home.join("config.json").display()
             );
         }
-        let data_dir = cli.data_dir.clone().unwrap_or_else(|| home.join("data"));
         let db = cli.db.clone();
         let index_dir = cli.index_dir.clone().unwrap_or_else(|| home.join("index"));
         let config_dir = cli.config_dir.clone().unwrap_or(home);
@@ -291,6 +315,39 @@ mod tests {
         assert_eq!(settings.index_dir, root.join("index"));
         assert_eq!(settings.config_dir, root.join("config"));
         assert_eq!(settings.throwaway_dir, Some(root));
+    }
+
+    // `--throwaway-dir`のとき、ログのフォルダーはその下の`data/logs/`である。
+    #[test]
+    fn the_log_folder_of_a_throw_away_server_is_logs_in_the_data_under_its_folder() {
+        let cli = Cli::parse_from(["journal-server", "--throwaway-dir", "/tmp/e2e"]);
+
+        assert_eq!(
+            cli.log_dir(),
+            PathBuf::from("/tmp/e2e").join("data").join("logs")
+        );
+    }
+
+    // 指定がなければ、ログのフォルダーは`~/.peta-journal/data/logs`である。
+    #[test]
+    fn without_a_folder_given_the_log_folder_is_logs_in_the_data_of_the_home_folder() {
+        let cli = Cli::parse_from(["journal-server"]);
+
+        assert_eq!(
+            cli.log_dir(),
+            home_dir().join(".peta-journal").join("data").join("logs")
+        );
+    }
+
+    // `--data-dir`を指定すると、ログのフォルダーはその下の`logs/`である。
+    #[test]
+    fn with_a_data_folder_given_the_log_folder_is_logs_under_it() {
+        let cli = Cli::parse_from(["journal-server", "--data-dir", "/tmp/sample-data"]);
+
+        assert_eq!(
+            cli.log_dir(),
+            PathBuf::from("/tmp/sample-data").join("logs")
+        );
     }
 
     // `--throwaway-dir`は、データ、DB、索引、設定のフォルダーの指定と一緒には使えない。
