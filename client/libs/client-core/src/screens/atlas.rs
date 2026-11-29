@@ -179,15 +179,17 @@ pub fn place_card(model: &mut Model, card_id: String, x: f64, y: f64) -> Cmd {
 /// The bounds of an item placed with its center at a point. It keeps its size when it moves;
 /// whole pixels keep the stored value short.
 fn placed_at(item: &Item, x: f64, y: f64) -> Bounds {
-    let (width, height) = bounds_of(item)
-        .map(|b| (b.width, b.height))
-        .unwrap_or((AUTO_WIDTH, CARD_HEIGHT));
+    let size = bounds_of(item).unwrap_or(Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: AUTO_WIDTH,
+        height: CARD_HEIGHT,
+        scale: None,
+    });
     Bounds {
         x: x.round(),
         y: y.round(),
-        width,
-        height,
-        scale: None,
+        ..size
     }
 }
 
