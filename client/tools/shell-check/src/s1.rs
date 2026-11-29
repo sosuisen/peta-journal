@@ -172,4 +172,16 @@ mod tests {
             ]
         );
     }
+
+    // ほかの名前の中や、ほかの道の後ろにある同じ名前は、コアの道に数えない。
+    #[test]
+    fn the_same_name_in_another_name_or_after_another_path_is_no_path_of_the_core() {
+        assert_eq!(
+            paths_of(
+                "use my_client_core::a;\nuse client_core_extra::b;\nuse other::client_core::c;\n\
+                 let x = ::client_core::Event::Undo;"
+            ),
+            ["client_core::Event::Undo"]
+        );
+    }
 }
