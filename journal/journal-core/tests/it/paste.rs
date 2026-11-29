@@ -357,3 +357,21 @@ fn an_item_made_by_a_flat_paste_has_the_scalar_properties_of_the_copied_item() {
         json!({ "plan": "2026-03-01", "zoom": "1.5" })
     );
 }
+
+// このアプリでコピーした項目を貼ると、新しい項目はコピー元のリストのプロパティを持つ。タグは本文のハッシュタグから作られる。
+#[test]
+fn an_item_made_by_a_flat_paste_has_the_list_properties_of_the_copied_item() {
+    let notes = Core::new();
+    notes.define_key("member_list");
+    let page = notes.new_doc_page("items-paste-list");
+    let rows = notes.fill(&page, &["first", "second #sample", "host"]);
+    notes.set(&rows[1], "member_list", "ann, bob");
+    let flat = notes.copied(&[id(&rows[0]), id(&rows[1])]);
+
+    let pasted = notes.pasted(&id(&rows[2]), "host", 4, &flat, "flat");
+
+    assert_eq!(
+        pasted["items"][1]["properties"],
+        json!({ "member_list": ["ann", "bob"], "tags": ["sample"] })
+    );
+}
