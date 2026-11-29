@@ -375,3 +375,21 @@ fn an_item_made_by_a_flat_paste_has_the_list_properties_of_the_copied_item() {
         json!({ "member_list": ["ann", "bob"], "tags": ["sample"] })
     );
 }
+
+// 貼り付けで作られた項目のid、作成日、更新日は、その項目のものである。コピー元の`id`、`created`、`modified`は写されない。
+#[test]
+fn an_item_made_by_a_flat_paste_has_its_own_id_and_dates() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-paste-own");
+    let rows = notes.fill(&page, &["host"]);
+    let copied_id = "2026-09-29-00-00-02-AAAAAAA";
+    let flat = format!(
+        "<!-- @ -->\nfirst\n\n<!-- @ {copied_id} id=\"{copied_id}\" created=\"2026-01-01T00:00:00Z\" modified=\"2026-01-02T00:00:00Z\" plan=\"2026-03-01\" -->\nsecond"
+    );
+
+    let pasted = notes.pasted(&id(&rows[0]), "host", 4, &flat, "flat");
+
+    let made = &pasted["items"][1];
+    assert_ne!(made["id"], json!(copied_id));
+    assert_eq!(made["properties"], json!({ "plan": "2026-03-01" }));
+}
