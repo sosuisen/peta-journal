@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   AtlasDialog,
+  type AtlasDialogProps,
   type AtlasTextDialogProps,
   type LinkSuggestions,
 } from '.';
@@ -289,6 +290,37 @@ describe('the dialog of a Preview alone', () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeNull();
   });
+});
+
+// 型で、Markdownのない編集や、OKやMarkdownのあるPreviewは書けない。tscが確かめる。
+test('the types refuse an edit without its text, and a Preview alone with a text or an OK', () => {
+  const onCancel = () => {};
+  const refused: AtlasDialogProps[] = [
+    // @ts-expect-error an edit takes its text and the HTML of its Preview
+    { name: 'Edit', mode: 'edit', onCancel },
+    // @ts-expect-error a view takes its text too
+    { name: 'View Text', mode: 'view', html: '<p>x</p>', onCancel },
+    // @ts-expect-error a Preview alone has nothing to OK
+    { name: 'View Text', mode: 'preview', html: '', onOk: () => {}, onCancel },
+    // @ts-expect-error a Preview alone takes no Markdown
+    { name: 'View Text', mode: 'preview', html: '', text: 'x', onCancel },
+    // @ts-expect-error a Preview alone takes its HTML
+    { name: 'View Text', mode: 'preview', onCancel },
+  ];
+  const taken: AtlasDialogProps = {
+    name: 'View Text',
+    mode: 'preview',
+    html: '<p>x</p>',
+    onCancel,
+  };
+
+  expect(refused).toHaveLength(5);
+  expect(Object.keys(taken).sort()).toEqual([
+    'html',
+    'mode',
+    'name',
+    'onCancel',
+  ]);
 });
 
 // `[[`のページ名の候補（単体）
