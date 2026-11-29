@@ -486,3 +486,22 @@ test('the hook stops the pull request without a commit when the branch has no up
   assert.equal(git(repo.branch, 'status', '--porcelain'), '');
   assert.deepEqual(answer.ran, []);
 });
+
+// pushに失敗したら、フックは戻したコミットを取り消してPRを止める。コミットが手元に残ると、次の回はギアの行だけに見えて、pushしないままPRを作らせるためである。
+test('the hook takes back its commit and stops the pull request when the push fails', () => {
+  const repo = plansRepository(`${GEAR}\n- [ ] a test\n`);
+  // Another checkout pushes to the branch first, so the push of the hook is not a fast-forward
+  const other = join(repo.tmp, 'other');
+  git(repo.tmp, 'clone', '-q', '-b', 'feature', repo.remote, other);
+  write(other, 'other.txt', 'other\n');
+  commit(other, 'another change');
+  git(other, 'push', '-q', 'origin', 'feature');
+  const before = git(repo.branch, 'rev-parse', 'HEAD');
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /pushに失敗しました/);
+  assert.equal(git(repo.branch, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(repo.branch, 'status', '--porcelain'), '');
+  assert.deepEqual(answer.ran, []);
+});
