@@ -20,6 +20,19 @@ class KeyboardDownTest {
         assertTrue(down.moved(source = 900, target = 0, editing = true))
     }
 
+    // キーボードが上がったあと、下がる動きなしに消えたと知らされても、編集は終わらない。そのあと本当に下がると、編集が終わる。
+    @Test
+    fun a_keyboard_said_gone_with_no_way_down_leaves_the_edit_until_it_goes_down() {
+        down.moved(source = 0, target = 900, editing = true)
+        down.moved(source = 900, target = 900, editing = true)
+
+        // While the keyboard comes up, the window may tell for a moment that it is gone (#1338)
+        assertFalse(down.moved(source = 0, target = 0, editing = true))
+        down.moved(source = 0, target = 900, editing = true)
+        down.moved(source = 900, target = 900, editing = true)
+        assertTrue(down.moved(source = 900, target = 0, editing = true))
+    }
+
     // 終わった編集のキーボードが下がる動きは、次の編集を終えない。
     @Test
     fun the_keyboard_of_an_edit_that_ended_does_not_end_the_next() {
