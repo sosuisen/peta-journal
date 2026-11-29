@@ -144,13 +144,42 @@ fn starts_a_path(code: &str, at: usize, name: &str) -> bool {
 pub struct WithoutTests {
     /// The code without the items under `#[cfg(test)]`.
     pub code: String,
+    /// The modules under `#[cfg(test)]` whose code is in a file of its own.
+    modules: Vec<ModuleFile>,
+}
+
+/// A module whose code is in a file of its own, as `mod tests;` declares it.
+struct ModuleFile {
+    name: String,
+    /// The file that `#[path = "..."]` names, from the folder of the file that declares it.
+    path: Option<PathBuf>,
 }
 
 impl WithoutTests {
-    /// The files and folders of the modules under `#[cfg(test)]` that `file` declares.
+    /// The files and folders of the modules under `#[cfg(test)]` that `file` declares, where
+    /// Rust looks for them: `tests.rs` and the folder `tests/`, beside `file` when it is a
+    /// `lib.rs`, `main.rs` or `mod.rs`, or else in the folder of its name.
     pub fn test_files(&self, file: &Path) -> Vec<PathBuf> {
-        let _ = file;
-        Vec::new()
+        let folder = file.parent().unwrap_or(Path::new(""));
+        let owns_its_folder = file.file_name().is_some_and(|name| {
+            ["lib.rs", "main.rs", "mod.rs"].contains(&name.to_str().unwrap_or(""))
+        });
+        let base = if owns_its_folder {
+            folder.to_path_buf()
+        } else {
+            folder.join(file.file_stem().unwrap_or_default())
+        };
+        let mut files = Vec::new();
+        for module in &self.modules {
+            match &module.path {
+                Some(path) => files.push(folder.join(path)),
+                None => {
+                    files.push(base.join(format!("{}.rs", module.name)));
+                    files.push(base.join(&module.name));
+                }
+            }
+        }
+        files
     }
 }
 
@@ -161,19 +190,68 @@ const CFG_TEST: &[u8] = b"#[cfg(test)]";
 pub fn without_tests(code: &str) -> WithoutTests {
     let bytes = code.as_bytes();
     let mut kept = String::with_capacity(code.len());
+    let mut modules = Vec::new();
     let mut from = 0;
     let mut at = 0;
     while at < bytes.len() {
         if bytes[at..].starts_with(CFG_TEST) {
             kept.push_str(&code[from..at]);
-            at = end_of_item(code, at + CFG_TEST.len());
+            let item = at + CFG_TEST.len();
+            at = end_of_item(code, item);
+            modules.extend(module_file(&code[item..at]));
             from = at;
         } else {
             at = next_token(code, at);
         }
     }
     kept.push_str(&code[from..]);
-    WithoutTests { code: kept }
+    WithoutTests {
+        code: kept,
+        modules,
+    }
+}
+
+/// Where the attribute at the start of `code`, such as `#[path = "a.rs"]`, ends: after its `]`.
+fn end_of_attribute(code: &str) -> usize {
+    let mut depth = 0usize;
+    let mut at = 1;
+    while at < code.len() {
+        match code.as_bytes()[at] {
+            b'[' => depth += 1,
+            b']' if depth == 1 => return at + 1,
+            b']' => depth -= 1,
+            _ => {}
+        }
+        at = next_token(code, at);
+    }
+    code.len()
+}
+
+/// The module whose file `item` declares, such as `mod tests;` or `#[path = "a.rs"] mod a;`,
+/// with its attributes. None when `item` is no such module.
+fn module_file(item: &str) -> Option<ModuleFile> {
+    let mut rest = item.trim_start();
+    let mut path = None;
+    while rest.starts_with("#[") {
+        let end = end_of_attribute(rest);
+        let attribute = &rest[..end];
+        if let Some(value) = attribute.strip_prefix("#[path") {
+            path = value.split('"').nth(1).map(PathBuf::from);
+        }
+        rest = rest[end..].trim_start();
+    }
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = after.trim_start();
+        if rest.starts_with('(') {
+            rest = rest[rest.find(')')? + 1..].trim_start();
+        }
+    }
+    let name = rest.strip_prefix("mod ")?.trim_start();
+    let (name, end) = name.split_at(name.find(|c| !is_name_char(c))?);
+    (end.trim_start() == ";").then(|| ModuleFile {
+        name: name.to_string(),
+        path,
+    })
 }
 
 /// Where the item whose text, with its other attributes, begins at `from` ends: after its `;` or
@@ -407,7 +485,8 @@ mod tests {
     // `#[cfg(test)]`の付いた`mod tests;`のファイルとフォルダーは読まない。`#[path]`があれば、そのファイルを読まない。
     #[test]
     fn the_files_of_a_module_under_cfg_test_are_not_read() {
-        let code = "#[cfg(test)]\nmod tests;\n#[cfg(test)]\n#[path = \"cloud_tests.rs\"]\nmod cloud;\n";
+        let code =
+            "#[cfg(test)]\nmod tests;\n#[cfg(test)]\n#[path = \"cloud_tests.rs\"]\nmod cloud;\n";
         let skipped = |file: &str| without_tests(code).test_files(Path::new(file));
         assert_eq!(
             skipped("src/lib.rs"),
@@ -419,11 +498,17 @@ mod tests {
         );
         assert_eq!(
             skipped("src/bridge/mod.rs")[..2],
-            [PathBuf::from("src/bridge/tests.rs"), PathBuf::from("src/bridge/tests")]
+            [
+                PathBuf::from("src/bridge/tests.rs"),
+                PathBuf::from("src/bridge/tests")
+            ]
         );
         assert_eq!(
             skipped("src/atlas.rs")[..2],
-            [PathBuf::from("src/atlas/tests.rs"), PathBuf::from("src/atlas/tests")]
+            [
+                PathBuf::from("src/atlas/tests.rs"),
+                PathBuf::from("src/atlas/tests")
+            ]
         );
     }
 }
