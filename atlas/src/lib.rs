@@ -62,7 +62,7 @@ impl std::fmt::Display for NotBounds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Bounds must be four numbers x,y,width,height: {}",
+            "Bounds must be four numbers x,y,width,height, or five with a positive scale: {}",
             self.0
         )
     }
