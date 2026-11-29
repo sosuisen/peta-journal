@@ -52,7 +52,13 @@ where
 
 /// Writes each panic to the log as well, before the panic goes on as it would. Without it a
 /// panic shows on the screen only.
-pub fn log_panics() {}
+pub fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("{info}");
+        before(info);
+    }));
+}
 
 #[cfg(test)]
 mod tests {
