@@ -235,7 +235,9 @@ const PLANS = join(root, 'docs', 'plans.md');
 if (existsSync(PLANS)) {
   const plans = readFileSync(PLANS, 'utf8');
   const gear = plans.match(/^(?:\d{4}-\d{2}-\d{2} ギア.*(?:\r?\n|$))+/)?.[0];
-  if (gear !== plans) {
+  if (gear === undefined) {
+    notices.push('docs/plans.mdの先頭にギアの行がないので、戻す先が分からず、そのままにしました。ギアの行を1行目に書いてください。');
+  } else if (gear !== plans) {
     writeFileSync(PLANS, gear);
     git(root, 'commit', '-q', '-m', 'docs: put docs/plans.md back to the gear lines before the pull request', '--', 'docs/plans.md');
     const branch = git(root, 'symbolic-ref', '--short', 'HEAD');
