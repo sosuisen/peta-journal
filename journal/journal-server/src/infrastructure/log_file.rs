@@ -11,9 +11,13 @@ pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
     Ok(RollingFileAppender::builder().build(dir)?)
 }
 
-/// The events the log keeps, from the value of `RUST_LOG`.
-pub fn filter(_rust_log: Option<&str>) -> EnvFilter {
-    EnvFilter::new("info,tantivy=warn")
+/// The events the log keeps, from the value of `RUST_LOG`. Without it, or when it cannot be
+/// read, the log keeps INFO and above.
+pub fn filter(rust_log: Option<&str>) -> EnvFilter {
+    rust_log
+        .and_then(|directives| EnvFilter::try_new(directives).ok())
+        // tantivy logs every segment file it deletes at INFO; that is noise for a journal server
+        .unwrap_or_else(|| EnvFilter::new("info,tantivy=warn"))
 }
 
 /// The subscriber that writes each event the filter lets through to the screen and to the file.
