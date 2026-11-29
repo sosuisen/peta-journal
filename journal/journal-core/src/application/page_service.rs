@@ -38,7 +38,7 @@ pub struct DocResult {
 /// What a page operation does outside the database, once its transaction is committed: the
 /// search index, the files and the tag pages.
 #[derive(Default)]
-struct AfterCommit {
+pub(crate) struct AfterCommit {
     /// Pages to index anew, each with the items to index under its title.
     indexed: Vec<(Page, Vec<Item>)>,
     removed_page_ids: Vec<String>,
@@ -47,6 +47,14 @@ struct AfterCommit {
     deleted: Vec<Page>,
     /// The tags before and after, for the tag pages.
     tag_changes: Vec<(Vec<String>, Vec<String>)>,
+}
+
+impl AfterCommit {
+    /// The pages whose files are to be written, taken out, for a caller that queues them in
+    /// its transaction.
+    pub(crate) fn take_exported(&mut self) -> BTreeSet<Hmtid> {
+        std::mem::take(&mut self.exported)
+    }
 }
 
 pub struct PageService {
@@ -237,7 +245,29 @@ impl PageService {
         dir_path: Option<&str>,
         overwrite: bool,
     ) -> Result<Page, AppError> {
-        let existing = self.require_page(page_id)?;
+        let mut conn = self.items.db().conn()?;
+        let tx = conn.immediate()?;
+        let mut effects = AfterCommit::default();
+        let updated =
+            self.update_page_in(&tx, page_id, title, dir_path, overwrite, &mut effects)?;
+        tx.commit()?;
+        self.finish(effects);
+        Ok(updated)
+    }
+
+    /// Updates a page's metadata in the transaction, as [`Self::update_page`] does. What it
+    /// changes outside the database goes into `effects`.
+    pub(crate) fn update_page_in(
+        &self,
+        tx: &Connection,
+        page_id: &Hmtid,
+        title: Option<&str>,
+        dir_path: Option<&str>,
+        overwrite: bool,
+        effects: &mut AfterCommit,
+    ) -> Result<Page, AppError> {
+        let existing = PageRepository::find_by_id_in(tx, page_id)?
+            .ok_or_else(|| AppError::bad_request(format!("Page not found: {page_id}")))?;
 
         let mut file_name = existing.name.clone();
         if let Some(title) = title {
@@ -245,13 +275,9 @@ impl PageService {
             file_name = title.to_string();
         }
 
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-
         // Prevent demoting an index page that still has children
         if existing.name == "index" && file_name != "index" {
-            let children = PageRepository::find_by_parent_id_in(&tx, page_id)?;
+            let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
                     "Cannot rename index page with {} child page(s). Delete or move child pages first.",
@@ -264,7 +290,7 @@ impl PageService {
 
         // Names are matched ignoring case, as the files of both would be one file on Windows
         let taken: Vec<Page> = PageRepository::find_by_type_dir_path_file_name_ignoring_case_in(
-            &tx,
+            tx,
             &existing.page_type,
             &new_dir_path,
             &file_name,
@@ -278,12 +304,12 @@ impl PageService {
             )));
         }
         for page in &taken {
-            self.delete_page_in(&tx, page, &mut effects)?;
+            self.delete_page_in(tx, page, effects)?;
         }
 
         // Ensure ancestor index pages exist for the new dir_path
         if dir_path.is_some() && file_name != "index" {
-            self.make_ancestor_pages_in(&tx, &new_dir_path, true, &mut effects)?;
+            self.make_ancestor_pages_in(tx, &new_dir_path, true, effects)?;
         }
 
         // Detect dir_path change for index pages to propagate to descendants
@@ -296,26 +322,18 @@ impl PageService {
             modified_date: self.items.db().now_millis(),
             ..existing.clone()
         };
-        let updated = PageRepository::save_in(&tx, &updated)?;
+        let updated = PageRepository::save_in(tx, &updated)?;
         // The items are indexed again under the new page title
         effects.indexed.push((
             updated.clone(),
-            ItemRepository::find_by_page_id_in(&tx, page_id)?,
+            ItemRepository::find_by_page_id_in(tx, page_id)?,
         ));
 
         if dir_path_changed {
-            self.propagate_dir_path_change_in(
-                &tx,
-                page_id,
-                &old_dir_path,
-                &new_dir_path,
-                &mut effects,
-            )?;
+            self.propagate_dir_path_change_in(tx, page_id, &old_dir_path, &new_dir_path, effects)?;
         }
 
         effects.exported.insert(page_id.clone());
-        tx.commit()?;
-        self.finish(effects);
         Ok(updated)
     }
 
@@ -684,7 +702,7 @@ impl PageService {
     }
 
     /// The work that lives outside the database, done once the commit is through.
-    fn finish(&self, effects: AfterCommit) {
+    pub(crate) fn finish(&self, effects: AfterCommit) {
         for id in &effects.removed_page_ids {
             self.search.remove_page(id);
         }

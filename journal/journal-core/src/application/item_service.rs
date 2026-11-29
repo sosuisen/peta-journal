@@ -16,6 +16,7 @@ use crate::domain::property_key::{ListKey, PropertyKey};
 use crate::domain::search::SearchIndex;
 use crate::domain::wikilink::PathRename;
 use crate::error::AppError;
+use crate::infrastructure::export::export_queue_repository::ExportQueueRepository;
 use crate::infrastructure::export::export_service::MarkdownExportService;
 use crate::infrastructure::export::page_link_converter;
 use crate::infrastructure::persistence::item_repository::parked_idx;
@@ -25,7 +26,7 @@ use crate::infrastructure::persistence::{ItemRepository, PageRepository, Propert
 use super::extension_runtime::ItemRequest;
 use super::flat_markdown_splitter::FlatMarkdownSplitter;
 use super::markdown_parser::MarkdownParser;
-use super::page_service::PageService;
+use super::page_service::{self, PageService};
 use super::paste::{self, PasteMode};
 use super::split;
 use super::tree_markdown;
@@ -1447,38 +1448,82 @@ impl ItemService {
             }
             _ => None,
         };
-        let page = self
-            .page_service
-            .update_page(page_id, title, dir_path, overwrite)?;
-        let mut changed = match rename {
-            Some((old, new)) => self.rename_tag(&old, &new)?,
-            None => Vec::new(),
-        };
-        changed.extend(self.follow_links(&existing, &page)?);
+        // The page, the tags and the links change together or not at all (ADR 094)
+        let mut conn = self.items.db().conn()?;
+        let tx = conn.immediate()?;
+        let mut page_effects = page_service::AfterCommit::default();
+        let page = self.page_service.update_page_in(
+            &tx,
+            page_id,
+            title,
+            dir_path,
+            overwrite,
+            &mut page_effects,
+        )?;
+        let mut effects = AfterCommit::default();
+        if let Some((old, new)) = rename {
+            self.rename_tag_in(&tx, &old, &new, &mut effects)?;
+        }
+        self.follow_links_in(&tx, &existing, &page, &mut effects)?;
+        let changed: Vec<Hmtid> = effects
+            .pages
+            .iter()
+            .filter(|id| *id != page_id)
+            .cloned()
+            .collect();
+        // The files are queued with the change, so no change is left without its file
+        let mut exported = page_effects.take_exported();
+        exported.append(&mut effects.pages);
+        let now = self.items.db().now_millis();
+        for id in &exported {
+            ExportQueueRepository::enqueue_in(&tx, id, now)?;
+        }
+        tx.commit()?;
+        self.page_service.finish(page_effects);
+        self.finish(effects);
         Ok((page, changed))
     }
 
-    /// Gives the wikilinks to the page `old`, which is now `new`, the path they name it by now.
-    /// Returns the pages that changed.
-    fn follow_links(&self, old: &Page, new: &Page) -> Result<Vec<Hmtid>, AppError> {
+    /// Gives the wikilinks to the page `old`, which is now `new`, the path they name it by
+    /// now, in the transaction. A transclusion follows its source item.
+    fn follow_links_in(
+        &self,
+        tx: &Connection,
+        old: &Page,
+        new: &Page,
+        effects: &mut AfterCommit,
+    ) -> Result<(), AppError> {
         let Some(rename) = PathRename::of(old, new) else {
-            return Ok(Vec::new());
+            return Ok(());
         };
         let linking = self
             .page_service
             .items_linking(&rename.old_paths(), |l| rename.renamed(l).is_some())?;
-        let mut changed = BTreeSet::new();
-        for item in linking {
+        for found in linking {
+            // The body may have changed in the transaction, and a page given way may be gone
+            let Some(item) = ItemRepository::find_by_id_in(tx, &found.id)? else {
+                continue;
+            };
+            if item.transclude_item_id.is_some() {
+                continue;
+            }
             let body = page_link_converter::rename_wikilinks(&item.body, &rename);
-            self.update_item(&item.id, Some(&body), None, None)?;
-            changed.insert(item.page_id);
+            if body != item.body {
+                self.update_item_in(tx, &item, Some(&body), None, None, effects)?;
+            }
         }
-        Ok(changed.into_iter().collect())
+        Ok(())
     }
 
     /// Renames the tag `old`, and the tags under it, in the tags of the pages and in the
-    /// hashtags of the bodies. Returns the pages that changed.
-    fn rename_tag(&self, old: &str, new: &str) -> Result<Vec<Hmtid>, AppError> {
+    /// hashtags of the bodies, in the transaction.
+    fn rename_tag_in(
+        &self,
+        tx: &Connection,
+        old: &str,
+        new: &str,
+        effects: &mut AfterCommit,
+    ) -> Result<(), AppError> {
         let mut page_ids = BTreeSet::new();
         let mut item_ids = BTreeSet::new();
         for value in self.properties.find_all_tag_values()? {
@@ -1495,36 +1540,39 @@ impl ItemService {
             );
         }
 
-        let mut changed = BTreeSet::new();
+        let now = self.items.db().now_millis();
         for id in page_ids {
             let Ok(page_id) = Hmtid::parse(&id) else {
                 continue;
             };
+            let before = PropertyRepository::find_tags_in(tx, PAGE_TARGET, &id)?;
             let mut tags: Vec<String> = Vec::new();
-            for tag in self.properties.find_tags(PAGE_TARGET, &id)? {
-                let tag = hashtag::renamed(&tag, old, new).unwrap_or(tag);
+            for tag in &before {
+                let tag = hashtag::renamed(tag, old, new).unwrap_or_else(|| tag.clone());
                 if !tags.contains(&tag) {
                     tags.push(tag);
                 }
             }
-            self.page_service
-                .set_property(&page_id, "tags", "tags", &tags.join(","))?;
-            changed.insert(page_id);
+            PropertyRepository::sync_tags_in(tx, PAGE_TARGET, &id, &tags)?;
+            PageRepository::touch_in(tx, &page_id, now)?;
+            effects.tag_changes.push((before, tags));
+            effects.pages.insert(page_id);
         }
         for id in item_ids {
             let Ok(item_id) = Hmtid::parse(&id) else {
                 continue;
             };
-            let item = self.get_item_by_id(&item_id)?;
+            let Some(item) = ItemRepository::find_by_id_in(tx, &item_id)? else {
+                continue;
+            };
             let body = page_link_converter::rename_hashtags(&item.body, old, new);
             if body == item.body {
                 tracing::warn!("The tag '{old}' of item {item_id} was not found in its body");
                 continue;
             }
-            self.update_item(&item_id, Some(&body), None, None)?;
-            changed.insert(item.page_id);
+            self.update_item_in(tx, &item, Some(&body), None, None, effects)?;
         }
-        Ok(changed.into_iter().collect())
+        Ok(())
     }
 
     /// Commits a transaction that changed the items of one page, marking the page as changed
