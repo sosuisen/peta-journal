@@ -2,6 +2,7 @@ package com.sosuisha.petajournal.screen
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,8 +31,12 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.sosuisha.petajournal.types.TaskState
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -421,6 +427,51 @@ class EditTest : JournalScreenFixture() {
         compose.onNodeWithTag(EDITOR_TAG).assertDoesNotExist()
         compose.waitUntil(WAIT_MS) { shell.view.outline.rows.single().isSelected }
         compose.onNode(hasContentDescription("Show keyboard")).assertExists()
+    }
+
+    // 編集中に、利用者がシステムの側でキーボードを閉じると、編集が終わり、項目は選ばれたままになる。
+    @Test
+    fun closing_the_keyboard_from_the_system_ends_the_edit_and_keeps_the_item_selected() {
+        download("notes.md", "a word" + NL)
+        openNotes()
+        waitFor("a word")
+        // The keyboard of the search goes first: the edit comes up with a keyboard of its own
+        onWindow { ViewCompat.getWindowInsetsController(it)?.hide(WindowInsetsCompat.Type.ime()) }
+        compose.waitUntil(WAIT_MS) { !keyboardIsUp() }
+        touchEnd("a word")
+        compose.waitUntil(WAIT_MS) { editorHasFocus() && keyboardIsUp() }
+        compose.waitForIdle()
+
+        // As the back button or gesture of the system does: the app only sees the keyboard go down.
+        // A back key of the test may reach the window instead, while the keyboard settles
+        onWindow { ViewCompat.getWindowInsetsController(it)?.hide(WindowInsetsCompat.Type.ime()) }
+
+        compose.waitUntil(WAIT_MS) { shell.view.outline.rows.single().isSelected }
+        compose.onNodeWithTag(EDITOR_TAG).assertDoesNotExist()
+    }
+
+    /** Runs [act] on the main thread with the root view of the window of the app. */
+    private fun onWindow(act: (View) -> Unit) =
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val shown =
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            act(shown.single().window.decorView)
+        }
+
+    /** The field of the item that is edited has the focus, and the keyboard types into it. */
+    private fun editorHasFocus(): Boolean =
+        compose.onAllNodesWithTag(EDITOR_TAG).fetchSemanticsNodes().any {
+            it.config.getOrElse(SemanticsProperties.Focused) { false }
+        }
+
+    /** The keyboard takes room in the window of the app. */
+    private fun keyboardIsUp(): Boolean {
+        var up = false
+        onWindow {
+            up =
+                ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return up
     }
 
     // キーボードを出す道具は、選んでいた項目の編集に戻る。
