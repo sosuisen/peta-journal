@@ -287,7 +287,11 @@ impl Card {
             label: String::new(),
             body: Body::default(),
             icon: None,
-            width: label_width * self.scale,
+            width: if self.sized {
+                self.width
+            } else {
+                label_width * self.scale
+            },
             blob: hidden_blob_svg(&self.blob),
             masked: true,
             ..self
