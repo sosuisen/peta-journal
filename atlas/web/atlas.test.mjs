@@ -137,10 +137,113 @@ test('the text of a card is the html of its body, or its label as text without o
   assert.equal(atlas.cardHtml({}), '');
 });
 
-// ページのフォントの並びは、引用符を外した名前の並びになる
-test('the fonts of the page are read as a list of names without their quotes', () => {
-  assert.deepEqual(plain(atlas.fontNames('"Noto Sans JP", system-ui, \'A B\'')), ['Noto Sans JP', 'system-ui', 'A B']);
-  assert.deepEqual(plain(atlas.fontNames('')), []);
+// Markdown を Text で描く組み立て
+// A measure of a piece of text as the tests take it: each character 10 wide, wrapped at the
+// width, 15 high a line. The tags of the looks take no room.
+const measure = (piece, wrap) => {
+  const chars = Array.from(piece.text.replace(/<\/?[a-z]+>/g, '')).length;
+  const lines = Math.max(1, Math.ceil((chars * 10) / wrap));
+  return { width: Math.min(chars * 10, wrap), height: lines * 15 };
+};
+const text = (text, more = {}) => ({ kind: 'text', look: 'body', text, nest: [], ...more });
+const laid = (blocks, width = 100) => plain(atlas.mdLayout(blocks, { width, fontSize: 10 }, measure));
+const places = layout => layout.texts.map(t => [t.text, t.x, t.y]);
+
+// ブロックは、間を空けて上から並び、全体の幅は一番広いブロックの幅である
+test('the blocks of a body stack down with a gap, as wide as the widest', () => {
+  const layout = laid([text('abc'), text('abcdef')]);
+  assert.equal(layout.width, 60);
+  assert.equal(layout.height, 15 + 2.5 + 15);
+  assert.deepEqual(layout.texts.map(t => t.y), [0, 17.5]);
+});
+
+// 字下げのない段落と見出しは、全体の幅の中で真ん中に置く
+test('a paragraph or a heading in nothing is centered in the width of the body', () => {
+  const layout = laid([text('ab'), text('abcdef', { look: 'heading' })]);
+  assert.deepEqual(places(layout), [
+    ['ab', 20, 0],
+    ['abcdef', 0, 17.5],
+  ]);
+  assert.deepEqual(layout.texts.map(t => t.align), ['center', 'center']);
+});
+
+// 段落は、使える幅から字下げを引いた幅で折り返す
+test('a block wraps at the width it is given, less its indent', () => {
+  const layout = laid([text('abcdefghijkl', { nest: ['list'] })]);
+  assert.deepEqual(layout.texts.map(t => [t.wrap, t.x, t.height]), [[84, 16, 30]]);
+});
+
+// リストの項目は、字下げの所に左寄せで、その前の字下げの始めに印がある
+test('an item of a list is left at its indent, with its marker where the indent starts', () => {
+  const layout = laid([
+    text('ab', { nest: ['list'], marker: { text: '•', at: 0 } }),
+    text('cd', { nest: ['list', 'list'], marker: { text: '2.', at: 1 } }),
+  ]);
+  assert.deepEqual(places(layout), [
+    ['ab', 16, 0],
+    ['•', 0, 0],
+    ['cd', 32, 17.5],
+    ['2.', 16, 17.5],
+  ]);
+  assert.equal(layout.width, 52);
+  assert.equal(layout.texts[0].align, 'left');
+});
+
+// 引用は字下げし、左に、そのブロックの高さの線を引く。続く引用のブロックへは線がつながる
+test('a quote is indented, with a bar at its left that runs on to the next block of it', () => {
+  const layout = laid([text('ab', { nest: ['quote'] }), text('cd', { nest: ['quote', 'quote'] }), text('ef')]);
+  assert.deepEqual(places(layout).slice(0, 2), [
+    ['ab', 8, 0],
+    ['cd', 16, 17.5],
+  ]);
+  assert.deepEqual(layout.bars, [
+    { x: 0, y: 0, height: 17.5 },
+    { x: 0, y: 17.5, height: 15 },
+    { x: 8, y: 17.5, height: 15 },
+  ]);
+});
+
+// 罫線は、本文の全体の幅に引き、幅を広げない
+test('a rule runs across the width of the body and does not widen it', () => {
+  const layout = laid([text('abcd'), { kind: 'rule', nest: [] }, text('ab')]);
+  assert.equal(layout.width, 40);
+  assert.deepEqual(layout.rules, [{ x: 0, y: 17.5 + 4, width: 40 }]);
+  assert.equal(layout.texts[1].y, 17.5 + 8 + 2.5);
+});
+
+// 表の列は、収まるなら中身の幅で、収まらないなら中身の幅の割合で縮める
+test('the columns of a table take the width of their cells, or shrink by it when too wide', () => {
+  const cell = (text, header = false) => ({ text, header });
+  const table = { kind: 'table', nest: [], rows: [[cell('ab', true), cell('abcd', true)], [cell('a'), cell('abc')]] };
+  const fits = laid([table]);
+  assert.deepEqual(places(fits), [
+    ['ab', 0, 0],
+    ['abcd', 28, 0],
+    ['a', 0, 16.5],
+    ['abc', 28, 16.5],
+  ]);
+  assert.equal(fits.width, 68);
+  assert.equal(fits.texts[0].header, true);
+  const shrunk = laid([table], 38);
+  assert.deepEqual(shrunk.texts.map(t => [t.x, t.wrap]), [
+    [0, 10],
+    [18, 20],
+    [0, 10],
+    [18, 20],
+  ]);
+  assert.equal(shrunk.width, 38);
+});
+
+// 組んだ幅で組み直しても、同じ所で折り返す
+test('a body laid out again at the width it took breaks its lines as before', () => {
+  const blocks = [text('abcdefghijklmno'), text('abc', { nest: ['list'], marker: { text: '•', at: 0 } })];
+  const first = laid(blocks, 95);
+  assert.deepEqual(laid(blocks, first.width), first);
+});
+
+// 本文の文字の「<」は、見た目の印として読まれないよう、後ろに幅のない字を入れる
+test('a < in the text of a body is kept from being read as the tag of a look', () => {
+  assert.equal(atlas.mdEscape('a <b> c'), 'a <​b> c');
 });
 
 // キャンバスの何もない所のメニューは、Add CardとAdd Calloutである
