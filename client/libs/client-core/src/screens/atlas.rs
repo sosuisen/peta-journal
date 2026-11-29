@@ -396,6 +396,9 @@ fn page_items<'a>(model: &'a Model, page_id: &'a str) -> impl Iterator<Item = &'
 /// stored in whole pixels, so the scale moves in small steps. The width goes back to the
 /// label: a set width would not fit the label at the new scale.
 pub fn scale_card(model: &mut Model, card_id: String, scale: f64) -> Cmd {
+    if callout_item(model, &card_id).is_some() {
+        return scale_callout(model, card_id, scale);
+    }
     let Some(item) = card_item(model, &card_id) else {
         return done();
     };
