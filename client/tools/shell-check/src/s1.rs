@@ -56,7 +56,20 @@ impl Tree<'_> {
             let Some(name) = self.name() else { break };
             path = format!("{path}::{name}");
         }
+        self.alias();
         found.push(path);
+    }
+
+    /// Takes `as <name>`, if it is there, and gives the name.
+    fn alias(&mut self) -> Option<String> {
+        let before = self.at;
+        if self.name().as_deref() == Some("as") {
+            if let Some(alias) = self.name() {
+                return Some(alias);
+            }
+        }
+        self.at = before;
+        None
     }
 
     /// Reads the trees of a group after `path::{`, up to its `}`.
