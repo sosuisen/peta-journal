@@ -393,3 +393,20 @@ fn an_item_made_by_a_flat_paste_has_its_own_id_and_dates() {
     assert_ne!(made["id"], json!(copied_id));
     assert_eq!(made["properties"], json!({ "plan": "2026-03-01" }));
 }
+
+// アプリの外から来た文字列（`auto`）がプロパティの印を持っていても、プロパティは作られない。分かれ方と階層は、今までどおりである。
+#[test]
+fn a_paste_in_auto_mode_makes_no_properties_from_the_marks_of_the_text() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-paste-outside");
+    let rows = notes.fill(&page, &["host"]);
+    let flat = "<!-- @ plan=\"2026-03-01\" -->\nfirst\n\n<!-- @@ plan=\"2026-03-02\" unknown_key=\"x\" -->\nsecond";
+
+    let pasted = notes.pasted(&id(&rows[0]), "", 0, flat, "auto");
+
+    assert_eq!(
+        field_of_each(&pasted, "items", "properties"),
+        vec![json!({}), json!({})]
+    );
+    assert_eq!(notes.outline_of(&page), vs(&["1:first", "2:second"]));
+}
