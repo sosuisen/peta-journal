@@ -373,6 +373,15 @@ fn an_unplaced_or_unchanged_card_is_not_scaled() {
     assert!(upserts(&h).is_empty());
 }
 
+// 大きさを変えたカードは、中心と大きさを5つの数で保存する。倍率は今のままで、数は整数に丸める。
+#[test]
+fn a_resized_card_saves_its_center_and_size_as_five_numbers_with_its_scale() {
+    let mut h = atlas_with(&[("one", Some("0,0,0,60"))]);
+    resize(&mut h, "a/b/one", 10.4, -20.6, 200.4, 80.6);
+
+    assert_eq!(upserts(&h)[0].2, "10,-21,200,81,1.5");
+}
+
 // 配置の保存が拒否されると、カードは未配置の状態に戻され、アラートが表示される。
 #[test]
 fn a_refused_place_puts_the_card_back() {
