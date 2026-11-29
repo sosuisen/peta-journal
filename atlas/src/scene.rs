@@ -138,6 +138,9 @@ pub struct Card {
     pub width: f64,
     pub height: f64,
     pub scale: f64,
+    /// True for a card whose size was set apart from its scale: it is drawn at its stored
+    /// width and height, and a body taller than that is cut off
+    pub sized: bool,
     /// The id of the group the card is right under, the last of `groups`
     pub group: Option<String>,
     /// The groups the card is in, the outermost first
@@ -313,6 +316,7 @@ impl Card {
             width: bounds.width,
             height: bounds.height,
             scale: bounds.scale(),
+            sized: bounds.scale.is_some(),
             group: groups.last().map(|g| g.id.clone()),
             groups: groups.iter().map(Group::of).collect(),
             icon: None,
