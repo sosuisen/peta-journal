@@ -136,6 +136,19 @@ fn starts_a_path(code: &str, at: usize, name: &str) -> bool {
         && (rest.starts_with("::") || (after.len() > rest.len() && rest.starts_with("as ")))
 }
 
+/// The code of a file of Rust without its tests.
+pub struct WithoutTests {
+    /// The code without the items under `#[cfg(test)]`.
+    pub code: String,
+}
+
+/// `code` without the items under `#[cfg(test)]`, such as `mod tests { ... }`.
+pub fn without_tests(code: &str) -> WithoutTests {
+    WithoutTests {
+        code: code.to_string(),
+    }
+}
+
 fn is_name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -243,6 +256,20 @@ mod tests {
                 "client_core::util::date::today",
                 "client_core::drag::DragMove",
             ]
+        );
+    }
+
+    // `#[cfg(test)]`の付いた項目は読まない。中の文字列や文字の括弧で、項目の終わりを誤らない。
+    #[test]
+    fn an_item_under_cfg_test_is_not_read() {
+        let code = "use client_core::Event;\n\
+            #[cfg(test)]\n#[allow(dead_code)]\nuse client_core::testing::plain_item;\n\
+            #[cfg(test)]\nmod tests {\n    use client_core::Model;\n    \
+            fn f(a: [u8; 2]) { let s = \"}\"; let r = r#\"}\"#; let c = '}'; let l: &'static str = \"{\"; }\n}\n\
+            use client_core::view::Row;\n";
+        assert_eq!(
+            paths_of(&without_tests(code).code),
+            ["client_core::Event", "client_core::view::Row"]
         );
     }
 }
