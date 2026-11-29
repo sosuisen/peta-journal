@@ -1343,4 +1343,20 @@ describe('the properties of an item', () => {
       ['zoom', ['1.5']],
     ]);
   });
+
+  // リストの値は、値を1つずつ分けて並べる。
+  test('shows the values of a list one by one', () => {
+    const shown = row('a', 'one #alpha #beta', {}, { rating_n: '3' });
+    shown.item.properties.set('tags', {
+      kind: 'List',
+      value: ['alpha', 'beta'],
+    });
+
+    view(shown);
+
+    expect(shownProperties()).toEqual([
+      ['rating_n', ['3']],
+      ['tags', ['alpha', 'beta']],
+    ]);
+  });
 });
