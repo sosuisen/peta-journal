@@ -104,6 +104,7 @@ impl Language {
                 (quote @ (b'\'' | b'`'), _) if self == Language::TypeScript => {
                     at = end_of_string(bytes, at + 1, quote);
                 }
+                (b'\'', _) => at = end_of_char(bytes, at + 1),
                 _ => at += 1,
             }
         }
@@ -154,6 +155,17 @@ fn end_of_string(bytes: &[u8], from: usize, quote: u8) -> usize {
         }
     }
     bytes.len()
+}
+
+/// Where what follows a `'` at `from` ends, in a language whose `'` makes a char literal, such
+/// as `'"'` or `'\''`: after the literal. A `'` that makes no literal, such as the lifetime `'a`
+/// of Rust, ends at once.
+fn end_of_char(bytes: &[u8], from: usize) -> usize {
+    match bytes.get(from) {
+        Some(b'\\') => end_of_string(bytes, from + 2, b'\''),
+        Some(_) if bytes.get(from + 1) == Some(&b'\'') => from + 2,
+        _ => from,
+    }
 }
 
 /// `name` starts with an ASCII letter, as every kind of `Event` does.
