@@ -72,6 +72,12 @@ impl CardColor {
             .into_iter()
             .find(|color| color.hex().eq_ignore_ascii_case(value))
     }
+
+    /// The color of a plain card that stores `value`: white without a color of
+    /// [`CARD_COLORS`].
+    pub fn stored(value: Option<&str>) -> CardColor {
+        value.and_then(CardColor::named).unwrap_or(CardColor::WHITE)
+    }
 }
 
 /// The sides a title or a bubble can take, the first by default.
@@ -253,12 +259,9 @@ pub fn side_of<T: AtlasItem>(item: &T) -> &'static str {
     side_or_default(item.prop(SIDE_KEY).unwrap_or(""))
 }
 
-/// The color of a plain card as its item stores it: white without a color of
-/// [`CARD_COLORS`].
+/// The color of a plain card as its item stores it ([`CardColor::stored`]).
 pub fn color_of<T: AtlasItem>(item: &T) -> CardColor {
-    item.prop(COLOR_KEY)
-        .and_then(CardColor::named)
-        .unwrap_or(CardColor::WHITE)
+    CardColor::stored(item.prop(COLOR_KEY))
 }
 
 /// The page a body links to when the body is a single wiki link and nothing else.

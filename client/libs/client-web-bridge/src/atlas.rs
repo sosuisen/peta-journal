@@ -12,6 +12,7 @@ use client_core_api::{BodyModel, RichText};
 use flatmarkdown_ast::{extract_text, Node};
 use peta_atlas::plain;
 use peta_atlas::scene::{self, GroupLook, GroupRef};
+use peta_atlas::CardColor;
 
 /// The groups a card or a callout is in, as the scene takes them, each with the place of its
 /// item counted from the group above it. The title of a blob is the plain text of the first
@@ -101,7 +102,8 @@ pub fn placed_json(cards: &str, links: &str, tags_dir: &str) -> Result<String, S
             }
             None => {
                 let body = card_body(&l.text, tags_dir, None);
-                scene::Card::plain(&l.item_id, &l.label, body, l.bounds, &groups)
+                let color = CardColor::stored(l.color.as_deref());
+                scene::Card::plain_in(&l.item_id, &l.label, body, l.bounds, &groups, color)
             }
         }
     }));
