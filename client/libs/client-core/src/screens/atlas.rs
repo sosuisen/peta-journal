@@ -3,7 +3,8 @@
 //! outline may be edited here, in the outline or in the `.md`.
 //! A card is an item with something written in it and no item under it. One whose first line
 //! is one wiki link stands for the page of the directory that the link names, or else it is a
-//! link card; any other is a plain card, which shows its first line. A card lies where the `atlas_bounds`
+//! link card; any other is a plain card, which shows its first line in the color its
+//! `atlas_color` names, white without one. A card lies where the `atlas_bounds`
 //! property of its item says. A parent has `atlas_bounds` too, and those of an item are counted
 //! from the item it is right under; at the top, from the center of the canvas. An item without
 //! the property is not drawn, and neither is any item under it: they wait beside the canvas
@@ -37,8 +38,8 @@ use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_HEIGHT,
-    MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT,
+    COLOR_KEY, MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -617,17 +618,28 @@ fn new_item(
 /// The operation that writes the body and the side of an item, each when it is given; none
 /// when neither is.
 fn rewritten(item_id: &str, body: Option<String>, side: Option<String>) -> Option<BatchOpInput> {
-    (body.is_some() || side.is_some()).then(|| BatchOpInput::Update {
+    updated(item_id, body, side.map(|side| (SIDE_KEY, side)), None)
+}
+
+/// The operation that writes the body of an item, writes the property `written` and takes
+/// the property `dropped` away, each when it is given; none when none is.
+fn updated(
+    item_id: &str,
+    body: Option<String>,
+    written: Option<(&str, String)>,
+    dropped: Option<&str>,
+) -> Option<BatchOpInput> {
+    (body.is_some() || written.is_some() || dropped.is_some()).then(|| BatchOpInput::Update {
         id: item_id.to_string(),
         body,
         level: None,
         collapsed: None,
         task: None,
-        properties: side
-            .map(|side| (SIDE_KEY.to_string(), PropertyValue::Text(side)))
+        properties: written
+            .map(|(key, value)| (key.to_string(), PropertyValue::Text(value)))
             .into_iter()
             .collect(),
-        dropped_properties: Vec::new(),
+        dropped_properties: dropped.map(str::to_string).into_iter().collect(),
     })
 }
 
@@ -1453,7 +1465,7 @@ pub enum CardTone {
     Link,
     /// A link to a page that is not there: gray. A click opens nothing.
     Missing,
-    /// A card whose first line is no link: orange, as a link card
+    /// A card whose first line is no link: the color picked for it, white without one
     Plain,
 }
 
@@ -1470,6 +1482,9 @@ pub struct LinkCard {
     /// plain card shows the text of its first line.
     pub label: String,
     pub tone: CardTone,
+    /// The color of a plain card as `#RRGGBB`, white when its item stores none of the colors a
+    /// card can take; none for a link card, whose color is its tone
+    pub color: Option<String>,
     /// The letters of the first line with their looks and their links, which a click follows
     pub runs: Vec<RichRun>,
     /// The whole body of the item, which the menu of the card shows
@@ -1500,6 +1515,9 @@ pub fn link_cards(model: &Model) -> Vec<LinkCard> {
                 runs,
                 text: card.item.body.clone(),
                 tone: tone_of(model, link),
+                color: link
+                    .is_none()
+                    .then(|| peta_atlas::color_of(card.item).hex()),
                 bounds: card.drawn_bounds()?,
                 groups: groups(model, &card.parents),
             })
@@ -1509,7 +1527,7 @@ pub fn link_cards(model: &Model) -> Vec<LinkCard> {
 
 /// How a card that stands for no page of the directory is colored: blue for another card to
 /// a page of the directory, gray for one to a page the directory does not have, orange for a
-/// link out of it and for a plain card. The directory is known to lack a page only once its
+/// link out of it. A plain card has a color of its own ([`LinkCard::color`]). The directory is known to lack a page only once its
 /// list is in. A link to `today` is orange on any atlas: today's page can always be opened, and
 /// the list of no directory holds it (2026-11-28).
 fn tone_of(model: &Model, link: Option<plain::CardLink>) -> CardTone {
@@ -1563,27 +1581,58 @@ fn shown_atlas_page(model: &Model) -> Option<&Page> {
         .filter(|p| super::page::atlas_switch(model, p) == AtlasSwitch::Atlas)
 }
 
-/// Writes the Markdown of the Edit of a card as the body of its item. An empty text or the
-/// same body changes nothing: "Delete Card" takes a card away.
-pub fn set_card_text(model: &mut Model, card_id: String, text: String) -> Cmd {
+/// Writes the Markdown of the Edit of a card as the body of its item, and the color picked in
+/// its dialog as its `atlas_color`, in one batch. An empty text changes nothing: "Delete Card"
+/// takes a card away. Neither does the same body with the color the card has, or with a color
+/// that is none a card can take.
+/// White is the color of a card that stores none, so picking it takes the property away. Only
+/// a plain card has a color: a card that is a link card after the Edit stores none, and one it
+/// stored before goes in the same batch (ADR 053).
+pub fn set_card_text(
+    model: &mut Model,
+    card_id: String,
+    text: String,
+    color: Option<String>,
+) -> Cmd {
     let text = text.trim().to_string();
-    let Some(item) = card_item(model, &card_id).filter(|i| i.body.trim() != text) else {
+    let Some(item) = card_item(model, &card_id) else {
         return done();
     };
     if text.is_empty() {
         return done();
     }
-    let item_id = item.id.clone();
+    let color = color
+        .as_deref()
+        .and_then(CardColor::named)
+        .filter(|color| *color != peta_atlas::color_of(&item));
+    let stored = item.properties.contains_key(COLOR_KEY);
+    let (colored, uncolored) = match color {
+        _ if plain::card_link(&text).is_some() => (None, stored.then_some(COLOR_KEY)),
+        Some(CardColor::WHITE) => (None, Some(COLOR_KEY)),
+        Some(color) => (Some((COLOR_KEY, color.hex())), None),
+        None => (None, None),
+    };
+    let body = (item.body.trim() != text).then_some(text);
     change(
         model,
-        rewritten(&item_id, Some(text), None).into_iter().collect(),
+        updated(&item.id, body, colored, uncolored)
+            .into_iter()
+            .collect(),
     )
 }
 
 /// Adds a card to the shown atlas page with its center at the point: an item of level 1 at
 /// the end of the outline, the Markdown written in Add Card its body. A first line that is a
-/// link makes it a link card. An empty text adds nothing.
-pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
+/// link makes it a link card. An empty text adds nothing. The color picked for a plain card is
+/// stored in the same batch; white is the color of a card that stores none, and is not stored.
+/// A link card stores no color, and neither does a card of a color that is none a card can take.
+pub fn add_text_card(
+    model: &mut Model,
+    x: f64,
+    y: f64,
+    text: String,
+    color: Option<String>,
+) -> Cmd {
     let text = text.trim().to_string();
     if text.is_empty() || !x.is_finite() || !y.is_finite() {
         return done();
@@ -1598,12 +1647,21 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
         height: CARD_HEIGHT,
         scale: None,
     };
+    let color = color
+        .as_deref()
+        .and_then(CardColor::named)
+        .filter(|color| *color != CardColor::WHITE && plain::card_link(&text).is_none())
+        .map(|color| (COLOR_KEY, color.hex()));
+    let properties: Vec<(&str, String)> = [(BOUNDS_KEY, bounds.to_string())]
+        .into_iter()
+        .chain(color)
+        .collect();
     let card = new_item(
         atlas_id,
         NEW_CARD.to_string(),
         ItemPosition::Last,
         text,
-        &[(BOUNDS_KEY, bounds.to_string())],
+        &properties,
     );
     change(model, vec![card])
 }

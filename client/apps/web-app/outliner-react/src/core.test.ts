@@ -176,6 +176,7 @@ describe('the core in wasm', () => {
       'x/Foo',
       'Foo',
       cardToneLink(),
+      null,
       [],
       '',
       new Bounds(1, 2, 0, 0, null),
@@ -190,6 +191,19 @@ describe('the core in wasm', () => {
     expect(JSON.parse(core.atlasCallouts([callout], 'tags/'))).toEqual(['k']);
     expect(core.parentDirLabel('a/b/')).toBe('above a/b/');
     expect(core.parentIndexPath('a/b/')).toBe('index above a/b/');
+  });
+
+  // アトラスのカードが選べる色と、色を選んでいないカードの色は、wasmが決める。
+  test('wasm gives the colors a card of an atlas can take, and the one of a card that picked none', () => {
+    const { core } = shell();
+
+    expect(core.atlasCardColors()).toEqual({
+      colors: [
+        { name: 'Red', value: '#FFCAC4' },
+        { name: 'White', value: '#FFFFFF' },
+      ],
+      default: '#FFFFFF',
+    });
   });
 
   // wasmは、ドラッグで項目を選ぶ間に、アウトラインの端でスクロールする幅と、その1歩の時間を決める。

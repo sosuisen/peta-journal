@@ -311,9 +311,9 @@ fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
 /// own dates, which a page property write changes in place; `published` is the date-time
 /// the user publishes a page at, which the sidebar can sort pages by. The `atlas_` keys are
 /// on the items of an atlas page: where a card or a callout lies, what an item that is no
-/// card is, and the side of a title or a bubble. `atlas` is on
+/// card is, the side of a title or a bubble, and the color of a plain card. `atlas` is on
 /// a page: the page is an atlas when it is true (ADR 093).
-pub const SYSTEM_KEYS: [(&str, &str, bool); 15] = [
+pub const SYSTEM_KEYS: [(&str, &str, bool); 16] = [
     ("tags", "tags", true),
     ("begin", "datetime", false),
     ("end", "datetime", false),
@@ -328,6 +328,7 @@ pub const SYSTEM_KEYS: [(&str, &str, bool); 15] = [
     ("atlas_bounds", "bounds", false),
     ("atlas_type", "text", false),
     ("atlas_side", "text", false),
+    ("atlas_color", "text", false),
     ("atlas", "checkbox", true),
 ];
 

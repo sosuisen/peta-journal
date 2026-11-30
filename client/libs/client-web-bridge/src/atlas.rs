@@ -12,6 +12,7 @@ use client_core_api::{BodyModel, RichText};
 use flatmarkdown_ast::{extract_text, Node};
 use peta_atlas::plain;
 use peta_atlas::scene::{self, GroupLook, GroupRef};
+use peta_atlas::CardColor;
 
 /// The groups a card or a callout is in, as the scene takes them, each with the place of its
 /// item counted from the group above it. The title of a blob is the plain text of the first
@@ -101,7 +102,8 @@ pub fn placed_json(cards: &str, links: &str, tags_dir: &str) -> Result<String, S
             }
             None => {
                 let body = card_body(&l.text, tags_dir, None);
-                scene::Card::plain(&l.item_id, &l.label, body, l.bounds, &groups)
+                let color = CardColor::stored(l.color.as_deref());
+                scene::Card::plain_in(&l.item_id, &l.label, body, l.bounds, &groups, color)
             }
         }
     }));
@@ -301,6 +303,18 @@ pub fn callouts_json(callouts: &str, tags_dir: &str) -> Result<String, String> {
     Ok(scene::callouts_json(&all))
 }
 
+/// The colors a plain card can take, as the dialog of a card offers them:
+/// `{ colors: [{ name, value }], default }`, each value as `#RRGGBB`, in the order they are
+/// offered. `default` is the color of a card that has picked none. The list is the one of
+/// peta-atlas, which draws the cards, so the shell holds no copy of it.
+pub fn card_colors_json() -> String {
+    let colors: Vec<serde_json::Value> = peta_atlas::CARD_COLORS
+        .iter()
+        .map(|color| serde_json::json!({ "name": color.name, "value": color.hex() }))
+        .collect();
+    serde_json::json!({ "colors": colors, "default": CardColor::WHITE.hex() }).to_string()
+}
+
 /// The folder above the folder `dir_path`, as the up button of an atlas names it.
 pub fn parent_dir_label(dir_path: &str) -> String {
     client_core_api::candidate::screens::atlas::parent_dir_label(dir_path)
@@ -369,6 +383,45 @@ mod tests {
         );
         assert!(placed[0]["icon"].is_string());
         assert_eq!(placed[1]["label"], "Shown");
+    }
+
+    // ノーマルカードのblobは、コアが渡した色で塗られる。色が渡されなければ白である。
+    #[test]
+    fn the_blob_of_a_plain_card_is_filled_with_the_color_the_core_gives() {
+        let plain = |id: &str, color: &str| {
+            format!(
+                r#"{{"item_id":"{id}","target":null,"label":"note","tone":"Plain"{color},"runs":[],
+                    "text":"note","bounds":{{"x":1.0,"y":2.0,"width":0.0,"height":0.0}},"groups":[]}}"#
+            )
+        };
+        let links = format!(
+            "[{},{}]",
+            plain("red", r##","color":"#FFCAC4""##),
+            plain("none", "")
+        );
+
+        let json = placed_json("[]", &links, "tags/").unwrap();
+        let placed: Vec<Value> = serde_json::from_str(&json).unwrap();
+
+        let blob = |at: usize| placed[at]["blob"].as_str().unwrap().to_string();
+        assert!(blob(0).contains(r##"fill="#FFCAC4""##), "{}", blob(0));
+        assert!(blob(1).contains(r##"fill="#FFFFFF""##), "{}", blob(1));
+        assert_eq!(blob(0).replace("#FFCAC4", "#FFFFFF"), blob(1));
+    }
+
+    // ダイアログに並べる色は、名前と値の9つで、黄色から始まる。色を選んでいないカードの色は白で、9つの中にある。
+    #[test]
+    fn the_colors_of_the_dialog_are_nine_names_and_values_with_white_for_a_card_without_one() {
+        let colors: Value = serde_json::from_str(&card_colors_json()).unwrap();
+
+        let offered = colors["colors"].as_array().unwrap();
+        assert_eq!(offered.len(), 9);
+        assert_eq!(
+            offered[0],
+            serde_json::json!({ "name": "Yellow", "value": "#FFF8D0" })
+        );
+        assert_eq!(colors["default"], "#FFFFFF");
+        assert!(offered.contains(&serde_json::json!({ "name": "White", "value": "#FFFFFF" })));
     }
 
     fn web(text: &str, url: &str) -> scene::CardLink {

@@ -273,6 +273,7 @@ test('on a canvas that is not editable the menu of a card has View Text and its 
         id: 'n',
         text: 'body of n',
         side: null,
+        color: null,
         mode: 'view',
         html: '<p><a>Notes</a></p>',
       },

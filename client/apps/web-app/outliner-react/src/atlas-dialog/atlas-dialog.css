@@ -78,6 +78,33 @@
   gap: 4px;
   cursor: pointer;
 }
+/* The colors of a card, side by side as a legend: a swatch and its name each. They wrap in a
+   narrow dialog. */
+.atlas-dialog-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.atlas-dialog-colors label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* The line tells a light swatch, as white, from the dialog */
+.atlas-dialog-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #999;
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+.atlas-dialog-colors label:has(input:checked) .atlas-dialog-swatch {
+  outline: 2px solid #4a90d9;
+  outline-offset: 1px;
+}
 .atlas-dialog-buttons {
   display: flex;
   justify-content: flex-end;

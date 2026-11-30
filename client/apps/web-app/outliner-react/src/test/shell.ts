@@ -222,6 +222,17 @@ export class WebShell {
     return `<p>${text}</p>`;
   }
 
+  // Two colors, so a test sees that the list comes from here
+  atlasCardColors(): string {
+    return JSON.stringify({
+      colors: [
+        { name: 'Red', value: '#FFCAC4' },
+        { name: 'White', value: '#FFFFFF' },
+      ],
+      default: '#FFFFFF',
+    });
+  }
+
   parentDirLabel(dirPath: string): string {
     return `above ${dirPath}`;
   }

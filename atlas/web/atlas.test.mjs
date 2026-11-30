@@ -271,6 +271,7 @@ test('the dialog asked of the shell has the name, the text, and no side for a ca
     id: null,
     text: '',
     side: null,
+    color: null,
     mode: 'edit',
   });
 });
@@ -279,7 +280,7 @@ test('the dialog asked of the shell has the name, the text, and no side for a ca
 test('the dialog of View Text is to view only, names its card and has no side', () => {
   assert.deepEqual(
     plain(atlas.textAsked({ name: 'View Text', id: 'c', text: 'read', side: 'left', sided: true, view: true })),
-    { name: 'View Text', id: 'c', text: 'read', side: null, mode: 'view' },
+    { name: 'View Text', id: 'c', text: 'read', side: null, color: null, mode: 'view' },
   );
 });
 
@@ -291,6 +292,7 @@ test('View Text hands the page the html of the body of its card, with no text on
     id: 'c',
     text: '',
     side: null,
+    color: null,
     mode: 'view',
     html: '<p><b>read</b></p>',
   });
@@ -310,6 +312,17 @@ test('a group or a callout asks with its side, the top when it has none it knows
     plain(atlas.textAsked({ name: 'Edit', text: 'Plan', side, sided: true })).side,
   );
   assert.deepEqual(sides, ['top', 'top', 'right']);
+});
+
+// カードのダイアログには、始めの色がある。色を選ばないダイアログ（グループ、吹き出し、リンクカード）と、見るだけのダイアログには、色がない
+test('the dialog of a card asks with the color to start at, and one with none to pick or to view only with none', () => {
+  const colors = [
+    atlas.textAsked({ name: 'Edit', id: 'c', sided: false, color: '#FFCAC4' }),
+    atlas.textAsked({ name: 'Edit', id: 'c', sided: false, color: null }),
+    atlas.textAsked({ name: 'Edit', text: 'Plan', sided: true }),
+    atlas.textAsked({ name: 'View Text', id: 'c', color: '#FFCAC4', view: true }),
+  ].map(asked => asked.color);
+  assert.deepEqual(colors, ['#FFCAC4', null, null, null]);
 });
 
 // 円で描くグループ

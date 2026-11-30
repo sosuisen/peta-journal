@@ -208,6 +208,19 @@ fn atlas_is_a_system_checkbox_key_for_pages_only() {
     assert_eq!(resp["propertyDefinitions"]["atlas"], json!("checkbox"));
 }
 
+// atlas_colorは、項目だけに付けられるシステム管理キーで、型はtextである。
+#[test]
+fn atlas_color_is_a_system_text_key_for_items_only() {
+    let notes = Core::new();
+
+    let resp = definitions(notes.core.journal.property_definitions().unwrap());
+
+    let color = definition(&resp, "atlas_color").unwrap();
+    assert_eq!(color["system"], json!(true));
+    assert_eq!(color["page"], json!(false));
+    assert_eq!(resp["propertyDefinitions"]["atlas_color"], json!("text"));
+}
+
 // キーは、名前の接尾辞から決まる型でだけ定義できる。
 #[test]
 fn a_key_is_defined_only_with_the_type_its_suffix_gives() {

@@ -143,6 +143,21 @@ fn a_new_sticky_is_yellow_among_the_nine_colors_of_petasti() {
     assert_eq!(COLORS.len(), 9);
 }
 
+// アトラスのノーマルカードが選べる色は、付箋紙の9色と、名前も値も順番も同じである。
+#[test]
+fn the_colors_of_a_plain_card_of_the_atlas_are_the_nine_colors_of_a_sticky() {
+    let of_the_atlas: Vec<(&str, String)> = peta_atlas::CARD_COLORS
+        .iter()
+        .map(|color| (color.name, color.hex()))
+        .collect();
+    let of_a_sticky: Vec<(&str, String)> = COLORS
+        .iter()
+        .map(|(name, value)| (*name, value.to_string()))
+        .collect();
+
+    assert_eq!(of_the_atlas, of_a_sticky);
+}
+
 // 透明は、Petastiの透明な付箋紙と同じく、アルファが0の白である。9色には入らない。
 #[test]
 fn transparent_is_white_with_no_alpha_and_not_among_the_nine_colors() {

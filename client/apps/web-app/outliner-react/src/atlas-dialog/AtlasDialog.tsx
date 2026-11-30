@@ -63,6 +63,18 @@ interface SharedProps {
   readonly onCancel: () => void;
 }
 
+/** A color a card can take: the name its legend shows, and its value as `#RRGGBB` */
+export interface AtlasColor {
+  readonly name: string;
+  readonly value: string;
+}
+
+/** The colors offered for a card, in their order, and the value of the one to start at */
+export interface AtlasColors {
+  readonly offered: readonly AtlasColor[];
+  readonly picked: string;
+}
+
 /** The dialog of a Markdown, to edit or to view, with a Preview drawn from it */
 export interface AtlasTextDialogProps extends SharedProps {
   readonly mode: 'edit' | 'view';
@@ -73,12 +85,24 @@ export interface AtlasTextDialogProps extends SharedProps {
    * mode; null or absent for a card, which has none. The view mode shows no side.
    */
   readonly side?: string | null;
+  /**
+   * The colors a card can take, picked in the edit mode; null or absent for none to pick, as
+   * for a group, a callout and a card that takes no color.
+   */
+  readonly colors?: AtlasColors | null;
   /** The HTML the Preview draws for a text, as the body of a page is drawn */
   readonly previewHtml: (text: string) => string;
   /** The page names for `[[`, in the edit mode; none offers no names */
   readonly links?: LinkSuggestions;
-  /** OK of the edit mode, with the side picked (null without one) and the text */
-  readonly onOk?: (side: string | null, text: string) => void;
+  /**
+   * OK of the edit mode, with the side picked (null without one), the text, and the value of
+   * the color picked (null without colors)
+   */
+  readonly onOk?: (
+    side: string | null,
+    text: string,
+    color: string | null,
+  ) => void;
 }
 
 /**
@@ -91,6 +115,7 @@ export interface AtlasPreviewDialogProps extends SharedProps {
   readonly html: string;
   readonly text?: never;
   readonly side?: never;
+  readonly colors?: never;
   readonly previewHtml?: never;
   readonly links?: never;
   readonly onOk?: never;
@@ -211,6 +236,7 @@ function TextDialog({
   mode,
   text: start,
   side: startSide,
+  colors,
   previewHtml,
   drawn,
   links,
@@ -220,6 +246,7 @@ function TextDialog({
   const editing = mode === 'edit';
   const [text, setText] = useState(start);
   const [side, setSide] = useState(editing ? (startSide ?? null) : null);
+  const [color, setColor] = useState(colors?.picked);
   const [previewing, setPreviewing] = useState(false);
   // Where the cursor goes when the box comes back: the end, or after a picked name
   const cursor = useRef(start.length);
@@ -243,7 +270,7 @@ function TextDialog({
 
   const ok = () => {
     if (editing) {
-      onOk?.(side, text);
+      onOk?.(side, text, color ?? null);
     }
   };
   const pick = (title: string) => {
@@ -362,6 +389,29 @@ function TextDialog({
             >
               {title}
             </div>
+          ))}
+        </div>
+      )}
+      {colors != null && (
+        <div
+          className="atlas-dialog-colors"
+          role="radiogroup"
+          aria-label="Color"
+        >
+          {colors.offered.map(({ name, value }) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="atlas-dialog-color"
+                checked={color === value}
+                onChange={() => setColor(value)}
+              />
+              <span
+                className="atlas-dialog-swatch"
+                style={{ backgroundColor: value }}
+              />
+              {name}
+            </label>
           ))}
         </div>
       )}

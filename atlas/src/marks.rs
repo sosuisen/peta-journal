@@ -7,6 +7,8 @@ use picturesque_marks::{
     SignatureStyle, MAX_COMPOSED_TAGS,
 };
 
+use crate::CardColor;
+
 /// The color of the character of a callout
 const CALLOUT_COLOR: Color = Color::rgb(0x00, 0x00, 0x00);
 /// The width of the lines of the character of a callout, in pixels of the SVG as drawn
@@ -77,10 +79,16 @@ pub fn missing_blob_svg(target: &str, size: i32) -> String {
     blob_svg(target, MISSING_BLOB_COLOR, size, false)
 }
 
-/// The blob of a plain card, whose first line is no link: drawn from its label as a tag blob
-/// is, in the light orange of a link card.
+/// The blob of a plain card, whose first line is no link, that has no color of its own: drawn
+/// as [`colored_blob_svg`] draws it, in white.
 pub fn plain_blob_svg(label: &str, size: i32) -> String {
-    blob_svg(label, LINK_BLOB_COLOR, size, false)
+    colored_blob_svg(label, size, CardColor::WHITE)
+}
+
+/// The blob of a plain card in the color picked for it: drawn from its label as a tag blob is.
+pub fn colored_blob_svg(label: &str, size: i32, color: CardColor) -> String {
+    let [r, g, b] = color.rgb;
+    blob_svg(label, Color::rgb(r, g, b), size, false)
 }
 
 /// The white of the blob of a card whose label is hidden
@@ -225,21 +233,24 @@ mod tests {
         );
     }
 
-    // ノーマルカードのblobはリンクカードと同じ薄いオレンジ、ないページへのカードのblobは薄い灰色で、同じ名前のカードと同じ形である
+    // ノーマルカードのblobは選んだ色で塗られ、色を選ばなければ白である。ないページへのカードのblobは薄い灰色である。どれも、同じ名前のカードと同じ形である。
     #[test]
-    fn the_blob_of_a_plain_card_is_the_light_orange_of_a_link_card_and_of_a_missing_page_light_gray(
-    ) {
+    fn the_blob_of_a_plain_card_takes_its_color_or_white_and_of_a_missing_page_light_gray() {
+        let red = CardColor::named("#FFCAC4").unwrap();
+        let colored = colored_blob_svg("x/Target", 100, red);
         let plain = plain_blob_svg("x/Target", 100);
         let missing = missing_blob_svg("x/Target", 100);
         let shape = tag_blob_svg("x/Target", 100, false);
-        assert_eq!(plain, link_blob_svg("x/Target", 100));
+        assert!(colored.contains(r##"fill="#FFCAC4""##), "{colored}");
+        assert!(plain.contains(r##"fill="#FFFFFF""##), "{plain}");
         assert!(missing.contains(r##"fill="#DDDDDD""##), "{missing}");
         assert_eq!(
             [
-                plain.replace("#FFD8A8", "#CFE3FF"),
+                colored.replace("#FFCAC4", "#CFE3FF"),
+                plain.replace("#FFFFFF", "#CFE3FF"),
                 missing.replace("#DDDDDD", "#CFE3FF")
             ],
-            [shape.clone(), shape]
+            [shape.clone(), shape.clone(), shape]
         );
     }
 

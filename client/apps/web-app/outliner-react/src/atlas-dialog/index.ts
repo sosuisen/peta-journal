@@ -7,6 +7,8 @@
 // dialog in the `preview` mode with the HTML alone.
 export { default as AtlasDialog } from './AtlasDialog';
 export type {
+  AtlasColor,
+  AtlasColors,
   AtlasDialogMode,
   AtlasDialogProps,
   AtlasPreviewDialogProps,

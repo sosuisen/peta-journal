@@ -25,8 +25,60 @@ pub const BOUNDS_KEY: &str = "atlas_bounds";
 pub const TYPE_KEY: &str = "atlas_type";
 /// The side of a group its title lies along, or the side of a callout its bubble is on.
 pub const SIDE_KEY: &str = "atlas_side";
+/// The color of a plain card: one of [`CARD_COLORS`] as `#RRGGBB`.
+pub const COLOR_KEY: &str = "atlas_color";
 
 pub const CALLOUT_TYPE: &str = "callout";
+
+/// A color a plain card can take, by the name its legend shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardColor {
+    pub name: &'static str,
+    pub rgb: [u8; 3],
+}
+
+/// The colors a plain card can take, in the order they are offered. They are the colors of
+/// the paper of a sticky (`COLORS` of `client-stickies`, whose tests hold the two lists
+/// together).
+pub const CARD_COLORS: [CardColor; 9] = [
+    CardColor::new("Yellow", [0xFF, 0xF8, 0xD0]),
+    CardColor::new("Red", [0xFF, 0xCA, 0xC4]),
+    CardColor::new("Green", [0xED, 0xFF, 0xC4]),
+    CardColor::new("Blue", [0xD1, 0xE1, 0xFF]),
+    CardColor::new("Orange", [0xFF, 0xDD, 0x9E]),
+    CardColor::new("Purple", [0xF8, 0xD0, 0xFF]),
+    CardColor::WHITE,
+    CardColor::new("Gray", [0xE0, 0xE0, 0xE0]),
+    CardColor::new("Light Gray", [0xF8, 0xF8, 0xF8]),
+];
+
+impl CardColor {
+    /// The color of a plain card that stores none, or a value that names none (2026-12-01).
+    pub const WHITE: CardColor = CardColor::new("White", [0xFF, 0xFF, 0xFF]);
+
+    const fn new(name: &'static str, rgb: [u8; 3]) -> CardColor {
+        CardColor { name, rgb }
+    }
+
+    /// The color as it is stored: `#RRGGBB`.
+    pub fn hex(&self) -> String {
+        let [r, g, b] = self.rgb;
+        format!("#{r:02X}{g:02X}{b:02X}")
+    }
+
+    /// The color a value names: one of [`CARD_COLORS`] as `#RRGGBB`, in either case.
+    pub fn named(value: &str) -> Option<CardColor> {
+        CARD_COLORS
+            .into_iter()
+            .find(|color| color.hex().eq_ignore_ascii_case(value))
+    }
+
+    /// The color of a plain card that stores `value`: white without a color of
+    /// [`CARD_COLORS`].
+    pub fn stored(value: Option<&str>) -> CardColor {
+        value.and_then(CardColor::named).unwrap_or(CardColor::WHITE)
+    }
+}
 
 /// The sides a title or a bubble can take, the first by default.
 pub const SIDES: [&str; 4] = ["top", "bottom", "left", "right"];
@@ -207,6 +259,11 @@ pub fn side_of<T: AtlasItem>(item: &T) -> &'static str {
     side_or_default(item.prop(SIDE_KEY).unwrap_or(""))
 }
 
+/// The color of a plain card as its item stores it ([`CardColor::stored`]).
+pub fn color_of<T: AtlasItem>(item: &T) -> CardColor {
+    CardColor::stored(item.prop(COLOR_KEY))
+}
+
 /// The page a body links to when the body is a single wiki link and nothing else.
 pub fn link_target(body: &str) -> Option<&str> {
     let inner = body.trim().strip_prefix("[[")?.strip_suffix("]]")?;
@@ -293,6 +350,40 @@ pub(crate) mod tests {
             ),
             (2, "card", Some("left"), None)
         );
+    }
+
+    // 保存された色が9色のどれかなら、大文字でも小文字でも、カードはその色である。
+    #[test]
+    fn a_card_takes_its_stored_color_when_it_is_one_of_the_nine_in_either_case() {
+        let colored = |value| color_of(&item(1, "note", &[("atlas_color", value)]));
+
+        assert_eq!(
+            [colored("#FFCAC4"), colored("#ffcac4"), colored("#F8F8F8")].map(|c| (c.name, c.hex())),
+            [
+                ("Red", "#FFCAC4".to_string()),
+                ("Red", "#FFCAC4".to_string()),
+                ("Light Gray", "#F8F8F8".to_string())
+            ]
+        );
+    }
+
+    // 色のないカードは白である。9色にない値や、形の崩れた値のカードも白である。
+    #[test]
+    fn a_card_without_a_color_of_the_nine_is_white() {
+        let white = ("White", "#FFFFFF".to_string());
+
+        for props in [
+            vec![],
+            vec![("atlas_color", "#FFD8A8")],
+            vec![("atlas_color", "FFCAC4")],
+            vec![("atlas_color", "#FFCAC4 ")],
+            vec![("atlas_color", "Red")],
+            vec![("atlas_color", "")],
+        ] {
+            let color = color_of(&item(1, "note", &props));
+
+            assert_eq!((color.name, color.hex()), white, "{props:?}");
+        }
     }
 
     // 4つの数の値はbounds、それ以外はboundsでない

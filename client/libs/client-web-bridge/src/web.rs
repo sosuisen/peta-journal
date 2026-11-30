@@ -584,6 +584,13 @@ impl WebShell {
         client_core_api::drag::EDGE_STEP_MS
     }
 
+    /// The colors a plain card of an atlas can take, as the dialog of a card offers them:
+    /// `{ colors: [{ name, value }], default }` as JSON.
+    #[wasm_bindgen(js_name = atlasCardColors)]
+    pub fn atlas_card_colors(&self) -> String {
+        crate::atlas::card_colors_json()
+    }
+
     /// The folder above the folder `dirPath`, as the up button of an atlas names it.
     #[wasm_bindgen(js_name = parentDirLabel)]
     pub fn parent_dir_label(&self, dir_path: &str) -> String {

@@ -17,7 +17,8 @@ afterEach(cleanup);
 
 // The component alone, as a page outside the app draws it: no core, no app state, no provider
 function dialog(props: Partial<AtlasTextDialogProps> = {}) {
-  const ok = vi.fn<(side: string | null, text: string) => void>();
+  const ok =
+    vi.fn<(side: string | null, text: string, color: string | null) => void>();
   const cancel = vi.fn<() => void>();
   const drawnWith = (changes: Partial<AtlasTextDialogProps>) => (
     <AtlasDialog
@@ -38,6 +39,13 @@ function dialog(props: Partial<AtlasTextDialogProps> = {}) {
     view.rerender(drawnWith(changes));
   return { ok, cancel, input, redraw };
 }
+
+/** Some colors a card can take, as a shell gives them */
+const COLORS = [
+  { name: 'Red', value: '#FFCAC4' },
+  { name: 'White', value: '#FFFFFF' },
+  { name: 'Gray', value: '#E0E0E0' },
+];
 
 /** The names offered for a link, and what the dialog asked of them */
 function links(shown: LinkSuggestions['shown']) {
@@ -116,8 +124,8 @@ describe('the dialog of a text, alone', () => {
     expect(ctrlEnter.defaultPrevented).toBe(true);
     expect(escape.defaultPrevented).toBe(true);
     expect(first.ok.mock.calls).toEqual([
-      [null, 'a\nb'],
-      [null, 'c'],
+      [null, 'a\nb', null],
+      [null, 'c', null],
     ]);
     expect(first.cancel).not.toHaveBeenCalled();
     expect(inside).toBe(2);
@@ -136,7 +144,53 @@ describe('the dialog of a text, alone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     expect(before).toEqual([false, false, true, false]);
-    expect(ok.mock.calls).toEqual([['right', 'x']]);
+    expect(ok.mock.calls).toEqual([['right', 'x', null]]);
+  });
+
+  // 色を選べるもの（ノーマルカード）は、入力の下に、渡された色を、見本と名前の凡例つきのラジオの組として並べる。始めの色に印が付いている。
+  test('the colors given are a group of radios under the box, each with a swatch and its name, the one to start at checked', () => {
+    const { input } = dialog({
+      colors: { offered: COLORS, picked: '#FFFFFF' },
+    });
+
+    const group = screen.getByRole('radiogroup', { name: 'Color' });
+    const radios = screen.getAllByRole<HTMLInputElement>('radio');
+    const legend = radios.map(radio => {
+      const label = radio.closest('label') as HTMLLabelElement;
+      const swatch = label.querySelector<HTMLElement>('.atlas-dialog-swatch');
+      return [label.textContent, swatch?.style.backgroundColor];
+    });
+
+    expect(legend).toEqual([
+      ['Red', 'rgb(255, 202, 196)'],
+      ['White', 'rgb(255, 255, 255)'],
+      ['Gray', 'rgb(224, 224, 224)'],
+    ]);
+    expect(radios.map(radio => radio.checked)).toEqual([false, true, false]);
+    expect(radios.every(radio => group.contains(radio))).toBe(true);
+    expect(
+      input().compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  // OKは、選んだ色を、本文と一緒に渡す。色を選び直さなければ、始めの色を渡す。Previewのタブでも色は選べる。
+  test('OK gives the color picked with the text, the one it started at when none was picked, and a color is picked on the Preview tab too', () => {
+    const colors = { offered: COLORS, picked: '#FFFFFF' };
+    const kept = dialog({ colors });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    cleanup();
+
+    const changed = dialog({ colors });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    const checked = screen
+      .getAllByRole<HTMLInputElement>('radio')
+      .map(radio => radio.checked);
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    expect(kept.ok.mock.calls).toEqual([[null, 'x', '#FFFFFF']]);
+    expect(checked).toEqual([true, false, false]);
+    expect(changed.ok.mock.calls).toEqual([[null, 'x', '#FFCAC4']]);
   });
 
   // Previewは、そのタブのパネルに、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
