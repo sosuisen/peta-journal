@@ -122,6 +122,18 @@ fn the_color_picked_in_the_edit_of_a_plain_card_goes_with_its_body_in_one_batch(
     );
 }
 
+// 今の色と同じ色を選んだEdit、色のないカードで白を選んだEdit、9色にない色のEdit、空のEditでは、本文が変わらなければ何も送られない。
+#[test]
+fn an_edit_that_picks_the_color_a_card_has_or_one_not_offered_sends_nothing() {
+    let mut h = atlas_of_two_plain_cards();
+    edit_in(&mut h, "red", "note", "#ffcac4");
+    edit_in(&mut h, "p", "plain", "#FFFFFF");
+    edit_in(&mut h, "p", "plain", "#FFD8A8");
+    edit_in(&mut h, "p", " ", "#EDFFC4");
+
+    assert!(batches(&h).is_empty());
+}
+
 // Editでノーマルカードがリンクカードになるときは、色を持てなくなるので、同じ送信で保存されていたatlas_colorが消える。ダイアログで選んだ色は書かれない。
 #[test]
 fn a_plain_card_that_its_edit_makes_a_link_card_loses_its_stored_color_in_the_same_batch() {
