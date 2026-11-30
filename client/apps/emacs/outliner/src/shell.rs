@@ -10,7 +10,6 @@ use crate::protocol::{
     SearchEntry, SidebarView,
 };
 use client_core_api::app::{JournalNav, WikiLinkContext};
-use client_core_api::candidate::model::bare_name;
 use client_core_api::changes::{list_changes, Panel, ShownPanels};
 use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, NoticeOp, SseEvent, SseOp, TimerOp,
@@ -20,7 +19,7 @@ use client_core_api::keys::Held;
 use client_core_api::policy::{InOrder, Timers};
 use client_core_api::rest::ClientId;
 use client_core_api::screens::calendar::JournalUnit;
-use client_core_api::view::{Row, ScreenView, SearchView};
+use client_core_api::view::{PageView, Row, ScreenView, SearchView};
 use client_core_api::{EditPlace, Event, PetaApp, ViewModel};
 use crux_core::capability::Operation;
 use crux_core::{Core, Request};
@@ -779,21 +778,14 @@ impl<H: Host> Shell<H> {
             ScreenView::Page(Some(page)) => Some(page),
             _ => None,
         };
-        let rows: Option<Vec<PropertyRow>> = page.map(|page| {
-            page.properties
-                .iter()
-                .map(|p| PropertyRow::of(p, label(view, &p.key)))
-                .collect()
-        });
+        let rows: Option<Vec<PropertyRow>> =
+            page.map(|page| page.properties.iter().map(PropertyRow::of).collect());
         let free_keys: Vec<FreeKey> = page
             .iter()
             .flat_map(|page| &page.free_keys)
-            .map(|free| FreeKey {
-                key: free.key.clone(),
-                label: label(view, &free.key),
-            })
+            .map(FreeKey::of)
             .collect();
-        let datetime_keys = datetime_keys(view, rows.iter().flatten(), &free_keys);
+        let datetime_keys = page.map(|page| datetime_keys(page)).unwrap_or_default();
         let now = (rows, free_keys, datetime_keys);
         if now != self.sent.properties {
             self.sent.properties.clone_from(&now);
@@ -886,28 +878,18 @@ fn page_titles(result: &ApiResult<ApiOutput>) -> Vec<String> {
 
 /// The keys whose value is a date and a time. Only the page's own dates cannot be removed, and
 /// they are dates without a definition.
-fn datetime_keys<'a>(
-    view: &ViewModel<SharedText>,
-    rows: impl Iterator<Item = &'a PropertyRow>,
-    free_keys: &[FreeKey],
-) -> Vec<String> {
-    let is_datetime = |key: &str| property_type(view, key).as_deref() == Some("datetime");
-    rows.filter(|row| !row.removable || is_datetime(&row.key))
-        .map(|row| row.key.clone())
-        .chain(
-            free_keys
-                .iter()
-                .filter(|free| is_datetime(&free.key))
-                .map(|free| free.key.clone()),
-        )
-        .collect()
-}
-
-/// What Emacs shows for the key: the body of its name and its type, so that two keys that
-/// share a body are told apart (ADR 047). A system key keeps its whole name.
-fn label(view: &ViewModel<SharedText>, key: &str) -> String {
-    let name = bare_name(key, &view.config.property_definitions);
-    format!("{name} ({})", property_type(view, key).unwrap_or_default())
+fn datetime_keys(page: &PageView) -> Vec<String> {
+    let of_rows = page
+        .properties
+        .iter()
+        .filter(|row| !row.removable || row.value_type == "datetime")
+        .map(|row| row.key.clone());
+    let of_free_keys = page
+        .free_keys
+        .iter()
+        .filter(|free| free.value_type == "datetime")
+        .map(|free| free.key.clone());
+    of_rows.chain(of_free_keys).collect()
 }
 
 /// The type to send a value of the key with, as the view of the page has it: on the row of the
