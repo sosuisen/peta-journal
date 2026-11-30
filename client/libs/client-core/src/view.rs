@@ -210,6 +210,8 @@ pub struct DirSegment {
 pub struct PageView {
     pub page: Page,
     pub title: String,
+    /// The path of the page as in its URL: its folders and its name, with `/` between them.
+    pub path: String,
     pub dir_segments: Vec<DirSegment>,
     pub is_index: bool,
     pub is_root_index: bool,
@@ -581,6 +583,7 @@ fn screen(model: &Model) -> ScreenView {
             Box::new(PageView {
                 page: pg.clone(),
                 title: page::page_title(pg),
+                path: pg.canonical_path(),
                 dir_segments: page::dir_path_segments(&pg.dir_path),
                 is_index: pg.name == "index",
                 is_root_index: pg.name == "index" && pg.dir_path.is_empty(),
