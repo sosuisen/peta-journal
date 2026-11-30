@@ -76,6 +76,16 @@ fn attributes_comments_and_nested_modules_of_pub_use_pass() {
     assert_eq!(problems(code), Vec::<String>::new());
 }
 
+// cfg属性の付いた、pub useだけを持つmodは、決まりの内にあり、その中の関数は決まりの外として出る。
+#[test]
+fn a_module_under_cfg_passes_with_pub_use_and_not_with_a_function() {
+    let passing = "#[cfg(feature = \"testing\")]\npub mod testing {\n    pub use a::B;\n}\n";
+    let failing = "#[cfg(feature = \"testing\")]\npub mod testing {\n    pub fn f() {}\n}\n";
+
+    assert_eq!(problems(passing), Vec::<String>::new());
+    assert_eq!(problems(failing), ["crate::testing: a function"]);
+}
+
 // 関数、型、impl、trait、const、static、マクロは、入れ子のmodの中でも、それぞれ決まりの外として出る。
 #[test]
 fn each_item_that_is_not_pub_use_is_found_even_in_a_nested_module() {

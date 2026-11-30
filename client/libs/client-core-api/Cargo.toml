@@ -20,3 +20,6 @@ syn = { version = "3.0.10", features = ["full"] }
 # The features of client-core that the bridges turn on, handed through
 facet_typegen = ["client-core/facet_typegen"]
 border_examples = ["client-core/border_examples"]
+# The fixtures of the tests (`client_core_api::testing`). Only the `[dev-dependencies]` of the
+# bridges turn it on, so no app is built with it
+testing = []

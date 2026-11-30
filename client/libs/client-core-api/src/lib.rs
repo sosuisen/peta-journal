@@ -31,6 +31,8 @@ pub use client_core::BodyModel;
 pub use client_core::RichText;
 // The route that the core reads from an address, and that of a page that a shell opens
 pub use client_core::Route;
+// Where an edit happens, a type inside Event, which is already allowed
+pub use client_core::EditPlace;
 // The changes of the screen that a bridge hands on, and their examples (ADR 089)
 pub use client_core::changes;
 // The keys that a bridge hands to the core, and the key map of the core (ADR 052)
@@ -63,6 +65,19 @@ pub mod model {
     pub use client_core::model::PropertyDefinition;
     // The answer of an upload, which the bridge gives back
     pub use client_core::model::Uploaded;
+    // A page, a type inside the answers of the API (ApiOutput), which are already allowed
+    pub use client_core::model::Page;
+    // A journal page, a type inside the answers of the API (ApiOutput), which are already allowed
+    pub use client_core::model::JournalPage;
+    // A result of a search, a type inside the answers of the API (ApiOutput), which are already
+    // allowed
+    pub use client_core::model::SearchResult;
+    // A split of an item, a type inside the answers of the API (ApiOutput), which are already
+    // allowed
+    pub use client_core::model::Split;
+    // The export of a tree, a type inside the answers of the API (ApiOutput), which are already
+    // allowed
+    pub use client_core::model::TreeExport;
 }
 
 pub mod rich_text {
@@ -86,7 +101,25 @@ pub mod screens {
         pub use client_core::screens::atlas::GroupLook;
         // A card of a link of an atlas, which the bridge draws
         pub use client_core::screens::atlas::LinkCard;
+        // The title of a group of an atlas, a type inside AtlasGroup, which is already allowed
+        pub use client_core::screens::atlas::GroupTitle;
     }
+}
+
+/// What only the tests of the bridges use. Only their `[dev-dependencies]` turn on the feature
+/// `testing`, so no code of an app can use it.
+#[cfg(feature = "testing")]
+pub mod testing {
+    // Items for the fixtures of a test
+    pub use client_core::testing::plain_item;
+    // The answer of the API with a page, for the fixtures of a test
+    pub use client_core::testing::page_answer;
+    // The model of the core, which a test builds an app around
+    pub use client_core::Model;
+    // How long the day screen waits before it looks at the clock, which a test lets pass
+    pub use client_core::screens::day::CHECK_MS;
+    // How long a search waits for more typing, which a test lets pass
+    pub use client_core::screens::search::SEARCH_DELAY_MS;
 }
 
 pub mod typing {
