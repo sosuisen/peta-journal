@@ -176,3 +176,19 @@ test('the grid covers the whole canvas after its host has grown', async ({
     .poll(async () => lines(await strip(page, [WIDTH + 200, 0], height, true)))
     .toEqual(every16(250, height));
 });
+
+// キャンバスを終えると、方眼のテクスチャも捨てられる。ページを開き直すたびに残らない
+test('the texture of the grid is destroyed with its canvas', async ({
+  page,
+}) => {
+  await drawScene(page, {});
+
+  const destroyed = await page.evaluate(() => {
+    const canvas = (window as any).canvas;
+    const source = canvas.grid.texture.source;
+    canvas.destroy();
+    return source.destroyed;
+  });
+
+  expect(destroyed).toBe(true);
+});
