@@ -397,6 +397,21 @@ mod tests {
         assert_eq!(blob(0).replace("#FFCAC4", "#FFFFFF"), blob(1));
     }
 
+    // ダイアログに並べる色は、名前と値の9つで、黄色から始まる。色を選んでいないカードの色は白で、9つの中にある。
+    #[test]
+    fn the_colors_of_the_dialog_are_nine_names_and_values_with_white_for_a_card_without_one() {
+        let colors: Value = serde_json::from_str(&card_colors_json()).unwrap();
+
+        let offered = colors["colors"].as_array().unwrap();
+        assert_eq!(offered.len(), 9);
+        assert_eq!(
+            offered[0],
+            serde_json::json!({ "name": "Yellow", "value": "#FFF8D0" })
+        );
+        assert_eq!(colors["default"], "#FFFFFF");
+        assert!(offered.contains(&serde_json::json!({ "name": "White", "value": "#FFFFFF" })));
+    }
+
     fn web(text: &str, url: &str) -> scene::CardLink {
         scene::CardLink {
             text: text.to_string(),
