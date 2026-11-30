@@ -267,7 +267,9 @@ async fn a_page_and_a_list_by_type_give_only_the_fields_asked_for() {
 async fn a_file_of_the_pc_is_copied_into_the_assets_by_its_path() {
     let mcp = connect().await;
     let name = format!("{}.PNG", unique_name("mcp-shot"));
-    let file = std::env::temp_dir().join(&name);
+    // Removed with its file when it is dropped, at the end of the test, passed or failed
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join(&name);
     std::fs::write(&file, b"drawing").unwrap();
 
     let answer = call(&mcp, "upload_asset", json!({ "filePath": file })).await;
@@ -281,7 +283,6 @@ async fn a_file_of_the_pc_is_copied_into_the_assets_by_its_path() {
     let saved = server().markdown_dir.join("assets").join(saved);
     assert_eq!(std::fs::read(saved).unwrap(), b"drawing");
     assert_eq!(std::fs::read(&file).unwrap(), b"drawing");
-    std::fs::remove_file(file).unwrap();
 }
 
 // ファイルのない絶対パスと、絶対でないパスは、断られる。
@@ -305,13 +306,16 @@ async fn a_path_that_names_no_file_and_a_path_that_is_not_absolute_are_refused()
 async fn a_file_of_the_limit_is_copied_and_a_file_over_it_is_refused() {
     let mcp = connect().await;
     let limit = 50 * 1024 * 1024;
-    let file = std::env::temp_dir().join(format!("{}.bin", unique_name("mcp-large")));
+    // Removed with its file of 50MB when it is dropped, at the end of the test, passed or failed
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder
+        .path()
+        .join(format!("{}.bin", unique_name("mcp-large")));
 
     std::fs::write(&file, vec![1; limit]).unwrap();
     let copied = call(&mcp, "upload_asset", json!({ "filePath": file })).await;
     std::fs::write(&file, vec![1; limit + 1]).unwrap();
     let refusal = call_err(&mcp, "upload_asset", json!({ "filePath": file })).await;
-    std::fs::remove_file(file).unwrap();
 
     let saved = server()
         .markdown_dir
