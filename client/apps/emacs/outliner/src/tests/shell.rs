@@ -1865,12 +1865,12 @@ fn shutting_down_saves_the_edit_and_waits_for_the_answer() {
 
     assert!(driver
         .waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "書きかけ")));
-    assert!(!driver.shell.is_idle());
+    assert!(!driver.shell.may_end());
 
     let updated = serde_json::from_value(json!({ "Item": item("a", 1, "書きかけ") })).unwrap();
     driver.answer(|op| matches!(op, ApiOp::UpdateItem { .. }), updated);
     driver.fail_all_waiting_calls();
-    assert!(driver.shell.is_idle());
+    assert!(driver.shell.may_end());
 }
 
 // 自動保存を待つ文は、終了を伝えるとタイマーを待たずに保存され、その答えが届くまでは終わってよい状態にならない。時計を見る待ちだけが残れば、終わってよい状態になる。
@@ -1891,11 +1891,11 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     driver.shell.shutdown();
     assert!(driver
         .waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "書きかけ")));
-    assert!(!driver.shell.is_idle());
+    assert!(!driver.shell.may_end());
 
     driver.fail_all_waiting_calls();
     assert!(!driver.shell.host.timers.is_empty());
-    assert!(driver.shell.is_idle());
+    assert!(driver.shell.may_end());
 }
 
 // コアが閉じてよいと答えるまでは、何も動いていなくても終わってよい状態にならない。終了を伝えると、保存するものがなければすぐに終わってよい状態になる。
@@ -1903,16 +1903,16 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
 fn the_shell_may_end_only_after_the_core_says_that_it_may_close() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
     driver.fail_all_waiting_calls();
-    assert!(!driver.shell.is_idle());
+    assert!(!driver.shell.may_end());
 
     driver.shell.shutdown();
 
-    assert!(driver.shell.is_idle());
+    assert!(driver.shell.may_end());
 }
 
 // 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終了を伝えればすぐに終わってよい状態になる。
 #[test]
-fn a_timer_that_saves_nothing_leaves_the_shell_idle() {
+fn a_timer_that_saves_nothing_does_not_keep_the_shell_from_ending() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
     driver.fail_all_waiting_calls();
     driver.send(Inbound::Search { query: "ru".into() });
@@ -1920,7 +1920,7 @@ fn a_timer_that_saves_nothing_leaves_the_shell_idle() {
 
     driver.shell.shutdown();
 
-    assert!(driver.shell.is_idle());
+    assert!(driver.shell.may_end());
 }
 
 // 編集を終えると、入力した文は、自動保存のタイマーを待たずに保存される。

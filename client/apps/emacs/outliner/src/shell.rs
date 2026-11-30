@@ -196,7 +196,7 @@ impl<H: Host> Shell<H> {
     }
 
     /// Tells the core that the shell closes: it saves what was typed at once. The caller waits
-    /// for [`Shell::is_idle`].
+    /// for [`Shell::may_end`].
     pub fn shutdown(&mut self) {
         self.send(Event::Closing);
     }
@@ -208,7 +208,7 @@ impl<H: Host> Shell<H> {
 
     /// True when the shell may end: the core said so after [`Shell::shutdown`], and no call
     /// waits for its answer, as one sent before may still save something.
-    pub fn is_idle(&self) -> bool {
+    pub fn may_end(&self) -> bool {
         self.may_close && self.apis.is_empty()
     }
 

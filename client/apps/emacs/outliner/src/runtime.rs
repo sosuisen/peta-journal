@@ -151,7 +151,7 @@ pub fn run(server: String) {
         }
     }
     let deadline = Instant::now() + SHUTDOWN_LIMIT;
-    while !shell.is_idle() {
+    while !shell.may_end() {
         let left = deadline.saturating_duration_since(Instant::now());
         match from_threads.recv_timeout(left) {
             Ok(Message::Input(input)) => shell.handle(input),
