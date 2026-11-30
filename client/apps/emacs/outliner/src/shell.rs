@@ -11,10 +11,7 @@ use crate::protocol::{
 };
 use client_core_api::app::{JournalNav, WikiLinkContext};
 use client_core_api::candidate::model::{bare_name, value_type_of, PageExt};
-use client_core_api::candidate::screens::calendar::{month_page_name, year_page_name};
-use client_core_api::candidate::util::date::Date;
 use client_core_api::candidate::util::link_at;
-use client_core_api::candidate::util::week::week_page_name;
 use client_core_api::changes::{list_changes, Panel, ShownPanels};
 use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, SseEvent, SseOp, TimerOp, TimerOutput,
@@ -23,6 +20,7 @@ use client_core_api::effects::{
 use client_core_api::keys::Held;
 use client_core_api::policy::{InOrder, Timers};
 use client_core_api::rest::ClientId;
+use client_core_api::screens::calendar::JournalUnit;
 use client_core_api::view::{Row, ScreenView, SearchView};
 use client_core_api::{EditPlace, Event, PetaApp, ViewModel};
 use crux_core::capability::Operation;
@@ -281,7 +279,7 @@ impl<H: Host> Shell<H> {
                 path,
                 open_in: client_core_api::keys::OpenIn::Here,
             }),
-            Inbound::GoToDate { date, unit } => self.go_to_date(&date, unit),
+            Inbound::GoToDate { date, unit } => self.go_to_date(date, unit),
             // The whole path goes in the name: the core takes the folders out of it at the `/`
             Inbound::RenamePage { path } => self.send(Event::PageTitleSave {
                 dir_path: String::new(),
@@ -383,16 +381,17 @@ impl<H: Host> Shell<H> {
         }
     }
 
-    fn go_to_date(&mut self, date: &str, unit: DateUnit) {
-        let date = Date::parse(date).expect("Emacs sends a date of its calendar");
-        let path = match unit {
-            DateUnit::Day => date.iso(),
-            DateUnit::Week => week_page_name(date, self.core.view().config.week_numbering),
-            DateUnit::Month => month_page_name(date.year, date.month),
-            DateUnit::Year => year_page_name(date.year),
+    /// The core names the page of the date (ADR 096). Emacs has no new view, so it opens here.
+    fn go_to_date(&mut self, date: String, unit: DateUnit) {
+        let unit = match unit {
+            DateUnit::Day => JournalUnit::Day,
+            DateUnit::Week => JournalUnit::Week,
+            DateUnit::Month => JournalUnit::Month,
+            DateUnit::Year => JournalUnit::Year,
         };
-        self.send(Event::GoToPage {
-            path,
+        self.send(Event::GoToJournalPage {
+            date,
+            unit,
             open_in: client_core_api::keys::OpenIn::Here,
         });
     }

@@ -84,11 +84,10 @@ const NOVEMBER: Panel = {
     2026,
     11,
     'November',
-    '2026-11',
-    '2026',
+    '2026-11-01',
     [],
     [
-      new CalendarWeek(48, '2026-W48', [
+      new CalendarWeek(48, [
         new CalendarDay('2026-11-23', 23, false, true, true),
       ]),
     ],

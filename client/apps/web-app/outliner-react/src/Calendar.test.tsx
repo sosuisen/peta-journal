@@ -21,18 +21,11 @@ function november(): CalendarView {
     2026,
     11,
     'November',
-    '2026-11',
-    '2026',
+    '2026-11-01',
     ['Mo', 'Tu'],
     [
-      new CalendarWeek(44, '2026-W44', [
-        day('2026-10-26', true),
-        day('2026-10-27', true),
-      ]),
-      new CalendarWeek(48, '2026-W48', [
-        day('2026-11-23', false, true),
-        day('2026-11-24'),
-      ]),
+      new CalendarWeek(44, [day('2026-10-26', true), day('2026-10-27', true)]),
+      new CalendarWeek(48, [day('2026-11-23', false, true), day('2026-11-24')]),
     ],
   );
 }
@@ -64,7 +57,7 @@ describe('the calendar', () => {
   test('a week of one digit has a zero before it', () => {
     const ui = shell();
     const view = november();
-    view.weeks = [new CalendarWeek(5, '2026-W05', [])];
+    view.weeks = [new CalendarWeek(5, view.weeks[0].days)];
     ui.wasm.push([], [{ kind: 'Calendar', value: view }]);
     const { container } = draw(ui, <Calendar />);
 
@@ -116,8 +109,8 @@ describe('the calendar', () => {
     expect(opened).toEqual([false, true, true]);
   });
 
-  // 日、週の番号、月、年を押すと、そのジャーナルを開く。押したキーで、開く場所が決まる。
-  test('a day, a week, the month and the year open their journal, where the held keys say', () => {
+  // 日、週の番号、月、年を押すと、コアの日付と単位を送る。ページの名前は、コアが決める。押したキーで、開く場所が決まる。
+  test('a day, a week, the month and the year send a date of the core and their unit, where the held keys say', () => {
     const { wasm } = calendar();
 
     fireEvent.click(screen.getByText('23'));
@@ -126,10 +119,30 @@ describe('the calendar', () => {
     fireEvent.click(screen.getByText('2026'));
 
     expect(wasm.events).toEqual([
-      { kind: 'GoToPage', path: '2026-11-23', open_in: here },
-      { kind: 'GoToPage', path: '2026-W48', open_in: { kind: 'NewView' } },
-      { kind: 'GoToPage', path: '2026-11', open_in: { kind: 'Browser' } },
-      { kind: 'GoToPage', path: '2026', open_in: here },
+      {
+        kind: 'GoToJournalPage',
+        date: '2026-11-23',
+        unit: { kind: 'Day' },
+        open_in: here,
+      },
+      {
+        kind: 'GoToJournalPage',
+        date: '2026-11-23',
+        unit: { kind: 'Week' },
+        open_in: { kind: 'NewView' },
+      },
+      {
+        kind: 'GoToJournalPage',
+        date: '2026-11-01',
+        unit: { kind: 'Month' },
+        open_in: { kind: 'Browser' },
+      },
+      {
+        kind: 'GoToJournalPage',
+        date: '2026-11-01',
+        unit: { kind: 'Year' },
+        open_in: here,
+      },
     ]);
   });
 

@@ -836,9 +836,17 @@ pub enum Event {
     NavigateToRoot,
     /// Opens the index page of the folder of the tag pages.
     NavigateToTags,
-    /// Opens a page by its path, from the sidebar, the calendar or a link.
+    /// Opens a page by its path, from the sidebar or a link.
     GoToPage {
         path: String,
+        open_in: crate::keys::OpenIn,
+    },
+    /// Opens the journal of a date: the page of its day, its week, its month or its year. The
+    /// core names the page, so that every shell opens the same one (ADR 096).
+    GoToJournalPage {
+        /// `YYYY-MM-DD`
+        date: String,
+        unit: screens::calendar::JournalUnit,
         open_in: crate::keys::OpenIn,
     },
     JournalNav(JournalNav),
@@ -1674,6 +1682,11 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         GoToPage { path, open_in } => {
             screens::navigate::open_url_in(screens::navigate::page_url(&path, None), open_in)
         }
+        GoToJournalPage {
+            date,
+            unit,
+            open_in,
+        } => screens::calendar::open_journal(model, &date, unit, open_in),
         JournalNav(nav) => screens::journal::nav(model, nav),
         CalendarNav(nav) => screens::calendar::nav(model, nav),
 

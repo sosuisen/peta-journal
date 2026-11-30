@@ -125,6 +125,11 @@ pub mod screens {
         // The title of a group of an atlas, a type inside AtlasGroup, which is already allowed
         pub use client_core::screens::atlas::GroupTitle;
     }
+
+    pub mod calendar {
+        // Which journal of a date to open, a type inside Event, which is already allowed
+        pub use client_core::screens::calendar::JournalUnit;
+    }
 }
 
 /// What only the tests of the bridges use. Only their `[dev-dependencies]` turn on the feature
@@ -207,15 +212,6 @@ pub mod candidate {
             pub use client_core::screens::atlas::parent_index_path;
         }
 
-        pub mod calendar {
-            // The shell makes the name of the journal of a month from a date itself, outside
-            // CalendarNav
-            pub use client_core::screens::calendar::month_page_name;
-            // The shell makes the name of the journal of a year from a date itself, outside
-            // CalendarNav
-            pub use client_core::screens::calendar::year_page_name;
-        }
-
         pub mod page {
             // The shell splits the path of a page itself, as the effects of the core do too
             pub use client_core::screens::page::split_doc_path;
@@ -227,22 +223,10 @@ pub mod candidate {
         // does too
         pub use client_core::util::link_at;
 
-        pub mod date {
-            // The shell reads the date that the calendar of Emacs picked, to name its journal
-            // itself
-            pub use client_core::util::date::Date;
-        }
-
         pub mod filename {
             // The shell decides itself whether a name is a journal, as the effects of the core do
             // too
             pub use client_core::util::filename::is_journal_file_name;
-        }
-
-        pub mod week {
-            // The shell makes the name of the journal of a week from a date itself, outside
-            // CalendarNav
-            pub use client_core::util::week::week_page_name;
         }
     }
 }
