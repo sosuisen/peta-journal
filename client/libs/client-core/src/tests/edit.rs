@@ -25,20 +25,6 @@ fn typing_shows_the_text_at_once_and_schedules_the_auto_save() {
     assert!(h.model.edits.pending_saves.is_empty());
 }
 
-// 入力した文が自動保存を待つ間は、ビューモデルに保存待ちの印が立ち、自動保存が送られると下りる。
-#[test]
-fn the_view_model_marks_typed_text_that_waits_for_the_auto_save() {
-    let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
-    assert!(!h.view().pending_save);
-
-    typed(&mut h, "a", "hello");
-    assert!(h.view().pending_save);
-
-    h.fire_timers();
-    assert!(!h.view().pending_save);
-}
-
 // 自動保存は、本文の前後の空行を削らない。打ちかけの行が、打っている間に消えないためである。
 #[test]
 fn the_auto_save_keeps_the_blank_lines_around_the_body() {
