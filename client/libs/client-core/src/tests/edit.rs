@@ -731,3 +731,14 @@ fn undoing_text_typed_into_a_transclusion_root_shows_the_body_before_it() {
     h.send(Event::Undo);
     assert_eq!(shown_body(&h, "root"), "memo");
 }
+
+// 保存していない文がなければ、シェルが閉じると伝えたとき、コアはすぐに閉じてよいと答える。
+#[test]
+fn closing_with_nothing_unsaved_is_ready_at_once() {
+    let mut h = Harness::with_items(vec![item("a", 1, "x")]);
+
+    h.send(Event::Closing);
+
+    assert_eq!(h.closes, 1);
+    assert!(update_calls(&h.api).is_empty());
+}
