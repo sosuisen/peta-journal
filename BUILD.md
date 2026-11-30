@@ -114,12 +114,13 @@ It replaced the Leptos shell, which replaced the Angular frontend.
   request alike.
 
 The bridges (`client-web-bridge`, `client-native-bridge`, `client-shell-embedded`,
-`client-shell-http`, `client-stickies`) use the core only through the facade
+`client-shell-http`, `client-stickies`) and `outliner-emacs` use the core only through the facade
 `libs/client-core-api`, which exports again what they may use (ADR 095). What should move into
 the core is under `client_core_api::candidate`, and the fixtures of the tests under
 `client_core_api::testing`, which only their `[dev-dependencies]` turn on. `client/deny.toml`
 names the crates that may depend on `client-core` directly, so `cargo deny check bans` fails when
-a bridge does.
+a bridge or `outliner-emacs` does. Only `client-api-http` and `client-api-embedded` still do: they
+are no shell, and perform the effects of the core from the inside.
 
 ### Build and run
 
