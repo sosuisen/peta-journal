@@ -172,6 +172,26 @@ describe('the dialog of a text, alone', () => {
     ).toBeTruthy();
   });
 
+  // OKは、選んだ色を、本文と一緒に渡す。色を選び直さなければ、始めの色を渡す。Previewのタブでも色は選べる。
+  test('OK gives the color picked with the text, the one it started at when none was picked, and a color is picked on the Preview tab too', () => {
+    const colors = { offered: COLORS, picked: '#FFFFFF' };
+    const kept = dialog({ colors });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    cleanup();
+
+    const changed = dialog({ colors });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    const checked = screen
+      .getAllByRole<HTMLInputElement>('radio')
+      .map(radio => radio.checked);
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    expect(kept.ok.mock.calls).toEqual([[null, 'x', '#FFFFFF']]);
+    expect(checked).toEqual([true, false, false]);
+    expect(changed.ok.mock.calls).toEqual([[null, 'x', '#FFCAC4']]);
+  });
+
   // Previewは、そのタブのパネルに、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
   test('the Preview draws the HTML given for what is written in the panel of its tab, lets it be finished, and opens no link', () => {
     const drawn = vi.fn<(content: HTMLElement) => void>();
