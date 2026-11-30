@@ -226,3 +226,20 @@ fn a_date_with_the_unit_of_a_day_opens_the_journal_of_the_day() {
 
     assert_eq!(page_gone_to(&h), page("2026-03-05"));
 }
+
+// 読めない日付では、何も開かない。
+#[test]
+fn a_date_that_cannot_be_read_opens_nothing() {
+    let (mut h, _) = calendar(WeekNumbering::Us);
+    let before = h.navigations.len();
+
+    for date in ["", "2026-02-30", "notes"] {
+        h.send(Event::GoToJournalPage {
+            date: date.into(),
+            unit: JournalUnit::Day,
+            open_in: OpenIn::Here,
+        });
+    }
+
+    assert_eq!(h.navigations.len(), before);
+}
