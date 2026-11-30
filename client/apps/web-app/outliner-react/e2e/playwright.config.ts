@@ -1,5 +1,11 @@
 import { defineConfig } from '@playwright/test';
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -12,6 +18,31 @@ import { join, resolve } from 'node:path';
  */
 export const serverPort = 8187;
 export const dataDir = mkdtempSync(join(tmpdir(), 'peta-journal-e2e-'));
+/**
+ * Removes `dataDir` when the process ends. Playwright reads this file in its own process and
+ * again in each worker, so each of them makes a folder, and each removes its own here. The
+ * folders stayed after every run, about 5MB for the one of the server, and filled the temporary
+ * folder of the machine (#1407).
+ *
+ * Why not a global teardown: it runs before Playwright stops the server, which still writes
+ * into the folder then, and it does not run in the workers.
+ *
+ * A folder that cannot be removed fails no run: the tests are over, and their result stands.
+ * The reason is printed. On Windows a file stays open for a moment after its process is stopped,
+ * so the removal tries again for about a second.
+ */
+process.on('exit', () => {
+  try {
+    rmSync(dataDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    });
+  } catch (error) {
+    console.warn(`the temporary folder ${dataDir} stays: ${String(error)}`);
+  }
+});
 /** The markdown folder the test server exports to. Lives inside `dataDir`, never the user's. */
 export const markdownDir = join(dataDir, 'markdown');
 /** The React shell under test, where its package.json is. */
