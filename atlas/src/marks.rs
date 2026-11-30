@@ -225,21 +225,24 @@ mod tests {
         );
     }
 
-    // ノーマルカードのblobはリンクカードと同じ薄いオレンジ、ないページへのカードのblobは薄い灰色で、同じ名前のカードと同じ形である
+    // ノーマルカードのblobは選んだ色で塗られ、色を選ばなければ白である。ないページへのカードのblobは薄い灰色である。どれも、同じ名前のカードと同じ形である。
     #[test]
-    fn the_blob_of_a_plain_card_is_the_light_orange_of_a_link_card_and_of_a_missing_page_light_gray(
-    ) {
+    fn the_blob_of_a_plain_card_takes_its_color_or_white_and_of_a_missing_page_light_gray() {
+        let red = crate::CardColor::named("#FFCAC4").unwrap();
+        let colored = colored_blob_svg("x/Target", 100, red);
         let plain = plain_blob_svg("x/Target", 100);
         let missing = missing_blob_svg("x/Target", 100);
         let shape = tag_blob_svg("x/Target", 100, false);
-        assert_eq!(plain, link_blob_svg("x/Target", 100));
+        assert!(colored.contains(r##"fill="#FFCAC4""##), "{colored}");
+        assert!(plain.contains(r##"fill="#FFFFFF""##), "{plain}");
         assert!(missing.contains(r##"fill="#DDDDDD""##), "{missing}");
         assert_eq!(
             [
-                plain.replace("#FFD8A8", "#CFE3FF"),
+                colored.replace("#FFCAC4", "#CFE3FF"),
+                plain.replace("#FFFFFF", "#CFE3FF"),
                 missing.replace("#DDDDDD", "#CFE3FF")
             ],
-            [shape.clone(), shape]
+            [shape.clone(), shape.clone(), shape]
         );
     }
 
