@@ -49,6 +49,9 @@
 // beside it (#1355). The types below are of this file alone; atlas-api.d.ts holds what a page
 // uses.
 const CROSS_SIZE = 8;
+// The grid of the background, as of squared paper: the side of a cell, in pixels of the screen
+// at any zoom (#1411)
+const GRID_CELL = 16;
 // A press that moves less than this is a click, not a drag
 const DRAG_THRESHOLD = 3;
 // The longest time between the two clicks of a double click, in ms, as Windows has it by default.
@@ -2472,6 +2475,13 @@ function cross() {
         .moveTo(CROSS_SIZE, -CROSS_SIZE)
         .lineTo(-CROSS_SIZE, CROSS_SIZE)
         .stroke({ color: 0x999999, width: 1.5 });
+}
+// How far the grid of the background is shifted along one axis, when the origin of the cards is
+// at `position` of the screen: a line of the grid passes through the origin, so the grid moves
+// with the cards when the view is moved. A zoom leaves the cells as they are and moves the grid
+// with the origin only.
+function gridOffset(position, _resolution) {
+    return ((position % GRID_CELL) + GRID_CELL) % GRID_CELL;
 }
 // The scale of a card, 1 for none it can be drawn at
 function cardScale(data) {
