@@ -1,6 +1,6 @@
 import { Page, expect } from '@playwright/test';
 import { test } from './atlas-coverage';
-import { drag, drawScene } from './atlas-alone';
+import { card, drag, drawScene } from './atlas-alone';
 
 // The grid of the background of the canvas, as of squared paper (#1411): brown lines one pixel
 // thick, every 16 pixels of the screen at any zoom, over the color of the paper. The canvas
@@ -11,6 +11,9 @@ const CELL = 16;
 /** The paper, and a line of the grid on it: `#8B5A2B` at 15% over `#f8f2e4` */
 const PAPER = [248, 242, 228];
 const LINE = [232, 219, 200];
+const WHITE = [255, 255, 255];
+/** What a pixel of the page shows */
+type Seen = 'line' | 'paper' | 'white' | 'other';
 /** The canvas of `drawScene` */
 const WIDTH = 600;
 const HEIGHT = 400;
@@ -24,7 +27,7 @@ const origin = (page: Page): Promise<{ x: number; y: number }> =>
 
 /**
  * The pixels of a strip of the page one pixel thick, each as what it shows: a line of the grid,
- * the paper, or something else. The strip runs right from (x, y), or down when it is `down`. It
+ * the paper, the white of a card, or something else. The strip runs right from (x, y), or down when it is `down`. It
  * is one pixel of the device thick, and as long in them as the screenshot is.
  */
 async function strip(
@@ -32,14 +35,14 @@ async function strip(
   [x, y]: [number, number],
   length: number,
   down = false,
-): Promise<('line' | 'paper' | 'other')[]> {
+): Promise<Seen[]> {
   const shot = await page.screenshot({
     clip: down
       ? { x, y, width: 1, height: length }
       : { x, y, width: length, height: 1 },
   });
   return page.evaluate(
-    async ([png, paper, line, down]) => {
+    async ([png, colors, down]) => {
       const bytes = Uint8Array.from(atob(png as string), c => c.charCodeAt(0));
       const image = await createImageBitmap(
         new Blob([bytes], { type: 'image/png' }),
@@ -52,23 +55,25 @@ async function strip(
       // The colors of a screenshot may be off by one
       const is = (i: number, rgb: number[]) =>
         rgb.every((c, k) => Math.abs(data[i + k] - c) <= 1);
-      const seen: ('line' | 'paper' | 'other')[] = [];
+      const seen: string[] = [];
       // The first row or column of the screenshot, which is thicker on a denser screen
       const step = down ? image.width : 1;
       const length = down ? image.height : image.width;
       for (let n = 0; n < length; n += 1) {
         const i = 4 * n * step;
-        seen.push(
-          is(i, line as number[])
-            ? 'line'
-            : is(i, paper as number[])
-              ? 'paper'
-              : 'other',
-        );
+        seen.push(colors.find(([, rgb]) => is(i, rgb))?.[0] ?? 'other');
       }
-      return seen;
+      return seen as Seen[];
     },
-    [shot.toString('base64'), PAPER, LINE, down] as const,
+    [
+      shot.toString('base64'),
+      [
+        ['line', LINE],
+        ['paper', PAPER],
+        ['white', WHITE],
+      ] as [Seen, number[]][],
+      down,
+    ] as const,
   );
 }
 
@@ -234,3 +239,31 @@ for (const ratio of [2, 1.5]) {
     });
   });
 }
+
+// 白いノーマルカードは、方眼の上で見分けられる。カードの中は白一色で、線はカードの下に隠れる。カードのすぐ外には、地の色と線が出る
+test('a white plain card stands out on the grid, which it hides', async ({
+  page,
+}) => {
+  // The blob of a plain card, as the core draws it in the color of the card: here a white box
+  const blob =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10" fill="#FFFFFF"/></svg>';
+  await drawScene(page, {
+    cards: [card('w', 0, 0, [], { blob, sized: true, width: 160, height: 40 })],
+  });
+  // A row of pixels just under the top edge of the card, above its text, and along no line
+  const [left, top, width] = await page.evaluate(() => {
+    const view = (window as any).canvas.cardViews()[0];
+    const p = view.toGlobal({ x: 0, y: 0 });
+    return [Math.round(p.x), Math.round(p.y), view.cardWidth];
+  });
+  const row = top + 5;
+  expect(width).toBe(160);
+
+  // Lines of the grid would cross the card every 16 pixels
+  await expect
+    .poll(async () => [...new Set(await strip(page, [left + 4, row], 152))])
+    .toEqual(['white']);
+  const beside = await strip(page, [left - 104, row], 100);
+  expect([...new Set(beside)].sort()).toEqual(['line', 'paper']);
+  expect(lines(beside).length).toBeGreaterThanOrEqual(6);
+});
