@@ -192,6 +192,19 @@ describe('the core in wasm', () => {
     expect(core.parentIndexPath('a/b/')).toBe('index above a/b/');
   });
 
+  // アトラスのカードが選べる色と、色を選んでいないカードの色は、wasmが決める。
+  test('wasm gives the colors a card of an atlas can take, and the one of a card that picked none', () => {
+    const { core } = shell();
+
+    expect(core.atlasCardColors()).toEqual({
+      colors: [
+        { name: 'Red', value: '#FFCAC4' },
+        { name: 'White', value: '#FFFFFF' },
+      ],
+      default: '#FFFFFF',
+    });
+  });
+
   // wasmは、ドラッグで項目を選ぶ間に、アウトラインの端でスクロールする幅と、その1歩の時間を決める。
   test('wasm gives how far and how often a drag scrolls the outline at an edge', () => {
     const { core } = shell();
