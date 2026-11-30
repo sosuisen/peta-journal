@@ -778,3 +778,19 @@ fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_
     assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
     assert_eq!(h.closes, 1);
 }
+
+// シェルが閉じると伝えたとき、自動保存を待っている文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
+#[test]
+fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", ">>>\nabc");
+    h.model.state.remove_editing_item("a");
+
+    h.send(Event::Closing);
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("a".into(), Some(">>>\nabc\n>>>".into()))]
+    );
+}
