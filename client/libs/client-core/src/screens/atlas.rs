@@ -37,8 +37,8 @@ use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT, MIN_CARD_HEIGHT,
-    MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT,
+    COLOR_KEY, MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -1588,8 +1588,15 @@ pub fn set_card_text(model: &mut Model, card_id: String, text: String) -> Cmd {
 
 /// Adds a card to the shown atlas page with its center at the point: an item of level 1 at
 /// the end of the outline, the Markdown written in Add Card its body. A first line that is a
-/// link makes it a link card. An empty text adds nothing.
-pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
+/// link makes it a link card. An empty text adds nothing. The color picked for the card is
+/// stored in the same batch; white is the color of a card that stores none, and is not stored.
+pub fn add_text_card(
+    model: &mut Model,
+    x: f64,
+    y: f64,
+    text: String,
+    color: Option<String>,
+) -> Cmd {
     let text = text.trim().to_string();
     if text.is_empty() || !x.is_finite() || !y.is_finite() {
         return done();
@@ -1604,12 +1611,21 @@ pub fn add_text_card(model: &mut Model, x: f64, y: f64, text: String) -> Cmd {
         height: CARD_HEIGHT,
         scale: None,
     };
+    let color = color
+        .as_deref()
+        .and_then(CardColor::named)
+        .filter(|color| *color != CardColor::WHITE)
+        .map(|color| (COLOR_KEY, color.hex()));
+    let properties: Vec<(&str, String)> = [(BOUNDS_KEY, bounds.to_string())]
+        .into_iter()
+        .chain(color)
+        .collect();
     let card = new_item(
         atlas_id,
         NEW_CARD.to_string(),
         ItemPosition::Last,
         text,
-        &[(BOUNDS_KEY, bounds.to_string())],
+        &properties,
     );
     change(model, vec![card])
 }

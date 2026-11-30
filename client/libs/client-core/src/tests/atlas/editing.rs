@@ -61,6 +61,7 @@ fn add(h: &mut Harness, x: f64, y: f64, text: &str) {
         x,
         y,
         text: text.into(),
+        color: None,
     });
 }
 

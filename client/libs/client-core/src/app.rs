@@ -711,11 +711,14 @@ pub enum Event {
         text: String,
     },
     /// The canvas menu's "Add Card": an item of level 1 at the end of the page, with its center
-    /// at the point and the Markdown written as its body. An empty text adds nothing.
+    /// at the point and the Markdown written as its body. An empty text adds nothing. `color`
+    /// is the color picked in the dialog, as `#RRGGBB`, which a plain card takes; none leaves
+    /// the card white.
     AddAtlasCard {
         x: f64,
         y: f64,
         text: String,
+        color: Option<String>,
     },
     /// The "Delete Card" of a link card or a plain card: its item is deleted
     DeleteAtlasCard {
@@ -1620,7 +1623,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             screens::atlas::add_callout(model, x, y, side, text)
         }
         SetAtlasCardText { card_id, text } => screens::atlas::set_card_text(model, card_id, text),
-        AddAtlasCard { x, y, text } => screens::atlas::add_text_card(model, x, y, text),
+        AddAtlasCard { x, y, text, color } => {
+            screens::atlas::add_text_card(model, x, y, text, color)
+        }
         DeleteAtlasCard { item_id } => screens::atlas::delete_card(model, item_id),
         SetAtlasCallout { key, side, text } => screens::atlas::set_callout(model, key, side, text),
         RemoveAtlasCard { card_id } => screens::atlas::remove_card(model, card_id),
