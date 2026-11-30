@@ -39,6 +39,13 @@ function dialog(props: Partial<AtlasTextDialogProps> = {}) {
   return { ok, cancel, input, redraw };
 }
 
+/** Some colors a card can take, as a shell gives them */
+const COLORS = [
+  { name: 'Red', value: '#FFCAC4' },
+  { name: 'White', value: '#FFFFFF' },
+  { name: 'Gray', value: '#E0E0E0' },
+];
+
 /** The names offered for a link, and what the dialog asked of them */
 function links(shown: LinkSuggestions['shown']) {
   const asked: unknown[][] = [];
@@ -137,6 +144,30 @@ describe('the dialog of a text, alone', () => {
 
     expect(before).toEqual([false, false, true, false]);
     expect(ok.mock.calls).toEqual([['right', 'x']]);
+  });
+
+  // 色を選べるもの（ノーマルカード）は、入力の下に、渡された色を、見本と名前の凡例つきのラジオの組として並べる。始めの色に印が付いている。
+  test('the colors given are a group of radios under the box, each with a swatch and its name, the one to start at checked', () => {
+    const { input } = dialog({ colors: { offered: COLORS, picked: '#FFFFFF' } });
+
+    const group = screen.getByRole('radiogroup', { name: 'Color' });
+    const radios = screen.getAllByRole<HTMLInputElement>('radio');
+    const legend = radios.map(radio => {
+      const label = radio.closest('label') as HTMLLabelElement;
+      const swatch = label.querySelector<HTMLElement>('.atlas-dialog-swatch');
+      return [label.textContent, swatch?.style.backgroundColor];
+    });
+
+    expect(legend).toEqual([
+      ['Red', 'rgb(255, 202, 196)'],
+      ['White', 'rgb(255, 255, 255)'],
+      ['Gray', 'rgb(224, 224, 224)'],
+    ]);
+    expect(radios.map(radio => radio.checked)).toEqual([false, true, false]);
+    expect(radios.every(radio => group.contains(radio))).toBe(true);
+    expect(
+      input().compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   // Previewは、そのタブのパネルに、渡されたHTMLを描き、描いたあとの手直しを呼ぶ。中のリンクは開かない。編集に戻っても、書いたものはそのままである。
