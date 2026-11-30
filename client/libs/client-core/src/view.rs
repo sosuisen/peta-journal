@@ -5,8 +5,8 @@ use crate::body_model::{Bodies, BodyModel};
 use crate::model::ItemExt;
 use crate::model::PageExt;
 use crate::model::{
-    shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition, PropertyValue,
-    SearchResult, WeekNumbering,
+    bare_name, shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition,
+    PropertyValue, SearchResult, WeekNumbering,
 };
 use crate::ops::wiki;
 use crate::outline::tree::starts_date_group;
@@ -123,6 +123,9 @@ pub struct PageProperty {
     /// The name the screen shows: the body of the key, with its type when another key
     /// shares the body (see `shown_name`).
     pub name: String,
+    /// The body of the key alone (see `bare_name`), for a shell that always shows the type
+    /// beside it.
+    pub bare_name: String,
     pub value: String,
     pub is_list: bool,
     /// The items of a list, in order; none for a value that is no list.
@@ -144,6 +147,7 @@ impl PageProperty {
         PageProperty {
             key: key.to_string(),
             name: shown_name(key, definitions),
+            bare_name: bare_name(key, definitions).to_string(),
             value,
             is_list,
             values,
@@ -157,6 +161,7 @@ impl PageProperty {
         PageProperty {
             key: key.to_string(),
             name: key.to_string(),
+            bare_name: bare_name(key, definitions).to_string(),
             value: format_instant(millis),
             is_list: false,
             values: Vec::new(),
