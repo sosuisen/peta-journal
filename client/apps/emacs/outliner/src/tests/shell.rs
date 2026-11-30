@@ -1894,6 +1894,18 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     assert!(driver.shell.is_idle());
 }
 
+// コアが閉じてよいと答えるまでは、何も動いていなくても終わってよい状態にならない。終了を伝えると、保存するものがなければすぐに終わってよい状態になる。
+#[test]
+fn the_shell_may_end_only_after_the_core_says_that_it_may_close() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.fail_all_waiting_calls();
+    assert!(!driver.shell.is_idle());
+
+    driver.shell.shutdown();
+
+    assert!(driver.shell.is_idle());
+}
+
 // 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終わってよい状態である。
 #[test]
 fn a_timer_that_saves_nothing_leaves_the_shell_idle() {
