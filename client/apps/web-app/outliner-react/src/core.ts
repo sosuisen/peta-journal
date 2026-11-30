@@ -41,6 +41,15 @@ export interface Screen {
   readonly panels: Panels<Panel>;
 }
 
+/**
+ * The colors a plain card of an atlas can take, in the order they are offered, each by the name
+ * its legend shows and its value as `#RRGGBB`; `default` is the value of a card that picked none.
+ */
+export interface CardColors {
+  readonly colors: readonly { readonly name: string; readonly value: string }[];
+  readonly default: string;
+}
+
 /** An operation of the screen that only the shell can do, with the number to answer it by. */
 export interface Asked {
   readonly id: number;
@@ -195,6 +204,11 @@ export class Core {
       json.stringify(callouts.map(c => Callout.toJson(c))),
       tagsDir,
     );
+  }
+
+  /** The colors a plain card of an atlas can take, as the dialog of a card offers them. */
+  atlasCardColors(): CardColors {
+    return JSON.parse(this.shell.atlasCardColors()) as CardColors;
   }
 
   /** The folder above the folder `dirPath`, as the up button of an atlas names it. */

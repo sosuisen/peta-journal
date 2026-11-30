@@ -176,6 +176,7 @@ describe('the core in wasm', () => {
       'x/Foo',
       'Foo',
       cardToneLink(),
+      null,
       [],
       '',
       new Bounds(1, 2, 0, 0, null),
