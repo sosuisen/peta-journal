@@ -403,7 +403,7 @@ describe('what is done on the canvas', () => {
     ]);
   });
 
-  // カード、グループ、吹き出しの操作は、どれもコアに渡す。Add CardとEditは、書いたMarkdownを渡す。
+  // カード、グループ、吹き出しの操作は、どれもコアに渡す。Add CardとEditは、書いたMarkdownと、ダイアログで選んだ色を渡す。色を選ばないダイアログの色はnullである。
   test('the changes of the cards, the groups and the callouts go to the core', async () => {
     const { canvas, wasm } = await atlas('m/');
     const on = canvas().handlers as Record<
@@ -420,8 +420,8 @@ describe('what is done on the canvas', () => {
     on.onGroupTitle('g', 'top', 'Plan');
     on.onAddCallout(1, 2, 'left', 'hi');
     on.onCallout('k', 'right', 'bye');
-    on.onAddCard(5, 6, '[[x/Foo]]');
-    on.onEditCard('l', 'note\nmore');
+    on.onAddCard(5, 6, 'a note', '#FFCAC4');
+    on.onEditCard('l', 'note\nmore', null);
     on.onDeleteCard('l');
     on.onRemove('p');
 
@@ -456,8 +456,19 @@ describe('what is done on the canvas', () => {
       { kind: 'SetAtlasGroupTitle', group_id: 'g', side: 'top', title: 'Plan' },
       { kind: 'AddAtlasCallout', x: 1, y: 2, side: 'left', text: 'hi' },
       { kind: 'SetAtlasCallout', key: 'k', side: 'right', text: 'bye' },
-      { kind: 'AddAtlasCard', x: 5, y: 6, text: '[[x/Foo]]' },
-      { kind: 'SetAtlasCardText', card_id: 'l', text: 'note\nmore' },
+      {
+        kind: 'AddAtlasCard',
+        x: 5,
+        y: 6,
+        text: 'a note',
+        color: '#FFCAC4',
+      },
+      {
+        kind: 'SetAtlasCardText',
+        card_id: 'l',
+        text: 'note\nmore',
+        color: null,
+      },
       { kind: 'DeleteAtlasCard', item_id: 'l' },
       { kind: 'RemoveAtlasCard', card_id: 'p' },
     ]);
