@@ -5,9 +5,9 @@
 #![allow(dead_code)]
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, Once, OnceLock, PoisonError};
 
 use axum::serve::ListenerExt;
 use journal_server::config::Settings;
@@ -28,7 +28,63 @@ static SERVER: OnceLock<TestServer> = OnceLock::new();
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn server() -> &'static TestServer {
-    SERVER.get_or_init(|| start(|_| {}))
+    SERVER.get_or_init(|| {
+        let server = start(|_| {});
+        remove_at_exit(&server.root);
+        server
+    })
+}
+
+/// Removes the folder when the test process comes to its end, for a folder that lives in a
+/// `static`, as that of a server the tests share.
+///
+/// Why: Rust never drops a `static`, so the `TempDir` in it removes nothing. Every run of the
+/// tests left the folders of its shared servers, and they filled the temporary folder of the
+/// machine (#1407). A process that is killed still leaves them: nothing runs at its end.
+pub fn remove_at_exit(folder: &Path) {
+    static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static AT_EXIT: Once = Once::new();
+
+    extern "C" {
+        /// `atexit` of the C library: calls the function when the process exits, on every OS.
+        fn atexit(function: extern "C" fn()) -> std::ffi::c_int;
+    }
+
+    // Must not panic: a panic cannot leave a function that C calls
+    extern "C" fn remove_folders() {
+        let folders = std::mem::take(&mut *FOLDERS.lock().unwrap_or_else(PoisonError::into_inner));
+        for folder in folders {
+            remove_under_a_running_server(&folder);
+        }
+    }
+
+    FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(folder.to_path_buf());
+    // SAFETY: `atexit` is in the C library of every target, with this signature, and may be
+    // called from any thread. The function it is given is a `static` one that does not unwind
+    AT_EXIT.call_once(|| unsafe {
+        atexit(remove_folders);
+    });
+}
+
+/// Removes the folder of a server that still runs: the test process ends without stopping it.
+///
+/// The server may write a file while its folder is removed, as its search index commits every
+/// second. The removal fails then, and is tried again. On Windows it always fails, as nothing
+/// removes a file that is open there, and the folder stays without a word. On the other systems
+/// a folder that stays is told, as it should not happen.
+fn remove_under_a_running_server(folder: &Path) {
+    for _ in 0..5 {
+        match std::fs::remove_dir_all(folder) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if cfg!(windows) => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    eprintln!("the temporary folder {} stays", folder.display());
 }
 
 /// Starts a server of its own. `prepare` gets the config folder before the server starts, to
