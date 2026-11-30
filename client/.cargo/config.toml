@@ -42,6 +42,8 @@ cov = [
     "-p",
     "client-core",
     "-p",
+    "client-core-api",
+    "-p",
     "client-page-links",
     "-p",
     "client-api-http",

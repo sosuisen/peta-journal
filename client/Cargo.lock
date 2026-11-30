@@ -561,6 +561,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "client-core-api"
+version = "0.1.0"
+dependencies = [
+ "client-core",
+]
+
+[[package]]
 name = "client-native-bridge"
 version = "0.1.0"
 dependencies = [
