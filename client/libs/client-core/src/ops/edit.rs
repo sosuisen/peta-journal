@@ -84,17 +84,14 @@ pub fn closing(model: &mut Model) -> Cmd {
         .iter()
         .map(|id| finish_edit(model, id))
         .collect::<Vec<_>>();
-    let mut waiting: Vec<_> = model.edits.pending_saves.drain().collect();
-    waiting.sort_by(|a, b| a.0.cmp(&b.0));
-    for (target, pending) in waiting {
-        saves.push(
-            Command::notify_shell(TimerOp::Cancel {
-                id: pending.timer_id,
-            })
-            .into(),
-        );
+    let mut waiting: Vec<(String, String)> = (model.edits.pending_saves.iter())
+        .map(|(target, pending)| (target.clone(), pending.body.clone()))
+        .collect();
+    waiting.sort();
+    for (target, body) in waiting {
+        saves.push(cancel_save(model, &target));
         // The server refuses a body with a block that is not closed (ADR 050)
-        let body = flatmarkdown::close_blocks(&pending.body);
+        let body = flatmarkdown::close_blocks(&body);
         saves.push(run(move |api| async move {
             if let Err(e) = api.update_body(&target, &body).await {
                 log_error(format!("Failed to save item: {e}"));
