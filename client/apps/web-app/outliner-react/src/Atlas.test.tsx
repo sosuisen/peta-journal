@@ -92,12 +92,19 @@ class FakeCanvas {
   setOnRemove(f: Handler) {
     this.handlers.onRemove = f;
   }
-  setOnCard(add: Handler, edit: Handler, del: Handler, bodyOf: Handler) {
+  setOnCard(
+    add: Handler,
+    edit: Handler,
+    del: Handler,
+    bodyOf: Handler,
+    colorOf: Handler,
+  ) {
     Object.assign(this.handlers, {
       onAddCard: add,
       onEditCard: edit,
       onDeleteCard: del,
       bodyOf,
+      colorOf,
     });
   }
   setOnText(f: Handler) {
@@ -521,6 +528,38 @@ describe('what is done on the canvas', () => {
       undefined,
     ]);
     expect(bodyOf('l')).toBe('note, edited');
+  });
+
+  // カードのダイアログの始めの色は、ノーマルカードではコアが渡した今の色、新しいカードではコアが決めた既定の色である。リンクカード、ページのカード、ほかのものには、色がない。
+  test('the dialog of a plain card starts at the color the core gives it, of a new card at the one for a card that picked none, and any other card has none', async () => {
+    const link = (id: string, color: string | null) =>
+      new LinkCard(
+        id,
+        color === null ? 'x/Foo' : null,
+        'note',
+        color === null ? cardToneLink() : cardTonePlain(),
+        color,
+        [],
+        'note',
+        new Bounds(0, 0, 0, 0, null),
+        [],
+      );
+    const plain = link('p', '#FFCAC4');
+    const { canvas, show } = await atlas(
+      'm/',
+      { kind: 'AtlasCards', value: [card('a', true)] },
+      { kind: 'AtlasLinks', value: [plain, link('l', null)] },
+    );
+    const colorOf = (id: string | null) =>
+      (canvas().handlers.colorOf as (id: string | null) => string | null)(id);
+    const before = ['p', null, 'l', 'a', 'none'].map(colorOf);
+    show({
+      kind: 'AtlasLinks',
+      value: [Object.assign(plain, { color: '#E0E0E0' })],
+    });
+
+    expect(before).toEqual(['#FFCAC4', '#FFFFFF', null, null, null]);
+    expect(colorOf('p')).toBe('#E0E0E0');
   });
 
   // キャンバスでは、ブラウザのメニューを出さない。キャンバスのメニューを覆うためである。
