@@ -1,25 +1,32 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { ConfigView, PropertyDefinition } from './border/peta-types';
+import { ConfigView, DefinedKey } from './border/peta-types';
 import Settings from './Settings';
 import { draw, shell } from './test/screens';
 
 /** The settings as the core gives them. Each test changes what it needs. */
 function config(changes: Partial<ConfigView> = {}): ConfigView {
   return Object.assign(
-    new ConfigView('D:/notes', { kind: 'Us' }, false, 'tags/', '', [], null, 0),
+    new ConfigView(
+      'D:/notes',
+      { kind: 'Us' },
+      false,
+      'tags/',
+      '',
+      [],
+      [],
+      null,
+      0,
+    ),
     changes,
   );
 }
 
 function definition(
   key: string,
-  changes: Partial<PropertyDefinition> = {},
-): PropertyDefinition {
-  return Object.assign(
-    new PropertyDefinition(key, 'text', false, false),
-    changes,
-  );
+  changes: Partial<DefinedKey> = {},
+): DefinedKey {
+  return Object.assign(new DefinedKey(key, key, 'text', false, false), changes);
 }
 
 function settings(shown: ConfigView = config()) {

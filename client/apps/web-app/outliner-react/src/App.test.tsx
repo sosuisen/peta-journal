@@ -377,7 +377,17 @@ describe('the settings screen', () => {
       { kind: 'Screen', value: { kind: 'Settings' } },
       {
         kind: 'Config',
-        value: new ConfigView('', { kind: 'Us' }, false, '', '', [], null, 0),
+        value: new ConfigView(
+          '',
+          { kind: 'Us' },
+          false,
+          '',
+          '',
+          [],
+          [],
+          null,
+          0,
+        ),
       },
     );
     const settings = () =>
