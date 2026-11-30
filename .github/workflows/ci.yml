@@ -120,6 +120,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov@0.9.2
+      # The client job checks with cargo-deny that the bridges reach client-core only through
+      # client-core-api (client/deny.toml, ADR 095)
+      - if: matrix.workspace == 'client'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.2
       # The atlas job builds atlas.js from atlas.ts with tsc, in atlas/web (#1355)
       - if: matrix.workspace == 'atlas'
         uses: actions/setup-node@v7
