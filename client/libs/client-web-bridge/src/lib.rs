@@ -12,7 +12,6 @@ pub mod codegen;
 pub mod examples;
 pub mod lanes;
 pub mod replay;
-pub mod settings;
 pub mod tags;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

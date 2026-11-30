@@ -548,19 +548,6 @@ impl WebShell {
         crate::tags::tag_url(tags_dir, tag)
     }
 
-    /// The names the settings show for the keys of the property definitions, given as JSON,
-    /// in their order.
-    #[wasm_bindgen(js_name = shownNames)]
-    pub fn shown_names(&self, definitions: &str) -> Result<Vec<String>, JsError> {
-        crate::settings::shown_names(definitions).map_err(|e| JsError::new(&e))
-    }
-
-    /// The types a user may give a new key, in the order the settings offer them.
-    #[wasm_bindgen(js_name = userValueTypes)]
-    pub fn user_value_types(&self) -> Vec<String> {
-        crate::settings::user_value_types()
-    }
-
     /// The placed cards of an atlas, the link cards among them, as `setCards` of `atlas.js`
     /// takes them. The cards and the links are given as JSON; `tagsDir` is the folder of the
     /// tags, which the links of the bodies of the cards lead into.
