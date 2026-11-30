@@ -450,6 +450,11 @@ function TextDialog({
       mode={asked.mode}
       text={asked.text}
       side={asked.side}
+      colors={
+        asked.color === null
+          ? null
+          : { offered: core.atlasCardColors().colors, picked: asked.color }
+      }
       previewHtml={text => core.bodyHtml(text, tagsDir)}
       drawn={finishBody}
       links={asked.mode === 'edit' ? links : undefined}
