@@ -11,3 +11,5 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# Only for the test that holds the colors of a plain card of the atlas to `COLORS` (#1410)
+peta-atlas = { path = "../../../atlas" }
