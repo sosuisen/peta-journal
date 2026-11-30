@@ -122,6 +122,29 @@ fn the_color_picked_in_the_edit_of_a_plain_card_goes_with_its_body_in_one_batch(
     );
 }
 
+// Editでノーマルカードがリンクカードになるときは、色を持てなくなるので、同じ送信で保存されていたatlas_colorが消える。ダイアログで選んだ色は書かれない。
+#[test]
+fn a_plain_card_that_its_edit_makes_a_link_card_loses_its_stored_color_in_the_same_batch() {
+    let edited = |card_id: &str, color: &str| {
+        let mut h = atlas_of_two_plain_cards();
+        edit_in(&mut h, card_id, "[[x/Target]]", color);
+        batches(&h)
+    };
+
+    assert_eq!(
+        [
+            edited("red", "#FFCAC4"),
+            edited("red", "#EDFFC4"),
+            edited("p", "#EDFFC4")
+        ],
+        [
+            [[colored("red", Some("[[x/Target]]"), None)]],
+            [[colored("red", Some("[[x/Target]]"), None)]],
+            [[written("p", "[[x/Target]]")]],
+        ]
+    );
+}
+
 fn add(h: &mut Harness, x: f64, y: f64, text: &str) {
     h.send(Event::AddAtlasCard {
         x,
