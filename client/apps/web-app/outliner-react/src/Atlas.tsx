@@ -75,7 +75,11 @@ const NONE: readonly never[] = [];
 /** A dialog of a text that the canvas asked for, open until it is closed */
 interface Asking {
   readonly asked: AtlasTextAsked;
-  readonly done: (side: string | null, text: string) => void;
+  readonly done: (
+    side: string | null,
+    text: string,
+    color: string | null,
+  ) => void;
   readonly count: number;
 }
 
@@ -331,8 +335,10 @@ function makeCanvas(
     core.send({ kind: 'SetAtlasCallout', key, side, text }),
   );
   made.setOnCard(
-    (x, y, text) => core.send({ kind: 'AddAtlasCard', x, y, text }),
-    (card_id, text) => core.send({ kind: 'SetAtlasCardText', card_id, text }),
+    (x, y, text, color) =>
+      core.send({ kind: 'AddAtlasCard', x, y, text, color }),
+    (card_id, text, color) =>
+      core.send({ kind: 'SetAtlasCardText', card_id, text, color }),
     item_id => core.send({ kind: 'DeleteAtlasCard', item_id }),
     bodyOf,
   );
@@ -426,9 +432,9 @@ function TextDialog({
       previewHtml={text => core.bodyHtml(text, tagsDir)}
       drawn={finishBody}
       links={asked.mode === 'edit' ? links : undefined}
-      onOk={(side, text) => {
+      onOk={(side, text, color) => {
         close();
-        done(side, text);
+        done(side, text, color);
       }}
       onCancel={close}
     />
