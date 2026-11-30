@@ -3,7 +3,8 @@
 //! outline may be edited here, in the outline or in the `.md`.
 //! A card is an item with something written in it and no item under it. One whose first line
 //! is one wiki link stands for the page of the directory that the link names, or else it is a
-//! link card; any other is a plain card, which shows its first line. A card lies where the `atlas_bounds`
+//! link card; any other is a plain card, which shows its first line in the color its
+//! `atlas_color` names, white without one. A card lies where the `atlas_bounds`
 //! property of its item says. A parent has `atlas_bounds` too, and those of an item are counted
 //! from the item it is right under; at the top, from the center of the canvas. An item without
 //! the property is not drawn, and neither is any item under it: they wait beside the canvas
@@ -1580,8 +1581,13 @@ fn shown_atlas_page(model: &Model) -> Option<&Page> {
         .filter(|p| super::page::atlas_switch(model, p) == AtlasSwitch::Atlas)
 }
 
-/// Writes the Markdown of the Edit of a card as the body of its item. An empty text or the
-/// same body changes nothing: "Delete Card" takes a card away.
+/// Writes the Markdown of the Edit of a card as the body of its item, and the color picked in
+/// its dialog as its `atlas_color`, in one batch. An empty text changes nothing: "Delete Card"
+/// takes a card away. Neither does the same body with the color the card has, or with a color
+/// that is none a card can take.
+/// White is the color of a card that stores none, so picking it takes the property away. Only
+/// a plain card has a color: a card that is a link card after the Edit stores none, and one it
+/// stored before goes in the same batch (ADR 053).
 pub fn set_card_text(
     model: &mut Model,
     card_id: String,
@@ -1617,8 +1623,9 @@ pub fn set_card_text(
 
 /// Adds a card to the shown atlas page with its center at the point: an item of level 1 at
 /// the end of the outline, the Markdown written in Add Card its body. A first line that is a
-/// link makes it a link card. An empty text adds nothing. The color picked for the card is
+/// link makes it a link card. An empty text adds nothing. The color picked for a plain card is
 /// stored in the same batch; white is the color of a card that stores none, and is not stored.
+/// A link card stores no color, and neither does a card of a color that is none a card can take.
 pub fn add_text_card(
     model: &mut Model,
     x: f64,
