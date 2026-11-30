@@ -11,5 +11,6 @@ mod common;
 mod frontend;
 mod page_files;
 mod routes;
+mod temp_folders;
 mod throwaway;
 mod watch;
