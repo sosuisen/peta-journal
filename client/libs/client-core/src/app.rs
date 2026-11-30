@@ -1682,7 +1682,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         GoToPage { path, open_in } => {
             screens::navigate::open_url_in(screens::navigate::page_url(&path, None), open_in)
         }
-        GoToJournalPage { date, .. } => screens::navigate::open_page(&date),
+        GoToJournalPage { date, .. } => screens::calendar::open_journal(&date),
         JournalNav(nav) => screens::journal::nav(model, nav),
         CalendarNav(nav) => screens::calendar::nav(model, nav),
 

@@ -109,6 +109,15 @@ pub fn nav(model: &mut Model, nav: CalendarNav) -> Cmd {
     done()
 }
 
+/// Opens the journal of a date. A date that cannot be read opens nothing: there is no page to
+/// name.
+pub fn open_journal(date: &str) -> Cmd {
+    let Some(date) = Date::parse(date) else {
+        return done();
+    };
+    crate::screens::navigate::open_page(&date.iso())
+}
+
 pub fn view(model: &Model) -> CalendarView {
     let (year, month) = shown_month(model);
     let numbering = model.config.week_numbering;
