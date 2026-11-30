@@ -1,6 +1,6 @@
 //! The body of a row, as the web shell draws it.
 
-use client_core::BodyModel;
+use client_core_api::BodyModel;
 use flatmarkdown_ast::{Node, PropValue};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ fn ready_image_urls(node: &mut Node) {
 /// from the URL of the page, which is deeper for a page in a folder. No `<base>` is used: it
 /// would also move the links to a footnote (`#fn-1`) off the page.
 fn start_asset_at_top(url: &mut String) {
-    if client_core::rich_text::asset_path(url).is_some() {
+    if client_core_api::candidate::rich_text::asset_path(url).is_some() {
         *url = format!("/{}", url.trim_start_matches(['.', '/']));
     }
 }
@@ -47,7 +47,8 @@ fn keep_size(url: &mut String, props: &BTreeMap<String, PropValue>) {
     let sides: Vec<String> = ["w", "h"]
         .into_iter()
         .filter_map(|side| {
-            client_core::rich_text::image_side(props, side).map(|pixels| format!("{side}={pixels}"))
+            client_core_api::candidate::rich_text::image_side(props, side)
+                .map(|pixels| format!("{side}={pixels}"))
         })
         .collect();
     if !sides.is_empty() {
@@ -59,8 +60,8 @@ fn keep_size(url: &mut String, props: &BTreeMap<String, PropValue>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client_core::testing::plain_item;
-    use client_core::{Model, PetaApp};
+    use client_core_api::testing::{plain_item, Model};
+    use client_core_api::PetaApp;
     use crux_core::App;
 
     // 行の本文は、本文のHTMLである。
@@ -81,7 +82,8 @@ mod tests {
     // 本文が求める画像の大きさは、画像のURLの断片に書かれる。深いところの画像も同じである。
     #[test]
     fn the_size_an_image_asks_for_is_written_in_the_fragment_of_its_url() {
-        let html = |body: &str| HtmlBody::of(client_core::asts::parse(body), "tags/").0;
+        let html =
+            |body: &str| HtmlBody::of(client_core_api::candidate::asts::parse(body), "tags/").0;
 
         let sized = html("- ![alt](img.png#w=300&h=240)");
         let plain = html("![alt](img.png)");
@@ -96,7 +98,8 @@ mod tests {
     // コアが0より大きい数として読めない大きさは、URLの断片に書かれない。ネイティブのシェルと同じ大きさになる（#1041）。
     #[test]
     fn a_size_the_core_does_not_read_as_a_number_above_zero_is_not_written_in_the_fragment() {
-        let html = |body: &str| HtmlBody::of(client_core::asts::parse(body), "tags/").0;
+        let html =
+            |body: &str| HtmlBody::of(client_core_api::candidate::asts::parse(body), "tags/").0;
 
         for body in [
             "![alt](<img.png#w= 200>)",
@@ -113,7 +116,11 @@ mod tests {
     // assetsの画像のURLは、アプリの一番上からのパスになる。ページのURLがフォルダーの下にあっても、画像に届く。
     #[test]
     fn the_url_of_an_asset_image_starts_at_the_top_of_the_app() {
-        let html = HtmlBody::of(client_core::asts::parse("![alt](../assets/a.png)"), "tags/").0;
+        let html = HtmlBody::of(
+            client_core_api::candidate::asts::parse("![alt](../assets/a.png)"),
+            "tags/",
+        )
+        .0;
 
         assert!(html.contains(r#"src="/assets/a.png""#), "{html}");
     }
@@ -122,7 +129,7 @@ mod tests {
     #[test]
     fn an_asset_image_keeps_its_size_in_the_fragment() {
         let html = HtmlBody::of(
-            client_core::asts::parse("![alt](../assets/a.png#w=300)"),
+            client_core_api::candidate::asts::parse("![alt](../assets/a.png#w=300)"),
             "tags/",
         )
         .0;
@@ -134,7 +141,7 @@ mod tests {
     #[test]
     fn the_url_of_an_image_outside_the_assets_is_kept() {
         let html = HtmlBody::of(
-            client_core::asts::parse("![alt](https://example.com/a.png)"),
+            client_core_api::candidate::asts::parse("![alt](https://example.com/a.png)"),
             "tags/",
         )
         .0;

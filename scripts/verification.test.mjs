@@ -382,6 +382,32 @@ test('a change to the sources or the rules of any boundary with s1 rules picks a
   }
 });
 
+// The crates that may depend on client-core directly (client/deny.toml): the facade, and the users
+// of the core that are no bridge, until #1390 decides on them (ADR 095)
+const CLIENT_CORE_WRAPPERS = ['client-core-api', 'client-api-http', 'client-api-embedded', 'outliner-emacs'];
+
+// clientのワークスペースのどのCargo.tomlとdeny.tomlを変えても、cargo-denyでclient-coreへの直接の依存を確かめる段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回し、CIはcargo-denyを入れる（ADR 095）。
+test('a change to the manifest of any crate of client picks a job that runs cargo deny on the direct dependents of client-core', () => {
+  const step = JOBS.client.steps.find((s) => s.run === 'cargo deny check bans');
+  assert.ok(step, 'client: no step of cargo deny');
+  assert.deepEqual(Object.keys(step), ['run'], 'client: the step of cargo deny is for one os or left to the ci');
+
+  const deny = read('client/deny.toml');
+  const ban = deny.match(/\{ crate = "client-core", wrappers = \[([^\]]*)\]/);
+  assert.ok(ban, 'client/deny.toml bans no crate depending on client-core');
+  assert.deepEqual([...ban[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]), CLIENT_CORE_WRAPPERS);
+
+  const block = ciJob('rust');
+  assert.match(block, /- if: matrix\.workspace == 'client'\n\s+uses: taiki-e\/install-action@v2\n\s+with:\n\s+tool: cargo-deny@\d+\.\d+\.\d+\n/);
+
+  const crates = read('client/Cargo.toml').match(/^members = \[([\s\S]*?)^\]/m)[1];
+  const manifests = [...crates.matchAll(/^\s*"([^"]+)"/gm)].map((m) => `client/${m[1]}/Cargo.toml`);
+  assert.ok(manifests.length > 0);
+  for (const file of [...manifests, 'client/Cargo.toml', 'client/deny.toml']) {
+    assert.ok(jobsFor([file]).includes('client'), `${file} picks ${jobsFor([file]).join(', ')}, not client`);
+  }
+});
+
 // e2eのテストは、CIが飛ばさない段で回り、シェルかサーバーのファイルが変われば回る（開発者が決めた、#1083）。
 // フックは、e2eのジョブのどの段もCIに任せる。CIのほうが速く、同じ段を回すためである（開発者が決めた、2026-11-29、#1343）。
 test('the e2e tests run in a step that the ci never skips and the hook leaves to the ci, when the shell or the server changes', () => {

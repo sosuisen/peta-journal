@@ -117,6 +117,9 @@ export const JOBS = {
     notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
     steps: [
       ...rust('--workspace', COVERAGE_IN_CI),
+      // The bridges reach client-core only through client-core-api: deny.toml lets no other crate
+      // depend on it directly (ADR 095). The licenses and the advisories come in #1391
+      { run: 'cargo deny check bans' },
       // What only a native shell needs is behind features: the generation of its types, the
       // examples of the values of its border, and the entrance for another language
       {

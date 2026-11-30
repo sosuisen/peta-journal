@@ -2,12 +2,12 @@
 
 use crate::body::HtmlBody;
 use crate::replay::Replay;
-use client_core::changes::Changes;
-use client_core::drag::DragMove;
-use client_core::effects::{UiOp, UiOutput};
-use client_core::keys::KeyPress;
-use client_core::typing::Typing;
-use client_core::Event;
+use client_core_api::changes::Changes;
+use client_core_api::drag::DragMove;
+use client_core_api::effects::{UiOp, UiOutput};
+use client_core_api::keys::KeyPress;
+use client_core_api::typing::Typing;
+use client_core_api::Event;
 use facet::Facet;
 use facet_generate::generation::json::JsonPlugin;
 use facet_generate::generation::typescript::Installer;

@@ -1,0 +1,25 @@
+[package]
+name = "client-core-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the bridges may use of client-core: one list of its types and functions, exported again (ADR 095)"
+publish = false
+
+[lib]
+name = "client_core_api"
+
+[dependencies]
+client-core = { path = "../client-core" }
+
+[dev-dependencies]
+# Reads src/lib.rs, to check that it holds only `pub use` (tests/only_reexports.rs)
+syn = { version = "3.0.10", features = ["full"] }
+
+[features]
+# The features of client-core that the bridges turn on, handed through
+facet_typegen = ["client-core/facet_typegen"]
+border_examples = ["client-core/border_examples"]
+# The fixtures of the tests (`client_core_api::testing`). Only the `[dev-dependencies]` of the
+# bridges turn it on, so no app is built with it
+testing = []

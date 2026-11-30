@@ -5,11 +5,11 @@
 //! the same code with a fake browser.
 
 use crate::bridge::{Bridge, Done, Host, Listener, VIEWS_KEY};
-use client_core::effects::{
+use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent, UiOp, UiOutput,
 };
-use client_core::model::Uploaded;
-use client_core::rest::{rest_call, routes, ClientId, HttpReply, HttpRequest};
+use client_core_api::model::Uploaded;
+use client_core_api::rest::{rest_call, routes, ClientId, HttpReply, HttpRequest};
 use gloo_net::http::Request as Http;
 use gloo_timers::callback::Timeout;
 use std::cell::RefCell;
@@ -573,8 +573,8 @@ impl WebShell {
     /// The text is the Flat Markdown of its item; `tagsDir` is the folder of the tags.
     #[wasm_bindgen(js_name = bodyHtml)]
     pub fn body_html(&self, text: &str, tags_dir: &str) -> String {
-        use client_core::BodyModel;
-        crate::body::HtmlBody::of(client_core::asts::parse(text), tags_dir).0
+        use client_core_api::BodyModel;
+        crate::body::HtmlBody::of(client_core_api::candidate::asts::parse(text), tags_dir).0
     }
 
     /// The callouts of an atlas as `setCallouts` of `atlas.js` takes them. The callouts are
@@ -588,13 +588,13 @@ impl WebShell {
     /// `y` in a list seen from `top` to `bottom`. Below zero is up; zero outside the bands.
     #[wasm_bindgen(js_name = edgeStep)]
     pub fn edge_step(&self, y: f64, top: f64, bottom: f64) -> f64 {
-        client_core::drag::edge_step(y, top, bottom)
+        client_core_api::drag::edge_step(y, top, bottom)
     }
 
     /// How long one step of the scroll at an edge of the outline takes, in milliseconds.
     #[wasm_bindgen(js_name = edgeStepMs)]
     pub fn edge_step_ms(&self) -> u32 {
-        client_core::drag::EDGE_STEP_MS
+        client_core_api::drag::EDGE_STEP_MS
     }
 
     /// The folder above the folder `dirPath`, as the up button of an atlas names it.

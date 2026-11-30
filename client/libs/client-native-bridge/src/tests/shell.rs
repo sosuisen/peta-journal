@@ -2,19 +2,17 @@ use crate::tests::applied::applied;
 use crate::BorderApp;
 use crate::{Changes, RowChange};
 use crate::{Clock, Host, NativeShell, ShellEffectFfi};
-use client_core::drag::DragMove;
-use client_core::effects::{
+use client_core_api::drag::DragMove;
+use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent, UiOp, UiOutput,
 };
-use client_core::keys::{Chord, EditorState, Held, Key, KeyPress};
-use client_core::model::{JournalPage, Page, Uploaded};
-use client_core::rest::ClientId;
-use client_core::rich_text::RichLink;
-use client_core::screens::day::CHECK_MS;
-use client_core::screens::search::SEARCH_DELAY_MS;
-use client_core::testing::{page_answer, plain_item};
-use client_core::typing::Typing;
-use client_core::{EditPlace, Event, Route};
+use client_core_api::keys::{Chord, EditorState, Held, Key, KeyPress};
+use client_core_api::model::{JournalPage, Page, Uploaded};
+use client_core_api::rest::ClientId;
+use client_core_api::rich_text::RichLink;
+use client_core_api::testing::{page_answer, plain_item, CHECK_MS, SEARCH_DELAY_MS};
+use client_core_api::typing::Typing;
+use client_core_api::{EditPlace, Event, Route};
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat, Request};
 use crux_core::Core;
 use std::path::Path;

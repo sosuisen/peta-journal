@@ -4,17 +4,17 @@
 use crate::clock::Clock;
 use crate::BorderApp;
 use crate::Changes;
-use client_core::changes::Shown;
-use client_core::drag::{DragMove, ItemDrag};
-use client_core::effects::{
+use client_core_api::changes::Shown;
+use client_core_api::drag::{DragMove, ItemDrag};
+use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, NavigateOp, SseEvent, SseOp, TimerOp, TimerOutput, UiOp,
     UiOutput,
 };
-use client_core::keys::{KeyMap, KeyPlatform, KeyPress};
-use client_core::policy::{is_question, InOrder, Questions, Timers};
-use client_core::rest::ClientId;
-use client_core::typing::{self, Typing};
-use client_core::{Effect, Event, RichText, Route, ViewModel};
+use client_core_api::keys::{KeyMap, KeyPlatform, KeyPress};
+use client_core_api::policy::{is_question, InOrder, Questions, Timers};
+use client_core_api::rest::ClientId;
+use client_core_api::typing::{self, Typing};
+use client_core_api::{Effect, Event, RichText, Route, ViewModel};
 use crux_core::bridge::Request as BorderRequest;
 use crux_core::bridge::{BincodeFfiFormat, BridgeError, EffectId, FfiFormat};
 use crux_core::capability::Operation;
@@ -114,7 +114,7 @@ struct Lanes {
     /// The requests to the server, each waiting for the answer to the one before.
     to_server: Arc<Mutex<InOrder<Request<ApiOp>>>>,
     /// The questions of the core to the user. The shell has one of them at a time
-    /// (`client_core::policy`).
+    /// (`client_core_api::policy`).
     questions: Arc<Mutex<Questions<Request<UiOp>>>>,
     pasted: Arc<Mutex<PastedFiles>>,
 }
@@ -145,7 +145,7 @@ impl Lanes {
     }
 
     /// Asks the server, one request at a time and in the order the core made them
-    /// (`client_core::policy`). With a thread for each request a later one overtook a slow
+    /// (`client_core_api::policy`). With a thread for each request a later one overtook a slow
     /// one: a join reached the server before the save of the text just typed, and the text
     /// was lost.
     fn call<H: Host>(&self, host: &Arc<H>, request: Request<ApiOp>) {
@@ -427,7 +427,7 @@ impl NativeShell {
         self.router.view().history.url
     }
 
-    /// The whole [`ViewModel`](client_core::ViewModel), as bytes. Only tests read it: a shell
+    /// The whole [`ViewModel`](client_core_api::ViewModel), as bytes. Only tests read it: a shell
     /// keeps its view model from [`NativeShell::changes`], and the two are not to be mixed
     /// (ADR 076).
     #[cfg(any(test, feature = "test-support"))]

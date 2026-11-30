@@ -1,10 +1,10 @@
 use super::*;
-use client_core::effects::{
+use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent, UiOp,
 };
-use client_core::model::{Page, SearchResult, Split, TreeExport, Uploaded};
-use client_core::rest::ClientId;
-use client_core::testing::{page_answer, plain_item};
+use client_core_api::model::{Page, SearchResult, Split, TreeExport, Uploaded};
+use client_core_api::rest::ClientId;
+use client_core_api::testing::{page_answer, plain_item};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;

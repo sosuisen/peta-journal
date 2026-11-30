@@ -1,6 +1,7 @@
 //! What the settings screen of the web shell shows of the property definitions.
 
-use client_core::model::{shown_name, PropertyDefinition, USER_VALUE_TYPES};
+use client_core_api::candidate::model::{shown_name, USER_VALUE_TYPES};
+use client_core_api::model::PropertyDefinition;
 
 /// The names the screen shows for the keys of `definitions`, given as JSON, in their order.
 pub fn shown_names(definitions: &str) -> Result<Vec<String>, String> {

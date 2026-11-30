@@ -1,0 +1,20 @@
+# cargo-deny, for the crates that the crates of this workspace depend on (ADR 095). The client job
+# of scripts/checks.mjs runs `cargo deny check bans` here.
+#
+# Only [bans] is checked for now. The licenses and the advisories come in #1391.
+
+[bans]
+# Two versions of one crate are allowed, as the tree has many today (syn 1, 2 and 3, getrandom
+# 0.3 and 0.4, ...). Whether to warn about them is for #1391.
+multiple-versions = "allow"
+deny = [
+    # The bridges reach the core only through client-core-api (ADR 095). Only these crates may
+    # depend on client-core directly, dev-dependencies too: the facade, and the users of the
+    # core that are no bridge. Whether those go through the facade is for #1390.
+    { crate = "client-core", wrappers = [
+        "client-core-api",
+        "client-api-http",
+        "client-api-embedded",
+        "outliner-emacs",
+    ] },
+]

@@ -1,8 +1,8 @@
 //! The real [`Host`]: the journal server over HTTP.
 
 use client_api_http::{call, read_events, upload, UreqHttp};
-use client_core::effects::{ApiOp, ApiOutput, ApiResult, SseEvent};
-use client_core::rest::ClientId;
+use client_core_api::effects::{ApiOp, ApiOutput, ApiResult, SseEvent};
+use client_core_api::rest::ClientId;
 use client_native_bridge::{Host, NativeShell, SystemClock};
 use std::path::Path;
 

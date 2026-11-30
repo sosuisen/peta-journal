@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "libs/client-core",
+    # What the bridges may use of client-core (ADR 095)
+    "libs/client-core-api",
     "libs/client-page-links",
     "libs/client-api-http",
     "libs/client-api-embedded",

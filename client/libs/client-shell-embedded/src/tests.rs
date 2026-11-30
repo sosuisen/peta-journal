@@ -1,8 +1,8 @@
 //! The entrance for the Android shell, called here from Rust as Kotlin calls it.
 
 use crate::{PetaCore, PetaScreen, PetaShell};
-use client_core::typing::Typing;
-use client_core::{EditPlace, Event};
+use client_core_api::typing::Typing;
+use client_core_api::{EditPlace, Event};
 use client_native_bridge::ShellEffectFfi;
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat, Request};
 use journal_core::domain::model::ItemPosition;
@@ -159,7 +159,9 @@ fn an_operation_after_the_core_has_closed_is_an_error() {
 
     drop(core);
 
-    assert!(door.call(client_core::effects::ApiOp::GetConfig).is_err());
+    assert!(door
+        .call(client_core_api::effects::ApiOp::GetConfig)
+        .is_err());
 }
 
 // URLでページを開くと、シェルに依頼が届き、ビューモデルにそのページが入る。何も指さないURLは、エラーの文になる。

@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use client_api_embedded::{EmbeddedJournal, EventQueue};
-use client_core::effects::{ApiError, ApiOp, ApiOutput, ApiResult, SseEvent};
-use client_core::rest::ClientId;
-use client_core::screens::page::split_doc_path;
-use client_core::util::filename::is_journal_file_name;
-use client_core::Route;
+use client_core_api::candidate::screens::page::split_doc_path;
+use client_core_api::candidate::util::filename::is_journal_file_name;
+use client_core_api::effects::{ApiError, ApiOp, ApiOutput, ApiResult, SseEvent};
+use client_core_api::rest::ClientId;
+use client_core_api::Route;
 use client_native_bridge::{Clock, Host, NativeShell, SystemClock};
 use journal_core::assembly::{CoreHost, CoreSettings, JournalCore};
 use journal_core::infrastructure::export::export_queue_repository::ExportQueueRepository;
@@ -110,15 +110,17 @@ impl Host for Embedded {
 /// cursor (ADR 043). A place inside a surrogate pair goes after its character.
 #[boltffi::export]
 pub fn chars_of_utf16(text: String, units: u64) -> u64 {
-    client_core::util::utf16::chars_of_utf16(&text, units as usize) as u64
+    client_core_api::util::utf16::chars_of_utf16(&text, units as usize) as u64
 }
 
 /// The UTF-16 units before the place `chars` characters into `text`, for a text field of the
 /// shell (ADR 043). A place past the end is the end.
 #[boltffi::export]
 pub fn utf16_of_chars(text: String, chars: u64) -> u64 {
-    client_core::util::utf16::utf16_of_chars(&text, usize::try_from(chars).unwrap_or(usize::MAX))
-        as u64
+    client_core_api::util::utf16::utf16_of_chars(
+        &text,
+        usize::try_from(chars).unwrap_or(usize::MAX),
+    ) as u64
 }
 
 #[boltffi::export]

@@ -2,8 +2,8 @@
 //! as the bytes that cross the border of a native shell.
 
 use crate::{Changes, RowChange};
-use client_core::changes::examples::row_examples;
-use client_core::RichText;
+use client_core_api::changes::examples::row_examples;
+use client_core_api::RichText;
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat};
 use serde_json::{json, Value};
 
@@ -44,7 +44,7 @@ fn crossing(rows: Vec<RowChange<RichText>>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client_core::changes::examples::is_current;
+    use client_core_api::changes::examples::is_current;
     use std::path::PathBuf;
 
     /// The file of the examples of the changes to lists, in the repository.
