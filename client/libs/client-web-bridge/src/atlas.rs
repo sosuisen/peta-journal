@@ -371,6 +371,30 @@ mod tests {
         assert_eq!(placed[1]["label"], "Shown");
     }
 
+    // ノーマルカードのblobは、コアが渡した色で塗られる。色が渡されなければ白である。
+    #[test]
+    fn the_blob_of_a_plain_card_is_filled_with_the_color_the_core_gives() {
+        let plain = |id: &str, color: &str| {
+            format!(
+                r#"{{"item_id":"{id}","target":null,"label":"note","tone":"Plain"{color},"runs":[],
+                    "text":"note","bounds":{{"x":1.0,"y":2.0,"width":0.0,"height":0.0}},"groups":[]}}"#
+            )
+        };
+        let links = format!(
+            "[{},{}]",
+            plain("red", r##","color":"#FFCAC4""##),
+            plain("none", "")
+        );
+
+        let json = placed_json("[]", &links, "tags/").unwrap();
+        let placed: Vec<Value> = serde_json::from_str(&json).unwrap();
+
+        let blob = |at: usize| placed[at]["blob"].as_str().unwrap().to_string();
+        assert!(blob(0).contains(r##"fill="#FFCAC4""##), "{}", blob(0));
+        assert!(blob(1).contains(r##"fill="#FFFFFF""##), "{}", blob(1));
+        assert_eq!(blob(0).replace("#FFCAC4", "#FFFFFF"), blob(1));
+    }
+
     fn web(text: &str, url: &str) -> scene::CardLink {
         scene::CardLink {
             text: text.to_string(),
