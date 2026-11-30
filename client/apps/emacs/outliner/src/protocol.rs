@@ -1,9 +1,9 @@
 //! The JSON lines this process and `peta-journal.el` send each other.
 
 use crate::emacs_text::EmacsText;
-use client_core::app::SelectionKey as CoreSelectionKey;
-use client_core::rich_text::RichLink;
-use client_core::view::{
+use client_core_api::app::SelectionKey as CoreSelectionKey;
+use client_core_api::rich_text::RichLink;
+use client_core_api::view::{
     BacklinkGroup, HeadingsView, IndexPagesView, PageProperty, RecentPagesView, Row,
     SearchEntry as CoreSearchEntry, SearchKind as CoreSearchKind, SidebarPage, TaskState,
 };
@@ -390,7 +390,7 @@ impl SearchKind {
     }
 }
 
-client_core::list_change!(
+client_core_api::list_change!(
     /// One change to the rows of the outline, as Emacs applies it to the buffer.
     #[derive(Debug, Clone, PartialEq, Facet)]
     #[repr(C)]

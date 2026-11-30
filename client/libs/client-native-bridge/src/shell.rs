@@ -293,6 +293,9 @@ impl NativeShell {
                     send(ShellEffect::Ui(request))
                 }
                 Effect::Navigate(request) => send(ShellEffect::Navigate(request)),
+                // Only a shell that sends `Event::Closing` gets it, and this one closes with
+                // `close`
+                Effect::Close(_) => {}
             }
         });
         router.update(Event::Start {

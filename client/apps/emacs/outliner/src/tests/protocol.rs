@@ -4,9 +4,11 @@ use crate::protocol::{
     read_line, write_line, Bullet, Inbound, Outbound, RowView, SearchEntry, SelectionKey,
     SidebarView, TaskMark,
 };
-use client_core::app::SelectionKey as CoreSelectionKey;
-use client_core::view::{SearchEntry as CoreSearchEntry, SearchKind as CoreSearchKind, TaskState};
-use client_core::BodyModel;
+use client_core_api::app::SelectionKey as CoreSelectionKey;
+use client_core_api::view::{
+    SearchEntry as CoreSearchEntry, SearchKind as CoreSearchKind, TaskState,
+};
+use client_core_api::BodyModel;
 use serde_json::{json, Value};
 
 /// The line written for `message`, read back as JSON.
@@ -241,9 +243,14 @@ fn the_state_of_a_task_goes_beside_the_bullet() {
     );
 }
 
-fn sidebar_page(id: &str, label: &str, path: &str, is_dir: bool) -> client_core::view::SidebarPage {
-    client_core::view::SidebarPage {
-        page: client_core::model::Page {
+fn sidebar_page(
+    id: &str,
+    label: &str,
+    path: &str,
+    is_dir: bool,
+) -> client_core_api::view::SidebarPage {
+    client_core_api::view::SidebarPage {
+        page: client_core_api::model::Page {
             id: id.into(),
             ..Default::default()
         },
@@ -255,10 +262,10 @@ fn sidebar_page(id: &str, label: &str, path: &str, is_dir: bool) -> client_core:
     }
 }
 
-fn core_index(header: &str, parent: Option<&str>) -> client_core::view::IndexPagesView {
-    client_core::view::IndexPagesView {
+fn core_index(header: &str, parent: Option<&str>) -> client_core_api::view::IndexPagesView {
+    client_core_api::view::IndexPagesView {
         header: header.into(),
-        path: client_core::screens::sidebar::index_path(header),
+        path: client_core_api::testing::index_path(header),
         parent_path: parent.map(Into::into),
         pages: vec![
             sidebar_page("s", "sub/", "notes/sub/index", true),
@@ -270,7 +277,7 @@ fn core_index(header: &str, parent: Option<&str>) -> client_core::view::IndexPag
 }
 
 /// The sidebar of Emacs with this list of the folder, and no headings and no recent pages.
-fn sidebar_of(index: &client_core::view::IndexPagesView) -> SidebarView {
+fn sidebar_of(index: &client_core_api::view::IndexPagesView) -> SidebarView {
     SidebarView::of(index, &Default::default(), &Default::default())
 }
 

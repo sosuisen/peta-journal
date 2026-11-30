@@ -1,7 +1,7 @@
 //! What the bridges may use of `client-core` (ADR 095). The bridges are `client-web-bridge`,
-//! `client-native-bridge`, `client-shell-embedded`, `client-shell-http` and `client-stickies`.
-//! They depend on this crate, not on `client-core`, and cargo-deny holds them to it
-//! (`client/deny.toml`).
+//! `client-native-bridge`, `client-shell-embedded`, `client-shell-http`, `client-stickies` and
+//! `outliner-emacs` (ADR 096). They depend on this crate, not on `client-core`, and cargo-deny
+//! holds them to it (`client/deny.toml`).
 //!
 //! This file holds only `pub use`, modules that hold only `pub use` (or such modules), attributes
 //! and comments: no function, type, `impl`, `trait`, `const`, `static` or macro. A test reads it
@@ -35,6 +35,9 @@ pub use client_core::Route;
 pub use client_core::EditPlace;
 // The changes of the screen that a bridge hands on, and their examples (ADR 089)
 pub use client_core::changes;
+// Writes the type of the changes of a list at the border, from changes::ListChange, which is
+// already allowed (ADR 089)
+pub use client_core::list_change;
 // The keys that a bridge hands to the core, and the key map of the core (ADR 052)
 pub use client_core::keys;
 // How a shell performs the effects, the same in every shell (ADR 052)
@@ -42,6 +45,16 @@ pub use client_core::policy;
 // The requests of the API that the core makes and the browser sends (ADR 052), and the ID that a
 // shell names itself with to the server or the journal (ADR 015)
 pub use client_core::rest;
+
+pub mod app {
+    // The key of a selection, a type inside Event, which is already allowed
+    pub use client_core::app::SelectionKey;
+    // The move to the day before or after in a journal, a type inside Event, which is already
+    // allowed
+    pub use client_core::app::JournalNav;
+    // The query of the completion of a wiki link, a type inside Event, which is already allowed
+    pub use client_core::app::WikiLinkContext;
+}
 
 pub mod drag {
     // A move of the mouse in a drag, which a bridge sends
@@ -87,6 +100,14 @@ pub mod rich_text {
     pub use client_core::rich_text::RichLink;
     // A paragraph of a body, which a card of an atlas shows
     pub use client_core::rich_text::RichParagraph;
+    // How the letters of a body look, a type inside RichText, which is already allowed
+    pub use client_core::rich_text::Looks;
+    // An image of a body, a type inside RichText, which is already allowed
+    pub use client_core::rich_text::RichImage;
+    // The letters of a body that look the same, a type inside RichText, which is already allowed
+    pub use client_core::rich_text::RichRun;
+    // A row of a table of a body, a type inside RichText, which is already allowed
+    pub use client_core::rich_text::RichTableRow;
 }
 
 pub mod screens {
@@ -120,6 +141,8 @@ pub mod testing {
     pub use client_core::screens::day::CHECK_MS;
     // How long a search waits for more typing, which a test lets pass
     pub use client_core::screens::search::SEARCH_DELAY_MS;
+    // The path of the index page of a folder, which a test puts in the view of the sidebar
+    pub use client_core::screens::sidebar::index_path;
 }
 
 pub mod typing {
@@ -147,6 +170,12 @@ pub mod candidate {
         pub use client_core::model::USER_VALUE_TYPES;
         // The settings work out the shown name of a key themselves
         pub use client_core::model::shown_name;
+        // The properties of Emacs work out the shown name of a key themselves
+        pub use client_core::model::bare_name;
+        // The properties of Emacs work out the type of a key that the page lacks themselves
+        pub use client_core::model::value_type_of;
+        // The shell makes the path of the page on screen itself, which the view lacks
+        pub use client_core::model::PageExt;
     }
 
     pub mod ops {
@@ -178,6 +207,15 @@ pub mod candidate {
             pub use client_core::screens::atlas::parent_index_path;
         }
 
+        pub mod calendar {
+            // The shell makes the name of the journal of a month from a date itself, outside
+            // CalendarNav
+            pub use client_core::screens::calendar::month_page_name;
+            // The shell makes the name of the journal of a year from a date itself, outside
+            // CalendarNav
+            pub use client_core::screens::calendar::year_page_name;
+        }
+
         pub mod page {
             // The shell splits the path of a page itself, as the effects of the core do too
             pub use client_core::screens::page::split_doc_path;
@@ -185,10 +223,26 @@ pub mod candidate {
     }
 
     pub mod util {
+        // The shell decides itself whether the cursor is on a link, as OpenLinkAt in the core
+        // does too
+        pub use client_core::util::link_at;
+
+        pub mod date {
+            // The shell reads the date that the calendar of Emacs picked, to name its journal
+            // itself
+            pub use client_core::util::date::Date;
+        }
+
         pub mod filename {
             // The shell decides itself whether a name is a journal, as the effects of the core do
             // too
             pub use client_core::util::filename::is_journal_file_name;
+        }
+
+        pub mod week {
+            // The shell makes the name of the journal of a week from a date itself, outside
+            // CalendarNav
+            pub use client_core::util::week::week_page_name;
         }
     }
 }

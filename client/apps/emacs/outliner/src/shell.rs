@@ -9,23 +9,22 @@ use crate::protocol::{
     BacklinkEntry, DateUnit, Envelope, FreeKey, Inbound, Outbound, PropertyRow, RowChange, RowView,
     SearchEntry, SidebarView,
 };
-use client_core::app::{JournalNav, WikiLinkContext};
-use client_core::changes::{list_changes, Panel, ShownPanels};
-use client_core::effects::{
+use client_core_api::app::{JournalNav, WikiLinkContext};
+use client_core_api::candidate::model::{bare_name, value_type_of, PageExt};
+use client_core_api::candidate::screens::calendar::{month_page_name, year_page_name};
+use client_core_api::candidate::util::date::Date;
+use client_core_api::candidate::util::link_at;
+use client_core_api::candidate::util::week::week_page_name;
+use client_core_api::changes::{list_changes, Panel, ShownPanels};
+use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, SseEvent, SseOp, TimerOp, TimerOutput,
     UiOp, UiOutput,
 };
-use client_core::keys::Held;
-use client_core::model::{bare_name, value_type_of, PageExt};
-use client_core::policy::{InOrder, Timers};
-use client_core::rest::ClientId;
-use client_core::screens::calendar::{month_page_name, year_page_name};
-use client_core::screens::day::CHECK_MS;
-use client_core::util::date::Date;
-use client_core::util::link_at;
-use client_core::util::week::week_page_name;
-use client_core::view::{Row, ScreenView, SearchView};
-use client_core::{EditPlace, Event, PetaApp, ViewModel};
+use client_core_api::keys::Held;
+use client_core_api::policy::{InOrder, Timers};
+use client_core_api::rest::ClientId;
+use client_core_api::view::{Row, ScreenView, SearchView};
+use client_core_api::{EditPlace, Event, PetaApp, ViewModel};
 use crux_core::capability::Operation;
 use crux_core::{Core, Request};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -40,7 +39,7 @@ pub struct Now {
 pub trait Host {
     fn emit(&mut self, message: Outbound);
     /// Asks the server. The host sends its calls and uploads one at a time, in the order the
-    /// shell gave them (`client_core::policy`).
+    /// shell gave them (`client_core_api::policy`).
     fn api(&mut self, id: u64, op: ApiOp);
     /// Sends the file at `path` to the server. The result comes back like that of [`Host::api`].
     fn upload(&mut self, id: u64, path: String);
@@ -73,7 +72,7 @@ struct Sent {
     rows: Vec<SentRow>,
     focus_seq: u64,
     connection: Option<String>,
-    search: Option<(Vec<client_core::view::SearchEntry>, bool)>,
+    search: Option<(Vec<client_core_api::view::SearchEntry>, bool)>,
     page_path: Option<String>,
     index: (Option<String>, Option<String>),
     properties: (Option<Vec<PropertyRow>>, Vec<FreeKey>, Vec<String>),
@@ -121,18 +120,17 @@ pub struct Shell<H: Host> {
     /// The calls under way for an image: its upload, then the paste of its link.
     image_calls: HashSet<u64>,
     timers: Timers<Request<TimerOp>>,
-    /// The timer that waits to look at the clock again. It runs all the time and saves
-    /// nothing, so the shell is idle while only it runs.
-    clock_watch: Option<u64>,
     sse: Option<(u64, Request<SseOp>)>,
     next_stream: u64,
     /// The questions to the user with their messages, each waiting for the answer to the one
-    /// before (`client_core::policy`): a second question in the minibuffer takes the place of
+    /// before (`client_core_api::policy`): a second question in the minibuffer takes the place of
     /// the first.
     asks: InOrder<(String, Request<UiOp>)>,
     /// The question Emacs has now, by the number it answers with.
     asked: Option<(u64, Request<UiOp>)>,
     next_ask: u64,
+    /// True once the core said that the shell may close (`Effect::Close`).
+    may_close: bool,
     /// The line of Emacs being handled.
     ack: u64,
     sent: Sent,
@@ -163,12 +161,12 @@ impl<H: Host> Shell<H> {
             image_files: Vec::new(),
             image_calls: HashSet::new(),
             timers: Timers::default(),
-            clock_watch: None,
             sse: None,
             next_stream: 0,
             asks: InOrder::new(),
             asked: None,
             next_ask: 0,
+            may_close: false,
             ack: 0,
             sent: Sent::default(),
             panels: ShownPanels::default(),
@@ -197,12 +195,10 @@ impl<H: Host> Shell<H> {
         self.tell_state();
     }
 
-    /// Ends the edit, so typed text is saved. The caller waits for [`Shell::is_idle`].
+    /// Tells the core that the shell closes: it saves what was typed at once. The caller waits
+    /// for [`Shell::may_end`].
     pub fn shutdown(&mut self) {
-        let focused = self.core.view().outline.focused_item_id;
-        if let Some(item_id) = focused {
-            self.send(Event::EditFinished { item_id });
-        }
+        self.send(Event::Closing);
     }
 
     /// The ID this shell names itself with, to the server and to the core.
@@ -210,9 +206,10 @@ impl<H: Host> Shell<H> {
         &self.client_id
     }
 
-    /// True when nothing that could still save something is under way.
-    pub fn is_idle(&self) -> bool {
-        self.apis.is_empty() && self.timers.ids().all(|id| Some(id) == self.clock_watch)
+    /// True when the shell may end: the core said so after [`Shell::shutdown`], and no call
+    /// waits for its answer, as one sent before may still save something.
+    pub fn may_end(&self) -> bool {
+        self.may_close && self.apis.is_empty()
     }
 
     fn on_api_done(&mut self, id: u64, result: ApiResult<ApiOutput>) {
@@ -282,7 +279,7 @@ impl<H: Host> Shell<H> {
             }
             Inbound::GoToPage { path } => self.send(Event::GoToPage {
                 path,
-                open_in: client_core::keys::OpenIn::Here,
+                open_in: client_core_api::keys::OpenIn::Here,
             }),
             Inbound::GoToDate { date, unit } => self.go_to_date(&date, unit),
             // The whole path goes in the name: the core takes the folders out of it at the `/`
@@ -396,7 +393,7 @@ impl<H: Host> Shell<H> {
         };
         self.send(Event::GoToPage {
             path,
-            open_in: client_core::keys::OpenIn::Here,
+            open_in: client_core_api::keys::OpenIn::Here,
         });
     }
 
@@ -569,6 +566,8 @@ impl<H: Host> Shell<H> {
                 Effect::Navigate(request) => {
                     self.navigations.push_back(request.operation.url.clone());
                 }
+                // A notification: the core does not wait for it
+                Effect::Close(_) => self.may_close = true,
             }
         }
         if render {
@@ -593,9 +592,6 @@ impl<H: Host> Shell<H> {
     fn on_timer_op(&mut self, request: Request<TimerOp>) {
         match request.operation {
             TimerOp::Start { id, ms } => {
-                if ms == CHECK_MS {
-                    self.clock_watch = Some(id);
-                }
                 self.timers.start(id, request);
                 self.host.start_timer(id, ms);
             }

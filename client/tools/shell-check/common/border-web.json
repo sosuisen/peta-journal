@@ -83,6 +83,10 @@
       "json": "{\"EditFinished\":{\"item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}"
     },
     {
+      "id": "Closing",
+      "json": "\"Closing\""
+    },
+    {
       "id": "EnterPressed",
       "json": "{\"EnterPressed\":{\"item_id\":\"\",\"cursor\":18446744073709551615,\"now_ms\":9007199254740993}}"
     },

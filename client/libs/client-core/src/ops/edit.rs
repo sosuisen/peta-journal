@@ -7,7 +7,7 @@
 //! the same text is never sent twice.
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
-use crate::effects::{Api, ApiResult, TimerOp, TimerOutput};
+use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::Item;
 use crux_core::Command;
 
@@ -73,6 +73,32 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
         api.send_event(Event::AutoSaveFired { target, timer_id });
     }));
     Command::all(cmds)
+}
+
+/// The shell is about to close: the edits end, so what was typed is saved now, and the core
+/// answers that the shell may close once the saves are answered.
+pub fn closing(model: &mut Model) -> Cmd {
+    let mut editing: Vec<String> = model.state.editing_item_ids().iter().cloned().collect();
+    editing.sort();
+    let mut saves = editing
+        .iter()
+        .map(|id| finish_edit(model, id))
+        .collect::<Vec<_>>();
+    let mut waiting: Vec<(String, String)> = (model.edits.pending_saves.iter())
+        .map(|(target, pending)| (target.clone(), pending.body.clone()))
+        .collect();
+    waiting.sort();
+    for (target, body) in waiting {
+        saves.push(cancel_save(model, &target));
+        // The server refuses a body with a block that is not closed (ADR 050)
+        let body = flatmarkdown::close_blocks(&body);
+        saves.push(run(move |api| async move {
+            if let Err(e) = api.update_body(&target, &body).await {
+                log_error(format!("Failed to save item: {e}"));
+            }
+        }));
+    }
+    Command::all(saves).then(Command::notify_shell(CloseOp).into())
 }
 
 /// The pause after typing ended: the body waiting for the item `target` is saved. Nothing

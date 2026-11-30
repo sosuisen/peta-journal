@@ -5,11 +5,11 @@ use crate::protocol::{
     SidebarHeading, SidebarView,
 };
 use crate::shell::{Host, Input, Now, Shell};
-use client_core::effects::{ApiError, ApiOp, ApiOutput, LocalDateTimeDto, SseEvent};
-use client_core::model::{PropertyDefinition, TreeExport, Uploaded};
-use client_core::rest::ClientId;
-use client_core::rich_text::RichLink;
-use client_core::BodyModel;
+use client_core_api::effects::{ApiError, ApiOp, ApiOutput, LocalDateTimeDto, SseEvent};
+use client_core_api::model::{PropertyDefinition, TreeExport, Uploaded};
+use client_core_api::rest::ClientId;
+use client_core_api::rich_text::RichLink;
+use client_core_api::BodyModel;
 use serde_json::{json, Value};
 use std::mem::ManuallyDrop;
 
@@ -1865,15 +1865,15 @@ fn shutting_down_saves_the_edit_and_waits_for_the_answer() {
 
     assert!(driver
         .waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "書きかけ")));
-    assert!(!driver.shell.is_idle());
+    assert!(!driver.shell.may_end());
 
     let updated = serde_json::from_value(json!({ "Item": item("a", 1, "書きかけ") })).unwrap();
     driver.answer(|op| matches!(op, ApiOp::UpdateItem { .. }), updated);
     driver.fail_all_waiting_calls();
-    assert!(driver.shell.is_idle());
+    assert!(driver.shell.may_end());
 }
 
-// 自動保存を待つ間は、終わってよい状態にならない。時計を見る待ちだけが残れば、終わってよい状態になる。
+// 自動保存を待つ文は、終了を伝えるとタイマーを待たずに保存され、その答えが届くまでは終わってよい状態にならない。時計を見る待ちだけが残れば、終わってよい状態になる。
 #[test]
 fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
@@ -1887,11 +1887,40 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
         body: "書きかけ".into(),
     });
     driver.fail_all_waiting_calls();
-    assert!(!driver.shell.is_idle());
 
-    fire_timers(&mut driver);
+    driver.shell.shutdown();
+    assert!(driver
+        .waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "書きかけ")));
+    assert!(!driver.shell.may_end());
+
     driver.fail_all_waiting_calls();
-    assert!(driver.shell.is_idle());
+    assert!(!driver.shell.host.timers.is_empty());
+    assert!(driver.shell.may_end());
+}
+
+// コアが閉じてよいと答えるまでは、何も動いていなくても終わってよい状態にならない。終了を伝えると、保存するものがなければすぐに終わってよい状態になる。
+#[test]
+fn the_shell_may_end_only_after_the_core_says_that_it_may_close() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.fail_all_waiting_calls();
+    assert!(!driver.shell.may_end());
+
+    driver.shell.shutdown();
+
+    assert!(driver.shell.may_end());
+}
+
+// 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終了を伝えればすぐに終わってよい状態になる。
+#[test]
+fn a_timer_that_saves_nothing_does_not_keep_the_shell_from_ending() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.fail_all_waiting_calls();
+    driver.send(Inbound::Search { query: "ru".into() });
+    assert!(!driver.shell.host.timers.is_empty());
+
+    driver.shell.shutdown();
+
+    assert!(driver.shell.may_end());
 }
 
 // 編集を終えると、入力した文は、自動保存のタイマーを待たずに保存される。

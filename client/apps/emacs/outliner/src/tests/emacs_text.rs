@@ -1,6 +1,7 @@
 use crate::emacs_text::{EmacsLook, EmacsText, SharedText};
-use client_core::rich_text::{RichBlock, RichLink, RichParagraph, RichText};
-use client_core::BodyModel;
+use client_core_api::rich_text::{RichBlock, RichLink, RichParagraph};
+use client_core_api::BodyModel;
+use client_core_api::RichText;
 use proptest::prelude::*;
 
 fn text_of(markdown: &str) -> EmacsText {

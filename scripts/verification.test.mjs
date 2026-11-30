@@ -382,9 +382,9 @@ test('a change to the sources or the rules of any boundary with s1 rules picks a
   }
 });
 
-// The crates that may depend on client-core directly (client/deny.toml): the facade, and the users
-// of the core that are no bridge, until #1390 decides on them (ADR 095)
-const CLIENT_CORE_WRAPPERS = ['client-core-api', 'client-api-http', 'client-api-embedded', 'outliner-emacs'];
+// The crates that may depend on client-core directly (client/deny.toml): the facade, and the two
+// crates that perform the effects of the core from the inside, which are no shell (ADR 095, #1390)
+const CLIENT_CORE_WRAPPERS = ['client-core-api', 'client-api-http', 'client-api-embedded'];
 
 // clientのワークスペースのどのCargo.tomlとdeny.tomlを変えても、cargo-denyでclient-coreへの直接の依存を確かめる段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回し、CIはcargo-denyを入れる（ADR 095）。
 test('a change to the manifest of any crate of client picks a job that runs cargo deny on the direct dependents of client-core', () => {

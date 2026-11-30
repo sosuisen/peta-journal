@@ -717,3 +717,66 @@ fn undoing_text_typed_into_a_transclusion_root_shows_the_body_before_it() {
     h.send(Event::Undo);
     assert_eq!(shown_body(&h, "root"), "memo");
 }
+
+// 保存していない文がなければ、シェルが閉じると伝えたとき、コアはすぐに閉じてよいと答える。
+#[test]
+fn closing_with_nothing_unsaved_is_ready_at_once() {
+    let mut h = Harness::with_items(vec![item("a", 1, "x")]);
+
+    h.send(Event::Closing);
+
+    assert_eq!(h.closes, 1);
+    assert!(update_calls(&h.api).is_empty());
+}
+
+// 編集中に打った文は、シェルが閉じると伝えたとき、自動保存を待たずに保存される。閉じてよいという答えは、その保存の答えが届いてから返る。
+#[test]
+fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    h.model.state.set_focused_item("a", None);
+    typed(&mut h, "a", "hello");
+    h.hold("UpdateItem");
+
+    h.send(Event::Closing);
+
+    assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
+    assert_eq!(h.closes, 0);
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
+    assert_eq!(h.closes, 1);
+}
+
+// エディタが閉じたあとも自動保存を待っている文は、シェルが閉じると伝えたとき、すぐに保存される。閉じてよいという答えは、その保存の答えが届いてから返る。
+#[test]
+fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", "hello");
+    h.model.state.remove_editing_item("a");
+    h.hold("UpdateItem");
+
+    h.send(Event::Closing);
+
+    assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
+    assert_eq!(h.closes, 0);
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
+    assert_eq!(h.closes, 1);
+}
+
+// シェルが閉じると伝えたとき、自動保存を待っている文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
+#[test]
+fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", ">>>\nabc");
+    h.model.state.remove_editing_item("a");
+
+    h.send(Event::Closing);
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("a".into(), Some(">>>\nabc\n>>>".into()))]
+    );
+}
