@@ -635,6 +635,24 @@ mod tests {
         assert_eq!(card.blob, plain_blob_svg("see site", ICON_DRAW_SIZE));
     }
 
+    // 色を選んだノーマルカードは、その色のblobを持ち、ほかは色を選ばないノーマルカードと同じである。
+    #[test]
+    fn a_plain_card_in_a_color_has_the_blob_of_that_color_and_is_else_as_one_without() {
+        let body = body_of(vec![web_link("site", "https://example.com/")], false);
+        let place = bounds(0.0, 0.0, 0.0, 40.0);
+        let green = crate::CardColor::named("#EDFFC4").unwrap();
+
+        let card = Card::plain_in("I1", "see site", body.clone(), place, &[], green);
+
+        assert_eq!(
+            card,
+            Card {
+                blob: colored_blob_svg("see site", ICON_DRAW_SIZE, green),
+                ..Card::plain("I1", "see site", body, place, &[])
+            }
+        );
+    }
+
     // リンクのカードは、リンク先の色のblobを持つ。同じフォルダのページは青、ほかのフォルダはオレンジ、ないページは灰色で何も開かない。
     #[test]
     fn a_link_card_takes_the_color_of_what_it_links_to() {
