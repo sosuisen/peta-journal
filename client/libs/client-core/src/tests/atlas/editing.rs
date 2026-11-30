@@ -6,6 +6,7 @@ fn edit(h: &mut Harness, card_id: &str, text: &str) {
     h.send(Event::SetAtlasCardText {
         card_id: card_id.into(),
         text: text.into(),
+        color: None,
     });
 }
 

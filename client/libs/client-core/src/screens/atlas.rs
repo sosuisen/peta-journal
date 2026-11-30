@@ -617,17 +617,28 @@ fn new_item(
 /// The operation that writes the body and the side of an item, each when it is given; none
 /// when neither is.
 fn rewritten(item_id: &str, body: Option<String>, side: Option<String>) -> Option<BatchOpInput> {
-    (body.is_some() || side.is_some()).then(|| BatchOpInput::Update {
+    updated(item_id, body, side.map(|side| (SIDE_KEY, side)), None)
+}
+
+/// The operation that writes the body of an item, writes the property `written` and takes
+/// the property `dropped` away, each when it is given; none when none is.
+fn updated(
+    item_id: &str,
+    body: Option<String>,
+    written: Option<(&str, String)>,
+    dropped: Option<&str>,
+) -> Option<BatchOpInput> {
+    (body.is_some() || written.is_some() || dropped.is_some()).then(|| BatchOpInput::Update {
         id: item_id.to_string(),
         body,
         level: None,
         collapsed: None,
         task: None,
-        properties: side
-            .map(|side| (SIDE_KEY.to_string(), PropertyValue::Text(side)))
+        properties: written
+            .map(|(key, value)| (key.to_string(), PropertyValue::Text(value)))
             .into_iter()
             .collect(),
-        dropped_properties: Vec::new(),
+        dropped_properties: dropped.map(str::to_string).into_iter().collect(),
     })
 }
 
@@ -1571,18 +1582,34 @@ fn shown_atlas_page(model: &Model) -> Option<&Page> {
 
 /// Writes the Markdown of the Edit of a card as the body of its item. An empty text or the
 /// same body changes nothing: "Delete Card" takes a card away.
-pub fn set_card_text(model: &mut Model, card_id: String, text: String) -> Cmd {
+pub fn set_card_text(
+    model: &mut Model,
+    card_id: String,
+    text: String,
+    color: Option<String>,
+) -> Cmd {
     let text = text.trim().to_string();
-    let Some(item) = card_item(model, &card_id).filter(|i| i.body.trim() != text) else {
+    let Some(item) = card_item(model, &card_id) else {
         return done();
     };
     if text.is_empty() {
         return done();
     }
-    let item_id = item.id.clone();
+    let color = color
+        .as_deref()
+        .and_then(CardColor::named)
+        .filter(|color| *color != peta_atlas::color_of(&item));
+    let (colored, uncolored) = match color {
+        Some(CardColor::WHITE) => (None, Some(COLOR_KEY)),
+        Some(color) => (Some((COLOR_KEY, color.hex())), None),
+        None => (None, None),
+    };
+    let body = (item.body.trim() != text).then_some(text);
     change(
         model,
-        rewritten(&item_id, Some(text), None).into_iter().collect(),
+        updated(&item.id, body, colored, uncolored)
+            .into_iter()
+            .collect(),
     )
 }
 
