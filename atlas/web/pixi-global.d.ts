@@ -12,6 +12,7 @@ declare global {
     type Graphics = Pixi.Graphics;
     type GraphicsPath = Pixi.GraphicsPath;
     type Sprite = Pixi.Sprite;
+    type TilingSprite = Pixi.TilingSprite;
     type Text = Pixi.Text;
     type TextStyle = Pixi.TextStyle;
     type Point = Pixi.Point;

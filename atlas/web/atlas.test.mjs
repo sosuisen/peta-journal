@@ -445,3 +445,32 @@ test('a resized card is drawn at its stored size, its body wrapped at its width,
   assert.deepEqual(plain(atlas.cardBox(resized, body)), { width: 200, height: 40, textTop: 4 });
   assert.deepEqual(plain(atlas.cardBox(kept, body)), { width: 74, height: 108, textTop: 4 });
 });
+
+// 背景の方眼
+// 方眼のずれは、カードの原点の画面上の位置を、マス（16px）で割った余りである。線は原点を通る
+test('the grid is shifted by what the place of the origin of the cards leaves of a cell of 16', () => {
+  assert.equal(atlas.gridOffset(0, 1), 0);
+  assert.equal(atlas.gridOffset(35, 1), 3);
+  assert.equal(atlas.gridOffset(16, 1), 0);
+  // An origin off the canvas to the left or above
+  assert.equal(atlas.gridOffset(-3, 1), 13);
+});
+
+// 方眼のずれは、画面の画素（devicePixelRatio）に丸める。線が2つの画素にまたがると、ぼやける
+test('the shift of the grid is rounded to the pixels of the device, so no line lies across two of them', () => {
+  // At a ratio of 1.5, 5 is 7.5 pixels of the device: 8 of them
+  assert.equal(atlas.gridOffset(5, 1.5), 8 / 1.5);
+  assert.equal(atlas.gridOffset(4, 1.5), 4);
+  assert.equal(atlas.gridOffset(5, 2), 5);
+});
+
+// 方眼の1マスのテクスチャは、画面の画素で描く。1マスは16pxで、線は1pxである。画素の数は整数にする
+test('the tile of the grid is drawn in the pixels of the device: a cell of 16 with a line of 1', () => {
+  assert.deepEqual(plain(atlas.gridTile(1)), { size: 16, line: 1, resolution: 1 });
+  assert.deepEqual(plain(atlas.gridTile(2)), { size: 32, line: 2, resolution: 2 });
+  assert.deepEqual(plain(atlas.gridTile(1.5)), { size: 24, line: 2, resolution: 1.5 });
+  // 17.6 pixels are no tile: 18 of them are drawn as 16 of the screen. A line is never thinner
+  // than one pixel of the device
+  assert.deepEqual(plain(atlas.gridTile(1.1)), { size: 18, line: 1, resolution: 1.125 });
+  assert.deepEqual(plain(atlas.gridTile(0.5)), { size: 8, line: 1, resolution: 0.5 });
+});
