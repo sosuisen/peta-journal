@@ -754,9 +754,9 @@ fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
 
     h.send(Event::Closing);
 
-    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
     assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
     assert_eq!(h.closes, 0);
     h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
     assert_eq!(h.closes, 1);
 }

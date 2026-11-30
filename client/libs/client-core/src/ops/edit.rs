@@ -75,9 +75,16 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
     Command::all(cmds)
 }
 
-/// The shell is about to close: answers that it may close.
-pub fn closing(_model: &mut Model) -> Cmd {
-    Command::notify_shell(CloseOp).into()
+/// The shell is about to close: the edits end, so what was typed is saved now, and the core
+/// answers that the shell may close once the saves are answered.
+pub fn closing(model: &mut Model) -> Cmd {
+    let mut editing: Vec<String> = model.state.editing_item_ids().iter().cloned().collect();
+    editing.sort();
+    let saves = editing
+        .iter()
+        .map(|id| finish_edit(model, id))
+        .collect::<Vec<_>>();
+    Command::all(saves).then(Command::notify_shell(CloseOp).into())
 }
 
 /// The pause after typing ended: the body waiting for the item `target` is saved. Nothing
