@@ -1,6 +1,6 @@
 import { Page, expect } from '@playwright/test';
 import { test } from './atlas-coverage';
-import { drawScene } from './atlas-alone';
+import { drag, drawScene } from './atlas-alone';
 
 // The grid of the background of the canvas, as of squared paper (#1411): brown lines one pixel
 // thick, every 16 pixels of the screen at any zoom, over the color of the paper. The canvas
@@ -103,4 +103,24 @@ test('the background shows a line of brown on the paper every 16 pixels each way
   // Nothing else is drawn between the lines
   expect(across.filter(what => what === 'other')).toEqual([]);
   expect(down.filter(what => what === 'other')).toEqual([]);
+});
+
+// 何もない所をドラッグしてビューを動かすと、方眼の線も同じだけ動く
+test('the lines of the grid move as far as the view when it is dragged', async ({
+  page,
+}) => {
+  await drawScene(page, {});
+  const before = await origin(page);
+
+  // Not a whole number of cells either way
+  await drag(page, [150, 150], [187, 129]);
+
+  const after = await origin(page);
+  expect([after.x - before.x, after.y - before.y]).toEqual([37, -21]);
+  await expect
+    .poll(async () => lines(await strip(page, [0, ROW], WIDTH)))
+    .toEqual(every16(after.x, WIDTH));
+  await expect
+    .poll(async () => lines(await strip(page, [COLUMN, 0], HEIGHT, true)))
+    .toEqual(every16(after.y, HEIGHT));
 });
