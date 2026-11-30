@@ -841,6 +841,14 @@ pub enum Event {
         path: String,
         open_in: crate::keys::OpenIn,
     },
+    /// Opens the journal of a date: the page of its day, its week, its month or its year. The
+    /// core names the page, so that every shell opens the same one (ADR 096).
+    GoToJournalPage {
+        /// `YYYY-MM-DD`
+        date: String,
+        unit: screens::calendar::JournalUnit,
+        open_in: crate::keys::OpenIn,
+    },
     JournalNav(JournalNav),
     /// The month calendar shows another month.
     CalendarNav(screens::calendar::CalendarNav),
@@ -1674,6 +1682,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         GoToPage { path, open_in } => {
             screens::navigate::open_url_in(screens::navigate::page_url(&path, None), open_in)
         }
+        GoToJournalPage { date, .. } => screens::navigate::open_page(&date),
         JournalNav(nav) => screens::journal::nav(model, nav),
         CalendarNav(nav) => screens::calendar::nav(model, nav),
 

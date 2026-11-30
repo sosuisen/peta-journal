@@ -35,6 +35,16 @@ pub enum CalendarNav {
     Today,
 }
 
+/// Which journal of a date to open.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize)]
+pub enum JournalUnit {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
 /// The month calendar as a shell draws it.
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]

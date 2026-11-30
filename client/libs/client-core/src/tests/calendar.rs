@@ -2,8 +2,8 @@
 
 use crate::app::{Event, Route};
 use crate::harness::Harness;
-use crate::model::WeekNumbering;
 use crate::keys::OpenIn;
+use crate::model::WeekNumbering;
 use crate::screens::calendar::{CalendarDay, CalendarNav, CalendarView, JournalUnit};
 
 const TODAY: &str = "2026-02-10";
