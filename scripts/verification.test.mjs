@@ -1106,3 +1106,19 @@ test('no code leaves lines out of the coverage with a comment or an attribute', 
   const found = files.filter((f) => marks.test(read(f)));
   assert.deepEqual(found, []);
 });
+
+// scripts/のテストは、一時フォルダーをtemp-folder.mjsで作る。自分でmkdtempを呼ぶテストは、フォルダーを消し忘れる。消さないフォルダーが、機械の一時フォルダーを埋めた（#1407）。
+test('the tests of scripts/ make their temporary folders with temp-folder.mjs, which removes them', () => {
+  const imports = (text) => [...text.matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => m[1].split(',').map((name) => name.trim()));
+  const tests = readdirSync(join(ROOT, 'scripts')).filter((name) => name.endsWith('.test.mjs'));
+  assert.ok(tests.includes('hook.test.mjs'));
+  for (const name of tests) {
+    assert.deepEqual(
+      imports(read(`scripts/${name}`)).filter((imported) => /^mkdtemp(Sync)?$/.test(imported)),
+      [],
+      name,
+    );
+  }
+  // What the regular expression above reads: the one way these files import
+  assert.deepEqual(imports("import { mkdtempSync, rmSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\n"), ['mkdtempSync', 'rmSync', 'tmpdir']);
+});
