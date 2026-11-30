@@ -632,7 +632,6 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
         this.overlay = new PIXI.Container();
         // The grid of the paper lies under all else, in pixels of the screen as the menu is
         this.grid = gridSprite(this.app.renderer.resolution);
-        this.grid.setSize(this.app.screen.width, this.app.screen.height);
         this.app.stage.addChild(this.grid, this.world, this.overlay);
         this.app.renderer.on('resize', () => this.center());
         // resizeTo follows the window only. The host also changes size when the list of
@@ -2343,8 +2342,9 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
       Math.round(this.app.screen.height / 2 + this.pan.y),
     );
     // The grid stays where it is and only its pattern moves, so it covers the canvas wherever
-    // the view is
+    // the view is, and as large as the host has become
     const resolution = this.app.renderer.resolution;
+    this.grid.setSize(this.app.screen.width, this.app.screen.height);
     this.grid.tilePosition.set(gridOffset(this.world.x, resolution), gridOffset(this.world.y, resolution));
   }
 
