@@ -5,9 +5,9 @@ use crate::protocol::{read_line, write_line, Outbound};
 use crate::shell::{Host, Input, Now, Shell};
 use chrono::{Datelike, Local, Timelike};
 use client_api_http::{call, read_events, upload, UreqHttp};
-use client_core::effects::{ApiOp, LocalDateTimeDto};
-use client_core::policy::InOrder;
-use client_core::rest::ClientId;
+use client_core_api::effects::{ApiOp, LocalDateTimeDto};
+use client_core_api::policy::InOrder;
+use client_core_api::rest::ClientId;
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -38,7 +38,7 @@ struct ThreadHost {
 
 impl ThreadHost {
     /// Asks the server, one request at a time and in the order the shell made them
-    /// (`client_core::policy`). With a thread for each request a later one overtook a slow
+    /// (`client_core_api::policy`). With a thread for each request a later one overtook a slow
     /// one, as it did in the other shells: there a join reached the server before the save of
     /// the text just typed.
     fn ask_server(&mut self, id: u64, request: ToServer) {

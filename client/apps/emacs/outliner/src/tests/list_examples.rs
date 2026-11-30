@@ -8,9 +8,9 @@
 
 use crate::emacs_text::{EmacsText, SharedText};
 use crate::protocol::{write_line, Outbound, RowChange, RowView};
-use client_core::changes::examples::{is_current, row_examples};
-use client_core::changes::ListChange;
-use client_core::view::Row;
+use client_core_api::changes::examples::{is_current, row_examples};
+use client_core_api::changes::ListChange;
+use client_core_api::view::Row;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 

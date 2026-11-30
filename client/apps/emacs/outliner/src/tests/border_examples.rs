@@ -5,8 +5,8 @@
 //! from keys that nothing generates: there is nothing of the Rust types to hold them against.
 
 use crate::protocol::{write_line, Outbound};
-use client_core::changes::examples::is_current;
-use client_core::changes::samples::{small_samples, uncovered, Sample, TEXTS};
+use client_core_api::changes::examples::is_current;
+use client_core_api::changes::samples::{small_samples, uncovered, Sample, TEXTS};
 use facet_generate::reflection::format::{ContainerFormat, EnumTagging};
 use facet_generate::reflection::RegistryBuilder;
 use facet_generate::Registry;

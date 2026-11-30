@@ -2497,7 +2497,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "client-api-http",
- "client-core",
+ "client-core-api",
  "crux_core",
  "facet",
  "facet-json",

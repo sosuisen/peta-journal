@@ -5,11 +5,11 @@ use crate::protocol::{
     SidebarHeading, SidebarView,
 };
 use crate::shell::{Host, Input, Now, Shell};
-use client_core::effects::{ApiError, ApiOp, ApiOutput, LocalDateTimeDto, SseEvent};
-use client_core::model::{PropertyDefinition, TreeExport, Uploaded};
-use client_core::rest::ClientId;
-use client_core::rich_text::RichLink;
-use client_core::BodyModel;
+use client_core_api::effects::{ApiError, ApiOp, ApiOutput, LocalDateTimeDto, SseEvent};
+use client_core_api::model::{PropertyDefinition, TreeExport, Uploaded};
+use client_core_api::rest::ClientId;
+use client_core_api::rich_text::RichLink;
+use client_core_api::BodyModel;
 use serde_json::{json, Value};
 use std::mem::ManuallyDrop;
 

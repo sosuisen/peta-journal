@@ -10,8 +10,9 @@ name = "outliner-emacs"
 path = "src/main.rs"
 
 [dependencies]
-# The list diff of the rows, with the facet derives that write it as JSON (ADR 078)
-client-core = { path = "../../../libs/client-core", features = ["facet_typegen"] }
+# The core, through its facade (ADR 095): the list diff of the rows, with the facet derives that
+# write it as JSON (ADR 078)
+client-core-api = { path = "../../../libs/client-core-api", features = ["facet_typegen"] }
 # The URLs of the pages, as the journal makes them (ADR 061)
 page-urls = { path = "../../../../journal/page-urls" }
 crux_core = "=0.20.0"
@@ -33,5 +34,6 @@ serde_json = { workspace = true }
 facet_generate = "=0.22.3"
 # Bodies of every kind, to check that EmacsText counts the shown letters as RichText does
 proptest = "1.12.0"
-# The samples of the lines to Emacs, for the examples of its border (ADR 090)
-client-core = { path = "../../../libs/client-core", features = ["facet_typegen", "border_examples"] }
+# The samples of the lines to Emacs, for the examples of its border (ADR 090), and the fixtures of
+# the tests (`client_core_api::testing`)
+client-core-api = { path = "../../../libs/client-core-api", features = ["facet_typegen", "border_examples", "testing"] }

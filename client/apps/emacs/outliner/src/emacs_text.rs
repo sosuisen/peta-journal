@@ -2,10 +2,11 @@
 //! that look different. It is made from the `RichText` of the native shells, so the shown
 //! letters are counted as there (ADR 043, ADR 044).
 
-use client_core::rich_text::{
-    Looks, RichBlock, RichImage, RichLink, RichParagraph, RichRun, RichTableRow, RichText,
+use client_core_api::rich_text::{
+    Looks, RichBlock, RichImage, RichLink, RichParagraph, RichRun, RichTableRow,
 };
-use client_core::BodyModel;
+use client_core_api::BodyModel;
+use client_core_api::RichText;
 use facet::Facet;
 use flatmarkdown_ast::Node;
 use serde::{Serialize, Serializer};

@@ -9,22 +9,22 @@ use crate::protocol::{
     BacklinkEntry, DateUnit, Envelope, FreeKey, Inbound, Outbound, PropertyRow, RowChange, RowView,
     SearchEntry, SidebarView,
 };
-use client_core::app::{JournalNav, WikiLinkContext};
-use client_core::changes::{list_changes, Panel, ShownPanels};
-use client_core::effects::{
+use client_core_api::app::{JournalNav, WikiLinkContext};
+use client_core_api::candidate::model::{bare_name, value_type_of, PageExt};
+use client_core_api::candidate::screens::calendar::{month_page_name, year_page_name};
+use client_core_api::candidate::util::date::Date;
+use client_core_api::candidate::util::link_at;
+use client_core_api::candidate::util::week::week_page_name;
+use client_core_api::changes::{list_changes, Panel, ShownPanels};
+use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, SseEvent, SseOp, TimerOp, TimerOutput,
     UiOp, UiOutput,
 };
-use client_core::keys::Held;
-use client_core::model::{bare_name, value_type_of, PageExt};
-use client_core::policy::{InOrder, Timers};
-use client_core::rest::ClientId;
-use client_core::screens::calendar::{month_page_name, year_page_name};
-use client_core::util::date::Date;
-use client_core::util::link_at;
-use client_core::util::week::week_page_name;
-use client_core::view::{Row, ScreenView, SearchView};
-use client_core::{EditPlace, Event, PetaApp, ViewModel};
+use client_core_api::keys::Held;
+use client_core_api::policy::{InOrder, Timers};
+use client_core_api::rest::ClientId;
+use client_core_api::view::{Row, ScreenView, SearchView};
+use client_core_api::{EditPlace, Event, PetaApp, ViewModel};
 use crux_core::capability::Operation;
 use crux_core::{Core, Request};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -39,7 +39,7 @@ pub struct Now {
 pub trait Host {
     fn emit(&mut self, message: Outbound);
     /// Asks the server. The host sends its calls and uploads one at a time, in the order the
-    /// shell gave them (`client_core::policy`).
+    /// shell gave them (`client_core_api::policy`).
     fn api(&mut self, id: u64, op: ApiOp);
     /// Sends the file at `path` to the server. The result comes back like that of [`Host::api`].
     fn upload(&mut self, id: u64, path: String);
@@ -72,7 +72,7 @@ struct Sent {
     rows: Vec<SentRow>,
     focus_seq: u64,
     connection: Option<String>,
-    search: Option<(Vec<client_core::view::SearchEntry>, bool)>,
+    search: Option<(Vec<client_core_api::view::SearchEntry>, bool)>,
     page_path: Option<String>,
     index: (Option<String>, Option<String>),
     properties: (Option<Vec<PropertyRow>>, Vec<FreeKey>, Vec<String>),
@@ -123,7 +123,7 @@ pub struct Shell<H: Host> {
     sse: Option<(u64, Request<SseOp>)>,
     next_stream: u64,
     /// The questions to the user with their messages, each waiting for the answer to the one
-    /// before (`client_core::policy`): a second question in the minibuffer takes the place of
+    /// before (`client_core_api::policy`): a second question in the minibuffer takes the place of
     /// the first.
     asks: InOrder<(String, Request<UiOp>)>,
     /// The question Emacs has now, by the number it answers with.
@@ -278,7 +278,7 @@ impl<H: Host> Shell<H> {
             }
             Inbound::GoToPage { path } => self.send(Event::GoToPage {
                 path,
-                open_in: client_core::keys::OpenIn::Here,
+                open_in: client_core_api::keys::OpenIn::Here,
             }),
             Inbound::GoToDate { date, unit } => self.go_to_date(&date, unit),
             // The whole path goes in the name: the core takes the folders out of it at the `/`
@@ -392,7 +392,7 @@ impl<H: Host> Shell<H> {
         };
         self.send(Event::GoToPage {
             path,
-            open_in: client_core::keys::OpenIn::Here,
+            open_in: client_core_api::keys::OpenIn::Here,
         });
     }
 
