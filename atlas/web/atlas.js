@@ -1822,6 +1822,9 @@ window.AtlasCanvas = class AtlasCanvas {
             window.removeEventListener('keyup', this.dropKeys);
         }
         if (this.root) {
+            // The texture of the grid is made here and shared with nothing: the end of the stage
+            // would leave it, as it leaves the textures that others may still draw
+            this.grid.destroy({ texture: true, textureSource: true });
             this.app.destroy({ removeView: true }, { children: true });
         }
     }
