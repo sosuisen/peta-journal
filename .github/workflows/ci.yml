@@ -282,8 +282,11 @@ jobs:
         with:
           path: ~/.cargo/bin/boltffi.exe
           key: boltffi-cli-0.32.1-${{ runner.os }}
+      # The cache of the Rust build keeps ~/.cargo/bin too. When only the cache above is gone,
+      # the program is already there, and cargo install would stop at it (2026-12-01)
       - if: steps.boltffi.outputs.cache-hit != 'true'
-        run: cargo install boltffi_cli --version =0.32.1 --locked
+        shell: bash
+        run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
       # The projects target .NET 11
       - uses: actions/setup-dotnet@v6
         with:
@@ -312,8 +315,10 @@ jobs:
         with:
           path: ~/.cargo/bin/boltffi
           key: boltffi-cli-0.32.1-${{ runner.os }}
+      # See the stickies-win job: the program may be there although its cache is gone
       - if: steps.boltffi.outputs.cache-hit != 'true'
-        run: cargo install boltffi_cli --version =0.32.1 --locked
+        shell: bash
+        run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
       - run: node scripts/checks.mjs run stickies-mac
 
   # Beta (ADR 092): no pull request and no push runs this job, and the plan does not pick it. It
@@ -339,8 +344,10 @@ jobs:
         with:
           path: ~/.cargo/bin/boltffi
           key: boltffi-cli-0.32.1-${{ runner.os }}
+      # See the stickies-win job: the program may be there although its cache is gone
       - if: steps.boltffi.outputs.cache-hit != 'true'
-        run: cargo install boltffi_cli --version =0.32.1 --locked
+        shell: bash
+        run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
       # Makes the Xcode project from project.yml
       - run: brew install xcodegen
       - run: node scripts/checks.mjs run outliner-ios
@@ -385,8 +392,10 @@ jobs:
         with:
           path: ~/.cargo/bin/boltffi
           key: boltffi-cli-0.32.1-${{ runner.os }}
+      # See the stickies-win job: the program may be there although its cache is gone
       - if: steps.boltffi.outputs.cache-hit != 'true'
-        run: cargo install boltffi_cli --version =0.32.1 --locked
+        shell: bash
+        run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
