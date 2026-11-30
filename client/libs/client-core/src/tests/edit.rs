@@ -742,3 +742,21 @@ fn closing_with_nothing_unsaved_is_ready_at_once() {
     assert_eq!(h.closes, 1);
     assert!(update_calls(&h.api).is_empty());
 }
+
+// 編集中に打った文は、シェルが閉じると伝えたとき、自動保存を待たずに保存される。閉じてよいという答えは、その保存の答えが届いてから返る。
+#[test]
+fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    h.model.state.set_focused_item("a", None);
+    typed(&mut h, "a", "hello");
+    h.hold("UpdateItem");
+
+    h.send(Event::Closing);
+
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
+    assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
+    assert_eq!(h.closes, 0);
+    h.release_held();
+    assert_eq!(h.closes, 1);
+}
