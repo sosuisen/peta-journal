@@ -445,3 +445,13 @@ test('a resized card is drawn at its stored size, its body wrapped at its width,
   assert.deepEqual(plain(atlas.cardBox(resized, body)), { width: 200, height: 40, textTop: 4 });
   assert.deepEqual(plain(atlas.cardBox(kept, body)), { width: 74, height: 108, textTop: 4 });
 });
+
+// 背景の方眼
+// 方眼のずれは、カードの原点の画面上の位置を、マス（16px）で割った余りである。線は原点を通る
+test('the grid is shifted by what the place of the origin of the cards leaves of a cell of 16', () => {
+  assert.equal(atlas.gridOffset(0, 1), 0);
+  assert.equal(atlas.gridOffset(35, 1), 3);
+  assert.equal(atlas.gridOffset(16, 1), 0);
+  // An origin off the canvas to the left or above
+  assert.equal(atlas.gridOffset(-3, 1), 13);
+});
