@@ -1873,7 +1873,7 @@ fn shutting_down_saves_the_edit_and_waits_for_the_answer() {
     assert!(driver.shell.is_idle());
 }
 
-// 自動保存を待つ間は、終わってよい状態にならない。時計を見る待ちだけが残れば、終わってよい状態になる。
+// 自動保存を待つ文は、終了を伝えるとタイマーを待たずに保存され、その答えが届くまでは終わってよい状態にならない。時計を見る待ちだけが残れば、終わってよい状態になる。
 #[test]
 fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
@@ -1887,10 +1887,14 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
         body: "書きかけ".into(),
     });
     driver.fail_all_waiting_calls();
+
+    driver.shell.shutdown();
+    assert!(driver
+        .waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "書きかけ")));
     assert!(!driver.shell.is_idle());
 
-    fire_timers(&mut driver);
     driver.fail_all_waiting_calls();
+    assert!(!driver.shell.host.timers.is_empty());
     assert!(driver.shell.is_idle());
 }
 
@@ -1906,13 +1910,15 @@ fn the_shell_may_end_only_after_the_core_says_that_it_may_close() {
     assert!(driver.shell.is_idle());
 }
 
-// 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終わってよい状態である。
+// 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終了を伝えればすぐに終わってよい状態になる。
 #[test]
 fn a_timer_that_saves_nothing_leaves_the_shell_idle() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
     driver.fail_all_waiting_calls();
     driver.send(Inbound::Search { query: "ru".into() });
     assert!(!driver.shell.host.timers.is_empty());
+
+    driver.shell.shutdown();
 
     assert!(driver.shell.is_idle());
 }

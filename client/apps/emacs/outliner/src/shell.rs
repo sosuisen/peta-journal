@@ -129,6 +129,8 @@ pub struct Shell<H: Host> {
     /// The question Emacs has now, by the number it answers with.
     asked: Option<(u64, Request<UiOp>)>,
     next_ask: u64,
+    /// True once the core said that the shell may close (`Effect::Close`).
+    may_close: bool,
     /// The line of Emacs being handled.
     ack: u64,
     sent: Sent,
@@ -164,6 +166,7 @@ impl<H: Host> Shell<H> {
             asks: InOrder::new(),
             asked: None,
             next_ask: 0,
+            may_close: false,
             ack: 0,
             sent: Sent::default(),
             panels: ShownPanels::default(),
@@ -192,12 +195,10 @@ impl<H: Host> Shell<H> {
         self.tell_state();
     }
 
-    /// Ends the edit, so typed text is saved. The caller waits for [`Shell::is_idle`].
+    /// Tells the core that the shell closes: it saves what was typed at once. The caller waits
+    /// for [`Shell::is_idle`].
     pub fn shutdown(&mut self) {
-        let focused = self.core.view().outline.focused_item_id;
-        if let Some(item_id) = focused {
-            self.send(Event::EditFinished { item_id });
-        }
+        self.send(Event::Closing);
     }
 
     /// The ID this shell names itself with, to the server and to the core.
@@ -205,10 +206,10 @@ impl<H: Host> Shell<H> {
         &self.client_id
     }
 
-    /// True when nothing that could still save something is under way: no call waits for its
-    /// answer, and the core says that no typed text waits for the auto-save.
+    /// True when the shell may end: the core said so after [`Shell::shutdown`], and no call
+    /// waits for its answer, as one sent before may still save something.
     pub fn is_idle(&self) -> bool {
-        self.apis.is_empty() && !self.core.view().pending_save
+        self.may_close && self.apis.is_empty()
     }
 
     fn on_api_done(&mut self, id: u64, result: ApiResult<ApiOutput>) {
@@ -565,8 +566,8 @@ impl<H: Host> Shell<H> {
                 Effect::Navigate(request) => {
                     self.navigations.push_back(request.operation.url.clone());
                 }
-                // This shell does not send `Event::Closing` yet
-                Effect::Close(_) => {}
+                // A notification: the core does not wait for it
+                Effect::Close(_) => self.may_close = true,
             }
         }
         if render {
