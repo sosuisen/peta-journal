@@ -90,6 +90,8 @@ if (!process.env.PETA_E2E_SERVER) fail('PETA_E2E_SERVER is not set');
 await fetchTools();
 
 const work = mkdtempSync(join(tmpdir(), 'peta-elisp-coverage-'));
+// Removed however the script ends: it ends early when the tests fail, and the folder stayed then
+process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 const reportFile = join(work, 'lcov.info');
 // UNDERCOVER_CONFIG could leave files out
 const { UNDERCOVER_CONFIG: _, ...env } = process.env;
@@ -106,7 +108,6 @@ const tests = spawnSync(
 if (tests.status !== 0) fail(`the tests failed${tests.error ? `: ${tests.error.message}` : ''}`);
 
 const files = linesOf(readFileSync(reportFile, 'utf8'));
-rmSync(work, { recursive: true });
 
 const sources = readdirSync(join(HERE, 'lisp')).filter(name => name.endsWith('.el'));
 const unmeasured = sources.filter(name => !files[name]?.length);
