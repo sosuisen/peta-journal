@@ -2479,9 +2479,11 @@ function cross() {
 // How far the grid of the background is shifted along one axis, when the origin of the cards is
 // at `position` of the screen: a line of the grid passes through the origin, so the grid moves
 // with the cards when the view is moved. A zoom leaves the cells as they are and moves the grid
-// with the origin only.
-function gridOffset(position, _resolution) {
-    return ((position % GRID_CELL) + GRID_CELL) % GRID_CELL;
+// with the origin only. The shift is rounded to the pixels of the device (`resolution` of them
+// to a pixel of the screen): a line that lies across two of them would be blurred.
+function gridOffset(position, resolution) {
+    const offset = ((position % GRID_CELL) + GRID_CELL) % GRID_CELL;
+    return Math.round(offset * resolution) / resolution;
 }
 // The scale of a card, 1 for none it can be drawn at
 function cardScale(data) {
