@@ -1,7 +1,7 @@
 //! What the bridges may use of `client-core` (ADR 095). The bridges are `client-web-bridge`,
-//! `client-native-bridge`, `client-shell-embedded`, `client-shell-http` and `client-stickies`,
-//! and the shell `outliner-emacs` is held to the same (#1390). They depend on this crate, not on
-//! `client-core`, and cargo-deny holds them to it (`client/deny.toml`).
+//! `client-native-bridge`, `client-shell-embedded`, `client-shell-http`, `client-stickies` and
+//! `outliner-emacs` (ADR 096). They depend on this crate, not on `client-core`, and cargo-deny
+//! holds them to it (`client/deny.toml`).
 //!
 //! This file holds only `pub use`, modules that hold only `pub use` (or such modules), attributes
 //! and comments: no function, type, `impl`, `trait`, `const`, `static` or macro. A test reads it

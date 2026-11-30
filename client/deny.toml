@@ -8,9 +8,10 @@
 # 0.3 and 0.4, ...). Whether to warn about them is for #1391.
 multiple-versions = "allow"
 deny = [
-    # The bridges and outliner-emacs reach the core only through client-core-api (ADR 095, #1390).
+    # The bridges, outliner-emacs among them (ADR 096), reach the core only through client-core-api
+    # (ADR 095).
     # Only these crates may depend on client-core directly, dev-dependencies too: the facade, and
-    # client-api-http and client-api-embedded. Those two are no shell: they perform the effects
+    # client-api-http and client-api-embedded. Those two are no bridge: they perform the effects
     # of the core from the inside, with its `rest`, `effects` and `model`.
     { crate = "client-core", wrappers = [
         "client-core-api",
