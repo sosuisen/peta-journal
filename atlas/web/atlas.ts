@@ -2,6 +2,9 @@
 // with PixiJS. PixiJS is the global `PIXI` of pixi.min.js beside this file. The origin of the card
 // coordinates is the center of the canvas, marked by a gray cross. It stays in the center
 // when the host is resized, so the cards keep their places around it.
+// The background is squared paper: a grid of thin brown lines lies under all else. It moves
+// with the view, a line always through the origin, and its cells keep their size at any zoom
+// (#1411; gridSprite).
 //
 // The hand tool moves the view: a drag with the right button, or with the left one
 // between the cards and the groups. It moves the container of the cards and the cross, not
