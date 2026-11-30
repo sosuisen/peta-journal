@@ -463,3 +463,14 @@ test('the shift of the grid is rounded to the pixels of the device, so no line l
   assert.equal(atlas.gridOffset(4, 1.5), 4);
   assert.equal(atlas.gridOffset(5, 2), 5);
 });
+
+// 方眼の1マスのテクスチャは、画面の画素で描く。1マスは16pxで、線は1pxである。画素の数は整数にする
+test('the tile of the grid is drawn in the pixels of the device: a cell of 16 with a line of 1', () => {
+  assert.deepEqual(plain(atlas.gridTile(1)), { size: 16, line: 1, resolution: 1 });
+  assert.deepEqual(plain(atlas.gridTile(2)), { size: 32, line: 2, resolution: 2 });
+  assert.deepEqual(plain(atlas.gridTile(1.5)), { size: 24, line: 2, resolution: 1.5 });
+  // 17.6 pixels are no tile: 18 of them are drawn as 16 of the screen. A line is never thinner
+  // than one pixel of the device
+  assert.deepEqual(plain(atlas.gridTile(1.1)), { size: 18, line: 1, resolution: 1.125 });
+  assert.deepEqual(plain(atlas.gridTile(0.5)), { size: 8, line: 1, resolution: 0.5 });
+});
