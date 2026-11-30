@@ -296,6 +296,9 @@ impl NativeShell {
                 // Only a shell that sends `Event::Closing` gets it, and this one closes with
                 // `close`
                 Effect::Close(_) => {}
+                // A key that opens no link shows nothing in a native shell, as before the core
+                // said so (#1398)
+                Effect::Notice(_) => {}
             }
         });
         router.update(Event::Start {

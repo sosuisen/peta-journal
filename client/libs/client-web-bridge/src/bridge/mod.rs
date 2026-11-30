@@ -334,6 +334,9 @@ impl<H: Host> Bridge<H> {
                 // Only a shell that sends `Event::Closing` gets it, and a tab of the browser
                 // sends none
                 Effect::Close(_) => {}
+                // A key that opens no link shows nothing in the browser, as before the core
+                // said so (#1398)
+                Effect::Notice(_) => {}
             }
         }
         if self.calls.get() == 0 && self.changed.get() {
