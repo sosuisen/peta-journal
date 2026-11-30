@@ -565,6 +565,8 @@ impl<H: Host> Shell<H> {
                 Effect::Navigate(request) => {
                     self.navigations.push_back(request.operation.url.clone());
                 }
+                // This shell does not send `Event::Closing` yet
+                Effect::Close(_) => {}
             }
         }
         if render {

@@ -331,6 +331,9 @@ impl<H: Host> Bridge<H> {
                     let op = request.operation;
                     self.go_to(&op.url, op.replace);
                 }
+                // Only a shell that sends `Event::Closing` gets it, and a tab of the browser
+                // sends none
+                Effect::Close(_) => {}
             }
         }
         if self.calls.get() == 0 && self.changed.get() {
