@@ -42,6 +42,7 @@ function pageWith(
   const view = new PageView(
     { id: 'p' } as PageView['page'],
     'plan',
+    'plan',
     [],
     false,
     false,

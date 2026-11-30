@@ -284,6 +284,23 @@ fn a_page_in_a_folder_shows_the_way_to_its_folder() {
     assert_eq!(way, [("a", "a", "a/index"), ("b", "a/b", "a/b/index")]);
 }
 
+// ページのビューは、URLの形のページの道を持つ。フォルダの中のページはフォルダからの道で、根のページは名前だけである。
+#[test]
+fn the_view_of_a_page_has_the_path_of_the_page_as_in_its_url() {
+    let path_of = |dir_path: &str, name: &str| {
+        let mut h = Harness::new();
+        served(&mut h, doc(dir_path, name), false);
+        visit(&mut h, &format!("{dir_path}{name}"), None);
+        match h.view().screen {
+            ScreenView::Page(Some(page)) => page.path.clone(),
+            _ => panic!("the page is not shown"),
+        }
+    };
+
+    assert_eq!(path_of("a/b/", "notes"), "a/b/notes");
+    assert_eq!(path_of("", "notes"), "notes");
+}
+
 // ルートのindexだけが一番上の目次で、題名は名前のままである。フォルダのindexの題名は、最後のフォルダの名前である。
 #[test]
 fn only_the_index_of_the_root_is_the_top_index_and_a_folder_index_is_titled_by_its_folder() {

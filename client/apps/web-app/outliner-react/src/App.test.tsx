@@ -50,6 +50,7 @@ function docPage(
   const view = new PageView(
     page,
     title,
+    dirPath + title,
     [],
     false,
     false,

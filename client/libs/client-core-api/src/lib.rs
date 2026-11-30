@@ -179,8 +179,6 @@ pub mod candidate {
         pub use client_core::model::bare_name;
         // The properties of Emacs work out the type of a key that the page lacks themselves
         pub use client_core::model::value_type_of;
-        // The shell makes the path of the page on screen itself, which the view lacks
-        pub use client_core::model::PageExt;
     }
 
     pub mod ops {
