@@ -295,6 +295,21 @@ pub(crate) mod tests {
         );
     }
 
+    // 保存された色が9色のどれかなら、大文字でも小文字でも、カードはその色である。
+    #[test]
+    fn a_card_takes_its_stored_color_when_it_is_one_of_the_nine_in_either_case() {
+        let colored = |value| color_of(&item(1, "note", &[("atlas_color", value)]));
+
+        assert_eq!(
+            [colored("#FFCAC4"), colored("#ffcac4"), colored("#F8F8F8")].map(|c| (c.name, c.hex())),
+            [
+                ("Red", "#FFCAC4".to_string()),
+                ("Red", "#FFCAC4".to_string()),
+                ("Light Gray", "#F8F8F8".to_string())
+            ]
+        );
+    }
+
     // 4つの数の値はbounds、それ以外はboundsでない
     #[test]
     fn bounds_are_four_numbers() {
