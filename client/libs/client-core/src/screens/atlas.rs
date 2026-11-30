@@ -1453,7 +1453,7 @@ pub enum CardTone {
     Link,
     /// A link to a page that is not there: gray. A click opens nothing.
     Missing,
-    /// A card whose first line is no link: orange, as a link card
+    /// A card whose first line is no link: the color picked for it, white without one
     Plain,
 }
 
@@ -1470,6 +1470,9 @@ pub struct LinkCard {
     /// plain card shows the text of its first line.
     pub label: String,
     pub tone: CardTone,
+    /// The color of a plain card as `#RRGGBB`, white when its item stores none of the colors a
+    /// card can take; none for a link card, whose color is its tone
+    pub color: Option<String>,
     /// The letters of the first line with their looks and their links, which a click follows
     pub runs: Vec<RichRun>,
     /// The whole body of the item, which the menu of the card shows
@@ -1500,6 +1503,9 @@ pub fn link_cards(model: &Model) -> Vec<LinkCard> {
                 runs,
                 text: card.item.body.clone(),
                 tone: tone_of(model, link),
+                color: link
+                    .is_none()
+                    .then(|| peta_atlas::color_of(card.item).hex()),
                 bounds: card.drawn_bounds()?,
                 groups: groups(model, &card.parents),
             })
@@ -1509,7 +1515,7 @@ pub fn link_cards(model: &Model) -> Vec<LinkCard> {
 
 /// How a card that stands for no page of the directory is colored: blue for another card to
 /// a page of the directory, gray for one to a page the directory does not have, orange for a
-/// link out of it and for a plain card. The directory is known to lack a page only once its
+/// link out of it. A plain card has a color of its own ([`LinkCard::color`]). The directory is known to lack a page only once its
 /// list is in. A link to `today` is orange on any atlas: today's page can always be opened, and
 /// the list of no directory holds it (2026-11-28).
 fn tone_of(model: &Model, link: Option<plain::CardLink>) -> CardTone {
