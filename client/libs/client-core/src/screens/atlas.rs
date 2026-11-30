@@ -1614,7 +1614,7 @@ pub fn add_text_card(
     let color = color
         .as_deref()
         .and_then(CardColor::named)
-        .filter(|color| *color != CardColor::WHITE)
+        .filter(|color| *color != CardColor::WHITE && plain::card_link(&text).is_none())
         .map(|color| (COLOR_KEY, color.hex()));
     let properties: Vec<(&str, String)> = [(BOUNDS_KEY, bounds.to_string())]
         .into_iter()
