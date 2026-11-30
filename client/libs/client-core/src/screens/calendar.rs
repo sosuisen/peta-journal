@@ -1,6 +1,6 @@
 //! The month calendar: which month it shows, and what a shell draws of it (ADR 052). A shell
-//! only draws the view and sends the events, so every shell numbers the weeks and names the
-//! pages alike.
+//! only draws the view and sends the events, with a date of the view and its unit, so every
+//! shell numbers the weeks and names the pages alike (ADR 096).
 
 use crate::app::{done, Cmd, Model, Screen};
 use crate::keys::OpenIn;
@@ -59,10 +59,6 @@ pub struct CalendarView {
     /// The first day of the month, as `YYYY-MM-DD`. A click on the month or the year sends it
     /// with its unit, and the core names the page (`GoToJournalPage`).
     pub first_day: String,
-    /// The name of the journal of the month, like `2026-02`. A click on the month opens it.
-    pub month_page: String,
-    /// The name of the journal of the year, like `2026`.
-    pub year_page: String,
     /// The names of the seven days of a week, from the day a week starts with.
     pub day_labels: Vec<String>,
     /// Full weeks, so the first and the last one may hold days of the months beside.
@@ -73,15 +69,14 @@ pub struct CalendarView {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct CalendarWeek {
     pub number: u32,
-    /// The name of the journal of the week, like `2026-W07`.
-    pub page: String,
     pub days: Vec<CalendarDay>,
 }
 
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct CalendarDay {
-    /// `YYYY-MM-DD`, which is also the name of the journal of the day.
+    /// `YYYY-MM-DD`. A click on the day sends it, and one on the number of its week sends that
+    /// of the first day of the week.
     pub date: String,
     /// The day of the month, as the cell shows it.
     pub day: u32,
@@ -158,7 +153,6 @@ pub fn view(model: &Model) -> CalendarView {
                 } else {
                     us_week_number(first_of_week)
                 },
-                page: week_page_name(first_of_week, numbering),
                 days: week
                     .iter()
                     .map(|date| {
@@ -181,19 +175,17 @@ pub fn view(model: &Model) -> CalendarView {
         month,
         month_name: MONTH_NAMES[(month - 1) as usize].to_string(),
         first_day: first.iso(),
-        month_page: month_page_name(year, month),
-        year_page: year_page_name(year),
         day_labels: day_labels.iter().map(|label| label.to_string()).collect(),
         weeks,
     }
 }
 
 /// The name of the journal of a month, like `2026-02`.
-pub fn month_page_name(year: i32, month: u32) -> String {
+fn month_page_name(year: i32, month: u32) -> String {
     format!("{year:04}-{month:02}")
 }
 
 /// The name of the journal of a year, like `2026`.
-pub fn year_page_name(year: i32) -> String {
+fn year_page_name(year: i32) -> String {
     format!("{year:04}")
 }

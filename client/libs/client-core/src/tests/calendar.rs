@@ -112,17 +112,6 @@ fn iso_weeks_start_on_monday_and_are_filled_with_marked_days_of_the_months_besid
     );
 }
 
-// 日、週、月、年には、クリックで開くジャーナルの名前が付く。
-#[test]
-fn a_day_a_week_the_month_and_the_year_carry_the_name_of_their_journal() {
-    let (_, calendar) = calendar(WeekNumbering::Iso);
-
-    assert_eq!(calendar.month_page, "2026-02");
-    assert_eq!(calendar.year_page, "2026");
-    assert_eq!(calendar.weeks[2].page, "2026-W07");
-    assert_eq!(calendar.weeks[2].days[1].date, "2026-02-10");
-}
-
 // 今日の日には今日の印が、画面のジャーナルの日には選択の印が付く。
 #[test]
 fn today_and_the_day_of_the_journal_on_screen_are_marked() {
@@ -150,8 +139,6 @@ fn the_calendar_moves_by_a_month_across_the_year_and_comes_back_to_today() {
     assert_eq!(shown(&h), (2026, 1, "January".to_string()));
     h.send(Event::CalendarNav(CalendarNav::PrevMonth));
     assert_eq!(shown(&h), (2025, 12, "December".to_string()));
-    assert_eq!(h.view().calendar.month_page, "2025-12");
-    assert_eq!(h.view().calendar.year_page, "2025");
     h.send(Event::CalendarNav(CalendarNav::NextMonth));
     assert_eq!(shown(&h), (2026, 1, "January".to_string()));
     h.send(Event::CalendarNav(CalendarNav::NextMonth));
@@ -162,9 +149,9 @@ fn the_calendar_moves_by_a_month_across_the_year_and_comes_back_to_today() {
     assert_eq!(shown(&h), (2026, 2, "February".to_string()));
 }
 
-// 年をまたぐ週は、12月と1月のどちらのカレンダーでも、同じ番号と同じ名前である。
+// 年をまたぐ週は、12月と1月のどちらのカレンダーでも、同じ番号と同じ最初の日を持つ。その日付と週の単位で、1つのページが開く。
 #[test]
-fn a_week_across_new_year_has_one_number_and_one_name_in_december_and_in_january() {
+fn a_week_across_new_year_has_one_number_and_opens_one_page_from_december_and_from_january() {
     let (mut h, _) = calendar(WeekNumbering::Iso);
     h.send(Event::CalendarNav(CalendarNav::PrevMonth));
     h.send(Event::CalendarNav(CalendarNav::PrevMonth));
@@ -174,10 +161,13 @@ fn a_week_across_new_year_has_one_number_and_one_name_in_december_and_in_january
 
     // Monday 2025-12-29 starts week 1 of 2026
     let last = december.weeks.last().unwrap();
-    assert_eq!((last.number, last.page.as_str()), (1, "2026-W01"));
+    assert_eq!((last.number, last.days[0].date.as_str()), (1, "2025-12-29"));
     assert_eq!(january.weeks[0].number, 1);
-    assert_eq!(january.weeks[0].page, "2026-W01");
     assert_eq!(january.weeks[0].days[0].date, "2025-12-29");
+    assert_eq!(
+        journal_opened(WeekNumbering::Iso, "2025-12-29", JournalUnit::Week),
+        page("2026-W01")
+    );
 }
 
 // 6週にわたる月も、すべての日が入る。

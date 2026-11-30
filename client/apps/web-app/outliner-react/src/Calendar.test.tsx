@@ -22,18 +22,10 @@ function november(): CalendarView {
     11,
     'November',
     '2026-11-01',
-    '2026-11',
-    '2026',
     ['Mo', 'Tu'],
     [
-      new CalendarWeek(44, '2026-W44', [
-        day('2026-10-26', true),
-        day('2026-10-27', true),
-      ]),
-      new CalendarWeek(48, '2026-W48', [
-        day('2026-11-23', false, true),
-        day('2026-11-24'),
-      ]),
+      new CalendarWeek(44, [day('2026-10-26', true), day('2026-10-27', true)]),
+      new CalendarWeek(48, [day('2026-11-23', false, true), day('2026-11-24')]),
     ],
   );
 }
@@ -65,7 +57,7 @@ describe('the calendar', () => {
   test('a week of one digit has a zero before it', () => {
     const ui = shell();
     const view = november();
-    view.weeks = [new CalendarWeek(5, '2026-W05', view.weeks[0].days)];
+    view.weeks = [new CalendarWeek(5, view.weeks[0].days)];
     ui.wasm.push([], [{ kind: 'Calendar', value: view }]);
     const { container } = draw(ui, <Calendar />);
 

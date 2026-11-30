@@ -68,7 +68,7 @@ final class AppliedTests: XCTestCase {
             .today("2026-11-22"),
             .calendar(
                 CalendarView(
-                    year: 2026, month: 11, monthName: "November", monthPage: "", yearPage: "", dayLabels: [],
+                    year: 2026, month: 11, monthName: "November", firstDay: "2026-11-01", dayLabels: [],
                     weeks: [])),
             .title("the title"),
             .history(HistoryView(canGoBack: true, canGoForward: false, url: "/pages/back")),
