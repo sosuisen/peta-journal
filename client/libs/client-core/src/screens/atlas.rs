@@ -1599,7 +1599,9 @@ pub fn set_card_text(
         .as_deref()
         .and_then(CardColor::named)
         .filter(|color| *color != peta_atlas::color_of(&item));
+    let stored = item.properties.contains_key(COLOR_KEY);
     let (colored, uncolored) = match color {
+        _ if plain::card_link(&text).is_some() => (None, stored.then_some(COLOR_KEY)),
         Some(CardColor::WHITE) => (None, Some(COLOR_KEY)),
         Some(color) => (Some((COLOR_KEY, color.hex())), None),
         None => (None, None),
