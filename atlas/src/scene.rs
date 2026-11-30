@@ -9,10 +9,10 @@
 use serde::Serialize;
 
 use crate::marks::{
-    callout_face_svg, group_color, hidden_blob_svg, link_blob_svg, missing_blob_svg,
-    plain_blob_svg, tag_blob_svg, tag_icon_svg,
+    callout_face_svg, colored_blob_svg, group_color, hidden_blob_svg, link_blob_svg,
+    missing_blob_svg, tag_blob_svg, tag_icon_svg,
 };
-use crate::{card_label, Bounds};
+use crate::{card_label, Bounds, CardColor};
 
 /// The size of the icon of a card, in pixels of the canvas.
 pub const ICON_SIZE: i32 = 48;
@@ -260,8 +260,8 @@ impl Card {
         }
     }
 
-    /// A plain card, whose first line is no link: its label is the text of that line. Its blob
-    /// is drawn from the label in a color of its own.
+    /// A plain card, whose first line is no link, that has no color of its own: white, and
+    /// else as [`Card::plain_in`] makes it.
     pub fn plain(
         item_id: &str,
         label: &str,
@@ -269,10 +269,23 @@ impl Card {
         bounds: Bounds,
         groups: &[GroupRef],
     ) -> Card {
+        Card::plain_in(item_id, label, body, bounds, groups, CardColor::WHITE)
+    }
+
+    /// A plain card in the color picked for it: its label is the text of its first line, and
+    /// its blob is drawn from the label in that color.
+    pub fn plain_in(
+        item_id: &str,
+        label: &str,
+        body: Body,
+        bounds: Bounds,
+        groups: &[GroupRef],
+        color: CardColor,
+    ) -> Card {
         Card {
             is_plain: true,
             tone: Tone::Plain,
-            blob: plain_blob_svg(label, ICON_DRAW_SIZE),
+            blob: colored_blob_svg(label, ICON_DRAW_SIZE, color),
             ..Card::new(item_id, label, body, bounds, groups, false, true)
         }
     }
@@ -388,6 +401,7 @@ pub fn callouts_json(callouts: &[Callout]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marks::plain_blob_svg;
 
     fn bounds(x: f64, y: f64, width: f64, height: f64) -> Bounds {
         Bounds {
@@ -640,7 +654,7 @@ mod tests {
     fn a_plain_card_in_a_color_has_the_blob_of_that_color_and_is_else_as_one_without() {
         let body = body_of(vec![web_link("site", "https://example.com/")], false);
         let place = bounds(0.0, 0.0, 0.0, 40.0);
-        let green = crate::CardColor::named("#EDFFC4").unwrap();
+        let green = CardColor::named("#EDFFC4").unwrap();
 
         let card = Card::plain_in("I1", "see site", body.clone(), place, &[], green);
 
