@@ -26,9 +26,10 @@ const origin = (page: Page): Promise<{ x: number; y: number }> =>
   });
 
 /**
- * The pixels of a strip of the page one pixel thick, each as what it shows: a line of the grid,
- * the paper, the white of a card, or something else. The strip runs right from (x, y), or down when it is `down`. It
- * is one pixel of the device thick, and as long in them as the screenshot is.
+ * The pixels of a strip of the page, each as what it shows: a line of the grid, the paper, the
+ * white of a card, or something else. The strip runs right from (x, y) for `length` pixels of
+ * the screen, or down when it is `down`. It is one pixel of the device thick, and counted in the
+ * pixels of the device, as a screenshot is.
  */
 async function strip(
   page: Page,
@@ -92,7 +93,10 @@ const every16 = (through: number, length: number): number[] => {
   return places;
 };
 
-/** Rows and columns of the page that the cross at the origin and no line along them touch */
+/**
+ * A row and a column of the page away from the cross at the origin, and along no line of the
+ * grid while the view is where it starts
+ */
 const ROW = 100;
 const COLUMN = 100;
 
