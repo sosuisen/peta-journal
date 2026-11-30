@@ -1,0 +1,106 @@
+import { Page, expect } from '@playwright/test';
+import { test } from './atlas-coverage';
+import { drawScene } from './atlas-alone';
+
+// The grid of the background of the canvas, as of squared paper (#1411): brown lines one pixel
+// thick, every 16 pixels of the screen at any zoom, over the color of the paper. The canvas
+// alone; its pixels are read from a screenshot, as a page cannot read those of WebGL back.
+
+/** The side of a cell of the grid, in pixels of the screen */
+const CELL = 16;
+/** The paper, and a line of the grid on it: `#8B5A2B` at 15% over `#f8f2e4` */
+const PAPER = [248, 242, 228];
+const LINE = [232, 219, 200];
+/** The canvas of `drawScene` */
+const WIDTH = 600;
+const HEIGHT = 400;
+
+/** The place of the origin of the cards on the page */
+const origin = (page: Page): Promise<{ x: number; y: number }> =>
+  page.evaluate(() => {
+    const { x, y } = (window as any).canvas.world;
+    return { x, y };
+  });
+
+/**
+ * The pixels of a strip of the page one pixel thick, each as what it shows: a line of the grid,
+ * the paper, or something else. The strip runs right from (x, y), or down when it is `down`.
+ */
+async function strip(
+  page: Page,
+  [x, y]: [number, number],
+  length: number,
+  down = false,
+): Promise<('line' | 'paper' | 'other')[]> {
+  const shot = await page.screenshot({
+    clip: down
+      ? { x, y, width: 1, height: length }
+      : { x, y, width: length, height: 1 },
+  });
+  return page.evaluate(
+    async ([png, paper, line]) => {
+      const bytes = Uint8Array.from(atob(png as string), c => c.charCodeAt(0));
+      const image = await createImageBitmap(
+        new Blob([bytes], { type: 'image/png' }),
+      );
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d');
+      if (context === null) throw new Error('no 2d context');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      // The colors of a screenshot may be off by one
+      const is = (i: number, rgb: number[]) =>
+        rgb.every((c, k) => Math.abs(data[i + k] - c) <= 1);
+      const seen: ('line' | 'paper' | 'other')[] = [];
+      for (let i = 0; i < data.length; i += 4) {
+        seen.push(
+          is(i, line as number[])
+            ? 'line'
+            : is(i, paper as number[])
+              ? 'paper'
+              : 'other',
+        );
+      }
+      return seen;
+    },
+    [shot.toString('base64'), PAPER, LINE] as const,
+  );
+}
+
+/** Where the lines of the grid are in a strip: the places of its pixels that show one */
+const lines = (seen: string[]): number[] =>
+  seen.flatMap((what, i) => (what === 'line' ? [i] : []));
+
+/**
+ * Where the lines are in a strip of `length` pixels from the edge of the canvas, when one of
+ * them passes through `through`: every 16 pixels, each `thick` pixels of the strip
+ */
+const every16 = (through: number, length: number, thick = 1): number[] => {
+  const first = ((through % CELL) + CELL) % CELL;
+  const places: number[] = [];
+  for (let at = first; at < length; at += CELL) {
+    for (let k = 0; k < thick && at + k < length; k += 1) places.push(at + k);
+  }
+  return places;
+};
+
+/** Rows and columns of the page that the cross at the origin and no line along them touch */
+const ROW = 100;
+const COLUMN = 100;
+
+// 背景には、16pxごとに、地の色に茶色を薄く重ねた色の線が、縦と横に出る。線はカードの原点を通る。線の間は地の色のままである
+test('the background shows a line of brown on the paper every 16 pixels each way, through the origin of the cards', async ({
+  page,
+}) => {
+  await drawScene(page, {});
+  const at = await origin(page);
+
+  const across = await strip(page, [0, ROW], WIDTH);
+  const down = await strip(page, [COLUMN, 0], HEIGHT, true);
+
+  expect(lines(across)).toEqual(every16(at.x, WIDTH));
+  expect(lines(down)).toEqual(every16(at.y, HEIGHT));
+  // Nothing else is drawn between the lines
+  expect(across.filter(what => what === 'other')).toEqual([]);
+  expect(down.filter(what => what === 'other')).toEqual([]);
+});
