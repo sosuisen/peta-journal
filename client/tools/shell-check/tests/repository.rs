@@ -155,8 +155,12 @@ pub fn items(page: &Page) -> Vec<Item> {\n\
 // 今のjournal-serverのpresentation/に、journal_core::journalを通らずにコアのdomainを使うコードを足すと、S1はルールにない道だけを出す（ADR 064）。
 #[test]
 fn s1_finds_the_paths_of_the_core_outside_the_rules_of_journal_server() {
-    let root = std::env::temp_dir().join(format!("shell-check-s1-route-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    // Removed when it is dropped, at the end of the test, passed or failed
+    let folder = tempfile::Builder::new()
+        .prefix("shell-check-s1-route-")
+        .tempdir()
+        .unwrap();
+    let root = folder.path();
     let sources = "journal/journal-server/src/presentation";
     copy_folder(
         &manifest().join("../../..").join(sources),
@@ -164,7 +168,7 @@ fn s1_finds_the_paths_of_the_core_outside_the_rules_of_journal_server() {
     );
     fs::write(root.join(sources).join("items.rs"), A_JUDGEMENT_IN_A_ROUTE).unwrap();
 
-    let report = shell_check::run_s1(&root, &manifest().join("rules"), "journal-server").unwrap();
+    let report = shell_check::run_s1(root, &manifest().join("rules"), "journal-server").unwrap();
 
     assert_eq!(
         report.outside,
@@ -174,5 +178,4 @@ fn s1_finds_the_paths_of_the_core_outside_the_rules_of_journal_server() {
         ]
     );
     assert!(report.unused.is_empty());
-    fs::remove_dir_all(&root).unwrap();
 }
