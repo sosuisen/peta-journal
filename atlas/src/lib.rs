@@ -360,6 +360,25 @@ pub(crate) mod tests {
         );
     }
 
+    // 色のないカードは白である。9色にない値や、形の崩れた値のカードも白である。
+    #[test]
+    fn a_card_without_a_color_of_the_nine_is_white() {
+        let white = ("White", "#FFFFFF".to_string());
+
+        for props in [
+            vec![],
+            vec![("atlas_color", "#FFD8A8")],
+            vec![("atlas_color", "FFCAC4")],
+            vec![("atlas_color", "#FFCAC4 ")],
+            vec![("atlas_color", "Red")],
+            vec![("atlas_color", "")],
+        ] {
+            let color = color_of(&item(1, "note", &props));
+
+            assert_eq!((color.name, color.hex()), white, "{props:?}");
+        }
+    }
+
     // 4つの数の値はbounds、それ以外はboundsでない
     #[test]
     fn bounds_are_four_numbers() {
