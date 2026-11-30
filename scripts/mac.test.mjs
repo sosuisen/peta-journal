@@ -3,11 +3,11 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { macOf, parseRemote } from './mac.mjs';
+import { tempFolder } from './temp-folder.mjs';
 
 // リモートのURLから、ホストとフォルダーを取る。フォルダーは、ホームからの道でもよい。
 test('a remote url over ssh gives its host and folder', () => {
@@ -25,7 +25,7 @@ test('a remote url that is not over ssh gives no mac', () => {
 
 // macという名前のリモートがなければ、Macはない。
 test('a checkout without a remote named mac has no mac', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'peta-mac-'));
+  const dir = tempFolder('peta-mac-');
   execFileSync('git', ['init', '-q', dir]);
   assert.equal(macOf(dir), undefined);
   execFileSync('git', ['remote', 'add', 'mac', 'mac:src/clone'], { cwd: dir });
@@ -55,7 +55,7 @@ console.log('PETA_RESULT ' + JSON.stringify({ skipped: [], job, head }));
 // A checkout here with a remote named mac, and a fake Mac behind a fake SSH. The Mac is a clone
 // in a home folder. Its host is fakemac: the SSH answers no other host, as a Mac that is away
 function fakeMac({ host = 'fakemac' } = {}) {
-  const tmp = mkdtempSync(join(tmpdir(), 'peta-fake-mac-'));
+  const tmp = tempFolder('peta-fake-mac-');
   const git = (cwd, ...args) =>
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], {
       cwd,

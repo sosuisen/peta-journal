@@ -6,11 +6,11 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, runJob } from './checks.mjs';
+import { tempFolder } from './temp-folder.mjs';
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
 
@@ -805,7 +805,7 @@ test('a step has only the values that the runner reads', () => {
 
 // 段の出力は、段が終わるのを待たずに、出たそばからログに渡る。開発者が進み具合を見られるようにするため。
 test('the output of a step reaches the log while the step runs', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'peta-stream-'));
+  const dir = tempFolder('peta-stream-');
   const script = join(dir, 'slow.mjs');
   writeFileSync(script, "console.log('first'); setTimeout(() => console.log('second'), 1500);\n");
   JOBS['test-slow'] = { dir: '.', touchedBy: [], steps: [{ run: `node "${script}"` }] };

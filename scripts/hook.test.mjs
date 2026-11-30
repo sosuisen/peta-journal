@@ -6,12 +6,12 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ROOT, logFileFor } from './checks.mjs';
+import { tempFolder } from './temp-folder.mjs';
 
 const HOOK = '.claude/hooks/verify-before-pr.mjs';
 
@@ -43,7 +43,7 @@ function write(dir, path, text) {
 
 // A remote with main, a checkout of main (where Claude Code started) and a branch of it
 function repository() {
-  const tmp = mkdtempSync(join(tmpdir(), 'peta-hook-'));
+  const tmp = tempFolder('peta-hook-');
   const remote = join(tmp, 'remote.git');
   const main = join(tmp, 'main');
   const branch = join(tmp, 'branch');
