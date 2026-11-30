@@ -47,12 +47,15 @@ pub const CARD_COLORS: [CardColor; 9] = [
     CardColor::new("Blue", [0xD1, 0xE1, 0xFF]),
     CardColor::new("Orange", [0xFF, 0xDD, 0x9E]),
     CardColor::new("Purple", [0xF8, 0xD0, 0xFF]),
-    CardColor::new("White", [0xFF, 0xFF, 0xFF]),
+    CardColor::WHITE,
     CardColor::new("Gray", [0xE0, 0xE0, 0xE0]),
     CardColor::new("Light Gray", [0xF8, 0xF8, 0xF8]),
 ];
 
 impl CardColor {
+    /// The color of a plain card that stores none, or a value that names none (2026-12-01).
+    pub const WHITE: CardColor = CardColor::new("White", [0xFF, 0xFF, 0xFF]);
+
     const fn new(name: &'static str, rgb: [u8; 3]) -> CardColor {
         CardColor { name, rgb }
     }
@@ -250,11 +253,12 @@ pub fn side_of<T: AtlasItem>(item: &T) -> &'static str {
     side_or_default(item.prop(SIDE_KEY).unwrap_or(""))
 }
 
-/// The color of a plain card as its item stores it.
+/// The color of a plain card as its item stores it: white without a color of
+/// [`CARD_COLORS`].
 pub fn color_of<T: AtlasItem>(item: &T) -> CardColor {
     item.prop(COLOR_KEY)
         .and_then(CardColor::named)
-        .unwrap_or(CARD_COLORS[0])
+        .unwrap_or(CardColor::WHITE)
 }
 
 /// The page a body links to when the body is a single wiki link and nothing else.
