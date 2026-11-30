@@ -836,7 +836,7 @@ pub enum Event {
     NavigateToRoot,
     /// Opens the index page of the folder of the tag pages.
     NavigateToTags,
-    /// Opens a page by its path, from the sidebar, the calendar or a link.
+    /// Opens a page by its path, from the sidebar or a link.
     GoToPage {
         path: String,
         open_in: crate::keys::OpenIn,
