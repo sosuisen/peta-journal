@@ -80,10 +80,25 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
 pub fn closing(model: &mut Model) -> Cmd {
     let mut editing: Vec<String> = model.state.editing_item_ids().iter().cloned().collect();
     editing.sort();
-    let saves = editing
+    let mut saves = editing
         .iter()
         .map(|id| finish_edit(model, id))
         .collect::<Vec<_>>();
+    let mut waiting: Vec<_> = model.edits.pending_saves.drain().collect();
+    waiting.sort_by(|a, b| a.0.cmp(&b.0));
+    for (target, pending) in waiting {
+        saves.push(
+            Command::notify_shell(TimerOp::Cancel {
+                id: pending.timer_id,
+            })
+            .into(),
+        );
+        saves.push(run(move |api| async move {
+            if let Err(e) = api.update_body(&target, &pending.body).await {
+                log_error(format!("Failed to save item: {e}"));
+            }
+        }));
+    }
     Command::all(saves).then(Command::notify_shell(CloseOp).into())
 }
 
