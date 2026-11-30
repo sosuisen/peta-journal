@@ -180,6 +180,16 @@ fn a_definition_in_the_view_of_the_settings_has_the_name_the_screen_shows() {
     );
 }
 
+// 設定のビューは、新しいキーに選べる型を、設定に並べる順で持つ。
+#[test]
+fn the_view_of_the_settings_has_the_types_of_a_new_key_in_the_order_of_the_settings() {
+    let h = Harness::with_items(vec![]);
+    assert_eq!(
+        h.view().config.new_key_types,
+        ["text", "number", "checkbox", "date", "datetime", "bounds", "list"]
+    );
+}
+
 // プロパティ定義を削除すると、それがサーバーに送られ、サーバーの一覧が表示される。拒否された削除はその理由を示す。
 #[test]
 fn deleting_a_property_definition_sends_it_and_shows_the_server_list() {
