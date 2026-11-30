@@ -32,7 +32,45 @@ pub struct Core {
     /// The clock of the core. A test moves it on between two changes that must not have
     /// the same date
     pub clock: Arc<SteppedClock>,
-    _dir: tempfile::TempDir,
+    _dir: Folder,
+}
+
+/// The temporary folder of a core, removed when it is dropped.
+///
+/// Why not the `TempDir` alone: a core that is dropped may still write for a moment. The
+/// folders that stayed had new, empty files of the search index, so a thread of the index is
+/// the likely writer. This was not looked into further. `TempDir` tries once and says nothing
+/// when a file comes in under the removal, and the folder stayed then: about one run of the
+/// tests in four left one (#1407). The removal is tried again for up to two seconds.
+pub struct Folder(tempfile::TempDir);
+
+impl Folder {
+    fn new() -> Folder {
+        let dir = tempfile::Builder::new()
+            .prefix("peta-journal-core-")
+            .tempdir()
+            .unwrap();
+        Folder(dir)
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        for _ in 0..100 {
+            match std::fs::remove_dir_all(self.0.path()) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => return,
+            }
+        }
+        // No panic: this may run while a failed test unwinds
+        eprintln!("the temporary folder {} stays", self.0.path().display());
+    }
 }
 
 impl Core {
@@ -50,10 +88,7 @@ impl Core {
     }
 
     fn made(told: Recorded, install: impl FnOnce(&Path)) -> Core {
-        let dir = tempfile::Builder::new()
-            .prefix("peta-journal-core-")
-            .tempdir()
-            .unwrap();
+        let dir = Folder::new();
         let told = Arc::new(told);
         let clock = Arc::new(SteppedClock::default());
         let core = build(dir.path(), WAIT, told.clone(), clock.clone(), install);
@@ -69,11 +104,8 @@ impl Core {
 
     /// A core whose user has not chosen a markdown folder yet, started up as an app starts
     /// it, and the temporary folder that holds its data.
-    pub fn without_markdown_folder() -> (JournalCore, tempfile::TempDir) {
-        let dir = tempfile::Builder::new()
-            .prefix("peta-journal-core-")
-            .tempdir()
-            .unwrap();
+    pub fn without_markdown_folder() -> (JournalCore, Folder) {
+        let dir = Folder::new();
         let clock = Arc::new(SteppedClock::default());
         let core = build(dir.path(), WAIT, Arc::new(Quiet), clock, |_| {});
         core.start_up();
