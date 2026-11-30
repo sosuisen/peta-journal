@@ -2,9 +2,9 @@
 //! feature `ffi`: `cargo test -p client-shell-http --features ffi`.
 #![cfg(feature = "ffi")]
 
-use client_core::effects::UiOp;
-use client_core::typing::Typing;
-use client_core::{EditPlace, Event};
+use client_core_api::effects::UiOp;
+use client_core_api::typing::Typing;
+use client_core_api::{EditPlace, Event};
 use client_native_bridge::ShellEffectFfi;
 use client_shell_http::ffi::{copied_html, PetaCore, PetaShell};
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat, Request};

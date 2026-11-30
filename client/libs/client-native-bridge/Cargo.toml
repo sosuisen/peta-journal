@@ -9,7 +9,7 @@ description = "PetaJournal native frontends: the Crux core behind a border of by
 # `client-shell-http` and `client-shell-embedded` (ADR 036)
 
 [dependencies]
-client-core = { path = "../client-core" }
+client-core-api = { path = "../client-core-api" }
 crux_core = "=0.20.0"
 serde = { workspace = true }
 # The links to pages that another app opens, and the HTML of a copy (ADR 027)
@@ -28,8 +28,8 @@ tempfile = "3"
 # The examples that the shells run, which are JSON (src/examples.rs)
 serde_json = { workspace = true }
 # The samples of the types of the border, read as the types to write their bytes, for the
-# examples of D2 (ADR 090, tests/border_examples.rs)
-client-core = { path = "../client-core", features = ["border_examples"] }
+# examples of D2 (ADR 090, tests/border_examples.rs), and the fixtures of the tests (ADR 095)
+client-core-api = { path = "../client-core-api", features = ["border_examples", "testing"] }
 facet-json = "=0.46.1"
 
 [features]
@@ -43,7 +43,7 @@ facet_typegen = [
     "dep:facet",
     "dep:facet_generate",
     "crux_core/facet_typegen",
-    "client-core/facet_typegen",
+    "client-core-api/facet_typegen",
 ]
 
 # Writes the types of the border for a shell: `cargo run -p client-native-bridge --features

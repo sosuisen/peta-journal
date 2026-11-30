@@ -573,7 +573,7 @@ name = "client-native-bridge"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "client-core",
+ "client-core-api",
  "client-page-links",
  "crux_core",
  "facet",
@@ -604,7 +604,7 @@ dependencies = [
  "chrono",
  "client-api-embedded",
  "client-cloud-sync",
- "client-core",
+ "client-core-api",
  "client-native-bridge",
  "crux_core",
  "journal-core",
@@ -619,7 +619,7 @@ version = "0.1.0"
 dependencies = [
  "boltffi",
  "client-api-http",
- "client-core",
+ "client-core-api",
  "client-native-bridge",
  "client-stickies",
  "crux_core",
@@ -639,7 +639,7 @@ dependencies = [
 name = "client-web-bridge"
 version = "0.1.0"
 dependencies = [
- "client-core",
+ "client-core-api",
  "client-page-links",
  "console_error_panic_hook",
  "crux_core",

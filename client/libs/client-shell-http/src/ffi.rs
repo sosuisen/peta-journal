@@ -103,15 +103,17 @@ pub fn asset_address(app_url: String, path: String) -> String {
 /// cursor (ADR 043). A place inside a surrogate pair goes after its character.
 #[boltffi::export]
 pub fn chars_of_utf16(text: String, units: u64) -> u64 {
-    client_core::util::utf16::chars_of_utf16(&text, units as usize) as u64
+    client_core_api::util::utf16::chars_of_utf16(&text, units as usize) as u64
 }
 
 /// The UTF-16 units before the place `chars` characters into `text`, for a text field of the
 /// shell (ADR 043). A place past the end is the end.
 #[boltffi::export]
 pub fn utf16_of_chars(text: String, chars: u64) -> u64 {
-    client_core::util::utf16::utf16_of_chars(&text, usize::try_from(chars).unwrap_or(usize::MAX))
-        as u64
+    client_core_api::util::utf16::utf16_of_chars(
+        &text,
+        usize::try_from(chars).unwrap_or(usize::MAX),
+    ) as u64
 }
 
 /// How far the list scrolls in one step of a drag selection with the mouse at `y`, for a list
@@ -119,18 +121,18 @@ pub fn utf16_of_chars(text: String, chars: u64) -> u64 {
 /// band at an edge.
 #[boltffi::export]
 pub fn edge_step(y: f64, top: f64, bottom: f64) -> f64 {
-    client_core::drag::edge_step(y, top, bottom)
+    client_core_api::drag::edge_step(y, top, bottom)
 }
 
 /// How long one step of that scroll takes, in milliseconds.
 #[boltffi::export]
 pub fn edge_step_ms() -> u32 {
-    client_core::drag::EDGE_STEP_MS
+    client_core_api::drag::EDGE_STEP_MS
 }
 
 /// Where to look for the item under the mouse at `y` in a drag, in a list that can be seen from
 /// `top` to `bottom`: a place beyond the list counts as the nearest place in it.
 #[boltffi::export]
 pub fn place_in_list(y: f64, top: f64, bottom: f64) -> f64 {
-    client_core::drag::place_in_list(y, top, bottom)
+    client_core_api::drag::place_in_list(y, top, bottom)
 }

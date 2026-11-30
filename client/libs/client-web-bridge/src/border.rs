@@ -3,7 +3,7 @@
 //! serde gives for REST do not cross here.
 
 use crate::body::HtmlBody;
-use client_core::changes::Changes;
+use client_core_api::changes::Changes;
 use facet::Facet;
 
 /// Reads a value the shell wrote. The error says why the JSON is not one.
@@ -19,11 +19,11 @@ pub fn write(changes: &Changes<HtmlBody>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client_core::drag::DragMove;
-    use client_core::effects::UiOutput;
-    use client_core::keys::{Chord, EditorState, Key, KeyPress};
-    use client_core::typing::Typing;
-    use client_core::Event;
+    use client_core_api::drag::DragMove;
+    use client_core_api::effects::UiOutput;
+    use client_core_api::keys::{Chord, EditorState, Key, KeyPress};
+    use client_core_api::typing::Typing;
+    use client_core_api::Event;
 
     // シェルが書いたイベント、キー、入力、ドラッグ、答えは、facetのJSONで読める。
     #[test]
@@ -97,9 +97,9 @@ mod tests {
     // 画面の差分は、facetのJSONで書かれ、項目の名前はRustのフィールド名である。
     #[test]
     fn the_changes_are_written_as_the_json_of_facet_with_the_names_of_the_rust_fields() {
-        use client_core::changes::Shown;
-        use client_core::testing::plain_item;
-        use client_core::{Model, PetaApp};
+        use client_core_api::changes::Shown;
+        use client_core_api::testing::{plain_item, Model};
+        use client_core_api::PetaApp;
         use crux_core::App;
         let mut model = Model::default();
         model.state.set_items(vec![plain_item("i1", 1, "text")]);

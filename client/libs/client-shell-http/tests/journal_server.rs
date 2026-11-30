@@ -1,10 +1,10 @@
 //! Runs the shell against a server over HTTP, with the clock of this machine. The server here is
 //! a small one of the test. This is the only test of `src/server.rs`.
 
-use client_core::effects::{UiOp, UiOutput};
-use client_core::keys::Held;
-use client_core::rich_text::RichLink;
-use client_core::Event;
+use client_core_api::effects::{UiOp, UiOutput};
+use client_core_api::keys::Held;
+use client_core_api::rich_text::RichLink;
+use client_core_api::Event;
 use client_native_bridge::{NativeShell, ShellEffectFfi};
 use client_shell_http::connect;
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat, Request};

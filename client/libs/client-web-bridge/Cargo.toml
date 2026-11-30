@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The facet derives write the border as JSON, as for Emacs (ADR 078, ADR 080)
-client-core = { path = "../client-core", features = ["facet_typegen"] }
+client-core-api = { path = "../client-core-api", features = ["facet_typegen"] }
 facet = "=0.46.5"
 facet-json = "=0.46.1"
 client-page-links = { path = "../client-page-links" }
@@ -45,5 +45,6 @@ web-sys = { version = "0.3", features = [
 facet_generate = "=0.22.3"
 
 [dev-dependencies]
-# The samples of the types of the border, for the examples of D2 (ADR 090, src/examples.rs)
-client-core = { path = "../client-core", features = ["border_examples"] }
+# The samples of the types of the border, for the examples of D2 (ADR 090, src/examples.rs),
+# and the fixtures of the tests (ADR 095)
+client-core-api = { path = "../client-core-api", features = ["border_examples", "testing"] }

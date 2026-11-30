@@ -9,7 +9,7 @@ description = "PetaJournal native frontends: the Crux core with a journal core i
 crate-type = ["lib", "staticlib", "cdylib"]
 
 [dependencies]
-client-core = { path = "../client-core" }
+client-core-api = { path = "../client-core-api" }
 client-native-bridge = { path = "../client-native-bridge" }
 client-api-embedded = { path = "../client-api-embedded" }
 # The sync with Dropbox (ADR 054)

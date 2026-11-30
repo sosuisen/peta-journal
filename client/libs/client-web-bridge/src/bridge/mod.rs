@@ -4,17 +4,17 @@
 use crate::body::HtmlBody;
 use crate::border::{read, write};
 use crate::lanes::{lane_of, Lane};
-use client_core::changes::{Changes, Shown};
-use client_core::drag::{DragMove, ItemDrag};
-use client_core::effects::{
+use client_core_api::changes::{Changes, Shown};
+use client_core_api::drag::{DragMove, ItemDrag};
+use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, SseEvent, SseOp, TimerOp,
     TimerOutput, UiOp, UiOutput,
 };
-use client_core::keys::{Chord, Key, KeyMap, KeyPlatform, KeyPress};
-use client_core::policy::{InOrder, Questions, Timers};
-use client_core::rest::ClientId;
-use client_core::typing::{self, Typing};
-use client_core::{Event, PetaApp, Route};
+use client_core_api::keys::{Chord, Key, KeyMap, KeyPlatform, KeyPress};
+use client_core_api::policy::{InOrder, Questions, Timers};
+use client_core_api::rest::ClientId;
+use client_core_api::typing::{self, Typing};
+use client_core_api::{Event, PetaApp, Route};
 use client_page_links::{copied_html, AppLinks};
 use crux_core::capability::Operation;
 use crux_core::{Core, Request, RequestHandle};
@@ -108,7 +108,7 @@ pub struct Bridge<H: Host> {
     /// The requests the shell was given and has not answered yet, by their number.
     asked: RefCell<HashMap<u32, Request<UiOp>>>,
     last_asked: Cell<u32>,
-    /// The questions for the shell: one at a time, as in every shell (`client_core::policy`).
+    /// The questions for the shell: one at a time, as in every shell (`client_core_api::policy`).
     questions: RefCell<Questions<Request<UiOp>>>,
     /// How deep the calls of the shell are. The changes of a call go back as what it returns.
     calls: Cell<u32>,
@@ -446,7 +446,7 @@ impl<H: Host> Bridge<H> {
     }
 
     /// Asks the server, one request at a time and in the order the core made them
-    /// (`client_core::policy`).
+    /// (`client_core_api::policy`).
     fn call(&self, request: Request<ApiOp>) {
         if self.to_server.borrow_mut().push(request) {
             self.call_next();

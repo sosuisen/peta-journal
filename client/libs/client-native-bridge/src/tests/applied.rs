@@ -2,7 +2,7 @@
 //! hold against the view model of the core.
 
 use crate::{Changes, HeadingChange, PageChange, Panel, RowChange, SearchChange};
-use client_core::{RichText, ViewModel};
+use client_core_api::{RichText, ViewModel};
 
 /// Applies `change`, of the change type `kind` of the border, to the list `list`. The change
 /// types of the lists all have the same shape (ADR 088).

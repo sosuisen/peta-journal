@@ -19,13 +19,13 @@ change to its sources, the folders of its `tests` or the files of its common tes
 that runs its check of the common tests. It also checks that a change to the sources or the
 rules of any boundary of S1 picks a job that runs S1. The client job is picked by a change to
 `journal/` too, so its `cargo test` runs S1 on `journal-server`, which is in another workspace:
-S1 only reads its sources.
+S1 only reads its sources. S1 has no boundary in `client/` any more (ADR 095).
 
 To run a check by hand:
 
 ```
 cd peta-journal/client
-cargo run -q -p shell-check -- s1 client-web-bridge
+cargo run -q -p shell-check -- s1 journal-server
 cargo run -q -p shell-check -- s2 stickies-mac
 cargo run -q -p shell-check -- common stickies-mac
 ```
@@ -47,20 +47,26 @@ boundary. `rules/s1/core.toml` holds the paths that every boundary into each cor
 
 ## S1: a boundary uses only the paths of the core that its rules name
 
-A boundary is the Rust code through which a shell calls a core: the REST and MCP of
-`journal-server` (`src/presentation/`) into `journal_core`, `client-web-bridge` into
-`client_core` for the web shell, and the native bridges (`client-native-bridge`,
-`client-shell-embedded`, `client-shell-http`, `client-stickies`) for the shells in Swift, Kotlin
-and C#. S1 reads the paths of the core in the `sources` of each, and prints each path that is
+A boundary is the Rust code through which a shell calls a core. S1 has one: the REST and MCP of
+`journal-server` (`src/presentation/`) into `journal_core`.
+
+The bridges of `client/` into `client_core` (`client-web-bridge`, `client-native-bridge`,
+`client-shell-embedded`, `client-shell-http`, `client-stickies`) had rules of S1 until ADR 095.
+They now depend on the facade `client-core-api`, not on `client-core`, so the compiler keeps
+them to what the facade exports again: a type or a call that they need at the top, and a
+judgement that should move into the core under `client_core_api::candidate`. cargo-deny fails
+when another crate depends on `client-core` directly (`client/deny.toml`). A test of the facade
+fails when its `src/lib.rs` holds anything but `pub use`.
+
+S1 reads the paths of the core in the `sources` of each, and prints each path that is
 under no entry of `rules/s1/core.toml` or of the rules of the boundary as `outside: <path>`. A
-path is under an entry when the entry is the path or begins it at a `::`: `client_core::view`
-allows `client_core::view::Row`, not `client_core::viewer`.
+path is under an entry when the entry is the path or begins it at a `::`: `journal_core::dto`
+allows `journal_core::dto::ItemFields`, not `journal_core::dtos`.
 
 The rules of a boundary name the core (`core`), the folders (`sources`), and two lists, each
 entry with its reason in one line:
 
-- `allowed`: a type or a call that the boundary needs, such as a type of its border or a
-  function that the core keeps for every shell (`client_core::util::utf16`, ADR 043).
+- `allowed`: a type or a call that the boundary needs, such as a type of its border.
 - `candidate`: a judgement that the boundary makes today and that should move into the core.
   It passes until it moves.
 
@@ -68,7 +74,8 @@ S1 prints an entry of these two lists that no path uses as `unused: <entry>`, so
 goes when the core takes the judgement over. The entries of `rules/s1/core.toml` are never
 unused: a boundary need not use them all.
 
-A path is read where it is written:
+A path is read where it is written. The examples are of `client_core`, for which S1 was first
+written; S1 reads the paths of whichever core the rules name in `core`:
 
 - In a `use`, with its groups, nested groups, `self`, `*` and `as`:
   `use client_core::{drag::{DragMove, ItemDrag}, typing::{self, Typing}}` names

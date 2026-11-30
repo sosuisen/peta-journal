@@ -3,12 +3,12 @@
 
 use crate::shell::{ShellEffect, ShellEffectFfi};
 use crate::Changes;
-use client_core::drag::DragMove;
-use client_core::effects::{NavigateOp, UiOp};
-use client_core::keys::KeyPress;
-use client_core::typing::Typing;
-use client_core::view::PageView;
-use client_core::{Event, RichText, ViewModel};
+use client_core_api::drag::DragMove;
+use client_core_api::effects::{NavigateOp, UiOp};
+use client_core_api::keys::KeyPress;
+use client_core_api::typing::Typing;
+use client_core_api::view::PageView;
+use client_core_api::{Event, RichText, ViewModel};
 use crux_core::bridge::Requests;
 use crux_core::capability::Operation;
 use crux_core::render::RenderOperation;

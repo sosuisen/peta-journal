@@ -1,8 +1,8 @@
 //! The play of a held key into the editor that was not on screen when it was pressed. The core
 //! decides what the key does (`DeferredKey`); the shell does it to its textarea.
 
-use client_core::model::{DeferredKey, TextKey};
-use client_core::util::utf16::{chars_of_utf16, utf16_of_chars};
+use client_core_api::model::{DeferredKey, TextKey};
+use client_core_api::util::utf16::{chars_of_utf16, utf16_of_chars};
 
 /// What the shell does with a held key, in the textarea that has `text`. Places count UTF-16
 /// units, as the textarea does.

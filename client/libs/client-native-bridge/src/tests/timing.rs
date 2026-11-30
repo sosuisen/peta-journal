@@ -9,12 +9,12 @@
 //! 100 keys into the first one.
 
 use crate::{Clock, Host, NativeShell};
-use client_core::effects::{ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent};
-use client_core::model::Page;
-use client_core::rest::ClientId;
-use client_core::testing::{page_answer, plain_item};
-use client_core::typing::Typing;
-use client_core::{EditPlace, Event, Route};
+use client_core_api::effects::{ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent};
+use client_core_api::model::Page;
+use client_core_api::rest::ClientId;
+use client_core_api::testing::{page_answer, plain_item};
+use client_core_api::typing::Typing;
+use client_core_api::{EditPlace, Event, Route};
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat};
 use std::path::Path;
 use std::thread;

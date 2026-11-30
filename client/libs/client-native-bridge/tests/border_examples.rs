@@ -4,9 +4,9 @@
 //! description of the types: `cargo test -p client-native-bridge --features facet_typegen`.
 #![cfg(feature = "facet_typegen")]
 
-use client_core::changes::examples::is_current;
-use client_core::changes::samples::{samples, uncovered};
-use client_core::Event;
+use client_core_api::changes::examples::is_current;
+use client_core_api::changes::samples::{samples, uncovered};
+use client_core_api::Event;
 use client_native_bridge::Changes;
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat};
 use facet::Facet;

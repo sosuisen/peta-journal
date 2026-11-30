@@ -3,14 +3,14 @@
 //! The native bridge has a table of its own, as who does what differs there: a native shell
 //! shows every dialog itself (ADR 080).
 
-use client_core::effects::UiOp;
+use client_core_api::effects::UiOp;
 
 /// Who does an operation of the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     /// Wasm, with the clock and the APIs of `window`.
     Wasm,
-    /// The shell, one question at a time (`client_core::policy::Questions`).
+    /// The shell, one question at a time (`client_core_api::policy::Questions`).
     Question,
     /// The shell, which has the elements on the screen.
     Shell,
@@ -40,7 +40,7 @@ pub fn lane_of(op: &UiOp) -> Lane {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client_core::effects::UiOp;
+    use client_core_api::effects::UiOp;
 
     // 時計とwindowのAPIで済む画面の操作は、wasmがこなす。
     #[test]

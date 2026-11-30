@@ -3,10 +3,12 @@
 //! A card shows the whole body of its item as HTML, drawn as the body of a page is, and a blob
 //! the plain text of the first block of its body (#1306).
 
-use client_core::rich_text::{RichBlock, RichLink, RichParagraph};
-use client_core::screens::atlas::{self as core_atlas, AtlasGroup, Callout, CardTone, LinkCard};
-use client_core::view::AtlasCard;
-use client_core::{BodyModel, RichText};
+use client_core_api::rich_text::{RichBlock, RichLink, RichParagraph};
+use client_core_api::screens::atlas::{
+    self as core_atlas, AtlasGroup, Callout, CardTone, LinkCard,
+};
+use client_core_api::view::AtlasCard;
+use client_core_api::{BodyModel, RichText};
 use flatmarkdown_ast::{extract_text, Node};
 use peta_atlas::plain;
 use peta_atlas::scene::{self, GroupLook, GroupRef};
@@ -125,7 +127,7 @@ fn card_body(text: &str, tags_dir: &str, own: Option<(&str, Option<&str>)>) -> s
 /// The AST of a body as a card shows it: each image as its alt text, and the first wiki link
 /// as `label`, when there is one.
 fn shown_ast(text: &str, label: Option<&str>) -> Node {
-    let mut ast = client_core::asts::parse(text);
+    let mut ast = client_core_api::candidate::asts::parse(text);
     images_as_text(&mut ast);
     if let Some(label) = label {
         name_first_wikilink(&mut ast, label);
@@ -301,13 +303,13 @@ pub fn callouts_json(callouts: &str, tags_dir: &str) -> Result<String, String> {
 
 /// The folder above the folder `dir_path`, as the up button of an atlas names it.
 pub fn parent_dir_label(dir_path: &str) -> String {
-    client_core::screens::atlas::parent_dir_label(dir_path)
+    client_core_api::candidate::screens::atlas::parent_dir_label(dir_path)
 }
 
 /// The path of the index page of the folder above the folder `dir_path`, which the up button
 /// of an atlas opens.
 pub fn parent_index_path(dir_path: &str) -> String {
-    client_core::screens::atlas::parent_index_path(dir_path)
+    client_core_api::candidate::screens::atlas::parent_index_path(dir_path)
 }
 
 #[cfg(test)]
@@ -399,7 +401,7 @@ mod tests {
 
         assert_eq!(
             body.html,
-            crate::body::HtmlBody::of(client_core::asts::parse(text), "tags/").0
+            crate::body::HtmlBody::of(client_core_api::candidate::asts::parse(text), "tags/").0
         );
         assert!(body.html.contains("<strong>see</strong>"), "{}", body.html);
         assert!(body.html.contains("more"), "{}", body.html);

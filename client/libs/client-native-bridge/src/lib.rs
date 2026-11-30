@@ -13,12 +13,12 @@ mod html;
 mod links;
 mod shell;
 
-pub use client_core::changes::{
+pub use client_core_api::changes::{
     HeadingChange, HeadingsPanel, IndexPagesPanel, OutlinePanel, PageChange, Panel,
     RecentPagesPanel, RowChange, SearchChange, SearchPanel,
 };
-/// The changes of the screen of a native shell, whose body model is [`RichText`](client_core::RichText).
-pub type Changes = client_core::changes::Changes<client_core::RichText>;
+/// The changes of the screen of a native shell, whose body model is [`RichText`](client_core_api::RichText).
+pub type Changes = client_core_api::changes::Changes<client_core_api::RichText>;
 pub use clock::{Clock, SystemClock};
 pub use html::copied_html;
 pub use links::asset_address;
@@ -26,7 +26,7 @@ pub use shell::{BorderError, Host, NativeShell, NothingThere, ShellEffect, Shell
 
 /// The core under the border. A row gives a native shell the parts of its body to draw
 /// (`RichText`, ADR 042).
-pub type BorderApp = client_core::PetaApp<client_core::RichText>;
+pub type BorderApp = client_core_api::PetaApp<client_core_api::RichText>;
 
 #[cfg(test)]
 mod tests;

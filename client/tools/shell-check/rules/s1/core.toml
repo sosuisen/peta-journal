@@ -1,15 +1,11 @@
 # S1 of ADR 064: the paths of each core that every boundary into it may use. A boundary may use
 # what is under these paths. Its own rules, in the other files of this folder, name the rest.
 #
+# client_core has no boundary here any more: the bridges reach it through client-core-api, which
+# names what they may use (ADR 095).
+#
 # A path that no boundary uses is no problem here: these are the paths that ADR 064 decided for
 # every boundary, and a boundary need not use them all.
-
-[client_core]
-"client_core::Event" = "the events that a shell sends to the core (ADR 064)"
-"client_core::view" = "what the core gives a shell to draw (ADR 064)"
-"client_core::effects" = "the effects that a shell performs for the core (ADR 064)"
-"client_core::Effect" = "client_core::effects::Effect, as the top of the crate exports it again"
-"client_core::ViewModel" = "client_core::view::ViewModel, as the top of the crate exports it again"
 
 [journal_core]
 "journal_core::journal" = "the operations of the journal (ADR 064)"

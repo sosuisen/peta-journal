@@ -142,42 +142,35 @@ fn copy_folder(from: &Path, to: &Path) {
     }
 }
 
-/// The two problems of the web shell that ADR 064 began with (`898c0a1e` and `58e24f0f`), as
-/// they would be in client-web-bridge today: the bridge closes an opening and works out the dates
-/// of the month calendar itself, with the functions of the core.
-const PAST_PROBLEMS: &str =
-    "//! The month calendar and the closing of an opening, in the bridge.\n\
-use client_core::util::date::{shift_iso_date, LocalDateTime};\n\
+/// A judgement that a route of journal-server would make with the domain of the core, outside
+/// `journal_core::journal`: it reads the items of a page itself. `Page` is a candidate of the
+/// rules of journal-server, the rest is not in them.
+const A_JUDGEMENT_IN_A_ROUTE: &str = "//! A route that reads the items of a page itself.\n\
+use journal_core::domain::model::{Item, Page};\n\
 \n\
-pub fn closed(body: &str, cursor: usize) -> Option<String> {\n\
-    client_core::util::auto_close(body, cursor)\n\
-}\n\
-\n\
-pub fn next_day(date: &str) -> String {\n\
-    shift_iso_date(date, 1)\n\
+pub fn items(page: &Page) -> Vec<Item> {\n\
+    journal_core::domain::outline::items_of(page)\n\
 }\n";
 
-// 手順1：今のclient-web-bridgeに、コアの`util::auto_close`と`util::date`を直接使うコードを足すと、S1はその道だけを出す（ADR 064の2026-11-24の追記）。
+// 今のjournal-serverのpresentation/に、journal_core::journalを通らずにコアのdomainを使うコードを足すと、S1はルールにない道だけを出す（ADR 064）。
 #[test]
-fn s1_finds_the_past_problems_of_the_web_shell_in_client_web_bridge() {
-    let root = std::env::temp_dir().join(format!("shell-check-s1-past-{}", std::process::id()));
+fn s1_finds_the_paths_of_the_core_outside_the_rules_of_journal_server() {
+    let root = std::env::temp_dir().join(format!("shell-check-s1-route-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    let sources = "client/libs/client-web-bridge/src";
+    let sources = "journal/journal-server/src/presentation";
     copy_folder(
         &manifest().join("../../..").join(sources),
         &root.join(sources),
     );
-    fs::write(root.join(sources).join("calendar.rs"), PAST_PROBLEMS).unwrap();
+    fs::write(root.join(sources).join("items.rs"), A_JUDGEMENT_IN_A_ROUTE).unwrap();
 
-    let report =
-        shell_check::run_s1(&root, &manifest().join("rules"), "client-web-bridge").unwrap();
+    let report = shell_check::run_s1(&root, &manifest().join("rules"), "journal-server").unwrap();
 
     assert_eq!(
         report.outside,
         [
-            "client_core::util::auto_close",
-            "client_core::util::date::LocalDateTime",
-            "client_core::util::date::shift_iso_date",
+            "journal_core::domain::model::Item",
+            "journal_core::domain::outline::items_of",
         ]
     );
     assert!(report.unused.is_empty());

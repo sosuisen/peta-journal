@@ -2,7 +2,7 @@
 //! the JSON that crosses the border of the web shell.
 
 use crate::body::HtmlBody;
-use client_core::changes::examples::row_examples;
+use client_core_api::changes::examples::row_examples;
 use facet::Facet;
 use serde_json::{json, Value};
 
@@ -32,10 +32,10 @@ fn crossing<'a, T: Facet<'a>>(value: &T) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client_core::changes::examples::is_current;
-    use client_core::changes::samples::{samples, uncovered};
-    use client_core::changes::Changes;
-    use client_core::Event;
+    use client_core_api::changes::examples::is_current;
+    use client_core_api::changes::samples::{samples, uncovered};
+    use client_core_api::changes::Changes;
+    use client_core_api::Event;
     use facet_generate::reflection::RegistryBuilder;
     use facet_generate::Registry;
     use std::path::PathBuf;
