@@ -179,6 +179,9 @@ pub struct FreeKey {
     pub key: String,
     /// The name the screen shows (see `shown_name`).
     pub name: String,
+    /// The body of the key alone (see `bare_name`), for a shell that always shows the type
+    /// beside it.
+    pub bare_name: String,
     /// The type to send the first value with (see `value_type_of`).
     pub value_type: String,
 }
@@ -192,6 +195,7 @@ impl FreeKey {
             .map(|d| FreeKey {
                 key: d.key.clone(),
                 name: shown_name(&d.key, definitions),
+                bare_name: bare_name(&d.key, definitions).to_string(),
                 value_type: d.value_type.clone(),
             })
             .collect()
