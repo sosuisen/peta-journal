@@ -326,3 +326,14 @@ fn the_journal_opens_where_open_in_says() {
         ]
     );
 }
+
+// カレンダーは、見せている月の最初の日を持つ。月を動かすと、その月の最初の日になる。シェルは、月と年のクリックでこの日付を送る。
+#[test]
+fn the_calendar_carries_the_first_day_of_the_month_it_shows() {
+    let (mut h, calendar) = calendar(WeekNumbering::Iso);
+    assert_eq!(calendar.first_day, "2026-02-01");
+
+    h.send(Event::CalendarNav(CalendarNav::PrevMonth));
+    h.send(Event::CalendarNav(CalendarNav::PrevMonth));
+    assert_eq!(h.view().calendar.first_day, "2025-12-01");
+}
