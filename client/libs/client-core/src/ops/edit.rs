@@ -93,8 +93,10 @@ pub fn closing(model: &mut Model) -> Cmd {
             })
             .into(),
         );
+        // The server refuses a body with a block that is not closed (ADR 050)
+        let body = flatmarkdown::close_blocks(&pending.body);
         saves.push(run(move |api| async move {
-            if let Err(e) = api.update_body(&target, &pending.body).await {
+            if let Err(e) = api.update_body(&target, &body).await {
                 log_error(format!("Failed to save item: {e}"));
             }
         }));
