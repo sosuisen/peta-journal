@@ -10,7 +10,7 @@ use crate::protocol::{
     SearchEntry, SidebarView,
 };
 use client_core_api::app::{JournalNav, WikiLinkContext};
-use client_core_api::candidate::model::{bare_name, value_type_of, PageExt};
+use client_core_api::candidate::model::{bare_name, value_type_of};
 use client_core_api::changes::{list_changes, Panel, ShownPanels};
 use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, NoticeOp, SseEvent, SseOp, TimerOp,
@@ -743,7 +743,7 @@ impl<H: Host> Shell<H> {
 
     fn tell_page_path(&mut self, view: &ViewModel<SharedText>) {
         let path = match &view.screen {
-            ScreenView::Page(Some(page)) if !page.is_index => Some(page.page.canonical_path()),
+            ScreenView::Page(Some(page)) if !page.is_index => Some(page.path.clone()),
             _ => None,
         };
         if path != self.sent.page_path {
