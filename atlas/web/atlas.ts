@@ -389,6 +389,9 @@ const CROSS_SIZE = 8;
 // The grid of the background, as of squared paper: the side of a cell, in pixels of the screen
 // at any zoom (#1411)
 const GRID_CELL = 16;
+// Its lines, one pixel of the screen thick: a brown, laid thinly over the paper
+const GRID_COLOR = '#8B5A2B';
+const GRID_ALPHA = 0.15;
 // A press that moves less than this is a click, not a drag
 const DRAG_THRESHOLD = 3;
 // The longest time between the two clicks of a double click, in ms, as Windows has it by default.
@@ -522,6 +525,7 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
   declare ready: Promise<void>;
   // Set once PixiJS has started
   declare world: PIXI.Container;
+  declare grid: PIXI.TilingSprite;
   declare root: Frame;
   declare frames: Map<string, Frame>;
   declare overlay: PIXI.Container;
@@ -626,7 +630,10 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
         this.world.addChild(cross(), this.root);
         // The menu, in pixels of the screen above the scaled view
         this.overlay = new PIXI.Container();
-        this.app.stage.addChild(this.world, this.overlay);
+        // The grid of the paper lies under all else, in pixels of the screen as the menu is
+        this.grid = gridSprite(this.app.renderer.resolution);
+        this.grid.setSize(this.app.screen.width, this.app.screen.height);
+        this.app.stage.addChild(this.grid, this.world, this.overlay);
         this.app.renderer.on('resize', () => this.center());
         // resizeTo follows the window only. The host also changes size when the list of
         // unplaced cards beside it fills or empties, which would leave the center off.
@@ -2335,6 +2342,10 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
       Math.round(this.app.screen.width / 2 + this.pan.x),
       Math.round(this.app.screen.height / 2 + this.pan.y),
     );
+    // The grid stays where it is and only its pattern moves, so it covers the canvas wherever
+    // the view is
+    const resolution = this.app.renderer.resolution;
+    this.grid.tilePosition.set(gridOffset(this.world.x, resolution), gridOffset(this.world.y, resolution));
   }
 
   destroy() {
@@ -3141,6 +3152,27 @@ function gridOffset(position: number, resolution: number): number {
 function gridTile(resolution: number): { size: number; line: number; resolution: number } {
   const size = Math.round(GRID_CELL * resolution);
   return { size, line: Math.max(1, Math.round(resolution)), resolution: size / GRID_CELL };
+}
+
+// The grid of the background: one cell drawn on a small canvas, its lines along its top and its
+// left, and laid side by side over the canvas. No picture is loaded, so a site needs nothing
+// more than this script (ADR 053). The lines are drawn whole in the pixels of the device and
+// taken as they are (`nearest`), so they are not blurred; the sprite makes them thin, not the
+// tile, so the lines do not darken where they cross. The grid takes no press: the stage below
+// takes them, as before.
+function gridSprite(resolution: number): PIXI.TilingSprite {
+  const tile = gridTile(resolution);
+  const canvas = document.createElement('canvas');
+  canvas.width = tile.size;
+  canvas.height = tile.size;
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+  context.fillStyle = GRID_COLOR;
+  context.fillRect(0, 0, tile.size, tile.line);
+  context.fillRect(0, 0, tile.line, tile.size);
+  const source = new PIXI.CanvasSource({ resource: canvas, resolution: tile.resolution, scaleMode: 'nearest' });
+  const grid = new PIXI.TilingSprite({ texture: new PIXI.Texture({ source }), alpha: GRID_ALPHA });
+  grid.eventMode = 'none';
+  return grid;
 }
 
 // The scale of a card, 1 for none it can be drawn at
