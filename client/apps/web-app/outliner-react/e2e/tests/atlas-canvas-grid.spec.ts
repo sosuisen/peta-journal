@@ -124,3 +124,29 @@ test('the lines of the grid move as far as the view when it is dragged', async (
     .poll(async () => lines(await strip(page, [COLUMN, 0], HEIGHT, true)))
     .toEqual(every16(after.y, HEIGHT));
 });
+
+// ホイールで拡大しても、線の間隔は16pxのままである。方眼は大きくならず、カードの原点に付いて動くだけである
+test('the cells of the grid stay 16 pixels wide when the wheel scales the view, and a line stays on the origin', async ({
+  page,
+}) => {
+  await drawScene(page, {});
+  const before = await origin(page);
+
+  // Away from the origin, which the zoom then moves
+  await page.mouse.move(150, 150);
+  await page.mouse.wheel(0, -200);
+
+  await expect
+    .poll(() => page.evaluate(() => (window as any).canvas.zoom))
+    .toBeGreaterThan(1.3);
+  const after = await origin(page);
+  const cell = (at: number) => ((at % CELL) + CELL) % CELL;
+  expect(cell(after.x)).not.toBe(cell(before.x));
+  expect(cell(after.y)).not.toBe(cell(before.y));
+  await expect
+    .poll(async () => lines(await strip(page, [0, ROW], WIDTH)))
+    .toEqual(every16(after.x, WIDTH));
+  await expect
+    .poll(async () => lines(await strip(page, [COLUMN, 0], HEIGHT, true)))
+    .toEqual(every16(after.y, HEIGHT));
+});
