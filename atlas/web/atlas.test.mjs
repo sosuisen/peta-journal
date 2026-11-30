@@ -455,3 +455,11 @@ test('the grid is shifted by what the place of the origin of the cards leaves of
   // An origin off the canvas to the left or above
   assert.equal(atlas.gridOffset(-3, 1), 13);
 });
+
+// 方眼のずれは、画面の画素（devicePixelRatio）に丸める。線が2つの画素にまたがると、ぼやける
+test('the shift of the grid is rounded to the pixels of the device, so no line lies across two of them', () => {
+  // At a ratio of 1.5, 5 is 7.5 pixels of the device: 8 of them
+  assert.equal(atlas.gridOffset(5, 1.5), 8 / 1.5);
+  assert.equal(atlas.gridOffset(4, 1.5), 4);
+  assert.equal(atlas.gridOffset(5, 2), 5);
+});
