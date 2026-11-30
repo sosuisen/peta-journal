@@ -303,6 +303,18 @@ pub fn callouts_json(callouts: &str, tags_dir: &str) -> Result<String, String> {
     Ok(scene::callouts_json(&all))
 }
 
+/// The colors a plain card can take, as the dialog of a card offers them:
+/// `{ colors: [{ name, value }], default }`, each value as `#RRGGBB`, in the order they are
+/// offered. `default` is the color of a card that has picked none. The list is the one of
+/// peta-atlas, which draws the cards, so the shell holds no copy of it.
+pub fn card_colors_json() -> String {
+    let colors: Vec<serde_json::Value> = peta_atlas::CARD_COLORS
+        .iter()
+        .map(|color| serde_json::json!({ "name": color.name, "value": color.hex() }))
+        .collect();
+    serde_json::json!({ "colors": colors, "default": CardColor::WHITE.hex() }).to_string()
+}
+
 /// The folder above the folder `dir_path`, as the up button of an atlas names it.
 pub fn parent_dir_label(dir_path: &str) -> String {
     client_core_api::candidate::screens::atlas::parent_dir_label(dir_path)
