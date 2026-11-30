@@ -431,3 +431,28 @@ fn a_new_row_may_take_the_page_keys_the_page_does_not_have_yet() {
         .collect();
     assert_eq!(free, [("due_d", "due", "date")]);
 }
+
+// 新しい行が取れるキーは、型の印を除いた名前も持つ。本体がほかの定義と重なっても、型は添えない。
+#[test]
+fn a_key_a_new_row_may_take_has_its_name_without_the_type() {
+    let mut h = Harness::with_items(vec![]);
+    h.model.config.property_definitions = vec![
+        definition("rating_n", "number", true),
+        definition("rating_d", "date", true),
+    ];
+    let ScreenView::Page(Some(p)) = &h.view().screen else {
+        panic!("no page")
+    };
+    let free: Vec<(&str, &str, &str)> = p
+        .free_keys
+        .iter()
+        .map(|k| (k.key.as_str(), k.name.as_str(), k.bare_name.as_str()))
+        .collect();
+    assert_eq!(
+        free,
+        [
+            ("rating_n", "rating (number)", "rating"),
+            ("rating_d", "rating (date)", "rating")
+        ]
+    );
+}
