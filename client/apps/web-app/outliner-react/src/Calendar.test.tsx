@@ -65,7 +65,7 @@ describe('the calendar', () => {
   test('a week of one digit has a zero before it', () => {
     const ui = shell();
     const view = november();
-    view.weeks = [new CalendarWeek(5, '2026-W05', [])];
+    view.weeks = [new CalendarWeek(5, '2026-W05', view.weeks[0].days)];
     ui.wasm.push([], [{ kind: 'Calendar', value: view }]);
     const { container } = draw(ui, <Calendar />);
 

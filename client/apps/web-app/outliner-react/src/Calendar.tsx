@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import type { JournalUnit } from './border/peta-types';
 import { useCore, usePanel } from './context';
 import { openInOf } from './keys';
 
@@ -27,12 +28,14 @@ export default function Calendar({
   if (calendar === undefined) {
     return null;
   }
-  // Opens a journal by its name; Ctrl opens a tab, Shift a window
-  const open = (page: string) => (event: MouseEvent) => {
-    const open_in = openInOf(event.nativeEvent);
-    core.send({ kind: 'GoToPage', path: page, open_in });
-    onNavigate?.(open_in.kind !== 'Here');
-  };
+  // Opens the journal of a date of the core: the core names the page (ADR 096). Ctrl opens a
+  // tab, Shift a window
+  const open =
+    (date: string, kind: JournalUnit['kind']) => (event: MouseEvent) => {
+      const open_in = openInOf(event.nativeEvent);
+      core.send({ kind: 'GoToJournalPage', date, unit: { kind }, open_in });
+      onNavigate?.(open_in.kind !== 'Here');
+    };
   return (
     <app-calendar>
       <div className="calendar">
@@ -45,10 +48,16 @@ export default function Calendar({
             {'<'}
           </button>
           <span>
-            <span className="month-label" onClick={open(calendar.month_page)}>
+            <span
+              className="month-label"
+              onClick={open(calendar.first_day, 'Month')}
+            >
               {calendar.month_name}
             </span>{' '}
-            <span className="year-label" onClick={open(calendar.year_page)}>
+            <span
+              className="year-label"
+              onClick={open(calendar.first_day, 'Year')}
+            >
               {calendar.year}
             </span>
           </span>
@@ -69,9 +78,9 @@ export default function Calendar({
           ))}
           {calendar.weeks.map(week => [
             <div
-              key={week.page}
+              key={week.number}
               className="week-number"
-              onClick={open(week.page)}
+              onClick={open(week.days[0].date, 'Week')}
             >
               {String(week.number).padStart(2, '0')}
             </div>,
@@ -83,7 +92,7 @@ export default function Calendar({
                   day.today,
                   selects === 'Today' ? day.today : day.selected,
                 )}
-                onClick={open(day.date)}
+                onClick={open(day.date, 'Day')}
               >
                 {day.day}
               </div>
