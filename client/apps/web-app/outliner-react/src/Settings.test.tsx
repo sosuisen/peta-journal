@@ -116,7 +116,11 @@ describe('the settings screen', () => {
 // プロパティの定義
 describe('the property definitions', () => {
   const definitions = [
-    definition('rating_n', { value_type: 'number', page: true }),
+    definition('rating_n', {
+      name: 'rating',
+      value_type: 'number',
+      page: true,
+    }),
     definition('modified', { value_type: 'datetime', system: true }),
   ];
 
@@ -126,15 +130,15 @@ describe('the property definitions', () => {
       ...[...tr.querySelectorAll('td')].map(td => td.textContent),
     ]);
 
-  // 定義は1行ずつ、wasmが決めた名前、型、ページに使えるかを出す。システムのキーには印がつき、消せない。
-  test('each definition shows its name from wasm, its type and its use on pages', () => {
+  // 定義は1行ずつ、コアが決めた名前、型、ページに使えるかを出す。システムのキーには印がつき、消せない。
+  test('each definition shows its name from the core, its type and its use on pages', () => {
     const { container } = settings(
       config({ property_definitions: definitions }),
     );
 
     expect(rows(container)).toEqual([
-      ['', 'shown rating_n', 'number', 'yes', 'Delete'],
-      ['system-key', 'shown modified', 'datetime', '', 'system'],
+      ['', 'rating', 'number', 'yes', 'Delete'],
+      ['system-key', 'modified', 'datetime', '', 'system'],
     ]);
   });
 
