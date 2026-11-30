@@ -117,3 +117,34 @@ fn an_empty_card_or_one_at_no_point_is_not_added() {
 
     assert!(batches(&h).is_empty());
 }
+
+/// Add Card with a color picked in its dialog
+fn add_in(h: &mut Harness, text: &str, color: &str) {
+    h.send(Event::AddAtlasCard {
+        x: 0.0,
+        y: 0.0,
+        text: text.into(),
+        color: Some(color.into()),
+    });
+}
+
+// Add Cardで選んだ色は、カードを作るのと同じ送信で、項目のatlas_colorに書かれる。白は既定の色なので、書かれない。
+#[test]
+fn the_color_picked_for_an_added_card_is_stored_in_the_same_batch_unless_it_is_white() {
+    let mut h = atlas_of(vec![], vec![]);
+    add_in(&mut h, "a note", "#edffc4");
+    add_in(&mut h, "a note", "#FFFFFF");
+
+    let place = ("atlas_bounds", "0,0,0,40");
+    assert_eq!(
+        batches(&h),
+        [
+            [made(
+                ItemPosition::Last,
+                "a note",
+                &[place, ("atlas_color", "#EDFFC4")]
+            )],
+            [made(ItemPosition::Last, "a note", &[place])],
+        ]
+    );
+}
