@@ -303,6 +303,7 @@ fn the_page_of_a_week_follows_the_week_numbering_of_the_settings() {
 fn the_journal_opens_where_open_in_says() {
     let (mut h, _) = calendar(WeekNumbering::Us);
     let before = h.navigations.len();
+    let shown = h.ui.len();
 
     for open_in in [OpenIn::NewView, OpenIn::Browser] {
         h.send(Event::GoToJournalPage {
@@ -314,7 +315,7 @@ fn the_journal_opens_where_open_in_says() {
 
     assert_eq!(h.navigations.len(), before);
     assert_eq!(
-        h.ui,
+        h.ui[shown..],
         [
             UiOp::OpenNewView {
                 url: "/pages/2026-02".into()

@@ -3,7 +3,9 @@
 //! pages alike.
 
 use crate::app::{done, Cmd, Model, Screen};
+use crate::keys::OpenIn;
 use crate::model::WeekNumbering;
+use crate::screens::navigate::{open_url_in, page_url};
 use crate::util::date::{days_in_month, Date};
 use crate::util::week::{iso_week_number, us_week_number, week_page_name};
 use serde::Serialize;
@@ -110,8 +112,9 @@ pub fn nav(model: &mut Model, nav: CalendarNav) -> Cmd {
 }
 
 /// Opens the journal of a date: the page of its day, its week, its month or its year. A date
-/// that cannot be read opens nothing: there is no page to name.
-pub fn open_journal(model: &Model, date: &str, unit: JournalUnit) -> Cmd {
+/// that cannot be read opens nothing: there is no page to name. The page opens as by
+/// `GoToPage` with its name.
+pub fn open_journal(model: &Model, date: &str, unit: JournalUnit, open_in: OpenIn) -> Cmd {
     let Some(date) = Date::parse(date) else {
         return done();
     };
@@ -121,7 +124,7 @@ pub fn open_journal(model: &Model, date: &str, unit: JournalUnit) -> Cmd {
         JournalUnit::Month => month_page_name(date.year, date.month),
         JournalUnit::Year => year_page_name(date.year),
     };
-    crate::screens::navigate::open_page(&name)
+    open_url_in(page_url(&name, None), open_in)
 }
 
 pub fn view(model: &Model) -> CalendarView {
