@@ -7,7 +7,7 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, Once, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 use axum::serve::ListenerExt;
 use journal_server::config::Settings;
@@ -41,13 +41,39 @@ pub fn server() -> &'static TestServer {
 /// Why: Rust never drops a `static`, so the `TempDir` in it removes nothing. Every run of the
 /// tests left the folders of its shared servers, and they filled the temporary folder of the
 /// machine (#1407). A process that is killed still leaves them: nothing runs at its end.
+///
+/// On Windows the folder stays, and nothing is tried: the server still runs when the process
+/// ends, and nothing removes a file that is open there.
 pub fn remove_at_exit(folder: &Path) {
+    #[cfg(not(windows))]
+    at_exit::remove(folder);
+    #[cfg(windows)]
+    let _ = folder;
+}
+
+#[cfg(not(windows))]
+mod at_exit {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, Once, PoisonError};
+
     static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     static AT_EXIT: Once = Once::new();
 
     extern "C" {
-        /// `atexit` of the C library: calls the function when the process exits, on every OS.
+        /// `atexit` of the C library: calls the function when the process exits.
         fn atexit(function: extern "C" fn()) -> std::ffi::c_int;
+    }
+
+    pub fn remove(folder: &Path) {
+        FOLDERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(folder.to_path_buf());
+        // SAFETY: `atexit` is in the C library with this signature, and may be called from any
+        // thread. The function it is given is a `static` one that does not unwind
+        AT_EXIT.call_once(|| unsafe {
+            atexit(remove_folders);
+        });
     }
 
     // Must not panic: a panic cannot leave a function that C calls
@@ -58,33 +84,20 @@ pub fn remove_at_exit(folder: &Path) {
         }
     }
 
-    FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(folder.to_path_buf());
-    // SAFETY: `atexit` is in the C library of every target, with this signature, and may be
-    // called from any thread. The function it is given is a `static` one that does not unwind
-    AT_EXIT.call_once(|| unsafe {
-        atexit(remove_folders);
-    });
-}
-
-/// Removes the folder of a server that still runs: the test process ends without stopping it.
-///
-/// The server may write a file while its folder is removed, as its search index commits every
-/// second. The removal fails then, and is tried again. On Windows it always fails, as nothing
-/// removes a file that is open there, and the folder stays without a word. On the other systems
-/// a folder that stays is told, as it should not happen.
-fn remove_under_a_running_server(folder: &Path) {
-    for _ in 0..5 {
-        match std::fs::remove_dir_all(folder) {
-            Ok(()) => return,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-            Err(_) if cfg!(windows) => return,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+    /// Removes the folder of a server that still runs: the test process ends without stopping
+    /// it. The server may write a file while its folder is removed, as its search index commits
+    /// every second. The removal fails then, and is tried again. A folder that stays after that
+    /// is told, as it should not happen.
+    fn remove_under_a_running_server(folder: &Path) {
+        for _ in 0..5 {
+            match std::fs::remove_dir_all(folder) {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            }
         }
+        eprintln!("the temporary folder {} stays", folder.display());
     }
-    eprintln!("the temporary folder {} stays", folder.display());
 }
 
 /// Starts a server of its own. `prepare` gets the config folder before the server starts, to
