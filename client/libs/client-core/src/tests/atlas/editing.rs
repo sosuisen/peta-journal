@@ -149,3 +149,20 @@ fn the_color_picked_for_an_added_card_is_stored_in_the_same_batch_unless_it_is_w
         ]
     );
 }
+
+// 色を選べるのはノーマルカードだけである。1行目がwikilinkだけの本文で足したカードはリンクカードになるので、選んだ色は書かれない。9色にない色も書かれない。
+#[test]
+fn an_added_link_card_stores_no_color_and_neither_does_a_card_of_a_color_not_offered() {
+    let mut h = atlas_of(vec![], vec![]);
+    add_in(&mut h, "[[x/Target]]\nmore", "#EDFFC4");
+    add_in(&mut h, "a note", "#FFD8A8");
+
+    let place = ("atlas_bounds", "0,0,0,40");
+    assert_eq!(
+        batches(&h),
+        [
+            [made(ItemPosition::Last, "[[x/Target]]\nmore", &[place])],
+            [made(ItemPosition::Last, "a note", &[place])],
+        ]
+    );
+}
