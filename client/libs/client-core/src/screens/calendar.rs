@@ -56,6 +56,9 @@ pub struct CalendarView {
     pub month: u32,
     /// `February`
     pub month_name: String,
+    /// The first day of the month, as `YYYY-MM-DD`. A click on the month or the year sends it
+    /// with its unit, and the core names the page (`GoToJournalPage`).
+    pub first_day: String,
     /// The name of the journal of the month, like `2026-02`. A click on the month opens it.
     pub month_page: String,
     /// The name of the journal of the year, like `2026`.
@@ -177,6 +180,7 @@ pub fn view(model: &Model) -> CalendarView {
         year,
         month,
         month_name: MONTH_NAMES[(month - 1) as usize].to_string(),
+        first_day: first.iso(),
         month_page: month_page_name(year, month),
         year_page: year_page_name(year),
         day_labels: day_labels.iter().map(|label| label.to_string()).collect(),
