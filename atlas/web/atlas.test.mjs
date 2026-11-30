@@ -312,6 +312,17 @@ test('a group or a callout asks with its side, the top when it has none it knows
   assert.deepEqual(sides, ['top', 'top', 'right']);
 });
 
+// カードのダイアログには、始めの色がある。色を選ばないダイアログ（グループ、吹き出し、リンクカード）と、見るだけのダイアログには、色がない
+test('the dialog of a card asks with the color to start at, and one with none to pick or to view only with none', () => {
+  const colors = [
+    atlas.textAsked({ name: 'Edit', id: 'c', sided: false, color: '#FFCAC4' }),
+    atlas.textAsked({ name: 'Edit', id: 'c', sided: false, color: null }),
+    atlas.textAsked({ name: 'Edit', text: 'Plan', sided: true }),
+    atlas.textAsked({ name: 'View Text', id: 'c', color: '#FFCAC4', view: true }),
+  ].map(asked => asked.color);
+  assert.deepEqual(colors, ['#FFCAC4', null, null, null]);
+});
+
 // 円で描くグループ
 const card =(...groups) => ({ groups, callout: false });
 const callout = (...groups) => ({ groups, callout: true });
