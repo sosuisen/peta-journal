@@ -3,7 +3,8 @@
 use crate::app::{Event, Route};
 use crate::harness::Harness;
 use crate::model::WeekNumbering;
-use crate::screens::calendar::{CalendarDay, CalendarNav, CalendarView};
+use crate::keys::OpenIn;
+use crate::screens::calendar::{CalendarDay, CalendarNav, CalendarView, JournalUnit};
 
 const TODAY: &str = "2026-02-10";
 
@@ -198,4 +199,30 @@ fn the_calendar_shows_a_month_without_today_before_the_shell_told_the_date() {
     let calendar = Harness::new().view().calendar;
     assert_eq!((calendar.year, calendar.month), (1970, 1));
     assert!(marked(&calendar, |d| d.today).is_empty());
+}
+
+/// The page that the last move in this tab went to
+fn page_gone_to(h: &Harness) -> Option<Route> {
+    Route::parse_url(&h.navigations.last()?.url)
+}
+
+fn page(name: &str) -> Option<Route> {
+    Some(Route::Page {
+        name: name.into(),
+        fragment: None,
+    })
+}
+
+// 日付と日の単位で、その日のジャーナルを開く。
+#[test]
+fn a_date_with_the_unit_of_a_day_opens_the_journal_of_the_day() {
+    let (mut h, _) = calendar(WeekNumbering::Us);
+
+    h.send(Event::GoToJournalPage {
+        date: "2026-03-05".into(),
+        unit: JournalUnit::Day,
+        open_in: OpenIn::Here,
+    });
+
+    assert_eq!(page_gone_to(&h), page("2026-03-05"));
 }
