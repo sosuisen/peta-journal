@@ -11,11 +11,10 @@ use crate::protocol::{
 };
 use client_core_api::app::{JournalNav, WikiLinkContext};
 use client_core_api::candidate::model::{bare_name, value_type_of, PageExt};
-use client_core_api::candidate::util::link_at;
 use client_core_api::changes::{list_changes, Panel, ShownPanels};
 use client_core_api::effects::{
-    ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, SseEvent, SseOp, TimerOp, TimerOutput,
-    UiOp, UiOutput,
+    ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, NoticeOp, SseEvent, SseOp, TimerOp,
+    TimerOutput, UiOp, UiOutput,
 };
 use client_core_api::keys::Held;
 use client_core_api::policy::{InOrder, Timers};
@@ -474,20 +473,6 @@ impl<H: Host> Shell<H> {
     }
 
     fn open_link_at(&mut self, id: String, cursor: usize) {
-        // Only to say so: a key that seems to do nothing would look broken in Emacs
-        let on_link = self
-            .core
-            .view()
-            .outline
-            .rows
-            .iter()
-            .find(|r| r.item.id == id)
-            .is_some_and(|r| link_at(&r.item.body, cursor).is_some());
-        if !on_link {
-            self.host.emit(Outbound::Message {
-                text: "No link here".into(),
-            });
-        }
         self.send(Event::OpenLinkAt {
             item_id: id,
             cursor,
@@ -567,6 +552,8 @@ impl<H: Host> Shell<H> {
                 }
                 // A notification: the core does not wait for it
                 Effect::Close(_) => self.may_close = true,
+                // A notification: the core does not wait for it
+                Effect::Notice(request) => self.on_notice(request.operation),
             }
         }
         if render {
@@ -586,6 +573,16 @@ impl<H: Host> Shell<H> {
         while let Some(url) = self.navigations.pop_front() {
             self.open(url);
         }
+    }
+
+    /// Says what the core found that an event did not do. Only the words are of this shell.
+    fn on_notice(&mut self, notice: NoticeOp) {
+        let text = match notice {
+            // A key that seems to do nothing would look broken in Emacs
+            NoticeOp::NoLink => "No link here",
+        };
+        self.after_render
+            .push(Outbound::Message { text: text.into() });
     }
 
     fn on_timer_op(&mut self, request: Request<TimerOp>) {

@@ -219,10 +219,6 @@ pub mod candidate {
     }
 
     pub mod util {
-        // The shell decides itself whether the cursor is on a link, as OpenLinkAt in the core
-        // does too
-        pub use client_core::util::link_at;
-
         pub mod filename {
             // The shell decides itself whether a name is a journal, as the effects of the core do
             // too
