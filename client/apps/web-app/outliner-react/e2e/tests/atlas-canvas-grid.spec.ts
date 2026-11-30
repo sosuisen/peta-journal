@@ -150,3 +150,29 @@ test('the cells of the grid stay 16 pixels wide when the wheel scales the view, 
     .poll(async () => lines(await strip(page, [COLUMN, 0], HEIGHT, true)))
     .toEqual(every16(after.y, HEIGHT));
 });
+
+// キャンバスが大きくなると、方眼は新しい大きさの全体を覆う。原点は真ん中のままで、線は原点を通る
+test('the grid covers the whole canvas after its host has grown', async ({
+  page,
+}) => {
+  await drawScene(page, {});
+  const [width, height] = [900, 500];
+
+  await page.evaluate(
+    ([width, height]) => {
+      const host = document.getElementById('host') as HTMLElement;
+      host.style.width = `${width}px`;
+      host.style.height = `${height}px`;
+    },
+    [width, height],
+  );
+
+  await expect.poll(() => origin(page)).toEqual({ x: 450, y: 250 });
+  // To the right edge and to the bottom edge, past where the canvas ended before
+  await expect
+    .poll(async () => lines(await strip(page, [0, HEIGHT + 50], width)))
+    .toEqual(every16(450, width));
+  await expect
+    .poll(async () => lines(await strip(page, [WIDTH + 200, 0], height, true)))
+    .toEqual(every16(250, height));
+});
