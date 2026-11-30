@@ -24,7 +24,8 @@ const origin = (page: Page): Promise<{ x: number; y: number }> =>
 
 /**
  * The pixels of a strip of the page one pixel thick, each as what it shows: a line of the grid,
- * the paper, or something else. The strip runs right from (x, y), or down when it is `down`.
+ * the paper, or something else. The strip runs right from (x, y), or down when it is `down`. It
+ * is one pixel of the device thick, and as long in them as the screenshot is.
  */
 async function strip(
   page: Page,
@@ -38,7 +39,7 @@ async function strip(
       : { x, y, width: length, height: 1 },
   });
   return page.evaluate(
-    async ([png, paper, line]) => {
+    async ([png, paper, line, down]) => {
       const bytes = Uint8Array.from(atob(png as string), c => c.charCodeAt(0));
       const image = await createImageBitmap(
         new Blob([bytes], { type: 'image/png' }),
@@ -52,7 +53,11 @@ async function strip(
       const is = (i: number, rgb: number[]) =>
         rgb.every((c, k) => Math.abs(data[i + k] - c) <= 1);
       const seen: ('line' | 'paper' | 'other')[] = [];
-      for (let i = 0; i < data.length; i += 4) {
+      // The first row or column of the screenshot, which is thicker on a denser screen
+      const step = down ? image.width : 1;
+      const length = down ? image.height : image.width;
+      for (let n = 0; n < length; n += 1) {
+        const i = 4 * n * step;
         seen.push(
           is(i, line as number[])
             ? 'line'
@@ -63,7 +68,7 @@ async function strip(
       }
       return seen;
     },
-    [shot.toString('base64'), PAPER, LINE] as const,
+    [shot.toString('base64'), PAPER, LINE, down] as const,
   );
 }
 
@@ -73,14 +78,12 @@ const lines = (seen: string[]): number[] =>
 
 /**
  * Where the lines are in a strip of `length` pixels from the edge of the canvas, when one of
- * them passes through `through`: every 16 pixels, each `thick` pixels of the strip
+ * them passes through `through`: every 16 pixels
  */
-const every16 = (through: number, length: number, thick = 1): number[] => {
+const every16 = (through: number, length: number): number[] => {
   const first = ((through % CELL) + CELL) % CELL;
   const places: number[] = [];
-  for (let at = first; at < length; at += CELL) {
-    for (let k = 0; k < thick && at + k < length; k += 1) places.push(at + k);
-  }
+  for (let at = first; at < length; at += CELL) places.push(at);
   return places;
 };
 
@@ -192,3 +195,42 @@ test('the texture of the grid is destroyed with its canvas', async ({
 
   expect(destroyed).toBe(true);
 });
+
+// 画面の解像度が高い（devicePixelRatioが2や1.5の）とき、線は画面の画素2つ分の太さで、ぼやけない。画素の半分だけずれる所へビューを動かしても、線は画素にそろう。線の色と地の色のほかの色は出ない
+for (const ratio of [2, 1.5]) {
+  test.describe(`on a screen of ${ratio} pixels of the device to one`, () => {
+    test.use({ deviceScaleFactor: ratio });
+
+    test('a line of the grid is two pixels of the device thick and not blurred, wherever the view is', async ({
+      page,
+    }) => {
+      await drawScene(page, {});
+      // A screenshot is in the pixels of the device. A line starts at the pixel of the device
+      // nearest to where it passes through the origin.
+      const thick = (through: number, length: number) =>
+        every16(through, length).flatMap(at => {
+          const first = Math.round(at * ratio);
+          return [first, first + 1].filter(i => i < length * ratio);
+        });
+      const sharp = async () => {
+        const at = await origin(page);
+        const across = await strip(page, [0, ROW], WIDTH);
+        const down = await strip(page, [COLUMN, 0], HEIGHT, true);
+        return (
+          across.length === ratio * WIDTH &&
+          String(lines(across)) === String(thick(at.x, WIDTH)) &&
+          String(lines(down)) === String(thick(at.y, HEIGHT)) &&
+          // A blurred line would show colors between that of a line and that of the paper
+          !across.includes('other') &&
+          !down.includes('other')
+        );
+      };
+
+      await expect.poll(sharp).toBe(true);
+      // By an odd number of pixels of the screen each way: half a pixel of the device at a
+      // ratio of 1.5. No line comes to lie along the strips.
+      await drag(page, [150, 150], [187, 123]);
+      await expect.poll(sharp).toBe(true);
+    });
+  });
+}
