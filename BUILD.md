@@ -109,6 +109,17 @@ It replaced the Leptos shell, which replaced the Angular frontend.
   target.
 - Node.js
 - [wasm-pack](https://rustwasm.github.io/wasm-pack/): `cargo install wasm-pack`
+- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo install cargo-deny --locked`.
+  The client job runs `cargo deny check bans` in `client/`, the CI and the hook before a pull
+  request alike.
+
+The bridges (`client-web-bridge`, `client-native-bridge`, `client-shell-embedded`,
+`client-shell-http`, `client-stickies`) use the core only through the facade
+`libs/client-core-api`, which exports again what they may use (ADR 095). What should move into
+the core is under `client_core_api::candidate`, and the fixtures of the tests under
+`client_core_api::testing`, which only their `[dev-dependencies]` turn on. `client/deny.toml`
+names the crates that may depend on `client-core` directly, so `cargo deny check bans` fails when
+a bridge does.
 
 ### Build and run
 
@@ -181,7 +192,7 @@ cargo cov --html     # target/llvm-cov/html/index.html, line by line
 measured crates together. The CI runs it too, and in `journal` and `atlas` as well. A line no
 test reaches is either removed, or given a test of the behaviour that needs it.
 
-`cargo cov` is an alias in `.cargo/config.toml`. It measures `client-core`, `client-page-links`,
+`cargo cov` is an alias in `.cargo/config.toml`. It measures `client-core`, `client-core-api`, `client-page-links`,
 `client-api-http`, `client-api-embedded`, `outliner-emacs`, `client-native-bridge`, `client-shell-http`,
 `client-shell-embedded`, `client-cloud-sync`, `client-stickies`, `client-web-bridge`, `shell-check` and
 `app-icon`: every crate of the workspace. `scripts/verification.test.mjs` checks that no crate is
