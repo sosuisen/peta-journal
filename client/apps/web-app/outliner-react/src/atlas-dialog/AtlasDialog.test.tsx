@@ -17,7 +17,8 @@ afterEach(cleanup);
 
 // The component alone, as a page outside the app draws it: no core, no app state, no provider
 function dialog(props: Partial<AtlasTextDialogProps> = {}) {
-  const ok = vi.fn<(side: string | null, text: string) => void>();
+  const ok =
+    vi.fn<(side: string | null, text: string, color: string | null) => void>();
   const cancel = vi.fn<() => void>();
   const drawnWith = (changes: Partial<AtlasTextDialogProps>) => (
     <AtlasDialog
@@ -123,8 +124,8 @@ describe('the dialog of a text, alone', () => {
     expect(ctrlEnter.defaultPrevented).toBe(true);
     expect(escape.defaultPrevented).toBe(true);
     expect(first.ok.mock.calls).toEqual([
-      [null, 'a\nb'],
-      [null, 'c'],
+      [null, 'a\nb', null],
+      [null, 'c', null],
     ]);
     expect(first.cancel).not.toHaveBeenCalled();
     expect(inside).toBe(2);
@@ -143,7 +144,7 @@ describe('the dialog of a text, alone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     expect(before).toEqual([false, false, true, false]);
-    expect(ok.mock.calls).toEqual([['right', 'x']]);
+    expect(ok.mock.calls).toEqual([['right', 'x', null]]);
   });
 
   // 色を選べるもの（ノーマルカード）は、入力の下に、渡された色を、見本と名前の凡例つきのラジオの組として並べる。始めの色に印が付いている。

@@ -94,8 +94,15 @@ export interface AtlasTextDialogProps extends SharedProps {
   readonly previewHtml: (text: string) => string;
   /** The page names for `[[`, in the edit mode; none offers no names */
   readonly links?: LinkSuggestions;
-  /** OK of the edit mode, with the side picked (null without one) and the text */
-  readonly onOk?: (side: string | null, text: string) => void;
+  /**
+   * OK of the edit mode, with the side picked (null without one), the text, and the value of
+   * the color picked (null without colors)
+   */
+  readonly onOk?: (
+    side: string | null,
+    text: string,
+    color: string | null,
+  ) => void;
 }
 
 /**
@@ -263,7 +270,7 @@ function TextDialog({
 
   const ok = () => {
     if (editing) {
-      onOk?.(side, text);
+      onOk?.(side, text, color ?? null);
     }
   };
   const pick = (title: string) => {
