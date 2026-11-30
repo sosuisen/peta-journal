@@ -1,7 +1,7 @@
 //! The popup of page names typed inside `[[ ]]`.
 
 use crate::app::{Event, WikiLinkContext};
-use crate::effects::ApiOutput;
+use crate::effects::{ApiOutput, NoticeOp};
 use crate::harness::{item, update_calls, Harness};
 use crate::model::SearchResult;
 
@@ -271,6 +271,14 @@ fn no_page_opens_when_the_cursor_is_not_on_a_link() {
     let mut h = Harness::with_items(vec![item("a", 1, "see [[notes/Idea]]")]);
     open_link_at(&mut h, 1);
     assert!(h.navigations.is_empty());
+}
+
+// カーソルの下にリンクがなければ、リンクがないことがシェルに伝わる。
+#[test]
+fn the_shell_is_told_when_the_cursor_is_not_on_a_link() {
+    let mut h = Harness::with_items(vec![item("a", 1, "see [[notes/Idea]]")]);
+    open_link_at(&mut h, 1);
+    assert_eq!(h.notices, [NoticeOp::NoLink]);
 }
 
 // 検索語は、カーソルの前の最後の `[[` からカーソルまでの文である。位置は文字で数える。
