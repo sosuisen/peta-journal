@@ -267,3 +267,22 @@ test('a white plain card stands out on the grid, which it hides', async ({
   expect([...new Set(beside)].sort()).toEqual(['line', 'paper']);
   expect(lines(beside).length).toBeGreaterThanOrEqual(6);
 });
+
+// 書き換えられないキャンバス（公開サイト）にも方眼が出る。右ボタンのドラッグでビューを動かすと、線も同じだけ動く
+test('a canvas that is not editable shows the grid too, and it moves with a drag of the right button', async ({
+  page,
+}) => {
+  await drawScene(page, { editable: false });
+  const before = await origin(page);
+  expect(lines(await strip(page, [0, ROW], WIDTH))).toEqual(
+    every16(before.x, WIDTH),
+  );
+
+  await drag(page, [150, 150], [187, 123], [], 'right');
+
+  const after = await origin(page);
+  expect([after.x - before.x, after.y - before.y]).toEqual([37, -27]);
+  await expect
+    .poll(async () => lines(await strip(page, [0, ROW], WIDTH)))
+    .toEqual(every16(after.x, WIDTH));
+});
