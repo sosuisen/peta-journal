@@ -478,6 +478,18 @@ impl Operation for NavigateOp {
     type Output = ();
 }
 
+// ---- Closing ----
+
+/// The shell may close now: what was typed before `Event::Closing` is saved. Only a shell that
+/// sent `Event::Closing` gets it.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseOp;
+
+impl Operation for CloseOp {
+    type Output = ();
+}
+
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),
@@ -486,6 +498,7 @@ pub enum Effect {
     Sse(SseOp),
     Ui(UiOp),
     Navigate(NavigateOp),
+    Close(CloseOp),
 }
 
 // ---- Awaiting the API from a command ----

@@ -7,7 +7,7 @@
 //! the same text is never sent twice.
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
-use crate::effects::{Api, ApiResult, TimerOp, TimerOutput};
+use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::Item;
 use crux_core::Command;
 
@@ -73,6 +73,11 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
         api.send_event(Event::AutoSaveFired { target, timer_id });
     }));
     Command::all(cmds)
+}
+
+/// The shell is about to close: answers that it may close.
+pub fn closing(_model: &mut Model) -> Cmd {
+    Command::notify_shell(CloseOp).into()
 }
 
 /// The pause after typing ended: the body waiting for the item `target` is saved. Nothing

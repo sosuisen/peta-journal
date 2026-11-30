@@ -183,6 +183,9 @@ pub enum Event {
     EditFinished {
         item_id: String,
     },
+    /// The shell is about to close. The core saves what was typed and not saved yet at once,
+    /// without waiting for the auto-save, and answers with `Effect::Close` once it is saved.
+    Closing,
     EnterPressed {
         item_id: String,
         cursor: usize,
@@ -1304,6 +1307,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             ops::outline_events::typed(model, &item_id, body, cursor)
         }
         EditFinished { item_id } => ops::edit::finish_edit(model, &item_id),
+        Closing => ops::edit::closing(model),
         EnterPressed {
             item_id,
             cursor,

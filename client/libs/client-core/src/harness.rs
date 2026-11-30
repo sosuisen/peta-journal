@@ -577,6 +577,8 @@ pub struct Harness {
     /// in another place does. The blur reaches the core before the answer to the focus request.
     pub blurs_when_drawn: Option<String>,
     pub navigations: Vec<NavigateOp>,
+    /// How many times the core said that the shell may close.
+    pub closes: u32,
     /// What `ReadClipboardText` answers.
     pub clipboard_text: String,
     /// What `Confirm` answers.
@@ -614,6 +616,7 @@ impl Harness {
             ui: Vec::new(),
             blurs_when_drawn: None,
             navigations: Vec::new(),
+            closes: 0,
             clipboard_text: String::new(),
             confirm: true,
             prompt: None,
@@ -786,6 +789,7 @@ impl Harness {
                 self.navigations.push(request.operation.clone());
                 let _ = request.resolve(());
             }
+            Effect::Close(_) => self.closes += 1,
         }
     }
 
