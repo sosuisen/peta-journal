@@ -2485,6 +2485,13 @@ function gridOffset(position, resolution) {
     const offset = ((position % GRID_CELL) + GRID_CELL) % GRID_CELL;
     return Math.round(offset * resolution) / resolution;
 }
+// The tile of the grid, one cell, as it is drawn for a screen of `resolution` pixels of the
+// device to a pixel: `size` pixels of the device each way, with a line `line` of them thick. A
+// tile has whole pixels only, so its own resolution makes it one cell on the screen.
+function gridTile(resolution) {
+    const size = Math.round(GRID_CELL * resolution);
+    return { size, line: Math.max(1, Math.round(resolution)), resolution: size / GRID_CELL };
+}
 // The scale of a card, 1 for none it can be drawn at
 function cardScale(data) {
     return data.scale > 0 ? data.scale : 1;
