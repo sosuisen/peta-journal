@@ -579,6 +579,8 @@ pub struct Harness {
     pub navigations: Vec<NavigateOp>,
     /// How many times the core said that the shell may close.
     pub closes: u32,
+    /// What the core told the shell that an event did not do.
+    pub notices: Vec<NoticeOp>,
     /// What `ReadClipboardText` answers.
     pub clipboard_text: String,
     /// What `Confirm` answers.
@@ -617,6 +619,7 @@ impl Harness {
             blurs_when_drawn: None,
             navigations: Vec::new(),
             closes: 0,
+            notices: Vec::new(),
             clipboard_text: String::new(),
             confirm: true,
             prompt: None,
@@ -790,6 +793,7 @@ impl Harness {
                 let _ = request.resolve(());
             }
             Effect::Close(_) => self.closes += 1,
+            Effect::Notice(request) => self.notices.push(request.operation),
         }
     }
 

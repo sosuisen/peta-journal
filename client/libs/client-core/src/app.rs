@@ -489,7 +489,8 @@ pub enum Event {
     WikiPick {
         title: String,
     },
-    /// Opens the wiki link or the tag at the cursor of an item.
+    /// Opens the wiki link or the tag at the cursor of an item. With no link there, the core
+    /// answers with `Effect::Notice`.
     OpenLinkAt {
         item_id: String,
         cursor: usize,

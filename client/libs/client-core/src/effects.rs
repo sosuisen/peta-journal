@@ -490,6 +490,22 @@ impl Operation for CloseOp {
     type Output = ();
 }
 
+// ---- Notices ----
+
+/// What the core tells a shell when an event of the user did nothing, so that the shell can say
+/// so. The core decides it; the words are of the shell. A shell where a key that does nothing
+/// needs no word passes over it.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoticeOp {
+    /// `Event::OpenLinkAt` found no link at the cursor.
+    NoLink,
+}
+
+impl Operation for NoticeOp {
+    type Output = ();
+}
+
 #[crux_core::macros::effect]
 pub enum Effect {
     Render(RenderOperation),
@@ -499,6 +515,7 @@ pub enum Effect {
     Ui(UiOp),
     Navigate(NavigateOp),
     Close(CloseOp),
+    Notice(NoticeOp),
 }
 
 // ---- Awaiting the API from a command ----

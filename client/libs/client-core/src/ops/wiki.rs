@@ -3,7 +3,7 @@
 //! the pick into the body.
 
 use crate::app::{cancel_timer, done, log_error, run, Cmd, Event, Model, WikiLinkContext};
-use crate::effects::TimerOutput;
+use crate::effects::{NoticeOp, TimerOutput};
 use crate::ops::edit::record_typing;
 use crate::screens::navigate::{open_page, to_page};
 use crate::util::{char_len, link_at, Link};
@@ -43,7 +43,8 @@ pub fn picked_at(body: &str, cursor: usize, title: &str) -> Option<(String, usiz
     Some((text, char_len(&body[..open]) + char_len(title)))
 }
 
-/// Opens the page of the wiki link or the tag at the cursor. Off a link, nothing happens.
+/// Opens the page of the wiki link or the tag at the cursor. Off a link, the shell is told so
+/// (`NoticeOp::NoLink`) and nothing opens.
 pub fn open_link_at(model: &Model, item_id: &str, cursor: usize) -> Cmd {
     let link = model
         .state
@@ -55,7 +56,7 @@ pub fn open_link_at(model: &Model, item_id: &str, cursor: usize) -> Cmd {
             (name, item) => to_page(name, false, item),
         },
         Some(Link::Tag(tag)) => open_page(&page_urls::tag_page_name(&model.config.tags_dir, &tag)),
-        None => done(),
+        None => Command::notify_shell(NoticeOp::NoLink).into(),
     }
 }
 
