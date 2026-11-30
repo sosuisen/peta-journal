@@ -148,7 +148,9 @@ describe('the dialog of a text, alone', () => {
 
   // 色を選べるもの（ノーマルカード）は、入力の下に、渡された色を、見本と名前の凡例つきのラジオの組として並べる。始めの色に印が付いている。
   test('the colors given are a group of radios under the box, each with a swatch and its name, the one to start at checked', () => {
-    const { input } = dialog({ colors: { offered: COLORS, picked: '#FFFFFF' } });
+    const { input } = dialog({
+      colors: { offered: COLORS, picked: '#FFFFFF' },
+    });
 
     const group = screen.getByRole('radiogroup', { name: 'Color' });
     const radios = screen.getAllByRole<HTMLInputElement>('radio');
