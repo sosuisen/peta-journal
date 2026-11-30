@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type {
   ConfigView,
   DefinedKey,
@@ -20,7 +20,7 @@ export default function Settings() {
 
 function SettingsOf({ config }: { readonly config: ConfigView }) {
   const core = useCore();
-  const types = useMemo(() => core.userValueTypes(), [core]);
+  const types = config.new_key_types;
   const [newKey, setNewKey] = useState('');
   const [newType, setNewType] = useState(types[0]);
   // The form is cleared when the core accepted a key
