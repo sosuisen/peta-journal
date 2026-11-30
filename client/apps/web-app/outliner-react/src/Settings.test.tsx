@@ -142,17 +142,17 @@ describe('the property definitions', () => {
     ]);
   });
 
-  // コアが定義を変えると、名前もwasmに尋ね直す。
+  // コアが定義を変えると、その定義の名前を出す。
   test('the names follow the definitions the core gives', () => {
     const { container, show } = settings(
       config({ property_definitions: definitions }),
     );
 
-    show(config({ property_definitions: [definition('due_d')] }));
+    show(
+      config({ property_definitions: [definition('due_d', { name: 'due' })] }),
+    );
 
-    expect(rows(container)).toEqual([
-      ['', 'shown due_d', 'text', '', 'Delete'],
-    ]);
+    expect(rows(container)).toEqual([['', 'due', 'text', '', 'Delete']]);
   });
 
   // Deleteは、その場でもう一度尋ねる。Noでやめ、Yesで消す。

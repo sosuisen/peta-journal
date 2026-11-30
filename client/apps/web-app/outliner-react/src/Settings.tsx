@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type {
   ConfigView,
-  PropertyDefinition,
+  DefinedKey,
   WeekNumbering,
 } from './border/peta-types';
 import { useCore, usePanel } from './context';
@@ -20,12 +20,6 @@ export default function Settings() {
 
 function SettingsOf({ config }: { readonly config: ConfigView }) {
   const core = useCore();
-  const definitions = config.property_definitions;
-  // The names are the rule of the core: a type is added when two keys have the same name
-  const names = useMemo(
-    () => core.shownNames(definitions),
-    [core, definitions],
-  );
   const types = useMemo(() => core.userValueTypes(), [core]);
   const [newKey, setNewKey] = useState('');
   const [newType, setNewType] = useState(types[0]);
@@ -146,8 +140,8 @@ function SettingsOf({ config }: { readonly config: ConfigView }) {
               </tr>
             </thead>
             <tbody>
-              {config.property_definitions.map((d, index) => (
-                <DefinitionRow key={d.key} definition={d} name={names[index]} />
+              {config.property_definitions.map(d => (
+                <DefinitionRow key={d.key} definition={d} />
               ))}
             </tbody>
           </table>
@@ -226,17 +220,11 @@ function SavedInput({
 }
 
 /**
- * One definition, shown by its name. A system key is marked as such instead of offering any
- * control. A user key has a Delete button that asks once more in place, since the values go
- * with the key.
+ * One definition, shown by the name the core gives it: a type is added when two keys have the
+ * same name. A system key is marked as such instead of offering any control. A user key has a
+ * Delete button that asks once more in place, since the values go with the key.
  */
-function DefinitionRow({
-  definition,
-  name,
-}: {
-  readonly definition: PropertyDefinition;
-  readonly name: string;
-}) {
+function DefinitionRow({ definition }: { readonly definition: DefinedKey }) {
   const core = useCore();
   const [confirming, setConfirming] = useState(false);
   let control;
@@ -275,7 +263,7 @@ function DefinitionRow({
   }
   return (
     <tr className={definition.system ? 'system-key' : undefined}>
-      <td>{name}</td>
+      <td>{definition.name}</td>
       <td>{definition.value_type}</td>
       <td>{definition.page ? 'yes' : ''}</td>
       <td className="definition-note">{control}</td>
