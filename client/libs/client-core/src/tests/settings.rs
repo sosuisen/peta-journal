@@ -138,6 +138,48 @@ fn keys_that_share_a_body_are_shown_with_their_types() {
     assert_eq!(shown_name("status", &definitions), "status");
 }
 
+// 設定のビューの定義は、画面が示す名前を持つ。本体が重なるキーには型が添えられ、システムのキーは名前のままである。
+#[test]
+fn a_definition_in_the_view_of_the_settings_has_the_name_the_screen_shows() {
+    let mut h = Harness::with_items(vec![]);
+    let definition = |key: &str, value_type: &str, system: bool| PropertyDefinition {
+        key: key.into(),
+        value_type: value_type.into(),
+        system,
+        page: !system,
+    };
+    h.model.config.property_definitions = vec![
+        definition("rating_n", "number", false),
+        definition("rating_d", "date", false),
+        definition("status", "text", false),
+        definition("atlas_bounds", "bounds", true),
+    ];
+    let view = h.view();
+    let shown: Vec<(&str, &str, &str, bool, bool)> = view
+        .config
+        .property_definitions
+        .iter()
+        .map(|d| {
+            (
+                d.key.as_str(),
+                d.name.as_str(),
+                d.value_type.as_str(),
+                d.system,
+                d.page,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("rating_n", "rating (number)", "number", false, true),
+            ("rating_d", "rating (date)", "date", false, true),
+            ("status", "status", "text", false, true),
+            ("atlas_bounds", "atlas_bounds", "bounds", true, false),
+        ]
+    );
+}
+
 // プロパティ定義を削除すると、それがサーバーに送られ、サーバーの一覧が表示される。拒否された削除はその理由を示す。
 #[test]
 fn deleting_a_property_definition_sends_it_and_shows_the_server_list() {
