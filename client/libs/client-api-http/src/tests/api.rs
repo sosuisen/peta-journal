@@ -3,7 +3,7 @@ use client_core::effects::{ApiError, ApiOp, ApiOutput};
 use client_core::model::Uploaded;
 use client_core::rest::{HttpReply, HttpRequest};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use tempfile::TempDir;
 
 /// Answers every request the same way and remembers what was asked.
 struct FakeHttp {
@@ -49,12 +49,14 @@ fn fake(status: u16) -> FakeHttp {
     fake_with_body(status, "")
 }
 
-/// A file with these bytes in a folder of this test. The test removes the folder.
-fn file_in_folder_of(test: &str, name: &str, bytes: &[u8]) -> (PathBuf, String) {
-    let folder =
-        std::env::temp_dir().join(format!("client-api-http-{}-{test}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let file = folder.join(name);
+/// A file with these bytes in a folder of this test. The folder is removed when its value is
+/// dropped, at the end of the test.
+fn file_in_folder_of(test: &str, name: &str, bytes: &[u8]) -> (TempDir, String) {
+    let folder = tempfile::Builder::new()
+        .prefix(&format!("client-api-http-{test}-"))
+        .tempdir()
+        .unwrap();
+    let file = folder.path().join(name);
     std::fs::write(&file, bytes).unwrap();
     (folder, file.to_string_lossy().into_owned())
 }
@@ -94,9 +96,8 @@ fn a_transport_failure_is_an_error() {
         call(&Down, ApiOp::GetConfig),
         Err(ApiError("connection refused".into()))
     );
-    let (folder, path) = file_in_folder_of("down", "pic.png", b"png");
+    let (_folder, path) = file_in_folder_of("down", "pic.png", b"png");
     let output = upload(&Down, &path);
-    std::fs::remove_dir_all(folder).unwrap();
     assert_eq!(output, Err(ApiError("connection refused".into())));
 }
 
@@ -115,9 +116,8 @@ fn a_file_is_uploaded_under_its_name_and_the_saved_name_is_the_answer_with_it() 
         200,
         r#"{"fileName":"20261110090501_QZ998PX.png","originalName":"pic.png"}"#,
     );
-    let (folder, path) = file_in_folder_of("upload", "pic.png", b"png bytes");
+    let (_folder, path) = file_in_folder_of("upload", "pic.png", b"png bytes");
     let output = upload(&http, &path);
-    std::fs::remove_dir_all(folder).unwrap();
     assert_eq!(
         output,
         Ok(ApiOutput::Uploaded(Uploaded {
@@ -143,8 +143,7 @@ fn a_file_that_cannot_be_read_is_an_error_and_nothing_is_sent() {
 #[test]
 fn a_refused_upload_is_an_error_with_the_status() {
     let http = fake(413);
-    let (folder, path) = file_in_folder_of("refused", "big.png", b"big");
+    let (_folder, path) = file_in_folder_of("refused", "big.png", b"big");
     let output = upload(&http, &path);
-    std::fs::remove_dir_all(folder).unwrap();
     assert_eq!(output, Err(ApiError("Upload failed: 413".into())));
 }

@@ -518,6 +518,7 @@ version = "0.1.0"
 dependencies = [
  "client-core",
  "serde_json",
+ "tempfile",
  "ureq",
 ]
 
@@ -657,6 +658,7 @@ dependencies = [
  "peta-atlas",
  "serde",
  "serde_json",
+ "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2509,6 +2511,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "tempfile",
  "unicode-width",
 ]
 
