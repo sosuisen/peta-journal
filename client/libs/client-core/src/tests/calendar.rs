@@ -243,3 +243,56 @@ fn a_date_that_cannot_be_read_opens_nothing() {
 
     assert_eq!(h.navigations.len(), before);
 }
+
+/// The page that a date and a unit open in this tab
+fn journal_opened(numbering: WeekNumbering, date: &str, unit: JournalUnit) -> Option<Route> {
+    let (mut h, _) = calendar(numbering);
+    h.send(Event::GoToJournalPage {
+        date: date.into(),
+        unit,
+        open_in: OpenIn::Here,
+    });
+    page_gone_to(&h)
+}
+
+// 週、月、年の単位では、その日を含む週、月、年のページを開く。
+#[test]
+fn the_units_of_a_week_a_month_and_a_year_open_the_page_that_holds_the_date() {
+    let us = WeekNumbering::Us;
+
+    assert_eq!(
+        journal_opened(us, "2026-02-10", JournalUnit::Week),
+        page("2026-W07")
+    );
+    assert_eq!(
+        journal_opened(us, "2026-02-10", JournalUnit::Month),
+        page("2026-02")
+    );
+    assert_eq!(
+        journal_opened(us, "2026-02-10", JournalUnit::Year),
+        page("2026")
+    );
+}
+
+// 週のページは、設定の週の数え方で決まる。日曜は、USでは週の最初、ISOでは週の最後である。年をまたぐ週は、1つの年に入る。
+#[test]
+fn the_page_of_a_week_follows_the_week_numbering_of_the_settings() {
+    let week = JournalUnit::Week;
+
+    assert_eq!(
+        journal_opened(WeekNumbering::Us, "2026-02-08", week),
+        page("2026-W07")
+    );
+    assert_eq!(
+        journal_opened(WeekNumbering::Iso, "2026-02-08", week),
+        page("2026-W06")
+    );
+    assert_eq!(
+        journal_opened(WeekNumbering::Us, "2027-01-01", week),
+        page("2027-W01")
+    );
+    assert_eq!(
+        journal_opened(WeekNumbering::Iso, "2027-01-01", week),
+        page("2026-W53")
+    );
+}
