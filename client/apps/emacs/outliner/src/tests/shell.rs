@@ -1894,6 +1894,17 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     assert!(driver.shell.is_idle());
 }
 
+// 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終わってよい状態である。
+#[test]
+fn a_timer_that_saves_nothing_leaves_the_shell_idle() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.fail_all_waiting_calls();
+    driver.send(Inbound::Search { query: "ru".into() });
+    assert!(!driver.shell.host.timers.is_empty());
+
+    assert!(driver.shell.is_idle());
+}
+
 // 編集を終えると、入力した文は、自動保存のタイマーを待たずに保存される。
 #[test]
 fn ending_an_edit_saves_the_typed_text_at_once() {
