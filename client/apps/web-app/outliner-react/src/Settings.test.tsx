@@ -175,23 +175,23 @@ describe('the property definitions', () => {
     ]);
   });
 
-  // 新しいキーは、名前と、wasmが決めた型から選んだものを、Addで足す。名前の前後の空白は除く。ページは読み込み直さない。
-  test('a new key is added with its name and a type chosen from wasm', () => {
-    const { wasm } = settings();
+  // 新しいキーは、名前と、コアが並べた型から選んだものを、Addで足す。選ぶ前は、最初の型である。名前の前後の空白は除く。ページは読み込み直さない。
+  test('a new key is added with its name and a type chosen from those of the core', () => {
+    const { wasm } = settings(config({ new_key_types: ['date', 'list'] }));
     const name = screen.getByPlaceholderText<HTMLInputElement>('new key');
     const type = name.nextElementSibling as HTMLSelectElement;
     const types = [...type.options].map(o => o.value);
 
     fireEvent.click(screen.getByText('Add'));
     fireEvent.input(name, { target: { value: ' rating ' } });
-    fireEvent.change(type, { target: { value: 'number' } });
+    fireEvent.change(type, { target: { value: 'list' } });
     const kept = !fireEvent.submit(name.form as HTMLFormElement);
 
-    expect(types).toEqual(['text', 'number']);
+    expect(types).toEqual(['date', 'list']);
     expect(kept).toBe(true);
     expect(wasm.events).toEqual([
-      { kind: 'AddPropertyDefinition', body: '', value_type: 'text' },
-      { kind: 'AddPropertyDefinition', body: 'rating', value_type: 'number' },
+      { kind: 'AddPropertyDefinition', body: '', value_type: 'date' },
+      { kind: 'AddPropertyDefinition', body: 'rating', value_type: 'list' },
     ]);
   });
 
