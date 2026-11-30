@@ -1747,6 +1747,17 @@ fn a_property_without_a_definition_is_sent_as_text() {
     )));
 }
 
+// ページにも、まだ付けられるキーにもないキーの値は、送られない。型を決めるのはコアで、ビューにないキーの型は分からないためである。
+#[test]
+fn a_key_that_the_page_neither_has_nor_may_take_is_not_sent() {
+    let mut driver = open_with_properties(json!({}));
+    driver.send(Inbound::SetProperty {
+        key: "plan".into(),
+        value: "2026-11-08".into(),
+    });
+    assert!(!driver.waiting(|op| matches!(op, ApiOp::UpsertPageProperty { .. })));
+}
+
 // プロパティを削除すると、そのキーがサーバーへ送られる。
 #[test]
 fn deleting_a_property_sends_its_key() {
