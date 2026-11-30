@@ -124,8 +124,12 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
         if (gone) {
           return;
         }
-        made = makeCanvas(host.current as HTMLDivElement, dirPath, core, id =>
-          bodyIn(panels.current, id),
+        made = makeCanvas(
+          host.current as HTMLDivElement,
+          dirPath,
+          core,
+          id => bodyIn(panels.current, id),
+          id => colorIn(panels.current, id, core.atlasCardColors().default),
         );
         // Each dialog starts from what it is asked, also one opened in place of another
         made.setOnText((asked, done) =>
@@ -274,6 +278,7 @@ function makeCanvas(
   dir: string,
   core: ReturnType<typeof useCore>,
   bodyOf: (id: string) => string | undefined,
+  colorOf: (id: string | null) => string | null,
 ): AtlasCanvasApi {
   const start = loadViews()[dir] ?? { x: 0, y: 0, zoom: 1 };
   const made = new window.AtlasCanvas(
@@ -341,6 +346,7 @@ function makeCanvas(
       core.send({ kind: 'SetAtlasCardText', card_id, text, color }),
     item_id => core.send({ kind: 'DeleteAtlasCard', item_id }),
     bodyOf,
+    colorOf,
   );
   // The card stays as an item, and waits to be placed again
   made.setOnRemove(card_id => core.send({ kind: 'RemoveAtlasCard', card_id }));
@@ -372,6 +378,21 @@ function bodyIn(panels: Panels, id: string): string | undefined {
     callouts.find(c => c.key === id)?.text ??
     group?.body
   );
+}
+
+/**
+ * The color the dialog of a card starts at: of the card named, as the core gives it, or `unset`
+ * for a new card, named by null. Null for what takes no color: the core gives one to a plain
+ * card alone.
+ */
+function colorIn(
+  panels: Panels,
+  id: string | null,
+  unset: string,
+): string | null {
+  return id === null
+    ? unset
+    : (panels.links.find(l => l.item_id === id)?.color ?? null);
 }
 
 /** The name the dialog of a text goes by in the wiki link queries, which no item has */
