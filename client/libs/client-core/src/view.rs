@@ -6,7 +6,7 @@ use crate::model::ItemExt;
 use crate::model::PageExt;
 use crate::model::{
     bare_name, shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition,
-    PropertyValue, SearchResult, WeekNumbering,
+    PropertyValue, SearchResult, WeekNumbering, USER_VALUE_TYPES,
 };
 use crate::ops::wiki;
 use crate::outline::tree::starts_date_group;
@@ -493,6 +493,8 @@ pub struct ConfigView {
     pub tags_dir: String,
     pub home_link: String,
     pub property_definitions: Vec<DefinedKey>,
+    /// The types a user may give a new key, in the order the settings offer them.
+    pub new_key_types: Vec<String>,
     pub definition_error: Option<String>,
     /// How many keys the server accepted from the settings form. The shell clears the form
     /// when it grows.
@@ -581,6 +583,10 @@ pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
             tags_dir: model.config.tags_dir.clone(),
             home_link: model.config.home_link.clone(),
             property_definitions: DefinedKey::of(&model.config.property_definitions),
+            new_key_types: USER_VALUE_TYPES
+                .iter()
+                .map(|t| t.as_str().to_string())
+                .collect(),
             definition_error: model.config.definition_error.clone(),
             definitions_added: model.config.definitions_added,
         },
