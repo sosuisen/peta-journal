@@ -42,6 +42,39 @@ fn an_item_whose_first_line_is_not_one_link_is_a_plain_card_showing_its_first_li
     );
 }
 
+// ノーマルカードは、項目のatlas_colorの色を持つ。色のないノーマルカードと、9色にない値のノーマルカードは白である。リンクカードは、atlas_colorがあっても色を持たない。
+#[test]
+fn a_plain_card_has_its_stored_color_or_white_and_a_link_card_has_none() {
+    let colored = |id: &str, body: &str, color: &str| {
+        atlas_item(
+            id,
+            1,
+            body,
+            &[("atlas_bounds", "0,0,0,40"), ("atlas_color", color)],
+        )
+    };
+    let h = atlas_of(
+        vec![],
+        vec![
+            colored("red", "note", "#ffcac4"),
+            placed("none", "note"),
+            colored("unknown", "note", "#123456"),
+            colored("link", "[[x/Target]]", "#FFCAC4"),
+        ],
+    );
+
+    let colors: Vec<Option<String>> = h.view().atlas_links.into_iter().map(|l| l.color).collect();
+    assert_eq!(
+        colors,
+        [
+            Some("#FFCAC4".to_string()),
+            Some("#FFFFFF".to_string()),
+            Some("#FFFFFF".to_string()),
+            None
+        ]
+    );
+}
+
 // カードの1行目のリンクは、ページのリンクもウェブのリンクも、押せる文字の並びとして渡される。
 #[test]
 fn the_links_of_the_first_line_of_a_card_go_with_its_letters() {
