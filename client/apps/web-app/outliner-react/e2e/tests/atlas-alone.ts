@@ -101,8 +101,11 @@ export interface Scene {
   cards?: unknown[];
   callouts?: unknown[];
   editable?: boolean;
-  /** What the dialog of a text answers on OK, as [side, text]; none leaves it open */
-  answer?: [string | null, string];
+  /**
+   * What the dialog of a text answers on OK, as [side, text, color], the color null when it is
+   * left out; none leaves it open
+   */
+  answer?: [string | null, string, string?];
 }
 
 /** A call the canvas made of its page: the name of the callback and what it was given */
@@ -110,7 +113,9 @@ export type Call = [string, ...unknown[]];
 
 /**
  * A canvas of 600 by 400 pixels at the top left of the page, with the cards and the callouts
- * drawn. Every callback is kept in `calls`; the dialog of a text answers `answer` at once.
+ * drawn. Every callback is kept in `calls`; the dialog of a text answers `answer` at once. The
+ * dialog of the card `c` starts at red and that of a new card at white; no other card takes a
+ * color.
  */
 export async function drawScene(page: Page, scene: Scene): Promise<void> {
   await page.route('**/atlas-alone', route =>
@@ -162,12 +167,18 @@ export async function drawScene(page: Page, scene: Scene): Promise<void> {
       keep('editCard'),
       keep('deleteCard'),
       (id: string) => `body of ${id}`,
+      (id: string | null) =>
+        id === null ? '#FFFFFF' : id === 'c' ? '#FFCAC4' : null,
     );
     canvas.setOnText(
-      (asked: unknown, done: (side: string | null, text: string) => void) => {
+      (
+        asked: unknown,
+        done: (side: string | null, text: string, color: string | null) => void,
+      ) => {
         w.calls.push(['text', asked]);
         if (scene.answer) {
-          done(...scene.answer);
+          const [side, text, color] = scene.answer;
+          done(side, text, color ?? null);
         }
       },
     );

@@ -34,7 +34,7 @@ const scene: Scene = {
   ],
   callouts: [callout('k', 200, -150)],
 };
-const answered: Scene = { ...scene, answer: ['left', 'written'] };
+const answered: Scene = { ...scene, answer: ['left', 'written', '#EDFFC4'] };
 
 const gap = (page: Page) => worldAt(page, 0, -60);
 const empty = (page: Page) => worldAt(page, -250, -150);
@@ -67,7 +67,7 @@ test('the menu of the card of a page has no Delete Card', async ({ page }) => {
   expect(await menuItems(page)).toEqual(['Edit', 'Remove from Atlas']);
 });
 
-// カードのEditは、本文を開き、OKで書いた本文を渡す
+// カードのEditは、本文と、ページが答えた始めの色を開き、OKで書いた本文と選んだ色を渡す
 test('Edit of a card opens its body, and OK gives what was written', async ({
   page,
 }) => {
@@ -75,10 +75,17 @@ test('Edit of a card opens its body, and OK gives what was written', async ({
   await rightClick(page, await cardAt(page, 'c'));
   await clickMenu(page, 'Edit');
   expect(await asked(page)).toEqual([
-    { name: 'Edit', id: 'c', text: 'body of c', side: null, mode: 'edit' },
+    {
+      name: 'Edit',
+      id: 'c',
+      text: 'body of c',
+      side: null,
+      color: '#FFCAC4',
+      mode: 'edit',
+    },
   ]);
   expect(await calls(page, ['editCard'])).toEqual([
-    ['editCard', 'c', 'written'],
+    ['editCard', 'c', 'written', '#EDFFC4'],
   ]);
   expect(await menuItems(page)).toEqual([]);
 });
@@ -108,7 +115,7 @@ test('the menu where nothing is has Add Card and Add Callout', async ({
   expect(await menuItems(page)).toEqual(['Add Card', 'Add Callout']);
 });
 
-// Add Cardは、右クリックした点に、書いた本文のカードを作る
+// Add Cardは、新しいカードの色から始め、右クリックした点に、書いた本文と選んだ色のカードを作る
 test('Add Card makes a card of what was written at the point clicked', async ({
   page,
 }) => {
@@ -116,10 +123,17 @@ test('Add Card makes a card of what was written at the point clicked', async ({
   await rightClick(page, await empty(page));
   await clickMenu(page, 'Add Card');
   expect(await asked(page)).toEqual([
-    { name: 'Add Card', id: null, text: '', side: null, mode: 'edit' },
+    {
+      name: 'Add Card',
+      id: null,
+      text: '',
+      side: null,
+      color: '#FFFFFF',
+      mode: 'edit',
+    },
   ]);
   expect(await calls(page, ['addCard'])).toEqual([
-    ['addCard', -250, -150, 'written'],
+    ['addCard', -250, -150, 'written', '#EDFFC4'],
   ]);
 });
 
@@ -131,7 +145,14 @@ test('Add Callout makes a callout at the point clicked, its bubble on the side p
   await rightClick(page, await empty(page));
   await clickMenu(page, 'Add Callout');
   expect(await asked(page)).toEqual([
-    { name: 'Add Callout', id: null, text: '', side: 'top', mode: 'edit' },
+    {
+      name: 'Add Callout',
+      id: null,
+      text: '',
+      side: 'top',
+      color: null,
+      mode: 'edit',
+    },
   ]);
   expect(await calls(page, ['addCallout'])).toEqual([
     ['addCallout', -250, -150, 'left', 'written'],
@@ -157,7 +178,14 @@ test('Edit of a group opens its title and its side, and OK gives them', async ({
   await rightClick(page, await gap(page));
   await clickMenu(page, 'Edit');
   expect(await asked(page)).toEqual([
-    { name: 'Edit', id: null, text: 'body of g', side: 'top', mode: 'edit' },
+    {
+      name: 'Edit',
+      id: null,
+      text: 'body of g',
+      side: 'top',
+      color: null,
+      mode: 'edit',
+    },
   ]);
   expect(await calls(page, ['groupTitle'])).toEqual([
     ['groupTitle', 'g', 'left', 'written'],
@@ -173,7 +201,14 @@ test('the menu of a callout has Edit, which gives its text and its side', async 
   expect(await menuItems(page)).toEqual(['Edit']);
   await clickMenu(page, 'Edit');
   expect(await asked(page)).toEqual([
-    { name: 'Edit', id: null, text: 'k', side: 'top', mode: 'edit' },
+    {
+      name: 'Edit',
+      id: null,
+      text: 'k',
+      side: 'top',
+      color: null,
+      mode: 'edit',
+    },
   ]);
   expect(await calls(page, ['callout'])).toEqual([
     ['callout', 'k', 'left', 'written'],
