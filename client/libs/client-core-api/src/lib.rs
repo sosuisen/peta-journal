@@ -74,7 +74,8 @@ pub mod model {
     pub use client_core::model::DeferredKey;
     // A key of the text that the bridge sends again after the text
     pub use client_core::model::TextKey;
-    // The definitions of the properties that the settings show
+    // A property definition, a type inside the answers of the API (ApiOutput), which are already
+    // allowed
     pub use client_core::model::PropertyDefinition;
     // The answer of an upload, which the bridge gives back
     pub use client_core::model::Uploaded;
@@ -168,17 +169,6 @@ pub mod candidate {
     pub mod asts {
         // The bridge of the web parses a body itself, for its HTML and for a card of an atlas
         pub use client_core::asts::parse;
-    }
-
-    pub mod model {
-        // The settings list the value types of a new key themselves
-        pub use client_core::model::USER_VALUE_TYPES;
-        // The settings work out the shown name of a key themselves
-        pub use client_core::model::shown_name;
-        // The properties of Emacs work out the shown name of a key themselves
-        pub use client_core::model::bare_name;
-        // The properties of Emacs work out the type of a key that the page lacks themselves
-        pub use client_core::model::value_type_of;
     }
 
     pub mod ops {

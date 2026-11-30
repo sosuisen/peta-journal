@@ -1,25 +1,32 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { ConfigView, PropertyDefinition } from './border/peta-types';
+import { ConfigView, DefinedKey } from './border/peta-types';
 import Settings from './Settings';
 import { draw, shell } from './test/screens';
 
 /** The settings as the core gives them. Each test changes what it needs. */
 function config(changes: Partial<ConfigView> = {}): ConfigView {
   return Object.assign(
-    new ConfigView('D:/notes', { kind: 'Us' }, false, 'tags/', '', [], null, 0),
+    new ConfigView(
+      'D:/notes',
+      { kind: 'Us' },
+      false,
+      'tags/',
+      '',
+      [],
+      [],
+      null,
+      0,
+    ),
     changes,
   );
 }
 
 function definition(
   key: string,
-  changes: Partial<PropertyDefinition> = {},
-): PropertyDefinition {
-  return Object.assign(
-    new PropertyDefinition(key, 'text', false, false),
-    changes,
-  );
+  changes: Partial<DefinedKey> = {},
+): DefinedKey {
+  return Object.assign(new DefinedKey(key, key, 'text', false, false), changes);
 }
 
 function settings(shown: ConfigView = config()) {
@@ -109,7 +116,11 @@ describe('the settings screen', () => {
 // プロパティの定義
 describe('the property definitions', () => {
   const definitions = [
-    definition('rating_n', { value_type: 'number', page: true }),
+    definition('rating_n', {
+      name: 'rating',
+      value_type: 'number',
+      page: true,
+    }),
     definition('modified', { value_type: 'datetime', system: true }),
   ];
 
@@ -119,29 +130,29 @@ describe('the property definitions', () => {
       ...[...tr.querySelectorAll('td')].map(td => td.textContent),
     ]);
 
-  // 定義は1行ずつ、wasmが決めた名前、型、ページに使えるかを出す。システムのキーには印がつき、消せない。
-  test('each definition shows its name from wasm, its type and its use on pages', () => {
+  // 定義は1行ずつ、コアが決めた名前、型、ページに使えるかを出す。システムのキーには印がつき、消せない。
+  test('each definition shows its name from the core, its type and its use on pages', () => {
     const { container } = settings(
       config({ property_definitions: definitions }),
     );
 
     expect(rows(container)).toEqual([
-      ['', 'shown rating_n', 'number', 'yes', 'Delete'],
-      ['system-key', 'shown modified', 'datetime', '', 'system'],
+      ['', 'rating', 'number', 'yes', 'Delete'],
+      ['system-key', 'modified', 'datetime', '', 'system'],
     ]);
   });
 
-  // コアが定義を変えると、名前もwasmに尋ね直す。
+  // コアが定義を変えると、その定義の名前を出す。
   test('the names follow the definitions the core gives', () => {
     const { container, show } = settings(
       config({ property_definitions: definitions }),
     );
 
-    show(config({ property_definitions: [definition('due_d')] }));
+    show(
+      config({ property_definitions: [definition('due_d', { name: 'due' })] }),
+    );
 
-    expect(rows(container)).toEqual([
-      ['', 'shown due_d', 'text', '', 'Delete'],
-    ]);
+    expect(rows(container)).toEqual([['', 'due', 'text', '', 'Delete']]);
   });
 
   // Deleteは、その場でもう一度尋ねる。Noでやめ、Yesで消す。
@@ -164,23 +175,23 @@ describe('the property definitions', () => {
     ]);
   });
 
-  // 新しいキーは、名前と、wasmが決めた型から選んだものを、Addで足す。名前の前後の空白は除く。ページは読み込み直さない。
-  test('a new key is added with its name and a type chosen from wasm', () => {
-    const { wasm } = settings();
+  // 新しいキーは、名前と、コアが並べた型から選んだものを、Addで足す。選ぶ前は、最初の型である。名前の前後の空白は除く。ページは読み込み直さない。
+  test('a new key is added with its name and a type chosen from those of the core', () => {
+    const { wasm } = settings(config({ new_key_types: ['date', 'list'] }));
     const name = screen.getByPlaceholderText<HTMLInputElement>('new key');
     const type = name.nextElementSibling as HTMLSelectElement;
     const types = [...type.options].map(o => o.value);
 
     fireEvent.click(screen.getByText('Add'));
     fireEvent.input(name, { target: { value: ' rating ' } });
-    fireEvent.change(type, { target: { value: 'number' } });
+    fireEvent.change(type, { target: { value: 'list' } });
     const kept = !fireEvent.submit(name.form as HTMLFormElement);
 
-    expect(types).toEqual(['text', 'number']);
+    expect(types).toEqual(['date', 'list']);
     expect(kept).toBe(true);
     expect(wasm.events).toEqual([
-      { kind: 'AddPropertyDefinition', body: '', value_type: 'text' },
-      { kind: 'AddPropertyDefinition', body: 'rating', value_type: 'number' },
+      { kind: 'AddPropertyDefinition', body: '', value_type: 'date' },
+      { kind: 'AddPropertyDefinition', body: 'rating', value_type: 'list' },
     ]);
   });
 

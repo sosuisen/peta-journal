@@ -125,6 +125,7 @@ class AppliedTest {
                     tagsDir = "tags",
                     homeLink = "home",
                     propertyDefinitions = emptyList(),
+                    newKeyTypes = emptyList(),
                     definitionsAdded = 0u,
                 ),
             ),

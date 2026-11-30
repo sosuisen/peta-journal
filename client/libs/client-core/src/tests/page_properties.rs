@@ -110,6 +110,29 @@ fn a_row_of_a_page_property_adds_the_type_to_a_body_another_key_shares() {
     assert_eq!(row.name, "rating (number)");
 }
 
+// ページプロパティの行は、型の印を除いたキーの名前も持つ。本体がほかの定義と重なっても、型は添えない。型を別に示すシェルが使う。
+#[test]
+fn a_row_of_a_page_property_has_the_name_of_its_key_without_the_type() {
+    let mut h = Harness::with_items(vec![]);
+    h.model.config.property_definitions = ["rating_n", "rating_d"]
+        .map(|key| PropertyDefinition {
+            key: key.into(),
+            page: true,
+            ..PropertyDefinition::default()
+        })
+        .to_vec();
+    h.send(Event::SetPageProperty {
+        key: "rating_n".into(),
+        value_type: "number".into(),
+        value: "3".into(),
+    });
+    let ScreenView::Page(Some(p)) = &h.view().screen else {
+        panic!("no page")
+    };
+    let row = p.properties.iter().find(|r| r.key == "rating_n").unwrap();
+    assert_eq!(row.bare_name, "rating");
+}
+
 // ページプロパティを設定すると、それが表示され、サーバーが返したページの値が取り込まれる。
 #[test]
 fn setting_a_page_property_shows_it_and_takes_the_server_value() {
@@ -407,4 +430,29 @@ fn a_new_row_may_take_the_page_keys_the_page_does_not_have_yet() {
         .map(|k| (k.key.as_str(), k.name.as_str(), k.value_type.as_str()))
         .collect();
     assert_eq!(free, [("due_d", "due", "date")]);
+}
+
+// 新しい行が取れるキーは、型の印を除いた名前も持つ。本体がほかの定義と重なっても、型は添えない。
+#[test]
+fn a_key_a_new_row_may_take_has_its_name_without_the_type() {
+    let mut h = Harness::with_items(vec![]);
+    h.model.config.property_definitions = vec![
+        definition("rating_n", "number", true),
+        definition("rating_d", "date", true),
+    ];
+    let ScreenView::Page(Some(p)) = &h.view().screen else {
+        panic!("no page")
+    };
+    let free: Vec<(&str, &str, &str)> = p
+        .free_keys
+        .iter()
+        .map(|k| (k.key.as_str(), k.name.as_str(), k.bare_name.as_str()))
+        .collect();
+    assert_eq!(
+        free,
+        [
+            ("rating_n", "rating (number)", "rating"),
+            ("rating_d", "rating (date)", "rating")
+        ]
+    );
 }

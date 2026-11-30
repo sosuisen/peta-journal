@@ -309,6 +309,7 @@ describe('the canvas of an atlas', () => {
           'tags/',
           '',
           [],
+          [],
           null,
           0,
         ),

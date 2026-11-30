@@ -5,8 +5,8 @@ use crate::body_model::{Bodies, BodyModel};
 use crate::model::ItemExt;
 use crate::model::PageExt;
 use crate::model::{
-    shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition, PropertyValue,
-    SearchResult, WeekNumbering,
+    bare_name, shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition,
+    PropertyValue, SearchResult, WeekNumbering, USER_VALUE_TYPES,
 };
 use crate::ops::wiki;
 use crate::outline::tree::starts_date_group;
@@ -123,6 +123,9 @@ pub struct PageProperty {
     /// The name the screen shows: the body of the key, with its type when another key
     /// shares the body (see `shown_name`).
     pub name: String,
+    /// The body of the key alone (see `bare_name`), for a shell that always shows the type
+    /// beside it.
+    pub bare_name: String,
     pub value: String,
     pub is_list: bool,
     /// The items of a list, in order; none for a value that is no list.
@@ -144,6 +147,7 @@ impl PageProperty {
         PageProperty {
             key: key.to_string(),
             name: shown_name(key, definitions),
+            bare_name: bare_name(key, definitions).to_string(),
             value,
             is_list,
             values,
@@ -157,6 +161,7 @@ impl PageProperty {
         PageProperty {
             key: key.to_string(),
             name: key.to_string(),
+            bare_name: bare_name(key, definitions).to_string(),
             value: format_instant(millis),
             is_list: false,
             values: Vec::new(),
@@ -174,6 +179,9 @@ pub struct FreeKey {
     pub key: String,
     /// The name the screen shows (see `shown_name`).
     pub name: String,
+    /// The body of the key alone (see `bare_name`), for a shell that always shows the type
+    /// beside it.
+    pub bare_name: String,
     /// The type to send the first value with (see `value_type_of`).
     pub value_type: String,
 }
@@ -187,6 +195,7 @@ impl FreeKey {
             .map(|d| FreeKey {
                 key: d.key.clone(),
                 name: shown_name(&d.key, definitions),
+                bare_name: bare_name(&d.key, definitions).to_string(),
                 value_type: d.value_type.clone(),
             })
             .collect()
@@ -446,6 +455,35 @@ pub enum SearchKind {
     Item,
 }
 
+/// One property definition, as the settings list it.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DefinedKey {
+    pub key: String,
+    /// The name the screen shows (see `shown_name`).
+    pub name: String,
+    pub value_type: String,
+    /// True for a key of the app, which the user cannot delete.
+    pub system: bool,
+    /// True for a key that a page may have.
+    pub page: bool,
+}
+
+impl DefinedKey {
+    fn of(definitions: &[PropertyDefinition]) -> Vec<DefinedKey> {
+        definitions
+            .iter()
+            .map(|d| DefinedKey {
+                key: d.key.clone(),
+                name: shown_name(&d.key, definitions),
+                value_type: d.value_type.clone(),
+                system: d.system,
+                page: d.page,
+            })
+            .collect()
+    }
+}
+
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct ConfigView {
@@ -454,7 +492,9 @@ pub struct ConfigView {
     pub logical_outdent: bool,
     pub tags_dir: String,
     pub home_link: String,
-    pub property_definitions: Vec<PropertyDefinition>,
+    pub property_definitions: Vec<DefinedKey>,
+    /// The types a user may give a new key, in the order the settings offer them.
+    pub new_key_types: Vec<String>,
     pub definition_error: Option<String>,
     /// How many keys the server accepted from the settings form. The shell clears the form
     /// when it grows.
@@ -542,7 +582,11 @@ pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
             logical_outdent: model.config.logical_outdent,
             tags_dir: model.config.tags_dir.clone(),
             home_link: model.config.home_link.clone(),
-            property_definitions: model.config.property_definitions.clone(),
+            property_definitions: DefinedKey::of(&model.config.property_definitions),
+            new_key_types: USER_VALUE_TYPES
+                .iter()
+                .map(|t| t.as_str().to_string())
+                .collect(),
             definition_error: model.config.definition_error.clone(),
             definitions_added: model.config.definitions_added,
         },

@@ -22,7 +22,7 @@ function property(
   changes: Partial<PageProperty> = {},
 ): PageProperty {
   return Object.assign(
-    new PageProperty(key, key, value, false, [], 'text', true, true),
+    new PageProperty(key, key, key, value, false, [], 'text', true, true),
     changes,
   );
 }
@@ -59,7 +59,17 @@ function pageWith(
 }
 
 function config(tagsDir: string): ConfigView {
-  return new ConfigView('', { kind: 'Iso' }, false, tagsDir, '', [], null, 0);
+  return new ConfigView(
+    '',
+    { kind: 'Iso' },
+    false,
+    tagsDir,
+    '',
+    [],
+    [],
+    null,
+    0,
+  );
 }
 
 /** The rows as the page keeps them, so a test can see a draft row come and go. */
@@ -461,9 +471,9 @@ describe('the order of the tags', () => {
 // 新しい行
 describe('a new row', () => {
   const freeKeys = [
-    new FreeKey('status', 'Status', 'text'),
-    new FreeKey('due', 'Due', 'datetime'),
-    new FreeKey('tags', 'Tags', 'tags'),
+    new FreeKey('status', 'Status', 'status', 'text'),
+    new FreeKey('due', 'Due', 'due', 'datetime'),
+    new FreeKey('tags', 'Tags', 'tags', 'tags'),
   ];
 
   function newRow() {
@@ -584,7 +594,7 @@ describe('a new row', () => {
   // 一覧の型のキーも、タグの入力欄を開く。新しい行には、まだタグがない。
   test('a key of the list type also opens the input of the tags, with no tag yet', () => {
     const drawn = properties(
-      pageWith([], [new FreeKey('kinds', 'Kinds', 'list')]),
+      pageWith([], [new FreeKey('kinds', 'Kinds', 'kinds', 'list')]),
     );
     fireEvent.click(drawn.getByTitle('Add property'));
     const row = drawn.container.querySelector('.property-row.draft') as Element;

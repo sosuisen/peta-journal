@@ -4,8 +4,9 @@ use crate::emacs_text::EmacsText;
 use client_core_api::app::SelectionKey as CoreSelectionKey;
 use client_core_api::rich_text::RichLink;
 use client_core_api::view::{
-    BacklinkGroup, HeadingsView, IndexPagesView, PageProperty, RecentPagesView, Row,
-    SearchEntry as CoreSearchEntry, SearchKind as CoreSearchKind, SidebarPage, TaskState,
+    BacklinkGroup, FreeKey as CoreFreeKey, HeadingsView, IndexPagesView, PageProperty,
+    RecentPagesView, Row, SearchEntry as CoreSearchEntry, SearchKind as CoreSearchKind,
+    SidebarPage, TaskState,
 };
 use facet::Facet;
 
@@ -498,10 +499,10 @@ pub struct PropertyRow {
 }
 
 impl PropertyRow {
-    pub fn of(property: &PageProperty, label: String) -> PropertyRow {
+    pub fn of(property: &PageProperty) -> PropertyRow {
         PropertyRow {
             key: property.key.clone(),
-            label,
+            label: label(&property.bare_name, &property.value_type),
             value: property.value.clone(),
             removable: property.removable,
             editable: property.editable,
@@ -515,6 +516,21 @@ impl PropertyRow {
 pub struct FreeKey {
     pub key: String,
     pub label: String,
+}
+
+impl FreeKey {
+    pub fn of(free: &CoreFreeKey) -> FreeKey {
+        FreeKey {
+            key: free.key.clone(),
+            label: label(&free.bare_name, &free.value_type),
+        }
+    }
+}
+
+/// What Emacs shows for a key: the name and the type that the core gives, so that two keys that
+/// share a name are told apart (ADR 047).
+fn label(bare_name: &str, value_type: &str) -> String {
+    format!("{bare_name} ({value_type})")
 }
 
 /// The sections of the sidebar. The calendar of the web frontend is left out: Emacs has its
