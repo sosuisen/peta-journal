@@ -10,7 +10,7 @@ use crate::protocol::{
     SearchEntry, SidebarView,
 };
 use client_core_api::app::{JournalNav, WikiLinkContext};
-use client_core_api::candidate::model::{bare_name, value_type_of};
+use client_core_api::candidate::model::bare_name;
 use client_core_api::changes::{list_changes, Panel, ShownPanels};
 use client_core_api::effects::{
     ApiOp, ApiOutput, ApiResult, Effect, LocalDateTimeDto, NoticeOp, SseEvent, SseOp, TimerOp,
@@ -408,7 +408,10 @@ impl<H: Host> Shell<H> {
     }
 
     fn set_property(&mut self, key: String, value: String) {
-        let value_type = property_type(&self.core.view(), &key);
+        // The core decides the type, and the view has it only for these keys
+        let Some(value_type) = property_type(&self.core.view(), &key) else {
+            return;
+        };
         self.send(Event::SetPageProperty {
             key,
             value_type,
@@ -888,7 +891,7 @@ fn datetime_keys<'a>(
     rows: impl Iterator<Item = &'a PropertyRow>,
     free_keys: &[FreeKey],
 ) -> Vec<String> {
-    let is_datetime = |key: &str| property_type(view, key) == "datetime";
+    let is_datetime = |key: &str| property_type(view, key).as_deref() == Some("datetime");
     rows.filter(|row| !row.removable || is_datetime(&row.key))
         .map(|row| row.key.clone())
         .chain(
@@ -904,18 +907,19 @@ fn datetime_keys<'a>(
 /// share a body are told apart (ADR 047). A system key keeps its whole name.
 fn label(view: &ViewModel<SharedText>, key: &str) -> String {
     let name = bare_name(key, &view.config.property_definitions);
-    format!("{name} ({})", property_type(view, key))
+    format!("{name} ({})", property_type(view, key).unwrap_or_default())
 }
 
-/// The type to send a value of the key with: the one the core gives the row of the page, or
-/// the one of the definition for a key the page does not have yet.
-fn property_type(view: &ViewModel<SharedText>, key: &str) -> String {
-    let row = match &view.screen {
-        ScreenView::Page(Some(page)) => page.properties.iter().find(|p| p.key == key),
-        _ => None,
+/// The type to send a value of the key with, as the view of the page has it: on the row of the
+/// key, or on the key that the page may still take. None for any other key.
+fn property_type(view: &ViewModel<SharedText>, key: &str) -> Option<String> {
+    let ScreenView::Page(Some(page)) = &view.screen else {
+        return None;
     };
-    row.map_or_else(
-        || value_type_of(key, false, &view.config.property_definitions),
-        |row| row.value_type.clone(),
-    )
+    let of_row = page.properties.iter().find(|p| p.key == key);
+    let of_free_key = || page.free_keys.iter().find(|free| free.key == key);
+    of_row
+        .map(|row| &row.value_type)
+        .or_else(|| of_free_key().map(|free| &free.value_type))
+        .cloned()
 }
