@@ -550,6 +550,7 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
   declare onEditCard?: CardCallbacks[1];
   declare onDeleteCard?: CardCallbacks[2];
   declare bodyOf?: CardCallbacks[3];
+  declare colorOf?: CardCallbacks[4];
 
   // onOpen(path, newTab, newWindow) opens the page of a card whose label is clicked.
   // onPlace(id, x, y) places a card with its center at a point of the canvas, or a group or a
@@ -1173,18 +1174,20 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
   }
 
   // The Edit of a card, named by its id, or the Add Card of a new one at a point: the body of
-  // its item as Markdown. A card has no side to pick.
+  // its item as Markdown. A card has no side to pick. It has a color to pick when the page gives
+  // one to start at (colorOf): the page knows which cards take a color, and which colors.
   openCardDialog({ id, x, y }: { id?: string; x?: number; y?: number }) {
     this.openTextDialog({
       name: id ? 'Edit' : 'Add Card',
       id,
       text: id ? this.bodyOf?.(id) : '',
       sided: false,
-      done: (_side: string | null, text: string) => {
+      color: this.colorOf?.(id ?? null),
+      done: (_side: string | null, text: string, color: string | null) => {
         if (id) {
-          this.onEditCard?.(id, text);
+          this.onEditCard?.(id, text, color);
         } else {
-          this.onAddCard?.(x as number, y as number, text);
+          this.onAddCard?.(x as number, y as number, text, color);
         }
       },
     });
@@ -1196,15 +1199,16 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
     this.onText?.(viewAsked(data, this.bodyOf?.(data.id)), () => {});
   }
 
-  // A dialog of a text, with a side to pick unless it is not `sided`, which the shell opens and
-  // draws: onText(asked, done) as setOnText gives it. OK gives them to `done(side, text)`; the
-  // core takes an empty text as none.
+  // A dialog of a text, with a side to pick unless it is not `sided`, and a color to pick when
+  // one is given to start at, which the shell opens and draws: onText(asked, done) as setOnText
+  // gives it. OK gives them to `done(side, text, color)`; the core takes an empty text as none.
   openTextDialog({
     name,
     id,
     text,
     side,
     sided = true,
+    color,
     done,
   }: {
     name: string;
@@ -1212,9 +1216,10 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
     text?: string | null;
     side?: string | null;
     sided?: boolean;
-    done: (side: string | null, text: string) => void;
+    color?: string | null;
+    done: (side: string | null, text: string, color: string | null) => void;
   }) {
-    this.onText?.(textAsked({ name, id, text, side, sided }), done);
+    this.onText?.(textAsked({ name, id, text, side, sided, color }), done);
   }
 
   // A group is dragged by its frame, without Ctrl: all that is in it moves with it, and nothing
@@ -1603,29 +1608,34 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
     }
   }
 
-  // onAddCard(x, y, text) is Add Card: a card with its center at a point, the Markdown written
-  // its body. onEditCard(id, text) is the Edit of a card: the Markdown written is the body of
-  // its item. onDeleteCard(id) is Delete Card of a link card or a plain card, which deletes its
+  // onAddCard(x, y, text, color) is Add Card: a card with its center at a point, the Markdown
+  // written its body. onEditCard(id, text, color) is the Edit of a card: the Markdown written is
+  // the body of its item. color is the color picked in the dialog, null when it had none to
+  // pick. onDeleteCard(id) is Delete Card of a link card or a plain card, which deletes its
   // item. bodyOf(id) is the body of the item of a card or a group, as Markdown, which its Edit
-  // shows. A card is named as the canvas names it: a page card by its page, any other by its
-  // item.
+  // shows. colorOf(id) is the color the dialog of a card starts at, of a new card for null; null
+  // for a card that takes no color. A card is named as the canvas names it: a page card by its
+  // page, any other by its item.
   setOnCard(
     onAddCard: CardCallbacks[0],
     onEditCard: CardCallbacks[1],
     onDeleteCard: CardCallbacks[2],
     bodyOf: CardCallbacks[3],
+    colorOf?: CardCallbacks[4],
   ) {
     this.onAddCard = onAddCard;
     this.onEditCard = onEditCard;
     this.onDeleteCard = onDeleteCard;
     this.bodyOf = bodyOf;
+    this.colorOf = colorOf;
   }
 
   // onText(asked, done) opens the dialog of a text: the Edit of a card, a group or a callout,
   // Add Card, Add Callout, or View Text on a canvas that is not editable. asked is { name, id,
-  // text, side, mode }: id names the card of View Text and of the Edit of a card, side is null
-  // for a card, which has none, and mode is 'edit' or 'view'. View Text gives `html` too, the
-  // HTML its card shows, for a page that holds no Markdown. done(side, text) is called on OK;
+  // text, side, color, mode }: id names the card of View Text and of the Edit of a card, side is
+  // null for a card, which has none, color is null for a dialog with no color to pick, and mode
+  // is 'edit' or 'view'. View Text gives `html` too, the HTML its card shows, for a page that
+  // holds no Markdown. done(side, text, color) is called on OK;
   // Cancel calls nothing. Without onText, a canvas that is not editable has no View Text.
   setOnText(onText: Callback<'setOnText'>) {
     this.onText = onText;
@@ -2422,14 +2432,16 @@ function canvasMenu(): string[] {
 }
 
 // What the shell is asked to show in the dialog of a text: its name, the card it is of (View
-// Text names it), its text, the side to start at, and its mode. The side is the top unless it
-// is one of TITLE_SIDES; a dialog that is not `sided`, or is to `view` only, has none.
+// Text names it), its text, the side and the color to start at, and its mode. The side is the
+// top unless it is one of TITLE_SIDES; a dialog that is not `sided`, or is to `view` only, has
+// none. The color is the one given; a dialog given none, or to `view` only, has none to pick.
 function textAsked({
   name,
   id,
   text,
   side,
   sided,
+  color,
   view = false,
 }: {
   name: string;
@@ -2437,6 +2449,7 @@ function textAsked({
   text?: string | null;
   side?: string | null;
   sided?: boolean;
+  color?: string | null;
   view?: boolean;
 }): AtlasTextAsked {
   const known = TITLE_SIDES.some(([s]) => s === side);
@@ -2445,6 +2458,7 @@ function textAsked({
     id: id ?? null,
     text: text ?? '',
     side: sided && !view ? (known ? (side as string) : 'top') : null,
+    color: view ? null : (color ?? null),
     mode: view ? 'view' : 'edit',
   };
 }

@@ -271,6 +271,7 @@ test('the dialog asked of the shell has the name, the text, and no side for a ca
     id: null,
     text: '',
     side: null,
+    color: null,
     mode: 'edit',
   });
 });
@@ -279,7 +280,7 @@ test('the dialog asked of the shell has the name, the text, and no side for a ca
 test('the dialog of View Text is to view only, names its card and has no side', () => {
   assert.deepEqual(
     plain(atlas.textAsked({ name: 'View Text', id: 'c', text: 'read', side: 'left', sided: true, view: true })),
-    { name: 'View Text', id: 'c', text: 'read', side: null, mode: 'view' },
+    { name: 'View Text', id: 'c', text: 'read', side: null, color: null, mode: 'view' },
   );
 });
 
@@ -291,6 +292,7 @@ test('View Text hands the page the html of the body of its card, with no text on
     id: 'c',
     text: '',
     side: null,
+    color: null,
     mode: 'view',
     html: '<p><b>read</b></p>',
   });
