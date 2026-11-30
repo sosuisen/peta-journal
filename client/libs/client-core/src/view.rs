@@ -498,6 +498,11 @@ pub struct ViewModel<B> {
     /// the name the core last gave with `UiOp::SetTitle`, which a browser shows on its tab.
     pub title: String,
     pub history: HistoryView,
+    /// True while typed text waits for the auto-save: a shell that ended now would lose it.
+    /// Neither the changes nor the types of the other languages carry it. Only a shell that
+    /// reads the view model of the core in its own process, before it ends, asks it.
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    pub pending_save: bool,
 }
 
 pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
@@ -552,6 +557,7 @@ pub fn build<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> ViewModel<B> {
             _ => model.title.clone(),
         },
         history: model.history.view(),
+        pending_save: !model.edits.pending_saves.is_empty(),
     }
 }
 
