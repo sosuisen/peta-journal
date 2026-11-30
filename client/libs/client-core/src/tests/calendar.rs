@@ -1,6 +1,7 @@
 //! The month calendar: the weeks it shows, and the month it is moved to.
 
 use crate::app::{Event, Route};
+use crate::effects::UiOp;
 use crate::harness::Harness;
 use crate::keys::OpenIn;
 use crate::model::WeekNumbering;
@@ -294,5 +295,33 @@ fn the_page_of_a_week_follows_the_week_numbering_of_the_settings() {
     assert_eq!(
         journal_opened(WeekNumbering::Iso, "2027-01-01", week),
         page("2026-W53")
+    );
+}
+
+// 開く場所は、`open_in`に従う。別のビューやブラウザーで開くときは、このタブは動かない。
+#[test]
+fn the_journal_opens_where_open_in_says() {
+    let (mut h, _) = calendar(WeekNumbering::Us);
+    let before = h.navigations.len();
+
+    for open_in in [OpenIn::NewView, OpenIn::Browser] {
+        h.send(Event::GoToJournalPage {
+            date: "2026-02-10".into(),
+            unit: JournalUnit::Month,
+            open_in,
+        });
+    }
+
+    assert_eq!(h.navigations.len(), before);
+    assert_eq!(
+        h.ui,
+        [
+            UiOp::OpenNewView {
+                url: "/pages/2026-02".into()
+            },
+            UiOp::OpenInBrowser {
+                address: "/pages/2026-02".into()
+            },
+        ]
     );
 }
