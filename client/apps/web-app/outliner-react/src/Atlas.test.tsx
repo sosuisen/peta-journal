@@ -1,4 +1,10 @@
-import { act, createEvent, fireEvent, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  screen,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import Atlas from './Atlas';
 import {
@@ -581,6 +587,7 @@ interface Asked {
   readonly id: string | null;
   readonly text: string;
   readonly side: string | null;
+  readonly color: string | null;
   readonly mode: 'edit' | 'view';
 }
 
@@ -589,21 +596,31 @@ const asked = (changes: Partial<Asked> = {}): Asked => ({
   id: null,
   text: 'x',
   side: null,
+  color: null,
   mode: 'edit',
   ...changes,
 });
 
-/** The atlas with the dialog of a text opened by its canvas; `done` keeps what OK gave. */
+/**
+ * The atlas with the dialog of a text opened by its canvas; `done` keeps the side and the text
+ * that OK gave, and `picked` the color.
+ */
 async function dialogOf(given: Asked, ...panels: Panel[]) {
   const drawn = await atlas('m/', ...panels);
   const done: [string | null, string][] = [];
+  const picked: (string | null)[] = [];
   const open = drawn.canvas().handlers.onText as (
     asked: Asked,
-    done: (side: string | null, text: string) => void,
+    done: (side: string | null, text: string, color: string | null) => void,
   ) => void;
-  act(() => open(given, (side, text) => done.push([side, text])));
+  act(() =>
+    open(given, (side, text, color) => {
+      done.push([side, text]);
+      picked.push(color);
+    }),
+  );
   const input = () => screen.getByRole<HTMLTextAreaElement>('textbox');
-  return { ...drawn, done, input };
+  return { ...drawn, done, picked, input };
 }
 
 /** The panel of the outline with page names offered for the link typed in `itemId` */
@@ -641,6 +658,31 @@ describe('the dialog of a text', () => {
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     expect(done).toEqual([['right', 'Plan']]);
+  });
+
+  // キャンバスが色とともに頼むと、コアが決めた色を凡例つきで並べ、頼まれた色に印を付ける。OKは選んだ色を渡す。色なしで頼まれたダイアログには色がなく、OKはnullを渡す。
+  test('a dialog asked with a color offers the colors of the core, the one asked checked, and OK gives the one picked; one asked with none has none', async () => {
+    const colored = await dialogOf(
+      asked({ name: 'Add Card', color: '#FFFFFF' }),
+    );
+    const offered = screen
+      .getAllByRole<HTMLInputElement>('radio')
+      .map(radio => [radio.closest('label')?.textContent, radio.checked]);
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    cleanup();
+
+    const plain = await dialogOf(asked());
+    const none = screen.queryByRole('radio');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    expect(offered).toEqual([
+      ['Red', false],
+      ['White', true],
+    ]);
+    expect(colored.picked).toEqual(['#FFCAC4']);
+    expect(none).toBeNull();
+    expect(plain.picked).toEqual([null]);
   });
 
   // Previewは、書いたMarkdownを、コアがページの本文として描くHTMLで、ページの本文と同じ形に描く。中のリンクは開かない。
