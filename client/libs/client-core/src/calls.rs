@@ -48,9 +48,8 @@ impl Calls {
         let mut state = self.state.lock().unwrap();
         state.waiting -= 1;
         state.answered += 1;
-        if state.waiting > 0 {
-            return;
-        }
+        // Who waits looks again, also while other calls wait: it is simpler than telling
+        // the last answer apart
         let wakers = std::mem::take(&mut state.wakers);
         drop(state);
         wakers.into_iter().for_each(Waker::wake);
