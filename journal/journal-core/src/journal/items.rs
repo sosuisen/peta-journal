@@ -122,6 +122,14 @@ impl BatchNames {
         }
     }
 
+    /// Each name with the id it got, as the answer has them.
+    fn answer(self) -> BTreeMap<String, String> {
+        self.0
+            .into_iter()
+            .map(|(name, id)| (name, id.to_string()))
+            .collect()
+    }
+
     /// The position, with a name after `after:` read as the id it got.
     fn position(
         &self,
@@ -439,7 +447,7 @@ impl Journal {
         Ok(BatchAnswer {
             items: self.services.dtos.to_dtos(&applied.items)?,
             created: self.services.dtos.to_dtos(&applied.created)?,
-            names: BTreeMap::new(),
+            names: names.answer(),
         })
     }
 
