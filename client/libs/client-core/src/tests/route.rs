@@ -1,3 +1,4 @@
+use crate::effects::ApiOp;
 use crate::Route;
 
 const ITEM: &str = "20260426035700_QZ998PX";
@@ -86,5 +87,23 @@ fn a_japanese_page_name_that_is_not_encoded_is_read_as_it_is() {
     assert_eq!(
         Route::parse_url("/pages/日記/メモ"),
         page("日記/メモ", None)
+    );
+}
+
+// 日記の名前のページのルートを探す操作は、その名前の日記を探す。フォルダーと題は空である。
+#[test]
+fn the_lookup_of_a_page_with_the_name_of_a_journal_finds_the_journal() {
+    let route = Route::Page {
+        name: "2001-02-03".into(),
+        fragment: None,
+    };
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: Some("2001-02-03".into()),
+            title: String::new(),
+            dir_path: String::new(),
+        })
     );
 }
