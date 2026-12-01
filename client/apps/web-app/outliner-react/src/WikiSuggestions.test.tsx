@@ -16,18 +16,24 @@ describe('the text inside a wiki link', () => {
     return el;
   }
 
-  // カーソルがリンクの中にあれば、その文字と、ポップアップを出すカーソルの下の位置をコアに渡す。
-  test('inside a link the text and the place under the cursor go to the core', () => {
+  // 編集欄の文とカーソルをコアに渡す。カーソルは文字で数える。コアがリンクを見つけたら、ポップアップを出すカーソルの下の位置も渡す。
+  test('the text and the cursor go to the core, and the place under the caret once the core has found a link', () => {
     const { core, wasm } = shell();
-    wasm.wikiQuery = (text, cursor) => text.slice(2, cursor);
+    const wiki = new WikiView('a', [], 0n, 0, 0);
+    wasm.answerNext([], [{ kind: 'Outline', value: outline({ wiki }) }]);
 
-    checkWikiLink(core, 'a', editor('[[no'));
+    checkWikiLink(core, 'a', editor('👍[[no'));
 
     expect(wasm.events).toEqual([
       {
         kind: 'WikiQuery',
         item_id: 'a',
-        context: { query: 'no', x: 100, y: 220 },
+        context: { kind: 'Editor', text: '👍[[no', cursor: 5n },
+      },
+      {
+        kind: 'WikiQuery',
+        item_id: 'a',
+        context: { kind: 'Caret', x: 100, y: 220 },
       },
     ]);
     document.body.replaceChildren();
