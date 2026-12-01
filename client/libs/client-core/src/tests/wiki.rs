@@ -21,7 +21,7 @@ fn editing(body: &str) -> Harness {
 fn typed_in_link(h: &mut Harness, query: &str) {
     h.send(Event::WikiQuery {
         item_id: "a".into(),
-        context: Some(WikiLinkContext {
+        context: Some(WikiLinkContext::Placed {
             query: query.into(),
             x: 10.0,
             y: 20.0,
@@ -325,7 +325,7 @@ fn a_text_that_is_no_item_is_offered_page_names_too() {
     offers(&mut h, &["Todo"]);
     h.send(Event::WikiQuery {
         item_id: "atlas-dialog".into(),
-        context: Some(WikiLinkContext {
+        context: Some(WikiLinkContext::Placed {
             query: "To".into(),
             x: 1.0,
             y: 2.0,

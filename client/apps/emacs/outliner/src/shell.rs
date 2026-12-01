@@ -370,7 +370,7 @@ impl<H: Host> Shell<H> {
             // with its own completion, so the place is not used
             Inbound::PageNames { id, query } => self.send(Event::WikiQuery {
                 item_id: id,
-                context: Some(WikiLinkContext {
+                context: Some(WikiLinkContext::Placed {
                     query,
                     x: 0.0,
                     y: 0.0,

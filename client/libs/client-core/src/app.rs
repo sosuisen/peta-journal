@@ -23,14 +23,15 @@ use std::sync::Arc;
 pub type Cmd = Command<Effect, Event>;
 pub type Ctx = CommandContext<Effect, Event>;
 
-/// What the editor reports about the `[[wiki link]]` being typed: the text inside and where
-/// the caret is on the screen.
-#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
-#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
-pub struct WikiLinkContext {
-    pub query: String,
-    pub x: f64,
-    pub y: f64,
+/// What an editor reports for the page names of the `[[wiki link]]` being typed.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum WikiLinkContext {
+    /// The text of the editor and its cursor, in characters (ADR 043). The core finds the link
+    /// the cursor is in, and closes the popup when it is in none: no shell looks for the `[[`.
+    Editor { text: String, cursor: usize },
+    /// The text inside the link and where the caret is on the screen.
+    Placed { query: String, x: f64, y: f64 },
 }
 
 /// Where the cursor goes in an item whose edit starts (ADR 057).

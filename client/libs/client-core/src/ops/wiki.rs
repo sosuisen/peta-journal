@@ -67,21 +67,28 @@ pub fn is_shown_for(model: &Model, item_id: &str) -> bool {
 
 /// Typing inside `[[ ]]`: positions the popup and searches after a pause. None closes it.
 pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>) -> Cmd {
-    let Some(ctx) = context else {
+    let query = match context {
+        Some(WikiLinkContext::Editor { text, cursor }) => query_at(&text, cursor),
+        Some(WikiLinkContext::Placed { query, x, y }) => {
+            model.wiki.x = x;
+            model.wiki.y = y + 4.0;
+            Some(query)
+        }
+        None => None,
+    };
+    let Some(query) = query else {
         return close(model);
     };
     model.wiki.item_id = Some(item_id.to_string());
-    model.wiki.x = ctx.x;
-    model.wiki.y = ctx.y + 4.0;
-    model.wiki.query = ctx.query.clone();
-    if ctx.query.is_empty() {
+    model.wiki.query = query.clone();
+    if query.is_empty() {
         model.wiki.suggestions.clear();
         return done();
     }
     let cancel = cancel_timer(&mut model.wiki.timer_id);
     let timer_id = model.next_timer_id();
     model.wiki.timer_id = timer_id;
-    let q = ctx.query;
+    let q = query;
     let search = run(move |api| async move {
         if api.sleep(timer_id, SEARCH_DELAY_MS).await != TimerOutput::Fired {
             return;

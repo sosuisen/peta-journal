@@ -701,7 +701,8 @@ fn query_in_a(screen: &Screen, served: bool) {
         .bridge
         .update(r#"{"EditRequested":{"item_id":"a","place":"Unplaced"}}"#)
         .unwrap();
-    let query = r#"{"WikiQuery":{"item_id":"a","context":{"query":"no","x":1.0,"y":2.0}}}"#;
+    let query =
+        r#"{"WikiQuery":{"item_id":"a","context":{"Placed":{"query":"no","x":1.0,"y":2.0}}}}"#;
     screen.bridge.update(query).unwrap();
     screen.let_time_pass();
     if served {
