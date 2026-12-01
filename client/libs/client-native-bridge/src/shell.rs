@@ -25,6 +25,7 @@ use crux_core::render::RenderOperation;
 use crux_core::{Core, Request};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -98,7 +99,9 @@ pub enum ShellEffect {
 
 type Router = EffectRouter<BorderApp, Lanes>;
 
-/// How long closing waits for the server to save what the shell typed, as Emacs does.
+/// How long closing waits for the core to say that the shell may close, as Emacs does. The
+/// core sets no limit: how long an app may stand still when it ends is for the side of the
+/// system to say, and a server that never answers must not keep the app from ending.
 pub const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 /// The way to the shell: bytes with a list of requests.
@@ -117,6 +120,8 @@ struct Lanes {
     /// (`client_core_api::policy`).
     questions: Arc<Mutex<Questions<Request<UiOp>>>>,
     pasted: Arc<Mutex<PastedFiles>>,
+    /// True once the core said that the shell may close (`Effect::Close`).
+    may_close: Arc<AtomicBool>,
 }
 
 impl Routes<BorderApp> for Lanes {
@@ -128,6 +133,7 @@ impl Routes<BorderApp> for Lanes {
             to_server: Arc::default(),
             questions: Arc::default(),
             pasted: Arc::default(),
+            may_close: Arc::default(),
         }
     }
 }
@@ -293,9 +299,7 @@ impl NativeShell {
                     send(ShellEffect::Ui(request))
                 }
                 Effect::Navigate(request) => send(ShellEffect::Navigate(request)),
-                // Only a shell that sends `Event::Closing` gets it, and this one closes with
-                // `close`
-                Effect::Close(_) => {}
+                Effect::Close(_) => lanes.may_close.store(true, Ordering::SeqCst),
                 // A key that opens no link shows nothing in a native shell, as before the core
                 // said so (#1398)
                 Effect::Notice(_) => {}
@@ -414,17 +418,33 @@ impl NativeShell {
         Ok(())
     }
 
-    /// The shell closes: the edit ends, so that the text typed and still waiting for its save
-    /// is saved now (#766). Returns once the server has answered every request, or after
+    /// The shell closes, or goes where the system may stop it: the core is told so
+    /// (`Event::Closing`), and it saves now the text typed and still waiting for its save
+    /// (#766). What is saved is for the core to say (#1402). Returns once the core said that
+    /// the shell may close and the server has answered every request, or after
     /// [`CLOSE_LIMIT`]. A timer would never fire after the shell is gone.
     pub fn close(&self) {
-        if let Some(item_id) = self.router.view().outline.focused_item_id {
-            self.router.update(Event::EditFinished { item_id });
-        }
-        let deadline = Instant::now() + CLOSE_LIMIT;
-        while !self.router.routes.to_server.lock().unwrap().is_idle() && Instant::now() < deadline {
+        self.close_within(CLOSE_LIMIT);
+    }
+
+    /// [`NativeShell::close`] that waits no longer than `limit`.
+    pub(crate) fn close_within(&self, limit: Duration) {
+        // The answer to an earlier close is not the answer to this one
+        self.router.routes.may_close.store(false, Ordering::SeqCst);
+        self.router.update(Event::Closing);
+        let deadline = Instant::now() + limit;
+        let time_is_left = || !deadline.saturating_duration_since(Instant::now()).is_zero();
+        while !self.may_end() && time_is_left() {
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// True when the shell may end: the core said so after [`NativeShell::close`], and no
+    /// request to the server waits for its answer, as one sent before the close may still save
+    /// something. The shell of Emacs ends on the same two.
+    fn may_end(&self) -> bool {
+        let routes = &self.router.routes;
+        routes.may_close.load(Ordering::SeqCst) && routes.to_server.lock().unwrap().is_idle()
     }
 
     /// The URL on screen, as the history of the core has it (ADR 035). None while nothing was

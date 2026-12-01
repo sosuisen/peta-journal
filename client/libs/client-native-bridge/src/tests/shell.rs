@@ -66,6 +66,12 @@ impl Host for FakeHost {
         if format!("{op:?}").contains("slowly") {
             thread::sleep(Duration::from_millis(100));
         }
+        // Text the server never answers for, as when the network is gone
+        if format!("{op:?}").contains("never") {
+            loop {
+                thread::park();
+            }
+        }
         self.calls.lock().unwrap().push(op.clone());
         if let ApiOp::GetOrCreateDoc { title, .. } = &op {
             // A page the server is slow with: a request made after it could overtake it
@@ -884,6 +890,113 @@ fn closing_the_shell_saves_the_body_waiting_to_be_saved() {
     assert!(calls
         .iter()
         .any(|op| format!("{op:?}").contains("typed slowly into a")));
+}
+
+// エディタの開いていない項目で自動保存を待っている文も、シェルを閉じると、閉じる前に保存される。何を保存するかはコアが決める（#1402）。
+#[test]
+fn closing_the_shell_saves_the_body_that_waits_for_the_auto_save_with_no_editor_open() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "typed slowly with no editor".into(),
+        cursor: 27,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+
+    screen.shell.close();
+
+    let calls = screen.calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|op| format!("{op:?}").contains("typed slowly with no editor")));
+}
+
+// 閉じたあとに打った文は、もう一度閉じると、閉じる前に保存される。iOSとAndroidのアプリは、裏に回るたびに閉じる。
+#[test]
+fn closing_again_saves_what_was_typed_after_the_first_close() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    screen.shell.close();
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "typed slowly after a close".into(),
+        cursor: 26,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+
+    screen.shell.close();
+
+    let calls = screen.calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|op| format!("{op:?}").contains("typed slowly after a close")));
+}
+
+// 閉じる前に編集を終えて送った保存も、その答えが届いてから閉じる。コアは閉じてよいとすぐに答えるが、送った保存はまだサーバーに届いていないことがある。
+#[test]
+fn closing_the_shell_waits_for_the_save_that_was_sent_before_it() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    screen.send(&Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Unplaced,
+    });
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "typed slowly before the edit ended".into(),
+        cursor: 34,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+    screen.send(&Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    screen.shell.close();
+
+    let calls = screen.calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|op| format!("{op:?}").contains("typed slowly before the edit ended")));
+}
+
+// サーバーが保存に答えなくても、シェルは待つ上限で閉じる。アプリの終了が止まったままにならない。
+#[test]
+fn closing_returns_at_the_limit_when_the_server_never_answers() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "never saved".into(),
+        cursor: 11,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+    let limit = Duration::from_millis(50);
+    let started = Instant::now();
+
+    screen.shell.close_within(limit);
+
+    assert!(started.elapsed() >= limit);
 }
 
 // 保存を待つものがなければ、シェルはすぐに閉じる。待つ上限まで止まらない。
