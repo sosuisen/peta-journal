@@ -3,6 +3,8 @@
 
 use std::process::Command;
 
+use crate::common::start;
+
 /// A test of each kind of server: the one that every test shares, the one of the frontend tests,
 /// and one that a test starts for itself.
 const TESTS: [&str; 3] = [
@@ -33,4 +35,20 @@ fn a_run_of_the_tests_leaves_nothing_in_the_temporary_folder() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+// テストが自分で起こしたサーバーは、テストが手放すと止まり、そのフォルダーが消える。動いたままのサーバーは、検索の索引を書き込んで、フォルダーの削除を失敗させた。
+#[tokio::test]
+async fn a_server_of_a_test_stops_when_the_test_lets_it_go() {
+    let server = start(|_| {});
+    let health = format!("{}/api/health", server.base_url);
+    let root = server.root.clone();
+    // A client of its own: no connection is kept from one request to the next
+    let ask = || reqwest::Client::new().get(&health).send();
+    assert_eq!(ask().await.unwrap().status(), 200);
+
+    drop(server);
+
+    assert!(ask().await.is_err());
+    assert!(!root.exists());
 }
