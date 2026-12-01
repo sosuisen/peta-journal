@@ -128,15 +128,17 @@ fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
 /// file of a device that has not done it yet holds the old date, and loses to the item.
 fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     const IS_CALLOUT: &str = "target_type = 'item' AND key = 'atlas_type' AND value = 'callout'";
-    let callouts: Vec<(String, String, String)> = conn
+    let callouts: Vec<(String, String, String, bool)> = conn
         .prepare(&format!(
-            "SELECT id, page_id, body FROM items \
+            "SELECT id, page_id, body, transclude_item_id IS NULL FROM items \
              WHERE id IN (SELECT target_id FROM properties WHERE {IS_CALLOUT})"
         ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, page_id, body) in callouts {
-        if let Some(body) = callout_body(&body) {
+    for (id, page_id, body, has_own_body) in callouts {
+        // The body of an item that shows another item is a copy of the body of that item,
+        // and follows it: it stays
+        if let Some(body) = callout_body(&body).filter(|_| has_own_body) {
             copy_to_transcluders(conn, &id, &body)?;
             write_body(conn, &id, body)?;
         }
