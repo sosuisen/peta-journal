@@ -897,6 +897,30 @@ mod tests {
         assert_eq!(types_of(&conn, "i3"), ["blockquote", "task"]);
     }
 
+    // 本文がすでにNOTEのアラート1つである吹き出しの項目は、包み直されない。atlas_typeの値は消え、更新日時は1つ進み、ページは書き出しを待つ。型は、本文を変えないので、そのままである。
+    #[test]
+    fn a_callout_whose_body_is_a_note_alert_already_only_loses_its_type() {
+        for body in [
+            ">>> [!NOTE]\nHello\n>>>",
+            ">>> [!NOTE]\none\n\ntwo\n>>>",
+            ">>> [!note] Title\nHello\n>>>",
+            "> [!NOTE]\n> Hello",
+        ] {
+            let conn = at_version_7();
+            add_item(&conn, "i1", body, &[CALLOUT, ("atlas_side", "top")]);
+            conn.execute("INSERT INTO item_types VALUES ('i1', 'task')", [])
+                .unwrap();
+
+            run(&conn, &IdGenerator::default()).unwrap();
+
+            assert_eq!(body_of(&conn, "i1"), body);
+            assert_eq!(props_of(&conn, "i1"), ["atlas_side=top"], "{body:?}");
+            assert_eq!(modified_of(&conn, "i1"), 21, "{body:?}");
+            assert_eq!(queued(&conn), ["p1"], "{body:?}");
+            assert_eq!(types_of(&conn, "i1"), ["task"], "{body:?}");
+        }
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
