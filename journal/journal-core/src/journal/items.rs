@@ -381,6 +381,7 @@ impl Journal {
         Ok(BatchAnswer {
             items: self.services.dtos.to_dtos(&applied.items)?,
             created: self.services.dtos.to_dtos(&applied.created)?,
+            names: BTreeMap::new(),
         })
     }
 

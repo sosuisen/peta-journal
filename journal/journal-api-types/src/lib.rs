@@ -328,6 +328,10 @@ pub struct Batched<I = Item> {
     pub items: Vec<I>,
     /// The empty items the server made on the pages the batch left without an item.
     pub created: Vec<I>,
+    /// The id the server gave to each name of the batch's inserts. Left out when the batch
+    /// named none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
 }
 
 /// What sending an item to the stash came to on the server.
@@ -1364,6 +1368,7 @@ mod tests {
             Batched {
                 items: vec![item("a")],
                 created: vec![item("b")],
+                names: BTreeMap::new(),
             }
         );
 

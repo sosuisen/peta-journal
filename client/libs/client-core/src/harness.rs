@@ -391,6 +391,7 @@ impl FakeApi {
                 ApiOutput::Batched(Box::new(Batched {
                     items: written,
                     created: Vec::new(),
+                    names: Default::default(),
                 }))
             }
             ApiOp::CycleTask { item_id } => {

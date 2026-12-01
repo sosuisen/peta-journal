@@ -255,6 +255,7 @@ fn every_item_of_an_answer_comes_with_blank_lines() {
         ApiOutput::Batched(Box::new(Batched {
             items: vec![from_file("a")],
             created: vec![from_file("b")],
+            names: Default::default(),
         })),
         ApiOutput::DocPage(DocPage {
             page: notes(),
