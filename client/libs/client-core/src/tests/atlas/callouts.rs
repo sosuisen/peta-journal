@@ -171,7 +171,7 @@ fn a_callout_whose_wrapped_body_is_one_block_is_added() {
         .into_iter()
         .flatten()
         .filter_map(|op| match op {
-            BatchOpInput::Create { body, .. } => Some(body),
+            BatchOpInput::Insert { body, .. } => Some(body),
             _ => None,
         })
         .collect();

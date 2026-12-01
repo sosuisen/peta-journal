@@ -185,7 +185,7 @@ fn batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
             let made: Vec<String> = ops
                 .iter()
                 .filter_map(|op| match op {
-                    BatchOpInput::Create { id, .. } => Some(id.clone()),
+                    BatchOpInput::Insert { name, .. } => name.clone(),
                     _ => None,
                 })
                 .collect();
@@ -202,7 +202,7 @@ fn batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
             };
             ops.into_iter()
                 .map(|op| match op {
-                    BatchOpInput::Create {
+                    BatchOpInput::Insert {
                         page_id,
                         position,
                         level,
@@ -210,8 +210,8 @@ fn batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
                         transclude_item_id,
                         properties,
                         ..
-                    } => BatchOpInput::Create {
-                        id: NEW.into(),
+                    } => BatchOpInput::Insert {
+                        name: Some(NEW.into()),
                         page_id,
                         position: named(position),
                         level,
@@ -254,8 +254,8 @@ fn batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
 
 /// The operation that makes an item of level 1 on the atlas page
 fn made(position: ItemPosition, body: &str, props: &[(&str, &str)]) -> BatchOpInput {
-    BatchOpInput::Create {
-        id: NEW.into(),
+    BatchOpInput::Insert {
+        name: Some(NEW.into()),
         page_id: ATLAS_ID.into(),
         position,
         level: 1,
