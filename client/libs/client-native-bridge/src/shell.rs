@@ -424,9 +424,17 @@ impl NativeShell {
         self.router.routes.may_close.store(false, Ordering::SeqCst);
         self.router.update(Event::Closing);
         let deadline = Instant::now() + CLOSE_LIMIT;
-        while !self.router.routes.may_close.load(Ordering::SeqCst) && Instant::now() < deadline {
+        while !self.may_end() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// True when the shell may end: the core said so after [`NativeShell::close`], and no
+    /// request to the server waits for its answer, as one sent before the close may still save
+    /// something. The shell of Emacs ends on the same two.
+    fn may_end(&self) -> bool {
+        let routes = &self.router.routes;
+        routes.may_close.load(Ordering::SeqCst) && routes.to_server.lock().unwrap().is_idle()
     }
 
     /// The URL on screen, as the history of the core has it (ADR 035). None while nothing was
