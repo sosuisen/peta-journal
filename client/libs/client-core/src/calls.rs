@@ -20,6 +20,8 @@ pub struct Calls {
 #[derive(Debug, Default)]
 struct State {
     waiting: usize,
+    /// How many calls were answered so far.
+    answered: u64,
     /// Who waits in [`Calls::idle`].
     wakers: Vec<Waker>,
 }
@@ -45,12 +47,19 @@ impl Calls {
     fn answered(&self) {
         let mut state = self.state.lock().unwrap();
         state.waiting -= 1;
+        state.answered += 1;
         if state.waiting > 0 {
             return;
         }
         let wakers = std::mem::take(&mut state.wakers);
         drop(state);
         wakers.into_iter().for_each(Waker::wake);
+    }
+
+    /// How many calls were answered so far. Who compares two of these knows whether an answer
+    /// came in between.
+    pub fn answered_so_far(&self) -> u64 {
+        self.state.lock().unwrap().answered
     }
 
     /// Ends once no call waits for its answer.

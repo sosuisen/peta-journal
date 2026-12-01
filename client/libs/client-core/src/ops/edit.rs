@@ -99,9 +99,16 @@ pub fn closing(model: &mut Model) -> Cmd {
         }));
     }
     let calls = model.calls.clone();
+    let answered = calls.answered_so_far();
     Command::all(saves).then(run(move |api| async move {
         calls.idle().await;
-        api.ctx().notify_shell(CloseOp);
+        if calls.answered_so_far() == answered {
+            api.ctx().notify_shell(CloseOp);
+            return;
+        }
+        // An answer may send the next call through an event that is not handled yet, as the
+        // upload of an image sends the paste of its link. The core looks again after it
+        api.send_event(Event::Closing);
     }))
 }
 
