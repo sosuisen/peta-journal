@@ -180,6 +180,16 @@ impl Core {
         )
         .unwrap()
     }
+
+    /// Writes a mark of deletion for the item, as if the server had deleted it
+    fn mark_deleted(&self, item_id: &str) {
+        let conn = self.core.db.conn().unwrap();
+        conn.execute(
+            "INSERT INTO deleted_items (id, deleted_date) VALUES (?, 0)",
+            [item_id],
+        )
+        .unwrap();
+    }
 }
 
 // 戻す操作は、消した項目を同じidで指定の位置と階層に作り直し、消した印を消す。
@@ -220,4 +230,22 @@ fn a_batch_that_restores_an_id_without_the_mark_is_refused_and_writes_nothing() 
 
     assert!(is_bad_request(&batch), "{batch:?}");
     assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
+}
+
+// 今ある項目のidを戻す操作は、消した印があっても断られ、ほかの操作も書かれない。今ある項目を上書きしないためである。
+#[test]
+fn a_batch_that_restores_an_item_that_exists_is_refused_and_writes_nothing() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-restore-existing");
+    let rows = notes.fill(&page, &["a", "here"]);
+    notes.mark_deleted(&id(&rows[1]));
+
+    let batch = notes.batch(json!([
+        { "op": "update", "id": id(&rows[0]), "body": "changed" },
+        { "op": "restore", "id": id(&rows[1]), "pageId": page, "position": "first",
+          "level": 1, "body": "over" },
+    ]));
+
+    assert!(is_bad_request(&batch), "{batch:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:here"]));
 }
