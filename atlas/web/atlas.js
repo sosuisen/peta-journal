@@ -31,8 +31,8 @@
 // The menus are drawn with PixiJS alone.
 // A canvas that is not editable only shows the atlas, as a static site does: a drag with
 // either button moves the view, the wheel scales it, and a click on a label opens its page.
-// The right button on a card opens View Text, when the page has set onText. A card whose label
-// is hidden (`masked`) shows a softened blob only, and opens nothing.
+// The right button on a card or a callout opens View Text, when the page has set onText. A card
+// whose label is hidden (`masked`) shows a softened blob only, and opens nothing.
 // A card shows the whole body of its item, laid out from the HTML that a page draws from its
 // Markdown as blocks of Text (#1306, #1334; mdText at the end of this file). The text is one
 // target, so no part of it takes a click of its own: a click on
@@ -505,7 +505,7 @@ window.AtlasCanvas = class AtlasCanvas {
         this.showHand();
     }
     // A press anywhere on a canvas that is not editable moves the view. One that does not move is
-    // a click, which opens the page of a label.
+    // a click, which opens the page of a label, or with the right button the menu of what it is on.
     startViewPan(e, card) {
         if (this.panning || (e.button !== 0 && e.button !== 2)) {
             return;
@@ -517,6 +517,7 @@ window.AtlasCanvas = class AtlasCanvas {
             moved: false,
             card,
             area: e.target?.groupArea ? e.target : null,
+            extra: extraOf(e.target),
             onLabel: Boolean(card) && e.target === card.cardLabel,
             titleLink: titleLinkOf(e.target),
         };
@@ -571,6 +572,12 @@ window.AtlasCanvas = class AtlasCanvas {
                 const names = this.onText ? cardMenu(data, false) : [];
                 const actions = { 'View Text': () => this.openViewDialog(data) };
                 this.openMenu([...names.map((name) => [name, actions[name]]), ...this.linkItems(data.links)], e.global.x, e.global.y);
+            }
+            else if (panning.button === 2 && panning.extra?.calloutData && !panning.extra.destroyed) {
+                const data = panning.extra.calloutData;
+                // Only a page that can show the dialog offers View Text, as for a card
+                const items = this.onText ? [['View Text', () => this.openCalloutViewDialog(data)]] : [];
+                this.openMenu(items, e.global.x, e.global.y);
             }
             else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
                 this.openMenu(this.linkItems(this.groupData(panning.area.label)?.links), e.global.x, e.global.y);
@@ -763,6 +770,11 @@ window.AtlasCanvas = class AtlasCanvas {
     // (viewAsked).
     openViewDialog(data) {
         this.onText?.(viewAsked(data, this.bodyOf?.(data.id)), () => { });
+    }
+    // View Text of a callout on a canvas that is not editable: its text, to read only
+    // (calloutViewAsked).
+    openCalloutViewDialog(data) {
+        this.onText?.(calloutViewAsked(data), () => { });
     }
     // A dialog of a text, with a side to pick unless it is not `sided`, and a color to pick when
     // one is given to start at, which the shell opens and draws: onText(asked, done) as setOnText
@@ -1136,11 +1148,11 @@ window.AtlasCanvas = class AtlasCanvas {
         this.colorOf = colorOf;
     }
     // onText(asked, done) opens the dialog of a text: the Edit of a card, a group or a callout,
-    // Add Card, Add Callout, or View Text on a canvas that is not editable. asked is { name, id,
-    // text, side, color, mode }: id names the card of View Text and of the Edit of a card, side is
-    // null for a card, which has none, color is null for a dialog with no color to pick, and mode
-    // is 'edit' or 'view'. View Text gives `html` too, the HTML its card shows, for a page that
-    // holds no Markdown. done(side, text, color) is called on OK;
+    // Add Card, Add Callout, or View Text of a card or a callout on a canvas that is not editable.
+    // asked is { name, id, text, side, color, mode }: id names the card of View Text and of the
+    // Edit of a card, and is null for a callout, side is null for a card, which has none, color is
+    // null for a dialog with no color to pick, and mode is 'edit' or 'view'. View Text gives `html`
+    // too, the HTML its card shows or the text of its callout, for a page that holds no Markdown. done(side, text, color) is called on OK;
     // Cancel calls nothing. Without onText, a canvas that is not editable has no View Text.
     setOnText(onText) {
         this.onText = onText;
@@ -1922,6 +1934,18 @@ function textAsked({ name, id, text, side, sided, color, view = false, }) {
 function viewAsked(data, body) {
     const asked = textAsked({ name: 'View Text', id: data.id, text: body ?? data.text, view: true });
     return { ...asked, html: cardHtml(data) };
+}
+// What View Text asks of the page for a callout: its text to read only, and the HTML of it. A
+// callout is no card, so it names none. Its bubble draws the text as it is, not as Markdown, so
+// the HTML is that text as one paragraph, with its line breaks: a static site, which opens the
+// Preview from `html` alone, shows what the bubble shows.
+function calloutViewAsked(data) {
+    const asked = textAsked({ name: 'View Text', text: data.text, view: true });
+    return { ...asked, html: calloutHtml(asked.text) };
+}
+// The HTML of the text of a callout: one paragraph, its line breaks kept
+function calloutHtml(text) {
+    return `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
 }
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card
 // or callout is in, however deep, and every group around a dragged group. `dragged` holds the

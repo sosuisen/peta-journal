@@ -30,7 +30,7 @@ interface AtlasFollowLink {
  * The dialog of a text that the canvas asks its page to open: its name, the card it is of (View
  * Text and the Edit of a card name it), its text, the side to start at (null for none to pick),
  * the color to start at as `#RRGGBB` (null for none to pick), and its mode. View Text gives the
- * HTML its card shows too.
+ * HTML its card shows too, or for a callout, which names no card, its text as one paragraph.
  */
 interface AtlasTextAsked {
   readonly name: string;
