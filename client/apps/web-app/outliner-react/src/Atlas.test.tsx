@@ -17,6 +17,7 @@ import {
   Callout,
   ConfigView,
   eventLinkClicked,
+  FocusRequest,
   groupLookText,
   LinkCard,
   richLinkFile,
@@ -633,6 +634,23 @@ function offered(itemId: string, titles: string[], selected = 0) {
   };
 }
 
+/**
+ * The panel of the outline with what the core asks the dialog to take: the text, and the
+ * cursor in it in characters. `seq` numbers the asking.
+ */
+function taking(seq: number, text: string, cursor: number) {
+  const request = new FocusRequest(
+    BigInt(seq),
+    'atlas-dialog',
+    BigInt(cursor),
+    text,
+  );
+  return {
+    kind: 'Outline' as const,
+    value: outline({ focus_request: request }),
+  };
+}
+
 // テキストのダイアログ（Edit、Add Card、View Text）
 describe('the dialog of a text', () => {
   // キャンバスが頼むと、その名のダイアログを開く。OKは書いたものを渡して閉じる。辺のないものは、辺をnullで渡す。
@@ -766,19 +784,23 @@ describe('the dialog of a text', () => {
     });
   });
 
-  // 打った`[[`は、ページの編集欄と同じく、コアの閉じ方で閉じる
-  test('a typed opening is closed as the core closes it in the editor of a page', async () => {
+  // 打った文は、ページの編集欄と同じく、UTF-16のカーソルとともにコアに渡る。コアが括弧を閉じて求めた文とカーソルが、入力欄に入る。
+  test('typed text goes to the core as in the editor of a page, and the box takes the text and the cursor the core asks for', async () => {
     const { input, wasm } = await dialogOf(asked({ text: '' }));
-    wasm.autoClose = (before, text) =>
-      before === '' && text === '[[' ? '[[]]' : undefined;
+    wasm.answerNext([], [taking(1, '👍[[]]', 3)]);
 
     fireEvent.input(input(), {
-      target: { value: '[[' },
+      target: { value: '👍[[' },
       inputType: 'insertText',
     });
 
-    expect(wasm.closes).toEqual([['', '[[', 2]]);
-    expect(input().value).toBe('[[]]');
+    expect(wasm.typings.at(-1)).toEqual({
+      kind: 'Typed',
+      item_id: 'atlas-dialog',
+      body: '👍[[',
+      cursor: 4n,
+    });
+    expect([input().value, input().selectionStart]).toEqual(['👍[[]]', 4]);
   });
 
   // ほかの項目に示された名前は、ダイアログに出ない。閉じても、その問いは閉じない。

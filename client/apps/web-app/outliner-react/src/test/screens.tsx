@@ -89,6 +89,7 @@ export function focusAt(seq: number, itemId: string, cursor: number | null) {
     BigInt(seq),
     itemId,
     cursor === null ? null : BigInt(cursor),
+    null,
   );
 }
 
