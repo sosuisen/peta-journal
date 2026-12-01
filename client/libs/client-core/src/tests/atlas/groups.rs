@@ -522,6 +522,49 @@ fn the_title_of_a_group_that_is_a_callout_is_wrapped_in_its_fence_again() {
     assert_eq!(titled_as(" "), [[written("g", ">>> [!NOTE]\n\n>>>")]]);
 }
 
+/// A group `g` that is a callout with the text Hello, with the card of one under it
+fn atlas_with_callout_group() -> Harness {
+    atlas_of(
+        vec![child("one")],
+        vec![
+            parent_item("g", 1, ">>> [!NOTE]\nHello\n>>>", &[]),
+            card_item("one", 2, Some("0,0,0,40")),
+        ],
+    )
+}
+
+// 保存する本文のMarkdownのブロックが2つ以上になるタイトルは、本文も辺も保存されず、ブロックが2つ以上あるというエラーが出る。コールアウトのグループでは、`>>>`の行がアラートを閉じる。
+#[test]
+fn a_title_whose_body_has_two_blocks_or_more_is_not_saved_and_an_error_is_shown() {
+    let mut plain = atlas_with_group("Tools", None);
+    titled(&mut plain, "g", "bottom", "para\n- item");
+    let mut callout = atlas_with_callout_group();
+    titled(&mut callout, "g", "bottom", "first\n>>>\nsecond");
+
+    assert!(batches(&plain).is_empty());
+    assert_eq!(plain.alerts(), [TWO_BLOCKS_OR_MORE]);
+    assert!(batches(&callout).is_empty());
+    assert_eq!(callout.alerts(), [TWO_BLOCKS_OR_MORE]);
+}
+
+// 保存する本文が1つのブロックになるタイトルは、保存される。空行で分けた2つの段落がそうである。
+#[test]
+fn a_title_whose_body_is_one_block_is_saved() {
+    let mut plain = atlas_with_group("Tools", None);
+    titled(&mut plain, "g", "top", "one\n\ntwo");
+    let mut callout = atlas_with_callout_group();
+    titled(&mut callout, "g", "top", "one\n\ntwo");
+
+    // In the form of the file
+    assert_eq!(batches(&plain), [[written("g", "one\n\\\ntwo")]]);
+    assert!(plain.alerts().is_empty());
+    assert_eq!(
+        batches(&callout),
+        [[written("g", ">>> [!NOTE]\none\n\ntwo\n>>>")]]
+    );
+    assert!(callout.alerts().is_empty());
+}
+
 // グループの各カードはそのタイトルを持ち、辺が指定されていなければタイトルは上辺に沿う。
 #[test]
 fn every_card_of_a_group_carries_its_title_which_lies_along_the_top_by_default() {
