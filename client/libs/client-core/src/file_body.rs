@@ -72,6 +72,18 @@ fn body_to_file(body: &mut String) {
     *body = flatmarkdown::body_to_file(body);
 }
 
+/// Whether a body, written into the file as [`op_to_file`] writes it, has two top-level blocks
+/// or more. Flatmarkdown splits such a body into items when the page is read again
+/// (`parse_page`); a footnote definition is no block of its own there. The metadata line
+/// before the body keeps a body that starts with `---` from being front matter.
+pub fn has_two_blocks_or_more(body: &str) -> bool {
+    let file = flatmarkdown::body_to_file(body);
+    flatmarkdown::parse_page(&format!("<!-- @ -->\n{file}\n"))
+        .items
+        .len()
+        > 1
+}
+
 /// The character `cursor` of `from`, moved to the same place in `to`, the other form of the
 /// same body. The two have the same lines. Only a blank line or a line of backslashes differs.
 /// A cursor on a blank line, or on the backslash in its place, goes to the start of the line.

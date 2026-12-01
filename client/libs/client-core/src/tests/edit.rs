@@ -150,6 +150,43 @@ fn finish_edit_closes_an_unclosed_block_even_when_nothing_was_typed_since() {
     }
 }
 
+// 編集終了で、閉じていない複数行のNOTEのアラートは、タイトルがあってもなくても、`>>>`の行を補われて保存される（#1433）。
+#[test]
+fn finish_edit_closes_an_unclosed_note_alert_with_or_without_a_title() {
+    for (body, closed) in [
+        (">>> [!NOTE]\ntext", ">>> [!NOTE]\ntext\n>>>"),
+        (">>> [!NOTE] Title\ntext", ">>> [!NOTE] Title\ntext\n>>>"),
+    ] {
+        let mut h = Harness::with_items(vec![item("a", 1, body)]);
+        h.model.state.add_editing_item("a");
+        h.send(Event::EditFinished {
+            item_id: "a".into(),
+        });
+        assert_eq!(
+            update_calls(&h.api),
+            [("a".into(), Some(closed.into()))],
+            "{body:?}"
+        );
+    }
+}
+
+// 閉じていない複数行のNOTEのアラートで本文が終わる間は、自動保存は送られず、編集を離れるときに閉じて保存される（#1433）。
+#[test]
+fn an_unclosed_note_alert_waits_for_the_end_of_the_edit_and_is_saved_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", ">>> [!NOTE] Title\ntext");
+    h.fire_timers();
+    assert!(update_calls(&h.api).is_empty());
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert_eq!(
+        update_calls(&h.api),
+        [("a".into(), Some(">>> [!NOTE] Title\ntext\n>>>".into()))]
+    );
+}
+
 // 引き継ぎがその項目を保存している間は、編集終了が無視される。
 #[test]
 fn finish_edit_is_ignored_while_a_handover_is_saving_the_item_itself() {

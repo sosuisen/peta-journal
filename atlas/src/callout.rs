@@ -15,13 +15,14 @@ pub fn body(text: &str) -> String {
 ///
 /// The alert is read in both forms of Markdown: inside a fence (`>>> [!NOTE]` to `>>>`), and
 /// quoted line by line (`> [!NOTE]`, then `> text`).
+///
+/// A footnote definition inside the alert (`[^1]: note`) stays in the text, as written
+/// (ADR 097). Flatmarkdown counts no footnote definition as a block of its own, so the body is
+/// still one block; the canvas of the atlas cannot yet draw Markdown as the outline does.
 pub fn text(body: &str) -> Option<String> {
     let mut lines = body.lines().skip_while(|line| is_blank(line));
     let (marks, title) = opening(lines.next()?)?;
     let lines: Vec<&str> = lines.collect();
-    if lines.iter().any(|line| may_define_footnote(line)) {
-        return None;
-    }
     let inside = if marks == 1 {
         quoted(&lines)?
     } else {
@@ -71,14 +72,6 @@ fn fenced<'a, 'b>(lines: &'b [&'a str], marks: usize) -> Option<&'b [&'a str]> {
         .iter()
         .all(|line| is_blank(line))
         .then_some(&lines[..end])
-}
-
-/// Whether a line may define a footnote (`[^name]: text`). Markdown lifts the definition out
-/// of the alert, so the body is more than the alert then. Only a parser can tell whether the
-/// line does define one, so any line with `[^` and a later `]:` counts.
-fn may_define_footnote(line: &str) -> bool {
-    line.split_once("[^")
-        .is_some_and(|(_, rest)| rest.contains("]:"))
 }
 
 /// Whether a line is blank as Markdown reads it: nothing but spaces and tabs.
@@ -228,11 +221,21 @@ mod tests {
         assert_eq!(text(&body("one\n\n> two")).as_deref(), Some("one\n\n> two"));
     }
 
-    // 脚注の定義かもしれない行（`[^`のあとに`]:`のある行）を持つ本文は、吹き出しではない。Markdownは、脚注の定義をアラートの外に出すためである。脚注の印（`[^1]`）だけの文は、吹き出しのままである。
+    // 脚注の定義の行（`[^1]: 注`）を中に持つNOTEのアラートも、吹き出しであり、その文は書いたとおりである。flatmarkdownは脚注の定義をブロックに数えず、本文はアラート1つのままだからである。
     #[test]
-    fn a_body_with_a_line_that_may_define_a_footnote_is_no_callout() {
-        assert_eq!(text(">>> [!NOTE]\n[^1]: note\n>>>"), None);
-        assert_eq!(text("> [!NOTE]\n> a\n> > [^n]: note"), None);
+    fn a_note_alert_with_a_footnote_definition_inside_is_a_callout_with_its_text_as_written() {
+        assert_eq!(
+            text(">>> [!NOTE]\n会議は月曜[^1]\n\n[^1]: 祝日なら火曜\n>>>").as_deref(),
+            Some("会議は月曜[^1]\n\n[^1]: 祝日なら火曜")
+        );
+        assert_eq!(
+            text("> [!NOTE]\n> 会議は月曜[^1]\n>\n> [^1]: 祝日なら火曜").as_deref(),
+            Some("会議は月曜[^1]\n\n[^1]: 祝日なら火曜")
+        );
+        assert_eq!(
+            text("> [!NOTE]\n> a\n> > [^n]: note").as_deref(),
+            Some("a\n> [^n]: note")
+        );
         // The mark of a footnote in a text defines none
         assert_eq!(
             text(">>> [!NOTE]\nsee[^1] it\n>>>").as_deref(),

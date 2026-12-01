@@ -187,6 +187,23 @@ mod tests {
         }
     }
 
+    // `>>> [!NOTE]`を1文字ずつ打つと、`>>>`を打ち終えたときに`>>>`の行が補われ、その後の` [!NOTE]`では何も補わない（#1433）。
+    #[test]
+    fn auto_close_closes_a_note_alert_when_its_three_marks_are_typed() {
+        assert_eq!(auto_close(">>>", 3), Some(">>>\n>>>".into()));
+        assert_eq!(auto_close(">>> \n>>>", 4), None);
+        assert_eq!(auto_close(">>> [!NOTE]\n>>>", 11), None);
+    }
+
+    // `>>> [!NOTE]`が一度に入り、後ろに本文が何もなければ、`>>>`の行が補われる（#1433）。
+    #[test]
+    fn auto_close_closes_a_note_alert_that_arrives_at_once() {
+        assert_eq!(
+            auto_close(">>> [!NOTE]", 11),
+            Some(">>> [!NOTE]\n>>>".into())
+        );
+    }
+
     // 閉じるフェンスを打ったときや、行の途中のバッククォートでは、何も補わない。
     #[test]
     fn auto_close_leaves_a_closed_fence_and_plain_backticks() {

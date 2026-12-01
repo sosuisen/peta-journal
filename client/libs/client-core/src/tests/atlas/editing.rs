@@ -57,6 +57,55 @@ fn an_edit_that_changes_nothing_or_empties_a_card_or_names_no_card_sends_nothing
     assert!(batches(&h).is_empty());
 }
 
+/// Markdown of two blocks in the form of the file: a blank line between two blocks is no
+/// boundary there (ADR 070), so these blocks touch
+const MARKDOWN_OF_TWO_BLOCKS: [&str; 2] = ["para\n- item", "# heading\npara"];
+
+/// Markdown of one block in the form of the file: two paragraphs are one, as the blank line
+/// between them is written as a line of one backslash (ADR 070)
+const MARKDOWN_OF_ONE_BLOCK: [&str; 4] = [
+    "para one\n\npara two",
+    "- one\n\n- two",
+    "```\ncode\n\nmore\n```",
+    "para[^1]\n\n[^1]: note",
+];
+
+// Markdownのブロックがファイルの形で2つ以上になるEditは、保存されず、ブロックが2つ以上あるというエラーが出る。
+#[test]
+fn an_edit_of_two_blocks_or_more_is_not_saved_and_an_error_is_shown() {
+    let mut h = atlas_of_three();
+    for text in MARKDOWN_OF_TWO_BLOCKS {
+        edit(&mut h, "p", text);
+    }
+
+    assert!(batches(&h).is_empty());
+    assert_eq!(h.alerts(), [TWO_BLOCKS_OR_MORE; 2]);
+}
+
+// Markdownのブロックがファイルの形で1つになるEditは、保存される。空行で分けた2つの段落、リスト、コードブロック、脚注の定義を持つ段落がそうである。
+#[test]
+fn an_edit_of_one_block_is_saved() {
+    // One atlas for each: the outline read again after a change has only what the test answers
+    let edited = |text: &str| {
+        let mut h = atlas_of_three();
+        edit(&mut h, "p", text);
+        (batches(&h), h.alerts())
+    };
+
+    let sent = MARKDOWN_OF_ONE_BLOCK.map(edited);
+    // The batch has the bodies in the form of the file
+    assert_eq!(
+        sent,
+        [
+            "para one\n\\\npara two",
+            "- one\n\n- two",
+            "```\ncode\n\nmore\n```",
+            "para[^1]\n\\\n[^1]: note",
+        ]
+        .map(|body| (vec![vec![written("p", body)]], vec![]))
+    );
+}
+
 /// The Edit of a card with a color picked in its dialog
 fn edit_in(h: &mut Harness, card_id: &str, text: &str, color: &str) {
     h.send(Event::SetAtlasCardText {
@@ -218,6 +267,27 @@ fn an_empty_card_or_one_at_no_point_is_not_added() {
     add(&mut h, 0.0, f64::INFINITY, "text");
 
     assert!(batches(&h).is_empty());
+}
+
+// Markdownのブロックがファイルの形で2つ以上になるAdd Cardは、カードを足さず、ブロックが2つ以上あるというエラーが出る。1つになるAdd Cardは、カードを足す。
+#[test]
+fn a_card_of_two_blocks_or_more_is_not_added_and_an_error_is_shown() {
+    let mut h = atlas_of(vec![], vec![]);
+    for text in MARKDOWN_OF_TWO_BLOCKS {
+        add(&mut h, 0.0, 0.0, text);
+    }
+    add(&mut h, 0.0, 0.0, "para one\n\npara two");
+
+    assert_eq!(
+        batches(&h),
+        [[made(
+            ItemPosition::Last,
+            // In the form of the file
+            "para one\n\\\npara two",
+            &[("atlas_bounds", "0,0,0,40")]
+        )]]
+    );
+    assert_eq!(h.alerts(), [TWO_BLOCKS_OR_MORE; 2]);
 }
 
 /// Add Card with a color picked in its dialog

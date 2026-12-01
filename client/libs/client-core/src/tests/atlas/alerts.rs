@@ -26,9 +26,15 @@ const LINES: [&str; 21] = [
     "> [!NOTE]",
     ">>> [!TIP]",
     ">> [!NOTE]",
-    "[^1]: n",
+    DEFINITION,
     "> [^1]: n",
 ];
+
+/// The footnote definition the bodies have
+const DEFINITION: &str = "[^1]: n";
+
+/// The same line as [`DEFINITION`], written as text that defines no footnote
+const DEFINITION_AS_TEXT: &str = "n1: n";
 
 /// The first lines of [`LINES`], which are enough to say what a longer body is: what is
 /// written inside an alert, what closes it, and what follows it
@@ -87,10 +93,34 @@ fn note_alert(body: &str) -> Option<Option<String>> {
     }
 }
 
-/// Whether a line of the body has `[^`: it may define a footnote, which Markdown lifts out of
-/// the alert, and the core takes no body with one for a callout.
-fn may_define_a_footnote(body: &str) -> bool {
-    body.contains("[^")
+/// Whether flatmarkdown lifts a footnote definition of the body out of the blocks it is
+/// written in: the definition is then a block of the document
+fn lifts_a_footnote(body: &str) -> bool {
+    let Node::Document { children } = crate::asts::parse(body) else {
+        return false;
+    };
+    children
+        .iter()
+        .any(|child| matches!(child, Node::FootnoteDefinition { .. }))
+}
+
+/// The body with each footnote definition written as text that defines none
+fn with_definitions_as_text(body: &str) -> String {
+    body.replace(DEFINITION, DEFINITION_AS_TEXT)
+}
+
+/// The title of the alert, when the body is a callout as Markdown reads it (ADR 097): one NOTE
+/// alert and nothing else. The one known difference from flatmarkdown is a footnote definition
+/// inside the alert. Flatmarkdown lifts it out, but the alert is a callout all the same, with
+/// the definition in its text as written. So for a body of which flatmarkdown lifts a
+/// definition, the answer is that for the body with the definition written as text: one NOTE
+/// alert when the definition is inside the alert, none when it is after it.
+fn callout_of_markdown(body: &str) -> Option<Option<String>> {
+    if lifts_a_footnote(body) {
+        note_alert(&with_definitions_as_text(body))
+    } else {
+        note_alert(body)
+    }
 }
 
 /// Whether the body is a quote (`> [!NOTE]`) with a line that has no `>` before its last
@@ -112,11 +142,12 @@ fn is_a_quote_with_a_bare_line(body: &str) -> bool {
             .any(|line| !line.trim_start_matches(' ').starts_with('>') || line.starts_with("    "))
 }
 
-// coreが吹き出しと判定する本文は、どれも、flatmarkdownがNOTEのアラート1つとして解析する本文である。題の付いたアラートなら、吹き出しの文は`[題]`で始まる。逆に、flatmarkdownがNOTEのアラート1つとして解析する本文は、coreも吹き出しと判定する。逆の例外は2つである：`>`のない行を持つ、1行ずつ`>`を付ける形の本文と、脚注の定義かもしれない行（`[^`）を持つ本文は、吹き出しとしない。
+// coreが吹き出しと判定する本文は、どれも、flatmarkdownがNOTEのアラート1つとして解析する本文である。題の付いたアラートなら、吹き出しの文は`[題]`で始まる。ただし、flatmarkdownがアラートの外に出す脚注の定義は、アラートの中の文として書いたとおりに数える。逆に、flatmarkdownがNOTEのアラート1つとして解析する本文は、coreも吹き出しと判定する。逆の例外は、`>`のない行を持つ、1行ずつ`>`を付ける形の本文で、吹き出しとしない。
 #[test]
 fn the_core_takes_a_body_for_a_callout_as_markdown_reads_it_as_one_note_alert() {
     for body in bodies() {
-        match (callout::text(&body), note_alert(&body)) {
+        let text = callout::text(&body);
+        match (&text, callout_of_markdown(&body)) {
             (Some(text), Some(Some(title))) => {
                 assert!(
                     text.starts_with(&format!("[{title}]")),
@@ -126,14 +157,19 @@ fn the_core_takes_a_body_for_a_callout_as_markdown_reads_it_as_one_note_alert() 
             (Some(_), Some(None)) | (None, None) => {}
             (Some(text), None) => panic!("{body:?} is no alert, but the callout {text:?}"),
             (None, Some(_)) => assert!(
-                is_a_quote_with_a_bare_line(&body) || may_define_a_footnote(&body),
+                is_a_quote_with_a_bare_line(&body),
                 "{body:?} is an alert, but no callout"
             ),
+        }
+        if text.is_some() && lifts_a_footnote(&body) {
+            let as_text = callout::text(&with_definitions_as_text(&body));
+            let as_written = as_text.map(|text| text.replace(DEFINITION_AS_TEXT, DEFINITION));
+            assert_eq!(text, as_written, "{body:?}");
         }
     }
 }
 
-// coreが包んだ本文は、flatmarkdownがNOTEのアラート1つとして解析し、coreが同じ文を取り出す。例外は、フェンスを閉じる行（`>>>`）か、脚注の定義かもしれない行を持つ文である（#1433）。
+// coreが包んだ本文は、flatmarkdownがNOTEのアラート1つとして解析し、coreが同じ文を取り出す。flatmarkdownがアラートの外に出す脚注の定義は、アラートの中の文として数える。例外は、フェンスを閉じる行（`>>>`）を持つ文である（#1433）。
 #[test]
 fn a_text_the_core_wraps_is_one_note_alert_of_markdown_with_the_same_text() {
     for text in runs("\n") {
@@ -141,11 +177,11 @@ fn a_text_the_core_wraps_is_one_note_alert_of_markdown_with_the_same_text() {
         let closes = text
             .lines()
             .any(|line| matches!(line.trim(), ">>>" | ">>>>"));
-        if closes || may_define_a_footnote(text) {
+        if closes {
             continue;
         }
         let body = callout::body(text);
-        assert_eq!(note_alert(&body), Some(None), "{body:?}");
+        assert_eq!(callout_of_markdown(&body), Some(None), "{body:?}");
         assert_eq!(callout::text(&body).as_deref(), Some(text), "{body:?}");
     }
 }
