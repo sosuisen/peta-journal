@@ -44,10 +44,7 @@ fn parse_batch_op(input: BatchOpInput, ids: &IdGenerator) -> Result<BatchOp, App
             level,
             body,
             transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: properties
-                .into_iter()
-                .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
-                .collect::<Result<_, AppError>>()?,
+            properties: keyed_properties(properties)?,
         },
         BatchOpInput::Update {
             id,
@@ -99,13 +96,20 @@ fn parse_batch_op(input: BatchOpInput, ids: &IdGenerator) -> Result<BatchOp, App
             level,
             body,
             transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: properties
-                .into_iter()
-                .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
-                .collect::<Result<_, AppError>>()?,
+            properties: keyed_properties(properties)?,
         },
         BatchOpInput::Restore { .. } => return Err(AppError::bad_request("Not done yet")),
     })
+}
+
+/// The properties of an item made by a batch, with their keys read.
+fn keyed_properties(
+    properties: BTreeMap<String, PropertyValue>,
+) -> Result<Vec<(PropertyKey, Vec<String>)>, AppError> {
+    properties
+        .into_iter()
+        .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
+        .collect()
 }
 
 /// The values of a property of a request: one for a text, each of a list.
