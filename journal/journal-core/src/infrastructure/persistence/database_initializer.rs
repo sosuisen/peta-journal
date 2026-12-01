@@ -1023,23 +1023,29 @@ mod tests {
         assert!(queued(&conn).is_empty());
     }
 
-    // `>>>`だけの行や、脚注の定義の行を持つ文も、そのまま包まれる。包んだ本文はNOTEのアラート1つにならず、アトラスではふつうのカードになる（#1433で扱う）。
+    // `>>>`だけの行を持つ文も、そのまま包まれる。包んだ本文はNOTEのアラート1つにならず、アトラスではふつうのカードになる（#1433で扱う）。
     #[test]
-    fn a_text_that_closes_the_alert_or_defines_a_footnote_is_wrapped_as_it_is() {
-        for (old, new) in [
-            ("a\n>>>\nb\n>>>", ">>> [!NOTE]\na\n>>>\nb\n>>>\n>>>"),
-            (
-                "a[^1]\n\\\n[^1]: note",
-                ">>> [!NOTE]\na[^1]\n\n[^1]: note\n>>>",
-            ),
-        ] {
-            let stored = migrated(old);
+    fn a_text_that_closes_the_alert_is_wrapped_as_it_is() {
+        let old = "a\n>>>\nb\n>>>";
+        let stored = migrated(old);
 
-            assert_eq!(stored, new, "{old:?}");
-            let received = flatmarkdown::body_from_file(&stored);
-            assert_eq!(peta_atlas::callout::text(&received), None, "{old:?}");
-            assert!(!is_one_note_alert(&received), "{old:?}");
-        }
+        assert_eq!(stored, ">>> [!NOTE]\na\n>>>\nb\n>>>\n>>>");
+        let received = flatmarkdown::body_from_file(&stored);
+        assert_eq!(peta_atlas::callout::text(&received), None);
+        assert!(!is_one_note_alert(&received));
+    }
+
+    // 脚注の定義の行を持つ文も、そのまま包まれ、書いたとおりの文の吹き出しのままである。Markdownは定義をアラートの外に出すが、例外の場合は文字を書いたとおりに見せるためである（ADR 097）。
+    #[test]
+    fn a_text_that_defines_a_footnote_stays_a_callout_with_its_text_as_written() {
+        let stored = migrated("a[^1]\n\\\n[^1]: note");
+
+        assert_eq!(stored, ">>> [!NOTE]\na[^1]\n\n[^1]: note\n>>>");
+        let received = flatmarkdown::body_from_file(&stored);
+        assert_eq!(
+            peta_atlas::callout::text(&received).as_deref(),
+            Some("a[^1]\n\n[^1]: note")
+        );
     }
 
     // 同じ吹き出しの項目を持つ2つのデータベースは、別々に置き換えても、同じ本文、同じ更新日時、同じ型、同じプロパティになる。
