@@ -130,4 +130,29 @@ mod tests {
             assert_eq!(text(body), None, "{body:?}");
         }
     }
+
+    // 1行ずつ`>`を付ける形の本文からも、中の文が取り出される。行の頭の`>`と、そのあとの空白1つは除かれる。
+    #[test]
+    fn the_text_of_a_callout_quoted_line_by_line_is_its_lines_without_their_marks() {
+        assert_eq!(text("> [!NOTE]\n> one\n> two").as_deref(), Some("one\ntwo"));
+        assert_eq!(
+            text("> [!note]\n>one\n   >  two\n>\n> three\n\n \n").as_deref(),
+            Some("one\n two\n\nthree")
+        );
+        assert_eq!(text("> [!NOTE]").as_deref(), Some(""));
+    }
+
+    // 1行ずつ`>`を付ける形で、`>`のない行が文の途中にある本文は、吹き出しではない。
+    #[test]
+    fn a_quote_with_a_line_without_its_mark_is_no_callout() {
+        for body in [
+            "> [!NOTE]\n> a\nlazy",
+            "> [!NOTE]\n> a\n\n> b",
+            "> [!NOTE]\n> a\n    > b",
+            ">[!NOTE]\n> a",
+            "> [!TIP]\n> a",
+        ] {
+            assert_eq!(text(body), None, "{body:?}");
+        }
+    }
 }
