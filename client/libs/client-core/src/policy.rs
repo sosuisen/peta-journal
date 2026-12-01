@@ -115,11 +115,6 @@ impl<T> InOrder<T> {
         self.busy = next.is_some();
         next
     }
-
-    /// True when nothing is being done and nothing waits.
-    pub fn is_idle(&self) -> bool {
-        !self.busy
-    }
 }
 
 /// The timers that run, by the ID the core gave each. `T` is what the shell keeps of a timer:
@@ -204,21 +199,6 @@ mod tests {
         assert_eq!(requests.take_next(), Some(1));
         assert_eq!(requests.take_next(), Some(2));
         assert_eq!(requests.take_next(), None);
-    }
-
-    // している間と待つものがある間は、暇ではない。すべて終わると暇になる。
-    #[test]
-    fn it_is_idle_only_when_nothing_is_done_and_nothing_waits() {
-        let mut requests = InOrder::new();
-        assert!(requests.is_idle());
-
-        assert!(requests.push(1));
-        assert!(!requests.is_idle());
-        assert_eq!(requests.take_next(), Some(1));
-        assert!(!requests.is_idle());
-
-        assert_eq!(requests.take_next(), None);
-        assert!(requests.is_idle());
     }
 
     // タイマーは、1回だけ終わる。時間切れと取り消しの後のほうは、何も見つけない。
