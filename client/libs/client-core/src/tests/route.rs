@@ -125,3 +125,18 @@ fn the_lookup_of_a_page_with_another_name_finds_the_doc_by_its_folder_and_title(
         })
     );
 }
+
+// todayのルートを探す操作は、渡した今日の日付の日記を探す。
+#[test]
+fn the_lookup_of_today_finds_the_journal_of_the_given_date() {
+    let route = Route::parse_url("/today").unwrap();
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: Some("2020-01-01".into()),
+            title: String::new(),
+            dir_path: String::new(),
+        })
+    );
+}
