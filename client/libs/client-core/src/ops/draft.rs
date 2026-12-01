@@ -58,3 +58,13 @@ pub fn picked(model: &mut Model, editor_id: &str, cursor: usize, title: &str) {
         keep(model, editor_id, text);
     }
 }
+
+/// The edit in the editor `editor_id` ended: its draft is dropped, whether the shell committed
+/// the text or not. False when the core keeps no draft of that editor.
+pub fn ended(model: &mut Model, editor_id: &str) -> bool {
+    let kept = text_of(model, editor_id).is_some();
+    if kept {
+        model.draft = None;
+    }
+    kept
+}
