@@ -44,6 +44,9 @@ use crate::model::{BatchOpInput, Item, ItemPosition, Page, PageWithItems, SavedV
 use crate::screens::atlas::{AtlasGroup, Bounds, Callout, GroupTitle};
 use crate::screens::page::page_title;
 
+/// The error shown for a body of a dialog that has two blocks of Markdown or more (ADR 097)
+const TWO_BLOCKS_OR_MORE: &str = "Markdownのブロックが2つ以上あるので、保存できません。";
+
 /// The id of the item a card is right under
 fn group_of(groups: &[AtlasGroup]) -> Option<String> {
     groups.last().map(|g| g.id.clone())

@@ -129,6 +129,63 @@ fn an_empty_callout_is_not_added() {
     assert!(batches(&h).is_empty());
 }
 
+/// Add Callout with the text at the origin, its bubble above
+fn add(h: &mut Harness, text: &str) {
+    h.send(Event::AddAtlasCallout {
+        x: 0.0,
+        y: 0.0,
+        side: "top".into(),
+        text: text.into(),
+    });
+}
+
+/// Texts of a callout whose wrapped body has two or more blocks: a line of `>>>` closes the
+/// alert, even in a code block
+const TEXTS_OF_TWO_BLOCKS: [&str; 3] = [
+    "first\n>>>\nsecond",
+    "first\n>>>\nsecond\n>>>\nthird",
+    "```\n>>>\n```",
+];
+
+// 包んだ本文のMarkdownのブロックが2つ以上になる文の吹き出しは、追加されず、ブロックが2つ以上あるというエラーが出る。閉じない形も、閉じて3つになる形も、コードブロックの中の`>>>`の行も同じである。
+#[test]
+fn a_callout_whose_wrapped_body_has_two_blocks_or_more_is_not_added_and_an_error_is_shown() {
+    let mut h = atlas_with_callouts(vec![]);
+    for text in TEXTS_OF_TWO_BLOCKS {
+        add(&mut h, text);
+    }
+
+    assert!(batches(&h).is_empty());
+    assert_eq!(h.alerts(), [TWO_BLOCKS_OR_MORE; 3]);
+}
+
+// 包んだ本文が1つのブロックになる文の吹き出しは、追加される。アラートの中の複数の段落、引用の行、脚注の参照と定義がそうである。
+#[test]
+fn a_callout_whose_wrapped_body_is_one_block_is_added() {
+    let mut h = atlas_with_callouts(vec![]);
+    for text in ["one\n\ntwo", "> quoted", "note[^1]\n\n[^1]: more"] {
+        add(&mut h, text);
+    }
+
+    let bodies: Vec<String> = batches(&h)
+        .into_iter()
+        .flatten()
+        .filter_map(|op| match op {
+            BatchOpInput::Create { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            ">>> [!NOTE]\none\n\ntwo\n>>>",
+            ">>> [!NOTE]\n> quoted\n>>>",
+            ">>> [!NOTE]\nnote[^1]\n\n[^1]: more\n>>>",
+        ]
+    );
+    assert!(h.alerts().is_empty());
+}
+
 fn edit(h: &mut Harness, side: &str, text: &str) {
     h.send(Event::SetAtlasCallout {
         key: "c".into(),
@@ -146,6 +203,31 @@ fn the_body_of_the_item_of_an_edited_callout_is_the_new_text_wrapped_again() {
     edit(&mut h, "top", " Hello ");
 
     assert_eq!(batches(&h), [[written("c", ">>> [!NOTE]\nBye\n>>>")]]);
+}
+
+// 包んだ本文のMarkdownのブロックが2つ以上になる文に編集された吹き出しは、本文も辺も保存されず、ブロックが2つ以上あるというエラーが出る。
+#[test]
+fn a_callout_edited_into_a_text_of_two_blocks_or_more_is_not_saved_and_an_error_is_shown() {
+    let mut h = atlas_with_callout();
+    for text in TEXTS_OF_TWO_BLOCKS {
+        edit(&mut h, "bottom", text);
+    }
+
+    assert!(batches(&h).is_empty());
+    assert_eq!(h.alerts(), [TWO_BLOCKS_OR_MORE; 3]);
+}
+
+// 包んだ本文が1つのブロックになる文に編集された吹き出しは、保存される。
+#[test]
+fn a_callout_edited_into_a_text_of_one_block_is_saved() {
+    let mut h = atlas_with_callout();
+    edit(&mut h, "top", "one\n\ntwo");
+
+    assert_eq!(
+        batches(&h),
+        [[written("c", ">>> [!NOTE]\none\n\ntwo\n>>>")]]
+    );
+    assert!(h.alerts().is_empty());
 }
 
 // 1行ずつ`>`を付ける形の吹き出しも、題の付いた吹き出しも、出ている文のままの編集では送られない。文を変えると、複数行の形に包み直され、題は文の一部になる。
