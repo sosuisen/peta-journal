@@ -34,6 +34,24 @@ fn an_insert_makes_an_item_with_an_id_the_server_gives() {
     );
 }
 
+// idを持たない作成も、写す元の項目とプロパティを渡すと、トランスクルージョンとして作り、プロパティを書く。
+#[test]
+fn an_insert_makes_a_transclusion_and_writes_the_properties_it_is_given() {
+    let notes = Core::new();
+    notes.define_key("status");
+    let page = notes.new_doc_page("items-batch-insert-fields");
+    let rows = notes.fill(&page, &["source"]);
+
+    let batch = notes.batched(json!([{
+        "op": "insert", "pageId": page, "position": "last", "level": 1, "body": "source",
+        "transcludeItemId": id(&rows[0]), "properties": { "status": "done" },
+    }]));
+
+    let made = notes.item(field_of_each(&batch, "items", "id")[0].as_str().unwrap());
+    assert_eq!(made["transcludeItemId"], json!(id(&rows[0])));
+    assert_eq!(made["properties"]["status"], json!("done"));
+}
+
 // 名前を付けた作成のあとに、その名前を`after:`に書いた作成を続けると、項目は送った順に並ぶ。
 #[test]
 fn inserts_placed_after_one_another_by_their_names_come_out_in_the_order_sent() {
