@@ -2492,9 +2492,18 @@ function viewAsked(data: CardData, body: string | undefined): AtlasTextAsked {
   return { ...asked, html: cardHtml(data) };
 }
 
+// What View Text asks of the page for a callout: its text to read only, and the HTML of it. A
+// callout is no card, so it names none. Its bubble draws the text as it is, not as Markdown, so
+// the HTML is that text as one paragraph, with its line breaks: a static site, which opens the
+// Preview from `html` alone, shows what the bubble shows.
 function calloutViewAsked(data: CalloutData): AtlasTextAsked {
   const asked = textAsked({ name: 'View Text', text: data.text, view: true });
-  return { ...asked, html: `<p>${escapeHtml(asked.text).replace(/\n/g, '<br>')}</p>` };
+  return { ...asked, html: calloutHtml(asked.text) };
+}
+
+// The HTML of the text of a callout: one paragraph, its line breaks kept
+function calloutHtml(text: string): string {
+  return `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
 }
 
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card
