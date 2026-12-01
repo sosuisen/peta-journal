@@ -221,6 +221,16 @@ export const calloutAt = (page: Page, key: string): Promise<[number, number]> =>
     return [Math.round(p.x), Math.round(p.y)];
   }, key);
 
+/** The point of the page at the center of the bubble of the callout, on its text */
+export const bubbleAt = (page: Page, key: string): Promise<[number, number]> =>
+  page.evaluate(key => {
+    const view = (window as any).canvas
+      .extras()
+      .find((v: any) => v.extraId === key);
+    const p = view.calloutText.getGlobalPosition();
+    return [Math.round(p.x), Math.round(p.y)];
+  }, key);
+
 /** The point of the page at a point of the canvas, counted from its center as the cards are */
 export const worldAt = (
   page: Page,
