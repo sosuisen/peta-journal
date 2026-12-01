@@ -101,7 +101,7 @@ fn parse_batch_op(
         } => {
             let position = names.position(position)?;
             let id = ids.generate_item_id();
-            names.give(name, &id);
+            names.give(name, &id)?;
             BatchOp::Create {
                 id,
                 page_id: parse_id(&page_id)?,
@@ -121,10 +121,24 @@ fn parse_batch_op(
 struct BatchNames(BTreeMap<String, Hmtid>);
 
 impl BatchNames {
-    fn give(&mut self, name: Option<String>, id: &Hmtid) {
-        if let Some(name) = name {
-            self.0.insert(name, id.clone());
+    /// Gives the name to the id. A name is '$' and then one or more letters, digits, '_' or
+    /// '-', so that it is never an HMTID.
+    fn give(&mut self, name: Option<String>, id: &Hmtid) -> Result<(), AppError> {
+        let Some(name) = name else {
+            return Ok(());
+        };
+        let word = name.strip_prefix('$').unwrap_or_default();
+        if word.is_empty()
+            || !word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(AppError::bad_request(format!(
+                "A name in a batch is '$' and then letters, digits, '_' or '-', but was '{name}'"
+            )));
         }
+        self.0.insert(name, id.clone());
+        Ok(())
     }
 
     /// The id an operation names: the id a name got, or an HMTID.
