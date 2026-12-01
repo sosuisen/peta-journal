@@ -939,6 +939,22 @@ mod tests {
         }
     }
 
+    // 本文が空か、空白だけの吹き出しの項目は、本文がそのままである。前のアトラスは、その項目を描かなかったからである。atlas_typeの値は消え、更新日時は1つ進む。
+    #[test]
+    fn a_callout_without_a_text_keeps_its_body_and_only_loses_its_type() {
+        for body in ["", " \t", "\\\n "] {
+            let conn = at_version_7();
+            add_item(&conn, "i1", body, &[CALLOUT]);
+
+            run(&conn, &IdGenerator::default()).unwrap();
+
+            assert_eq!(body_of(&conn, "i1"), body);
+            assert!(props_of(&conn, "i1").is_empty(), "{body:?}");
+            assert_eq!(modified_of(&conn, "i1"), 21, "{body:?}");
+            assert!(types_of(&conn, "i1").is_empty(), "{body:?}");
+        }
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
