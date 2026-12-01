@@ -116,6 +116,9 @@ fn parse_batch_op(
     })
 }
 
+/// What a name of a batch begins with. An HMTID never does.
+const NAME_MARK: char = '$';
+
 /// The names a batch gives the items it inserts, with the ids they got (ADR 098).
 #[derive(Default)]
 struct BatchNames(BTreeMap<String, Hmtid>);
@@ -127,7 +130,7 @@ impl BatchNames {
         let Some(name) = name else {
             return Ok(());
         };
-        let word = name.strip_prefix('$').unwrap_or_default();
+        let word = name.strip_prefix(NAME_MARK).unwrap_or_default();
         if word.is_empty()
             || !word
                 .chars()
@@ -148,7 +151,7 @@ impl BatchNames {
 
     /// The id an operation names: the id a name got, or an HMTID.
     fn id_of(&self, text: &str) -> Result<Hmtid, AppError> {
-        if !text.starts_with('$') {
+        if !text.starts_with(NAME_MARK) {
             return parse_id(text);
         }
         self.0.get(text).cloned().ok_or_else(|| {
