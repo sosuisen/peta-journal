@@ -137,6 +137,11 @@ impl BatchNames {
                 "A name in a batch is '$' and then letters, digits, '_' or '-', but was '{name}'"
             )));
         }
+        if self.0.contains_key(&name) {
+            return Err(AppError::bad_request(format!(
+                "The name '{name}' is given twice in the batch"
+            )));
+        }
         self.0.insert(name, id.clone());
         Ok(())
     }
