@@ -357,3 +357,60 @@ fn the_undo_of_a_delete_in_a_transclusion_splits_the_body_below_the_item_made_ag
     );
     assert_eq!(batch[1..], [inserted]);
 }
+
+/// Whether a batch inserts a new item, which takes an id the server gives.
+fn inserts(batch: &[BatchOpInput]) -> bool {
+    batch
+        .iter()
+        .any(|op| matches!(op, BatchOpInput::Insert { .. }))
+}
+
+// 2つのブロックを打って編集を終え、取り消しとやり直しを何度くり返しても、項目は重ならず、どの段も同じ並びになる。
+#[test]
+fn undoing_and_redoing_a_split_again_and_again_makes_no_item_twice() {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("d", 1, "d")]);
+    typed(&mut h, "a", "para\n- item");
+    finish(&mut h, "a");
+    let split = ["a=para", "inserted1=- item", "d=d"];
+    assert_eq!(h.bodies(), split);
+
+    for _ in 0..2 {
+        h.send(Event::Undo);
+        assert_eq!(h.bodies(), ["a=para", "d=d"]);
+        h.send(Event::Undo);
+        assert_eq!(h.bodies(), ["a=", "d=d"]);
+        h.send(Event::Redo);
+        assert_eq!(h.bodies(), ["a=para", "d=d"]);
+        h.send(Event::Redo);
+        assert_eq!(h.bodies(), split);
+    }
+    let batches = batch_calls(&h.api);
+    assert!(!batches[1..].iter().any(|batch| inserts(batch)));
+}
+
+// 取り消しで分けた本文の新しい項目は、取り消しの履歴に入る。やり直しは2つの項目を消し、もう一度の取り消しは、2つを同じidで戻す。
+#[test]
+fn the_items_that_an_undo_splits_off_are_undone_and_redone_with_it() {
+    let mut h = Harness::with_items(vec![item("a", 1, "x"), item("d", 1, "d")]);
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&item("b", 1, "para\n- item"));
+    h.model.undo.commit(None, 0);
+    let made = ["a=x", "b=para", "inserted2=- item", "d=d"];
+
+    h.send(Event::Undo);
+    assert_eq!(h.bodies(), made);
+    h.send(Event::Redo);
+    assert_eq!(h.bodies(), ["a=x", "d=d"]);
+    h.send(Event::Undo);
+    assert_eq!(h.bodies(), made);
+
+    let batches = batch_calls(&h.api);
+    let deleted = |id: &str| BatchOpInput::Delete { id: id.into() };
+    assert!(batches[1].contains(&deleted("b")) && batches[1].contains(&deleted("inserted2")));
+    let made_again = |id: &str| {
+        (batches[2].iter())
+            .any(|op| matches!(op, BatchOpInput::Create { id: made, .. } if made == id))
+    };
+    assert!(made_again("b") && made_again("inserted2"));
+    assert!(!inserts(&batches[1]) && !inserts(&batches[2]));
+}
