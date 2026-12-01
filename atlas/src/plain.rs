@@ -235,12 +235,26 @@ mod tests {
         );
     }
 
-    // 何も書かれていない、子のない項目は、読み飛ばされる。
+    // 何も書かれていない、子のない項目は、読み飛ばされる。中の文が空のコールアウトも同じである。子を持つ空のコールアウトは、親として読まれる。
     #[test]
     fn an_item_with_nothing_written_is_left_out() {
-        let items = [item(1, " ", &[]), item(1, " \n ", &[])];
+        let empty = callout::body(" ");
+        let items = [
+            item(1, " ", &[]),
+            item(1, " \n ", &[]),
+            item(1, &empty, &[]),
+            item(1, "> [!NOTE]", &[]),
+            item(1, &empty, &[]),
+            item(2, "[[d/a]]", &[]),
+        ];
 
-        assert_eq!(read(&items), []);
+        assert_eq!(
+            read(&items),
+            [
+                (empty.as_str(), Kind::Callout, None),
+                ("[[d/a]]", Kind::Card, Some(empty.as_str()))
+            ]
+        );
     }
 
     // 最初の1行が1つのwiki linkだけでない項目は、ノーマルカードである。文中にリンクがあっても同じである。
