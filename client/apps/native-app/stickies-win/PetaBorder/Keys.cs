@@ -145,6 +145,8 @@ public sealed partial class Shell
     /// <summary>Hands the image <paramref name="file"/> to the core, to link it at <paramref name="cursor"/>.</summary>
     private void Hand(string itemId, string file, ulong cursor)
     {
+        // A window may stay open for days: the folders of the images before go now
+        DeleteEmptiedFolders();
         handed.Add(file);
         border.PasteImage(itemId, file, cursor);
     }
