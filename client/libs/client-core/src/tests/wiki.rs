@@ -337,3 +337,33 @@ fn a_text_that_is_no_item_is_offered_page_names_too() {
     assert_eq!(wiki.suggestions, ["Todo"]);
     assert_eq!(wiki.item_id.as_deref(), Some("atlas-dialog"));
 }
+
+/// What the page names were searched for, in order.
+fn searched(h: &Harness) -> Vec<String> {
+    let calls = h.api.calls.iter();
+    calls
+        .filter_map(|call| match call {
+            crate::effects::ApiOp::SearchPageNames { query, .. } => Some(query.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// 編集欄の文とカーソルを受け取ると、coreがカーソルのあるリンクを見つけ、`[[` からカーソルまでの文字でページ名を探す。カーソルは文字で数える。
+#[test]
+fn the_core_finds_the_link_the_cursor_is_in_and_searches_what_is_typed_there() {
+    let mut h = editing("👍[[To]]");
+    offers(&mut h, &["Todo"]);
+    h.send(Event::WikiQuery {
+        item_id: "a".into(),
+        context: Some(WikiLinkContext::Editor {
+            text: "👍[[To]]".into(),
+            cursor: 4,
+        }),
+    });
+    h.fire_timers();
+
+    assert_eq!(searched(&h), ["T"]);
+    assert_eq!(h.view().outline.wiki.item_id.as_deref(), Some("a"));
+    assert_eq!(h.view().outline.wiki.suggestions, ["Todo"]);
+}
