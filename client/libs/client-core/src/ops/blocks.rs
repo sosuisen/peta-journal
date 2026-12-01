@@ -245,6 +245,16 @@ pub fn show_split(
         .map(|item| show_saved_body(model, sent, item))
         .collect();
     let shown = Command::all(shown);
+    // The typing of the item is recorded with the body as it was typed. It keeps the first
+    // block, as the item does now: the later blocks are the new items, which the entry of the
+    // split makes. A replay would split them off again, as items of their own
+    model.undo.for_each_item(|held| {
+        if held.id == item_id || written.iter().any(|item| item.id == held.id) {
+            if let Some((first, _)) = first_and_later_blocks(&held.body) {
+                held.body = first;
+            }
+        }
+    });
     model.undo.begin("blocks", None);
     for new in &made {
         model.undo.push_create(new);

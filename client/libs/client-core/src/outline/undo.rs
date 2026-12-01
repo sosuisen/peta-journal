@@ -189,6 +189,20 @@ impl UndoStacks {
         self.push_capped(entry, true);
     }
 
+    /// Calls `f` on every item that the recorded entries hold, in both stacks.
+    pub fn for_each_item(&mut self, mut f: impl FnMut(&mut Item)) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for op in entries.flat_map(|entry| entry.ops.iter_mut()) {
+            match op {
+                UndoOp::Update { before, after } => {
+                    f(before);
+                    f(after);
+                }
+                UndoOp::Create { item } | UndoOp::Delete { item } => f(item),
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
