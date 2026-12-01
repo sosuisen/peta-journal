@@ -911,6 +911,32 @@ fn closing_the_shell_saves_the_body_that_waits_for_the_auto_save_with_no_editor_
         .any(|op| format!("{op:?}").contains("typed slowly with no editor")));
 }
 
+// 閉じたあとに打った文は、もう一度閉じると、閉じる前に保存される。iOSとAndroidのアプリは、裏に回るたびに閉じる。
+#[test]
+fn closing_again_saves_what_was_typed_after_the_first_close() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    screen.shell.close();
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "typed slowly after a close".into(),
+        cursor: 26,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+
+    screen.shell.close();
+
+    let calls = screen.calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|op| format!("{op:?}").contains("typed slowly after a close")));
+}
+
 // 保存を待つものがなければ、シェルはすぐに閉じる。待つ上限まで止まらない。
 #[test]
 fn closing_with_nothing_to_save_returns_at_once() {
