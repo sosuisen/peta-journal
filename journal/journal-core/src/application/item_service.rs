@@ -141,6 +141,17 @@ pub enum BatchOp {
     },
     /// Deletes an item. The deletes of a batch go last, as one group.
     Delete { id: Hmtid },
+    /// Makes again, with its id, an item the server deleted: only an id with the mark of
+    /// deletion is taken (ADR 098).
+    Restore {
+        id: Hmtid,
+        page_id: Hmtid,
+        position: ItemPosition,
+        level: i32,
+        body: String,
+        transclude: Option<Hmtid>,
+        properties: Vec<(PropertyKey, Vec<String>)>,
+    },
 }
 
 /// What a batch came to.
@@ -1077,7 +1088,23 @@ impl ItemService {
                     body,
                     transclude,
                     properties,
+                }
+                | BatchOp::Restore {
+                    id,
+                    page_id,
+                    position,
+                    level,
+                    body,
+                    transclude,
+                    properties,
                 } => {
+                    if matches!(op, BatchOp::Restore { .. })
+                        && ItemRepository::deleted_date_in(&tx, id)?.is_none()
+                    {
+                        return Err(AppError::bad_request(format!(
+                            "The item {id} cannot be restored: the server did not delete it"
+                        )));
+                    }
                     let created = self.create_item_in(
                         &tx,
                         page_id,

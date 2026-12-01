@@ -120,7 +120,7 @@ fn parse_batch_op(
             body,
             transclude_item_id,
             properties,
-        } => BatchOp::Create {
+        } => BatchOp::Restore {
             id: parse_id(&id)?,
             page_id: parse_id(&page_id)?,
             position: names.position(position)?,
