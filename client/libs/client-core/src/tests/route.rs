@@ -140,3 +140,9 @@ fn the_lookup_of_today_finds_the_journal_of_the_given_date() {
         })
     );
 }
+
+// 設定のルートには、探す操作がない。ページなしで出る画面だからである。
+#[test]
+fn settings_has_no_lookup() {
+    assert_eq!(Route::Settings.lookup("2020-01-01"), None);
+}
