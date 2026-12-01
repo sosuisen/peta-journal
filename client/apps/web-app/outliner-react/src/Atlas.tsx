@@ -435,7 +435,7 @@ function TextDialog({
         ),
       ),
     moved: box => checkWikiLink(core, DIALOG, box),
-    key: key => core.send({ kind: 'WikiKey', key }),
+    key: key => askedBy(core, () => core.send({ kind: 'WikiKey', key })),
     picked: (text, cursor, title) => {
       const picked = core.wikiPicked(text, cursor, title);
       return picked === undefined

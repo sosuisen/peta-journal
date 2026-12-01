@@ -45,8 +45,11 @@ export interface LinkSuggestions {
   changed(box: HTMLTextAreaElement, typedIn: boolean): Rewritten | undefined;
   /** The cursor of the box is somewhere else, or its text is another */
   moved(box: HTMLTextAreaElement): void;
-  /** An arrow moves the selected name; Escape closes the names */
-  key(key: 'ArrowUp' | 'ArrowDown' | 'Escape'): void;
+  /**
+   * An arrow moves the selected name, Escape closes the names, and Enter puts the selected
+   * name into the link the cursor is in: it gives what the text becomes then.
+   */
+  key(key: 'ArrowUp' | 'ArrowDown' | 'Escape' | 'Enter'): Rewritten | undefined;
   /**
    * The text with `title` put into the link at the UTF-16 place `cursor`, and the UTF-16
    * place after it; undefined outside a link.
@@ -279,15 +282,19 @@ function TextDialog({
       onOk?.(side, text, color ?? null);
     }
   };
+  /** The box takes the text as it was rewritten, with its cursor */
+  const take = (rewritten: Rewritten | undefined) => {
+    if (rewritten !== undefined) {
+      cursor.current = rewritten.cursor;
+      setText(rewritten.text);
+    }
+  };
   const pick = (title: string) => {
     const box = input.current;
     const picked =
       box === null ? undefined : links?.picked(text, box.selectionStart, title);
     links?.close();
-    if (picked !== undefined) {
-      cursor.current = picked.cursor;
-      setText(picked.text);
-    }
+    take(picked);
   };
   const pressed = (event: ReactKeyboardEvent) => {
     const composing = event.nativeEvent.isComposing;
@@ -304,7 +311,7 @@ function TextDialog({
       }
       if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
-        pick(shown.titles[shown.selected] ?? shown.titles[0]);
+        take(links?.key('Enter'));
         return;
       }
     }

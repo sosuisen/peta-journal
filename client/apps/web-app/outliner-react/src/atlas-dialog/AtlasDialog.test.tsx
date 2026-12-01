@@ -53,7 +53,10 @@ function links(shown: LinkSuggestions['shown']) {
   const given: LinkSuggestions = {
     shown,
     moved: box => asked.push(['moved', box.value, box.selectionStart]),
-    key: key => asked.push(['key', key]),
+    key: key => {
+      asked.push(['key', key]);
+      return key === 'Enter' ? { text: '[[Tools]] x', cursor: 9 } : undefined;
+    },
     picked: (text, cursor, title) => {
       asked.push(['picked', text, cursor, title]);
       return {
@@ -462,8 +465,8 @@ describe('the page names offered for a link, alone', () => {
     expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
-  // 候補がある間、上下の矢印とEscapeは候補のものである。Enterは選ばれた名前を入れ、OKにならない。
-  test('while names show, the arrows and Escape are theirs, and Enter puts the selected one in', () => {
+  // 候補がある間、上下の矢印とEscapeとEnterは候補のものである。Enterで渡された書き換えの文とカーソルが入力欄に入り、OKにならない。
+  test('while names show, the arrows, Escape and Enter are theirs, and the box takes what Enter rewrites', () => {
     const { given, asked } = links({
       titles: ['Todo', 'Tools'],
       selected: 1,
@@ -477,13 +480,13 @@ describe('the page names offered for a link, alone', () => {
     fireEvent.keyDown(input(), { key: 'Escape' });
     fireEvent.keyDown(input(), { key: 'Enter' });
 
-    expect(asked).toEqual([
+    expect(asked.filter(a => a[0] === 'key')).toEqual([
       ['key', 'ArrowDown'],
       ['key', 'ArrowUp'],
       ['key', 'Escape'],
-      ['picked', '[[To]]', 6, 'Tools'],
-      ['close'],
+      ['key', 'Enter'],
     ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[Tools]] x', 9]);
     expect(cancel).not.toHaveBeenCalled();
     expect(ok).not.toHaveBeenCalled();
   });
