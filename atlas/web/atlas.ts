@@ -940,6 +940,7 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
       moved: false,
       card,
       area: (e.target as Hit)?.groupArea ? (e.target as Area) : null,
+      extra: extraOf(e.target),
       onLabel: Boolean(card) && e.target === (card as CardView).cardLabel,
       titleLink: titleLinkOf(e.target),
     };
@@ -997,6 +998,9 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
           e.global.x,
           e.global.y,
         );
+      } else if (panning.button === 2 && panning.extra?.calloutData && !panning.extra.destroyed) {
+        const data = panning.extra.calloutData;
+        this.openMenu([['View Text', () => this.onText?.(calloutViewAsked(data), () => {})]], e.global.x, e.global.y);
       } else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
         this.openMenu(this.linkItems(this.groupData(panning.area.label)?.links), e.global.x, e.global.y);
       }

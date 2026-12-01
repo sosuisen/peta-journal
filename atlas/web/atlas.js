@@ -517,6 +517,7 @@ window.AtlasCanvas = class AtlasCanvas {
             moved: false,
             card,
             area: e.target?.groupArea ? e.target : null,
+            extra: extraOf(e.target),
             onLabel: Boolean(card) && e.target === card.cardLabel,
             titleLink: titleLinkOf(e.target),
         };
@@ -571,6 +572,10 @@ window.AtlasCanvas = class AtlasCanvas {
                 const names = this.onText ? cardMenu(data, false) : [];
                 const actions = { 'View Text': () => this.openViewDialog(data) };
                 this.openMenu([...names.map((name) => [name, actions[name]]), ...this.linkItems(data.links)], e.global.x, e.global.y);
+            }
+            else if (panning.button === 2 && panning.extra?.calloutData && !panning.extra.destroyed) {
+                const data = panning.extra.calloutData;
+                this.openMenu([['View Text', () => this.onText?.(calloutViewAsked(data), () => { })]], e.global.x, e.global.y);
             }
             else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
                 this.openMenu(this.linkItems(this.groupData(panning.area.label)?.links), e.global.x, e.global.y);
