@@ -177,4 +177,22 @@ mod tests {
             assert_eq!(text(body), None, "{body:?}");
         }
     }
+
+    // 題の付いたアラートの文は、`[]`で囲んだ題、半角スペース1つ、中の文の順である。題は、印のあとに書いた文字から前後の空白を除いたものである。
+    #[test]
+    fn the_text_of_a_callout_with_a_title_has_the_title_in_brackets_before_it() {
+        assert_eq!(
+            text(">>> [!NOTE] Title\none\ntwo\n>>>").as_deref(),
+            Some("[Title] one\ntwo")
+        );
+        assert_eq!(
+            text("> [!note]  My title \t\n> one").as_deref(),
+            Some("[My title] one")
+        );
+        assert_eq!(text(">>> [!NOTE]x\none\n>>>").as_deref(), Some("[x] one"));
+        // Spaces after the mark are no title
+        assert_eq!(text(">>> [!NOTE] \t\none\n>>>").as_deref(), Some("one"));
+        // A title alone is shown
+        assert_eq!(text(">>> [!NOTE] Title\n>>>").as_deref(), Some("[Title]"));
+    }
 }
