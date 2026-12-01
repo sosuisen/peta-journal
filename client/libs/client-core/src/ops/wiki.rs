@@ -76,6 +76,7 @@ pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>)
             }
             return done();
         }
+        Some(WikiLinkContext::Query(query)) => Some(query),
         Some(WikiLinkContext::Placed { query, x, y }) => {
             model.wiki.x = x;
             model.wiki.y = y + 4.0;

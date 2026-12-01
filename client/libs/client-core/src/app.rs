@@ -34,6 +34,9 @@ pub enum WikiLinkContext {
     /// tells it once the core has found a link (`WikiView::item_id` names the editor), and
     /// not at each key: measuring a caret is not cheap.
     Caret { x: f64, y: f64 },
+    /// The text typed inside a link, from a shell whose own completion reads it and shows the
+    /// names, as Emacs.
+    Query(String),
     /// The text inside the link and where the caret is on the screen.
     Placed { query: String, x: f64, y: f64 },
 }
