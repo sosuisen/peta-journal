@@ -39,18 +39,18 @@ download() {
   )
 }
 
-# Tries the download three times, with pauses: a reset of the connection often passes in a minute
-# or two (2026-12-01), a store that is down does not. No try starts after 10 minutes, so that the
-# job ends within its limit of time (30 minutes for emacs-e2e)
+# Tries the download again, with a pause of 30 seconds, until 10 minutes have passed. A store that
+# resets the connections often gives one snap in a try and fails the next (2026-12-01), and each
+# try keeps the snaps of the tries before. No try starts after 10 minutes, so that the job ends
+# within its limit of time (30 minutes for emacs-e2e)
 download_with_tries() {
   rm -rf "$1"
-  for pause in 30 60 0; do
+  while true; do
     if download "$1"; then return 0; fi
-    if [ "$pause" -eq 0 ] || [ $((SECONDS + pause)) -gt 600 ]; then break; fi
-    echo "the snap store did not answer; trying again in $pause seconds"
-    sleep "$pause"
+    if [ $((SECONDS + 30)) -gt 600 ]; then return 1; fi
+    echo "the snap store did not answer; trying again in 30 seconds"
+    sleep 30
   done
-  return 1
 }
 
 # Installs the snaps of the folder $1, in their order. A snap that the runner has already is
