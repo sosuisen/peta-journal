@@ -17,12 +17,19 @@ order() {
   printf '%s\n' snapd "$1" emacs
 }
 
-# Downloads one snap, and its assertions, into the current folder, unless a try before did. The
-# assertions are written after the snap. A store that does not answer can hang, so each download
-# has a limit of time. The three snaps take about 550 MB; the store gave them in about 30 seconds
-# to the runner on a good day
+# Downloads one snap, and its assertions, into the current folder, unless a try before did. A
+# store that does not answer can hang, so each download has a limit of time. A download that was
+# stopped can leave a part of the snap beside its assertions, which `snap ack` takes and `snap
+# install` refuses ("cannot find signatures with metadata", 2026-12-01). So the files get their
+# names only when the download ended well. The three snaps take about 550 MB; the store gave them
+# in about 30 seconds to the runner on a good day
 fetch() {
-  [ -f "$1.assert" ] || timeout 180 snap download --basename="$1" "$1"
+  [ -f "$1.assert" ] || {
+    rm -f "part-$1".* &&
+      timeout 180 snap download --basename="part-$1" "$1" &&
+      mv "part-$1.snap" "$1.snap" &&
+      mv "part-$1.assert" "$1.assert"
+  }
 }
 
 # Downloads all the snaps into the folder $1. Fails when the store does not answer. It is called
