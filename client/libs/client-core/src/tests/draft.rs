@@ -114,3 +114,22 @@ fn a_picked_name_goes_into_the_link_of_the_draft_that_the_cursor_is_in() {
     );
     assert!(h.pending_timer_ids().is_empty());
 }
+
+// 編集が終わると、下書きは捨てられ、その編集欄の候補も閉じる。次に打った文は、前の文と比べられない。
+#[test]
+fn the_end_of_the_edit_drops_the_draft_and_closes_its_page_names() {
+    let mut h = Harness::with_items(vec![]);
+    let text = "a long text [[To]]";
+    changed(&mut h, text);
+    offered(&mut h, text, 16, "Todo");
+    h.send(Event::EditFinished {
+        item_id: DIALOG.into(),
+    });
+
+    assert_eq!(h.view().outline.wiki.item_id, None);
+    typed(&mut h, "[[", 2);
+    assert_eq!(
+        asked(&h),
+        Some((DIALOG.into(), Some("[[]]".into()), Some(2)))
+    );
+}
