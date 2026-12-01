@@ -87,6 +87,11 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         model.held_undos += 1;
         return done();
     }
+    // The history holds the items that a replay split off by their names until the server
+    // gives their ids: a redo of them would send names the server does not know
+    if !model.undo_syncs.awaited.is_empty() {
+        return done();
+    }
     let entry = match dir {
         Direction::Undo => model.undo.pop_undo(),
         Direction::Redo => model.undo.pop_redo(),
