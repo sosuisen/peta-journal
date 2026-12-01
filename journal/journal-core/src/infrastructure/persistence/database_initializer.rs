@@ -1030,6 +1030,40 @@ mod tests {
         assert_eq!(first.1, 21);
     }
 
+    /// An item on a page `p2` of its own that shows the item given (a transclusion), with a
+    /// copy of its body, of the date 30
+    fn add_transclusion_of(conn: &Connection, id: &str, source: &str) {
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO pages (id, dir_path, name, type, created_date, modified_date)
+             VALUES ('p2', 'e/', 'a', 'doc', 1, 50);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body, transclude_item_id) \
+             SELECT ?1, 'p2', 1, 30, ?1, body, id FROM items WHERE id = ?2",
+            params![id, source],
+        )
+        .unwrap();
+    }
+
+    // 吹き出しを写している項目（トランスクルージョン）が持つ本文の写しは、包んだ本文になる。ファイルは、この写しから書かれるからである。写している項目の更新日時は1つ進み、そのページは書き出しを待つ。
+    #[test]
+    fn the_copy_of_a_callout_in_an_item_that_shows_it_follows_the_new_body() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "A card", &[]);
+        add_transclusion_of(&conn, "t1", "i1");
+        add_transclusion_of(&conn, "t2", "i2");
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "t1"), ">>> [!NOTE]\nHello\n>>>");
+        assert_eq!(modified_of(&conn, "t1"), 31);
+        assert_eq!(body_of(&conn, "t2"), "A card");
+        assert_eq!(modified_of(&conn, "t2"), 30);
+        assert_eq!(queued(&conn), ["p1", "p2"]);
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
