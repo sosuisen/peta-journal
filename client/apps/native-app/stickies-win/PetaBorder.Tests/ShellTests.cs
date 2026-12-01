@@ -1015,30 +1015,26 @@ public sealed class ShellTests : IDisposable
         Assert.False(Directory.Exists(first));
     }
 
-    // 続けて2つ貼ると、両方リンクされ、窓を閉じると両方のフォルダーが消える。coreがまだ消していないファイルのフォルダーは、2つ目を貼るときに消さない（#1440）。
+    // coreが貼った画像のファイルを消せなかったときは、窓を閉じても、そのフォルダーとファイルは残る（#1440）。
     [Fact]
-    public void Two_images_pasted_one_after_the_other_are_linked_and_leave_no_folder()
+    public void The_folder_of_a_pasted_image_the_core_could_not_delete_stays()
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
         shell.StartEditing(item);
-        string[] folders = [NewFolder(), NewFolder()];
-        string[] names = ["first.png", "second.png"];
-        for (var n = 0; n < 2; n++)
-        {
-            var image = Path.Combine(folders[n], names[n]);
-            File.WriteAllBytes(image, [1, 2, 3]);
-            shell.PasteImage(item, Editor("", 0), image);
-        }
-        main.WaitUntil("both images are linked", () =>
+        var image = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        // Open without FileShare.Delete: the core reads the file, but cannot delete it
+        using var held = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the item links the image", () =>
             Bodies(shell) is [var body]
-            && body.Contains("![first.png]", StringComparison.Ordinal)
-            && body.Contains("![second.png]", StringComparison.Ordinal)
+            && body.StartsWith("![sample.png]", StringComparison.Ordinal)
         );
 
         shell.Dispose();
 
-        Assert.DoesNotContain(folders, Directory.Exists);
+        Assert.True(File.Exists(image));
     }
 
     // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
