@@ -404,3 +404,16 @@ fn the_popup_goes_under_the_caret_told_once_the_link_is_found() {
     assert_eq!((wiki.x, wiki.y), (10.0, 24.0));
     assert_eq!(wiki.item_id.as_deref(), Some("a"));
 }
+
+// 自前の補完でリンクの中の文字を得るシェル（Emacs）は、その文字をそのまま渡し、coreはそれでページ名を探す。
+#[test]
+fn a_shell_with_a_completion_of_its_own_hands_over_the_text_typed_in_the_link() {
+    let mut h = editing("[[To]]");
+    h.send(Event::WikiQuery {
+        item_id: "a".into(),
+        context: Some(WikiLinkContext::Query("To".into())),
+    });
+    h.fire_timers();
+
+    assert_eq!(searched(&h), ["To"]);
+}
