@@ -138,7 +138,9 @@ public sealed partial class Shell
         );
         if (image is null)
             return false;
-        border.PasteImage(itemId, CopyOf(image), cursor);
+        var copy = CopyOf(image);
+        handed.Add(copy);
+        border.PasteImage(itemId, copy, cursor);
         return true;
     }
 
