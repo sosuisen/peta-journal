@@ -52,6 +52,32 @@ fn inserts_placed_after_one_another_by_their_names_come_out_in_the_order_sent() 
     );
 }
 
+// あとの操作は、更新の対象、移動する項目の一覧、削除の対象に名前を書け、名前はその作成に付いたidに読み替えられる。
+#[test]
+fn a_later_update_move_or_delete_names_an_inserted_item_by_its_name() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-insert-targets");
+    let rows = notes.fill(&page, &["a"]);
+
+    let batch = notes.batched(json!([
+        { "op": "insert", "name": "$u", "pageId": page,
+          "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "u" },
+        { "op": "insert", "name": "$m", "pageId": page, "position": "after:$u", "level": 1,
+          "body": "m" },
+        { "op": "insert", "name": "$d", "pageId": page, "position": "after:$m", "level": 1,
+          "body": "d" },
+        { "op": "update", "id": "$u", "body": "updated" },
+        { "op": "move", "ids": ["$m"], "pageId": page, "position": "first" },
+        { "op": "delete", "id": "$d" },
+    ]));
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:m", "1:a", "1:updated"]));
+    assert_eq!(
+        field_of_each(&batch, "items", "body"),
+        vec![json!("updated"), json!("m")]
+    );
+}
+
 // バッチの答えの`names`は、名前ごとに、その作成に付いたidを返す。名前のない作成は入らない。
 #[test]
 fn the_answer_gives_the_id_each_name_got() {
