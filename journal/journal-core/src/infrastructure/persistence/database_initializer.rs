@@ -28,6 +28,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     drop_item_asts,
     use_one_value_column,
     add_definition_dates,
+    make_callouts_note_alerts,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -115,6 +116,28 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     Ok(version as usize)
+}
+
+/// Version 8: a callout of an atlas is an item whose body is a NOTE alert (ADR 097). It was
+/// an item whose `atlas_type` is `callout` before, with its text as the body. The text is
+/// wrapped in the alert, and the value of `atlas_type` goes. The definition of the key stays.
+fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
+    const IS_CALLOUT: &str = "target_type = 'item' AND key = 'atlas_type' AND value = 'callout'";
+    let callouts: Vec<(String, String)> = conn
+        .prepare(&format!(
+            "SELECT id, body FROM items \
+             WHERE id IN (SELECT target_id FROM properties WHERE {IS_CALLOUT})"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, body) in callouts {
+        conn.execute(
+            "UPDATE items SET body = ? WHERE id = ?",
+            params![peta_atlas::callout::body(&body), id],
+        )?;
+    }
+    conn.execute(&format!("DELETE FROM properties WHERE {IS_CALLOUT}"), [])?;
+    Ok(())
 }
 
 /// Version 7: what the sync of the definitions through `settings/properties.json` needs
@@ -583,7 +606,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 5. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 7. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
