@@ -886,6 +886,31 @@ fn closing_the_shell_saves_the_body_waiting_to_be_saved() {
         .any(|op| format!("{op:?}").contains("typed slowly into a")));
 }
 
+// エディタの開いていない項目で自動保存を待っている文も、シェルを閉じると、閉じる前に保存される。何を保存するかはコアが決める（#1402）。
+#[test]
+fn closing_the_shell_saves_the_body_that_waits_for_the_auto_save_with_no_editor_open() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "typed slowly with no editor".into(),
+        cursor: 27,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+
+    screen.shell.close();
+
+    let calls = screen.calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|op| format!("{op:?}").contains("typed slowly with no editor")));
+}
+
 // 保存を待つものがなければ、シェルはすぐに閉じる。待つ上限まで止まらない。
 #[test]
 fn closing_with_nothing_to_save_returns_at_once() {
