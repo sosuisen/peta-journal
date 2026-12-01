@@ -148,10 +148,14 @@ impl BatchNames {
 
     /// The id an operation names: the id a name got, or an HMTID.
     fn id_of(&self, text: &str) -> Result<Hmtid, AppError> {
-        match self.0.get(text) {
-            Some(id) => Ok(id.clone()),
-            None => parse_id(text),
+        if !text.starts_with('$') {
+            return parse_id(text);
         }
+        self.0.get(text).cloned().ok_or_else(|| {
+            AppError::bad_request(format!(
+                "No insert before this operation in the batch has the name '{text}'"
+            ))
+        })
     }
 
     /// Each name with the id it got, as the answer has them.
