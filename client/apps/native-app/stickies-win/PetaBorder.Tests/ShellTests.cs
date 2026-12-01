@@ -995,6 +995,28 @@ public sealed class ShellTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(image));
     }
 
+    // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
+    [Fact]
+    public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_window_closes()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        var image = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        var before = DroppedFolders();
+        shell.DropImage(item, [image]);
+        // The core links the image after its copy is uploaded and deleted
+        main.WaitUntil("the image is linked", () => Bodies(shell) is [var body] && body.Length > 0);
+
+        shell.Dispose();
+
+        Assert.Equal(before, DroppedFolders());
+    }
+
+    /// <summary>The folders of the copies of dropped files, in the folder for temporary files.</summary>
+    private static List<string> DroppedFolders() =>
+        [.. Directory.GetDirectories(Path.GetTempPath(), "peta-dropped-*").Order()];
+
     /// <summary>The level and the body of each item, as "level body".</summary>
     private static List<string> LevelsAndBodies(Shell shell) =>
         [.. shell.View.Outline.Rows.Select(row => $"{row.Item.Level} {row.Item.Body}")];
