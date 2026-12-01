@@ -315,17 +315,6 @@ pub fn card_colors_json() -> String {
     serde_json::json!({ "colors": colors, "default": CardColor::WHITE.hex() }).to_string()
 }
 
-/// The folder above the folder `dir_path`, as the up button of an atlas names it.
-pub fn parent_dir_label(dir_path: &str) -> String {
-    client_core_api::candidate::screens::atlas::parent_dir_label(dir_path)
-}
-
-/// The path of the index page of the folder above the folder `dir_path`, which the up button
-/// of an atlas opens.
-pub fn parent_index_path(dir_path: &str) -> String {
-    client_core_api::candidate::screens::atlas::parent_index_path(dir_path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -718,19 +707,5 @@ mod tests {
         assert!(placed_json("[{", "[]", "tags/").is_err());
         assert!(placed_json("[]", "[{", "tags/").is_err());
         assert!(callouts_json("[{", "tags/").is_err());
-    }
-
-    // 上のボタンは、ひとつ上のフォルダを名乗る。一番上なら(root)/である。
-    #[test]
-    fn the_up_button_names_the_folder_above() {
-        assert_eq!(parent_dir_label("a/b/"), "a/");
-        assert_eq!(parent_dir_label("a/"), "(root)/");
-    }
-
-    // 上のボタンは、ひとつ上のフォルダのindexのページを開く。一番上なら、ルートのindexである。
-    #[test]
-    fn the_up_button_opens_the_index_page_of_the_folder_above() {
-        assert_eq!(parent_index_path("a/b/"), "a/index");
-        assert_eq!(parent_index_path("a/"), "index");
     }
 }
