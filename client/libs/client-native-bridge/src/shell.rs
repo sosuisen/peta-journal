@@ -420,10 +420,15 @@ impl NativeShell {
     /// is saved now (#766). Returns once the server has answered every request, or after
     /// [`CLOSE_LIMIT`]. A timer would never fire after the shell is gone.
     pub fn close(&self) {
+        self.close_within(CLOSE_LIMIT);
+    }
+
+    /// [`NativeShell::close`] that waits no longer than `limit`.
+    pub(crate) fn close_within(&self, limit: Duration) {
         // The answer to an earlier close is not the answer to this one
         self.router.routes.may_close.store(false, Ordering::SeqCst);
         self.router.update(Event::Closing);
-        let deadline = Instant::now() + CLOSE_LIMIT;
+        let deadline = Instant::now() + limit;
         while !self.may_end() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
