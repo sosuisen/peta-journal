@@ -138,9 +138,11 @@ pub fn card_link(body: &str) -> Option<CardLink<'_>> {
 }
 
 /// The title of a group item; none while its body is empty. A group whose body is the link
-/// of a card is titled as that card is named, as its brackets are no title.
+/// of a card is titled as that card is named, as its brackets are no title. A group that is
+/// a callout is titled with the text of the callout, as its fence is no title.
 pub fn group_title<T: AtlasItem>(group: &T) -> Option<String> {
-    let text = group.body().trim();
+    let callout = callout::text(group.body());
+    let text = callout.as_deref().unwrap_or(group.body()).trim();
     match card_link(text) {
         Some(link) => Some(link.shown()),
         None => (!text.is_empty()).then(|| text.to_string()),
