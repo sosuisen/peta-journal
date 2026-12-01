@@ -39,11 +39,8 @@ impl UndoSyncs {
                 | BatchOpInput::Update { id, .. }
                 | BatchOpInput::Delete { id } => std::slice::from_ref(id),
                 BatchOpInput::Move { ids, .. } => ids.as_slice(),
-                // The server gives the new item its id: until then, its name stands for it
-                BatchOpInput::Insert {
-                    name: Some(name), ..
-                } => std::slice::from_ref(name),
-                BatchOpInput::Insert { name: None, .. } => &[],
+                // The server gives the new item its id, which the batch does not know yet
+                BatchOpInput::Insert { .. } => &[],
             };
             for id in ids {
                 self.last_of_item.insert(id.clone(), self.sent);
@@ -55,13 +52,6 @@ impl UndoSyncs {
     /// The number the next sync takes.
     fn next(&self) -> u64 {
         self.sent + 1
-    }
-
-    /// Notes the id that the server gave the item that the name `name` stood for.
-    fn repoint(&mut self, name: &str, id: &str) {
-        if let Some(sync) = self.last_of_item.remove(name) {
-            self.last_of_item.insert(id.into(), sync);
-        }
     }
 
     /// True when no sync after the given one wrote the item.
@@ -445,7 +435,6 @@ pub fn show_split_off(
         match made {
             Some(item) => {
                 model.undo.repoint(&name, item);
-                model.undo_syncs.repoint(&name, &item.id);
                 show_in_place_of(model, &name, item);
             }
             None => {
