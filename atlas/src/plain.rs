@@ -149,7 +149,7 @@ pub fn group_title<T: AtlasItem>(group: &T) -> Option<String> {
 mod tests {
     use super::*;
     use crate::tests::item;
-    use crate::{BOUNDS_KEY, SIDE_KEY};
+    use crate::{callout, BOUNDS_KEY, SIDE_KEY};
 
     fn read(items: &[crate::tests::Item]) -> Vec<(&str, Kind, Option<&str>)> {
         entries(items)
@@ -210,22 +210,28 @@ mod tests {
         assert_eq!(read(&items)[2], ("[[d/b]]", Kind::Card, None));
     }
 
-    // atlas_typeがcalloutの項目は、どのレベルでもコールアウトである。コールアウトも親になれる。
+    // 本文がNOTEのアラート1つの項目は、どのレベルでもコールアウトである。コールアウトも親になれる。`atlas_type`は見ない：値がcalloutでも、本文がアラートでなければノーマルカードである。
     #[test]
-    fn an_item_of_the_callout_type_is_a_callout_at_any_level() {
-        let callout = [(TYPE_KEY, "callout")];
+    fn an_item_whose_body_is_one_note_alert_is_a_callout_at_any_level() {
+        let (hi, parent, deep) = (
+            callout::body("Hi"),
+            "> [!NOTE]\n> Parent",
+            callout::body("Deep"),
+        );
         let items = [
-            item(1, "Hi", &callout),
-            item(1, "Parent", &callout),
-            item(2, "Deep", &callout),
+            item(1, &hi, &[]),
+            item(1, parent, &[]),
+            item(2, &deep, &[]),
+            item(1, "Typed", &[("atlas_type", "callout")]),
         ];
 
         assert_eq!(
             read(&items),
             [
-                ("Hi", Kind::Callout, None),
-                ("Parent", Kind::Callout, None),
-                ("Deep", Kind::Callout, Some("Parent")),
+                (hi.as_str(), Kind::Callout, None),
+                (parent, Kind::Callout, None),
+                (deep.as_str(), Kind::Callout, Some(parent)),
+                ("Typed", Kind::Plain, None),
             ]
         );
     }
