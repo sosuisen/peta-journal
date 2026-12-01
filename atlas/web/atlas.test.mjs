@@ -306,6 +306,19 @@ test('the text of View Text is the body the page holds, or else the text of its 
   assert.equal(asked[0].html, 'a &lt;b&gt;');
 });
 
+// 吹き出しのView Textは、見るだけで、吹き出しの文と、それを描いたHTMLを渡す。カードではないので、idはない
+test('View Text of a callout is to view only, and hands its text and the HTML of it, with no id', () => {
+  assert.deepEqual(plain(atlas.calloutViewAsked({ key: 'k', x: 0, y: 0, side: 'left', text: 'read' })), {
+    name: 'View Text',
+    id: null,
+    text: 'read',
+    side: null,
+    color: null,
+    mode: 'view',
+    html: '<p>read</p>',
+  });
+});
+
 // グループと吹き出しには、今の辺がある。辺のないものや、知らない辺は、上である
 test('a group or a callout asks with its side, the top when it has none it knows', () => {
   const sides = [undefined, 'sideways', 'right'].map(side =>
