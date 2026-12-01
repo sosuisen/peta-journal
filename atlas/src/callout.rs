@@ -15,13 +15,14 @@ pub fn body(text: &str) -> String {
 ///
 /// The alert is read in both forms of Markdown: inside a fence (`>>> [!NOTE]` to `>>>`), and
 /// quoted line by line (`> [!NOTE]`, then `> text`).
+///
+/// A footnote definition inside the alert (`[^1]: note`) stays in the text, as written,
+/// though Markdown lifts it out of the alert: in such an exception, the text is shown as it
+/// is written (ADR 097).
 pub fn text(body: &str) -> Option<String> {
     let mut lines = body.lines().skip_while(|line| is_blank(line));
     let (marks, title) = opening(lines.next()?)?;
     let lines: Vec<&str> = lines.collect();
-    if lines.iter().any(|line| may_define_footnote(line)) {
-        return None;
-    }
     let inside = if marks == 1 {
         quoted(&lines)?
     } else {
@@ -71,14 +72,6 @@ fn fenced<'a, 'b>(lines: &'b [&'a str], marks: usize) -> Option<&'b [&'a str]> {
         .iter()
         .all(|line| is_blank(line))
         .then_some(&lines[..end])
-}
-
-/// Whether a line may define a footnote (`[^name]: text`). Markdown lifts the definition out
-/// of the alert, so the body is more than the alert then. Only a parser can tell whether the
-/// line does define one, so any line with `[^` and a later `]:` counts.
-fn may_define_footnote(line: &str) -> bool {
-    line.split_once("[^")
-        .is_some_and(|(_, rest)| rest.contains("]:"))
 }
 
 /// Whether a line is blank as Markdown reads it: nothing but spaces and tabs.
