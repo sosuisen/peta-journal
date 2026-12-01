@@ -178,8 +178,6 @@ pub mod candidate {
         }
 
         pub mod wiki {
-            // The completion of a wiki link reads its query, outside the events
-            pub use client_core::ops::wiki::query_at;
             // The completion of a wiki link puts the picked name in, outside the events
             pub use client_core::ops::wiki::picked_at;
         }

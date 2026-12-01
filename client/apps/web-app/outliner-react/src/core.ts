@@ -144,14 +144,6 @@ export class Core {
   }
 
   /**
-   * The text typed inside the `[[wiki link]]` that the cursor at the UTF-16 place `cursor`
-   * is in. Undefined outside a link.
-   */
-  wikiQueryAt(text: string, cursor: number): string | undefined {
-    return this.shell.wikiQueryAt(text, cursor);
-  }
-
-  /**
    * What a text typed from `before` to `text` becomes with the cursor at the UTF-16 place
    * `cursor`: an opening just typed gets its closing, as in the editor of a page. Undefined
    * when it stays as it is.

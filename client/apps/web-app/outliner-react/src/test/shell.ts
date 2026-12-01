@@ -88,9 +88,6 @@ export class WebShell {
   takesDrags = true;
   /** What a held key does in the editor. */
   replay: (key: DeferredKey) => Replay = () => ({ kind: 'Press' });
-  /** The text inside the wiki link at the cursor. */
-  wikiQuery: (text: string, cursor: number) => string | undefined = () =>
-    undefined;
   /** The text with a page name put in the link at the cursor, as JSON. */
   wikiPick: (
     text: string,
@@ -182,10 +179,6 @@ export class WebShell {
     const held = DeferredKey.fromJson(json.parse(key));
     this.replays.push({ key: held, text, start, end });
     return json.stringify(toJsonReplay(this.replay(held)));
-  }
-
-  wikiQueryAt(text: string, cursor: number): string | undefined {
-    return this.wikiQuery(text, cursor);
   }
 
   autoClosed(before: string, text: string, cursor: number): string | undefined {

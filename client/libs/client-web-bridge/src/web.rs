@@ -518,13 +518,6 @@ impl WebShell {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// The text typed inside the `[[wiki link]]` that the cursor at the UTF-16 place `cursor`
-    /// is in. Undefined outside a link.
-    #[wasm_bindgen(js_name = wikiQueryAt)]
-    pub fn wiki_query_at(&self, text: &str, cursor: u32) -> Option<String> {
-        crate::wiki::query_at(text, cursor.into())
-    }
-
     /// What a text typed from `before` to `text` becomes with the cursor at the UTF-16 place
     /// `cursor`: an opening just typed gets its closing, as in the editor of a page. Undefined
     /// when it stays as it is.
