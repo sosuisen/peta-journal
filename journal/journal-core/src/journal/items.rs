@@ -27,7 +27,11 @@ pub use journal_api_types::{
 // ---- inputs ----
 
 /// The operation of a batch, with its IDs and its position read.
-fn parse_batch_op(input: BatchOpInput, ids: &IdGenerator) -> Result<BatchOp, AppError> {
+fn parse_batch_op(
+    input: BatchOpInput,
+    ids: &IdGenerator,
+    names: &mut BatchNames,
+) -> Result<BatchOp, AppError> {
     Ok(match input {
         BatchOpInput::Create {
             id,
@@ -82,24 +86,54 @@ fn parse_batch_op(input: BatchOpInput, ids: &IdGenerator) -> Result<BatchOp, App
         },
         BatchOpInput::Delete { id } => BatchOp::Delete { id: parse_id(&id)? },
         BatchOpInput::Insert {
-            name: _,
+            name,
             page_id,
             position,
             level,
             body,
             transclude_item_id,
             properties,
-        } => BatchOp::Create {
-            id: ids.generate_item_id(),
-            page_id: parse_id(&page_id)?,
-            position: parse_position(Some(position))?,
-            level,
-            body,
-            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: keyed_properties(properties)?,
-        },
+        } => {
+            let position = names.position(position)?;
+            let id = ids.generate_item_id();
+            names.give(name, &id);
+            BatchOp::Create {
+                id,
+                page_id: parse_id(&page_id)?,
+                position,
+                level,
+                body,
+                transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
+                properties: keyed_properties(properties)?,
+            }
+        }
         BatchOpInput::Restore { .. } => return Err(AppError::bad_request("Not done yet")),
     })
+}
+
+/// The names a batch gives the items it inserts, with the ids they got (ADR 098).
+#[derive(Default)]
+struct BatchNames(BTreeMap<String, Hmtid>);
+
+impl BatchNames {
+    fn give(&mut self, name: Option<String>, id: &Hmtid) {
+        if let Some(name) = name {
+            self.0.insert(name, id.clone());
+        }
+    }
+
+    /// The position, with a name after `after:` read as the id it got.
+    fn position(
+        &self,
+        position: journal_api_types::ItemPosition,
+    ) -> Result<ItemPosition, AppError> {
+        match position {
+            journal_api_types::ItemPosition::After(name) if self.0.contains_key(&name) => {
+                Ok(ItemPosition::After(self.0[&name].clone()))
+            }
+            position => parse_position(Some(position)),
+        }
+    }
 }
 
 /// The properties of an item made by a batch, with their keys read.
@@ -394,10 +428,11 @@ impl Journal {
 
     /// Applies several changes of items in one transaction.
     pub fn apply_batch(&self, input: BatchInput, by: &ChangedBy) -> Result<BatchAnswer, AppError> {
+        let mut names = BatchNames::default();
         let ops = input
             .ops
             .into_iter()
-            .map(|op| parse_batch_op(op, &self.services.ids))
+            .map(|op| parse_batch_op(op, &self.services.ids, &mut names))
             .collect::<Result<Vec<_>, AppError>>()?;
         let applied = self.services.item_service.apply_batch(&ops)?;
         self.tell(&applied.page_ids, by);
