@@ -780,3 +780,22 @@ fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
         [("a".into(), Some(">>>\nabc\n>>>".into()))]
     );
 }
+
+// シェルが閉じると伝える前に送った保存は、その答えが届くまで待たれる。閉じてよいという答えは、そのあとで返る。
+#[test]
+fn closing_is_ready_only_after_the_save_sent_before_it_is_answered() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", "hello");
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::Closing);
+
+    assert_eq!(h.closes, 0);
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
+    assert_eq!(h.closes, 1);
+}

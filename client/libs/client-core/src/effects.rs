@@ -480,8 +480,9 @@ impl Operation for NavigateOp {
 
 // ---- Closing ----
 
-/// The shell may close now: what was typed before `Event::Closing` is saved. Only a shell that
-/// sent `Event::Closing` gets it.
+/// The shell may close now: what was typed before `Event::Closing` is saved, and no call to the
+/// server waits for its answer, so the shell waits for nothing else. Only a shell that sent
+/// `Event::Closing` gets it.
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloseOp;
