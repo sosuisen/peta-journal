@@ -1005,29 +1005,6 @@ app-page .page-title:hover {
   inset: 0;
   display: block;
 }
-/* Above the canvas, which PixiJS appends after it */
-.atlas-up-btn {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid #d0d4da;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #444;
-  font-size: 13px;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-.atlas-up-btn:hover {
-  background: #fff;
-  border-color: #b0b6c0;
-  color: #000;
-}
 .root-index-title:hover {
   background: transparent;
 }

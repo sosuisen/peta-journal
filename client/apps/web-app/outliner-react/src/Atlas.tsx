@@ -229,38 +229,7 @@ export default function Atlas({ dirPath }: { readonly dirPath: string }) {
         onDragLeave={() => canvas?.endDragFromList()}
         onDrop={dropped}
         onContextMenu={event => event.preventDefault()}
-      >
-        {/* HTML over the canvas, not drawn by PixiJS: it keeps its corner whatever the
-            canvas shows. It names the directory it goes to. The root has none above. */}
-        {dirPath !== '' && (
-          <button
-            className="atlas-up-btn"
-            title="Up"
-            onClick={() =>
-              core.send({
-                kind: 'GoToPage',
-                path: core.parentIndexPath(dirPath),
-                open_in: { kind: 'Here' },
-              })
-            }
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="14 9 9 4 4 9" />
-              <path d="M20 20h-7a4 4 0 0 1-4-4V4" />
-            </svg>
-            <span>{core.parentDirLabel(dirPath)}</span>
-          </button>
-        )}
-      </div>
+      />
       {asking !== null && (
         <TextDialog
           key={asking.count}
