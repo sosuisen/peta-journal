@@ -228,11 +228,21 @@ mod tests {
         assert_eq!(text(&body("one\n\n> two")).as_deref(), Some("one\n\n> two"));
     }
 
-    // 脚注の定義かもしれない行（`[^`のあとに`]:`のある行）を持つ本文は、吹き出しではない。Markdownは、脚注の定義をアラートの外に出すためである。脚注の印（`[^1]`）だけの文は、吹き出しのままである。
+    // 脚注の定義の行（`[^1]: 注`）を中に持つNOTEのアラートも、吹き出しであり、その文は書いたとおりである。Markdownは定義をアラートの外に出すが、例外の場合は文字を書いたとおりに見せるためである。
     #[test]
-    fn a_body_with_a_line_that_may_define_a_footnote_is_no_callout() {
-        assert_eq!(text(">>> [!NOTE]\n[^1]: note\n>>>"), None);
-        assert_eq!(text("> [!NOTE]\n> a\n> > [^n]: note"), None);
+    fn a_note_alert_with_a_footnote_definition_inside_is_a_callout_with_its_text_as_written() {
+        assert_eq!(
+            text(">>> [!NOTE]\n会議は月曜[^1]\n\n[^1]: 祝日なら火曜\n>>>").as_deref(),
+            Some("会議は月曜[^1]\n\n[^1]: 祝日なら火曜")
+        );
+        assert_eq!(
+            text("> [!NOTE]\n> 会議は月曜[^1]\n>\n> [^1]: 祝日なら火曜").as_deref(),
+            Some("会議は月曜[^1]\n\n[^1]: 祝日なら火曜")
+        );
+        assert_eq!(
+            text("> [!NOTE]\n> a\n> > [^n]: note").as_deref(),
+            Some("a\n> [^n]: note")
+        );
         // The mark of a footnote in a text defines none
         assert_eq!(
             text(">>> [!NOTE]\nsee[^1] it\n>>>").as_deref(),
