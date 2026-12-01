@@ -3,6 +3,7 @@
 
 use serde_json::json;
 
+use crate::batch::is_bad_request;
 use crate::common::items::{field_of_each, id, vs};
 use crate::common::Core;
 
@@ -76,6 +77,25 @@ fn a_later_update_move_or_delete_names_an_inserted_item_by_its_name() {
         field_of_each(&batch, "items", "body"),
         vec![json!("updated"), json!("m")]
     );
+}
+
+// 同じ名前を2つの作成に付けたバッチは断られ、ほかの操作も書かれない。
+#[test]
+fn a_batch_that_gives_a_name_twice_is_refused_and_writes_nothing() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-name-twice");
+    let rows = notes.fill(&page, &["a"]);
+
+    let batch = notes.batch(json!([
+        { "op": "update", "id": id(&rows[0]), "body": "changed" },
+        { "op": "insert", "name": "$x", "pageId": page, "position": "last", "level": 1,
+          "body": "x" },
+        { "op": "insert", "name": "$x", "pageId": page, "position": "last", "level": 1,
+          "body": "y" },
+    ]));
+
+    assert!(is_bad_request(&batch), "{batch:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
 }
 
 // バッチの答えの`names`は、名前ごとに、その作成に付いたidを返す。名前のない作成は入らない。
