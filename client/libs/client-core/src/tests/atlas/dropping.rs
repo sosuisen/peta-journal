@@ -34,12 +34,7 @@ fn a_dropped_item_goes_to_the_end_of_the_page_at_the_top_placed_at_the_point() {
     let mut h = atlas_of(
         vec![],
         vec![
-            atlas_item(
-                "call",
-                1,
-                "Hi",
-                &[("atlas_type", "callout"), ("atlas_bounds", "1,2")],
-            ),
+            atlas_item("call", 1, &callout_body("Hi"), &[("atlas_bounds", "1,2")]),
             atlas_item("text", 1, "plain", &[("atlas_bounds", "5,5,0,40")]),
         ],
     );
@@ -183,7 +178,7 @@ fn atlas_with_a_group_and_what_waits() -> Harness {
             atlas_item("hidden", 1, "hidden", &[]),
             atlas_item("note", 2, "note", &[("atlas_bounds", "1,1,0,40")]),
             atlas_item("sub", 3, "sub", &[]),
-            atlas_item("call", 2, "Hi", &[("atlas_type", "callout")]),
+            atlas_item("call", 2, &callout_body("Hi"), &[]),
         ],
     )
 }
@@ -441,7 +436,7 @@ fn a_refused_drop_puts_the_item_back_where_it_was() {
         vec![
             atlas_item("hidden", 1, "hidden", &[]),
             atlas_item("note", 2, "note", &[("atlas_bounds", "1,1,0,40")]),
-            atlas_item("call", 1, "Hi", &[("atlas_type", "callout")]),
+            atlas_item("call", 1, &callout_body("Hi"), &[]),
             atlas_item("text", 1, "plain", &[("atlas_bounds", "5,5,0,40")]),
         ]
     };

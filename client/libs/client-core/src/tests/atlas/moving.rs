@@ -327,12 +327,7 @@ fn a_card_goes_under_no_card_that_is_itself_a_callout_or_named_by_another_id() {
         vec![
             card_item("one", 1, Some("0,0,0,40")),
             card_item("two", 1, Some("0,100,0,40")),
-            atlas_item(
-                "c",
-                1,
-                "Hi",
-                &[("atlas_type", "callout"), ("atlas_bounds", "9,9,0,40")],
-            ),
+            atlas_item("c", 1, &callout_body("Hi"), &[("atlas_bounds", "9,9,0,40")]),
         ],
     );
     move_under(&mut h, &["a/b/one"], "a/b/one");
@@ -430,8 +425,8 @@ fn a_callout_and_an_item_with_items_under_it_join_and_leave_as_a_card_does() {
                 atlas_item(
                     "c",
                     1,
-                    "Hi",
-                    &[("atlas_type", "callout"), ("atlas_bounds", "400,400,0,40")],
+                    &callout_body("Hi"),
+                    &[("atlas_bounds", "400,400,0,40")],
                 ),
                 card_item("three", 1, Some("500,500,0,40")),
             ],

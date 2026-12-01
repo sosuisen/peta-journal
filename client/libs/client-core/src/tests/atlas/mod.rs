@@ -103,6 +103,11 @@ fn atlas_item(id: &str, level: i32, body: &str, props: &[(&str, &str)]) -> Item 
     item
 }
 
+/// The body of a callout of the text: the text in the fence of a NOTE alert (ADR 097)
+fn callout_body(text: &str) -> String {
+    format!(">>> [!NOTE]\n{text}\n>>>")
+}
+
 /// An item that others are under, placed at the point its own bounds are counted from, so the
 /// items under it lie on the canvas where their bounds say. The given properties win.
 fn parent_item(id: &str, level: i32, body: &str, props: &[(&str, &str)]) -> Item {

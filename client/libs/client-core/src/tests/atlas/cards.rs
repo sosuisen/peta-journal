@@ -439,12 +439,7 @@ fn a_callout_a_parent_an_unplaced_card_or_no_number_resizes_nothing() {
             card_item("two", 1, Some("0,0,0,40")),
             parent_item("g", 1, "Group", &[]),
             card_item("three", 2, Some("0,0,0,40")),
-            atlas_item(
-                "c",
-                1,
-                "Hi",
-                &[("atlas_bounds", "0,0,0,40"), ("atlas_type", "callout")],
-            ),
+            atlas_item("c", 1, &callout_body("Hi"), &[("atlas_bounds", "0,0,0,40")]),
         ],
     );
     resize(&mut h, "a/b/one", 0.0, 0.0, 100.0, 50.0);
@@ -585,8 +580,8 @@ fn nothing_is_placed_at_a_point_that_is_no_number() {
             atlas_item(
                 "c",
                 1,
-                "Hello",
-                &[("atlas_type", "callout"), ("atlas_bounds", "10,20,0,40")],
+                &callout_body("Hello"),
+                &[("atlas_bounds", "10,20,0,40")],
             ),
         ],
     );

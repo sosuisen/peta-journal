@@ -34,6 +34,7 @@ use crate::rich_text::{RichBlock, RichRun, RichText};
 use crate::screens::sidebar;
 use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
+use peta_atlas::callout;
 use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
@@ -1302,7 +1303,7 @@ pub fn set_group_title(model: &mut Model, group_id: String, side: String, title:
 }
 
 /// A callout on the canvas of an atlas page: a character at a point, with a speech bubble on
-/// one side of it. An item whose `atlas_type` is `callout`, its text the body.
+/// one side of it. An item whose body is one NOTE alert of Markdown (ADR 097).
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Callout {
@@ -1315,6 +1316,7 @@ pub struct Callout {
     pub scale: f64,
     /// The side of the character the bubble is on, one of `peta_atlas::SIDES`
     pub side: String,
+    /// What is written inside the alert, after its title in brackets when it has one
     pub text: String,
     /// The items the callout is under, the outermost first
     pub groups: Vec<AtlasGroup>,
@@ -1325,8 +1327,9 @@ pub struct Callout {
 pub fn shown_callouts(model: &Model) -> Vec<Callout> {
     entries(model)
         .into_iter()
-        .filter(|e| e.kind == Kind::Callout && !e.is_parent && e.place.is_some())
+        .filter(|e| !e.is_parent && e.place.is_some())
         .filter_map(|e| {
+            let text = callout::text(&e.item.body)?;
             let bounds = bounds_of(e.item).filter(|b| b.height > 0.0)?;
             Some(Callout {
                 key: e.item.id.clone(),
@@ -1334,7 +1337,7 @@ pub fn shown_callouts(model: &Model) -> Vec<Callout> {
                 y: bounds.y,
                 scale: bounds.scale().max(MIN_CARD_SCALE),
                 side: side_of(e.item),
-                text: e.item.body.clone(),
+                text,
                 groups: groups(model, &e.parents),
             })
         })
@@ -1767,13 +1770,12 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         .filter(|e| e.place.is_none())
         .filter(|e| !back.iter().any(|card| card.item.id == e.item.id))
         .map(|e| {
-            match cards.iter().find(|card| card.item.id == e.item.id) {
-                Some(card) => waiting_card(model, card.item, card.page_id),
-                None if e.kind == Kind::Callout => {
-                    waiting_text(e.item, first_line(&e.item.body).trim().to_string())
-                }
+            let card = cards.iter().find(|card| card.item.id == e.item.id);
+            match (card, callout::text(&e.item.body)) {
+                (Some(card), _) => waiting_card(model, card.item, card.page_id),
+                (None, Some(text)) => waiting_text(e.item, first_line(&text).trim().to_string()),
                 // A parent is named as a card with its body would be
-                None => waiting_card(model, e.item, None),
+                (None, _) => waiting_card(model, e.item, None),
             }
         });
     not_added.chain(no_place).collect()

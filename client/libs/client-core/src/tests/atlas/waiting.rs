@@ -147,8 +147,8 @@ fn a_page_that_only_a_callout_names_waits_to_be_added() {
         vec![atlas_item(
             "c",
             1,
-            "[[a/b/one]]",
-            &[("atlas_type", "callout"), ("atlas_bounds", "1,2,0,40")],
+            &callout_body("[[a/b/one]]"),
+            &[("atlas_bounds", "1,2,0,40")],
         )],
     );
 
@@ -183,7 +183,7 @@ fn the_cards_and_callouts_without_a_place_wait_in_the_order_of_their_items() {
             atlas_item("gone", 1, "[[a/b/gone]]", &[]),
             atlas_item("text", 1, "plain **text**\nmore", &[]),
             card_item("one", 1, None),
-            atlas_item("call", 1, " Hi \nthere", &[("atlas_type", "callout")]),
+            atlas_item("call", 1, &callout_body(" Hi \nthere"), &[]),
             atlas_item("f", 1, "[[a/b/c/index|Folder]]", &[]),
             atlas_item("placed", 1, "placed", &[("atlas_bounds", "1,2,0,40")]),
         ],
@@ -217,8 +217,8 @@ fn a_parent_without_bounds_waits_for_a_place_with_everything_under_it() {
             atlas_item(
                 "call",
                 2,
-                "[[x/far]]",
-                &[("atlas_type", "callout"), ("atlas_bounds", "1,2,0,40")],
+                &callout_body("[[x/far]]"),
+                &[("atlas_bounds", "1,2,0,40")],
             ),
             atlas_item("p", 1, "Placed", &placed),
             atlas_item("shown", 2, "shown", &placed),

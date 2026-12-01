@@ -19,16 +19,13 @@ fn atlas_with_callouts(callouts: Vec<Item>) -> Harness {
     atlas_of(vec![], callouts)
 }
 
+/// The item of a callout of the text, as the core writes it, with its bubble above
 fn callout_item(id: &str, text: &str, bounds: &str) -> Item {
     atlas_item(
         id,
         1,
-        text,
-        &[
-            ("atlas_type", "callout"),
-            ("atlas_bounds", bounds),
-            ("atlas_side", "top"),
-        ],
+        &callout_body(text),
+        &[("atlas_bounds", bounds), ("atlas_side", "top")],
     )
 }
 
@@ -80,7 +77,7 @@ fn a_callout_without_a_place_is_left_out() {
     let mut no_side = callout_item("b", "Hi", "1,2,0,40");
     no_side.properties.remove("atlas_side");
     let h = atlas_with_callouts(vec![
-        atlas_item("a", 1, "Hi", &[("atlas_type", "callout")]),
+        atlas_item("a", 1, &callout_body("Hi"), &[]),
         no_side,
         callout_item("z", "Hi", "1,2,0,0"),
     ]);
@@ -175,12 +172,8 @@ fn the_text_and_the_side_of_a_callout_edited_at_once_are_saved_in_one_batch() {
         vec![atlas_item(
             "c",
             1,
-            "Bye",
-            &[
-                ("atlas_type", "callout"),
-                ("atlas_bounds", "10,20,0,60"),
-                ("atlas_side", "bottom"),
-            ],
+            &callout_body("Bye"),
+            &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "bottom")],
         )],
     );
     edit(&mut h, "bottom", "Bye");
@@ -213,8 +206,8 @@ fn an_item_whose_last_child_was_a_deleted_callout_loses_its_side_in_the_same_bat
             atlas_item(
                 "c",
                 2,
-                "Hello",
-                &[("atlas_type", "callout"), ("atlas_bounds", "10,20,0,60")],
+                &callout_body("Hello"),
+                &[("atlas_bounds", "10,20,0,60")],
             ),
         ],
     );
@@ -230,12 +223,7 @@ fn a_callout_under_a_parent_is_counted_from_the_parent() {
         vec![],
         vec![
             parent_item("g", 1, "Tools", &[("atlas_bounds", "100,200,0,40")]),
-            atlas_item(
-                "c",
-                2,
-                "Hi",
-                &[("atlas_type", "callout"), ("atlas_bounds", "1,2,0,40")],
-            ),
+            atlas_item("c", 2, &callout_body("Hi"), &[("atlas_bounds", "1,2,0,40")]),
         ],
     );
 
