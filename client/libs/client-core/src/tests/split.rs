@@ -95,6 +95,35 @@ fn enter_before_an_unclosed_block_carries_the_body_closed() {
     );
 }
 
+// 閉じていない複数行のNOTEのアラートの中のEnterは、項目を分けずに改行を入れる。他のブロックと同じである（#1433）。
+#[test]
+fn enter_inside_an_unclosed_note_alert_adds_a_line_instead_of_an_item() {
+    let body = ">>> [!NOTE] Title\nab";
+    let mut h = Harness::with_items(vec![item("a", 1, body)]);
+    h.model.state.add_editing_item("a");
+    enter(&mut h, "a", 19);
+    assert_eq!(h.bodies(), ["a=>>> [!NOTE] Title\na\nb"]);
+    assert_eq!(h.focus_cursor(), Some(20));
+    assert!(split_calls(&h.api).is_empty());
+}
+
+// 閉じていない複数行のNOTEのアラートより前でのEnterは項目を分け、分割の要求は`>>>`の行を補った本文を運ぶ（#1433）。
+#[test]
+fn enter_before_an_unclosed_note_alert_carries_the_body_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", "a\n>>> [!NOTE] Title\nb");
+    enter(&mut h, "a", 1);
+    assert_eq!(
+        split_calls(&h.api),
+        [(
+            "a".to_string(),
+            "a\n>>> [!NOTE] Title\nb\n>>>".to_string(),
+            1
+        )]
+    );
+}
+
 // 閉じたコードフェンスの後のEnterは、ふつうに項目を分ける。
 #[test]
 fn enter_after_a_closed_code_fence_splits_the_item() {
