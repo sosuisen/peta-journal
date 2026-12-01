@@ -229,6 +229,26 @@ pub enum ApiOp {
     },
 }
 
+impl ApiOp {
+    /// Looks for the page of the name and makes none. The name of a journal names a journal;
+    /// another name is the path of a doc page, split into its folder and its title.
+    pub(crate) fn find_page(name: &str) -> ApiOp {
+        if is_journal_file_name(name) {
+            return ApiOp::FindPage {
+                journal: Some(name.into()),
+                title: String::new(),
+                dir_path: String::new(),
+            };
+        }
+        let (dir_path, title) = split_doc_path(name);
+        ApiOp::FindPage {
+            journal: None,
+            title,
+            dir_path,
+        }
+    }
+}
+
 /// The folder the person chose in the dialog of the server. The server and the client share
 /// the type (ADR 082).
 pub use journal_api_types::FolderChoice;
@@ -595,21 +615,7 @@ impl<Event: Send + 'static> Api<Event> {
 
     /// The page of the name, a journal or a doc page, without making it.
     pub async fn find_page(&self, name: &str) -> ApiResult<Option<Page>> {
-        let op = if is_journal_file_name(name) {
-            ApiOp::FindPage {
-                journal: Some(name.into()),
-                title: String::new(),
-                dir_path: String::new(),
-            }
-        } else {
-            let (dir_path, title) = split_doc_path(name);
-            ApiOp::FindPage {
-                journal: None,
-                title,
-                dir_path,
-            }
-        };
-        expect_output!(self.call(op).await, FoundPage)
+        expect_output!(self.call(ApiOp::find_page(name)).await, FoundPage)
     }
 
     pub async fn get_or_create_doc(&self, title: &str, dir_path: &str) -> ApiResult<DocPage> {
