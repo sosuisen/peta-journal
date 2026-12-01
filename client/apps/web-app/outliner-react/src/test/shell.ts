@@ -88,22 +88,6 @@ export class WebShell {
   takesDrags = true;
   /** What a held key does in the editor. */
   replay: (key: DeferredKey) => Replay = () => ({ kind: 'Press' });
-  /** The text with a page name put in the link at the cursor, as JSON. */
-  wikiPick: (
-    text: string,
-    cursor: number,
-    title: string,
-  ) => string | undefined = () => undefined;
-  /** The text with the opening just typed closed, as the editor of a page closes it. */
-  autoClose: (
-    before: string,
-    text: string,
-    cursor: number,
-  ) => string | undefined = () => undefined;
-  /** What `autoClosed` was asked, in order. */
-  readonly closes: [string, string, number][] = [];
-  /** What `wikiPicked` was asked, in order. */
-  readonly picks: [string, number, string][] = [];
   /** The folders of the tags that each `atlasCards` and `atlasCallouts` was given, in order. */
   readonly atlasTagDirs: string[] = [];
   /** The folders of the tags that each `bodyHtml` was given, in order. */
@@ -179,16 +163,6 @@ export class WebShell {
     const held = DeferredKey.fromJson(json.parse(key));
     this.replays.push({ key: held, text, start, end });
     return json.stringify(toJsonReplay(this.replay(held)));
-  }
-
-  autoClosed(before: string, text: string, cursor: number): string | undefined {
-    this.closes.push([before, text, cursor]);
-    return this.autoClose(before, text, cursor);
-  }
-
-  wikiPicked(text: string, cursor: number, title: string): string | undefined {
-    this.picks.push([text, cursor, title]);
-    return this.wikiPick(text, cursor, title);
   }
 
   // The ids alone, so a test sees which cards and callouts were given

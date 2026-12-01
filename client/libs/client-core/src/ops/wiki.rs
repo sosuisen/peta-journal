@@ -28,9 +28,8 @@ pub fn query_at(body: &str, cursor: usize) -> Option<String> {
 }
 
 /// The body with `title` put between the `[[` and the `]]` of the link the cursor is in, and the
-/// cursor right after it, as [`query_at`] finds that link. For a text that the shell keeps and
-/// the core does not, as the dialog of a text of the atlas. `cursor` counts characters. None
-/// when the cursor is in no link.
+/// cursor right after it, as [`query_at`] finds that link. For the draft of an editor that is
+/// no item (`ops::draft`). `cursor` counts characters. None when the cursor is in no link.
 pub fn picked_at(body: &str, cursor: usize, title: &str) -> Option<(String, usize)> {
     query_at(body, cursor)?;
     let at = body

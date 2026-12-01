@@ -73,8 +73,8 @@ pub fn typed(model: &mut Model, item_id: &str, body: String, cursor: usize) -> C
 
 /// What a text typed from `before` to `body` becomes, with the cursor at the character index
 /// `cursor`: the opening just typed with its closing added, as [`auto_close`] adds it. None
-/// when it stays as it is, as when it got shorter. Also for a text the shell keeps and the core
-/// does not, as the dialog of a text of the atlas.
+/// when it stays as it is, as when it got shorter. Also for the draft of an editor that is no
+/// item (`ops::draft`).
 pub fn closed_typing(before: &str, body: &str, cursor: usize) -> Option<String> {
     if body.chars().count() < before.chars().count() {
         return None;
