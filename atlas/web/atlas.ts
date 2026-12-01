@@ -2492,6 +2492,11 @@ function viewAsked(data: CardData, body: string | undefined): AtlasTextAsked {
   return { ...asked, html: cardHtml(data) };
 }
 
+function calloutViewAsked(data: CalloutData): AtlasTextAsked {
+  const asked = textAsked({ name: 'View Text', text: data.text, view: true });
+  return { ...asked, html: `<p>${data.text ?? ''}</p>` };
+}
+
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card
 // or callout is in, however deep, and every group around a dragged group. `dragged` holds the
 // ids of the groups of each dragged card or callout, the outermost first, and `around` the ids
