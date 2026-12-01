@@ -2,7 +2,7 @@
 
 use crate::app::{EditPlace, Event};
 use crate::harness::{batch_calls, item, typed, Harness};
-use crate::model::{BatchOpInput, ItemPosition, PropertyValue, TranscludedTrees};
+use crate::model::{BatchOpInput, ItemExt, ItemPosition, PropertyValue, TranscludedTrees};
 use crate::testing::item_with;
 
 /// The update of the body of an item, as the split sends it for the first block.
@@ -35,6 +35,16 @@ fn finish(h: &mut Harness, item_id: &str) {
     h.send(Event::EditFinished {
         item_id: item_id.into(),
     });
+}
+
+// 分けたあとの元の項目は、サーバーが1つ目のブロックから読み取ったタグを持つ。
+#[test]
+fn the_item_split_takes_what_the_server_parsed_from_its_first_block() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    typed(&mut h, "a", "para #tag\n- item");
+    finish(&mut h, "a");
+    let a = h.model.state.get_item_by_id("a").expect("a is shown");
+    assert_eq!(a.tags(), ["tag"]);
 }
 
 // 編集を終えると、2つのブロックの本文は1つのbatchで送られる。1つ目のブロックは元の項目に残り、2つ目は元の項目のすぐ下の同じレベルの新しい項目になる。答えのidで手元に並び、エディタは閉じる。
