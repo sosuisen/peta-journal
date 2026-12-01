@@ -57,7 +57,11 @@ public sealed class ShellTests : IDisposable
     {
         shells.ForEach(shell => shell.Dispose());
         server.Dispose();
-        folders.ForEach(folder => Directory.Delete(folder, recursive: true));
+        // The shell deletes the folder of a pasted file itself
+        folders
+            .Where(Directory.Exists)
+            .ToList()
+            .ForEach(folder => Directory.Delete(folder, recursive: true));
     }
 
     /// <summary>A new folder for the files of a test, in the folder for temporary files.</summary>

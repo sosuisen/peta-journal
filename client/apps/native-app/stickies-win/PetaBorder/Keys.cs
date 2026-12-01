@@ -73,7 +73,24 @@ public sealed partial class Shell
     public void PasteImage(string itemId, EditorState editor, string path)
     {
         ArgumentNullException.ThrowIfNull(editor);
+        handed.Add(path);
         border.PasteImage(itemId, path, CursorOf(editor));
+    }
+
+    /// <summary>The files handed to the core, each in a folder of its own (#1440).</summary>
+    private readonly List<string> handed = [];
+
+    /// <summary>
+    /// Deletes the folder of each handed file that the core has deleted. The core deletes the
+    /// file only (ADR 071), and nobody else would delete the folder.
+    /// </summary>
+    private void DeleteEmptiedFolders()
+    {
+        foreach (var file in handed.Where(file => !File.Exists(file)).ToList())
+        {
+            handed.Remove(file);
+            Directory.Delete(Path.GetDirectoryName(file)!);
+        }
     }
 
     /// <summary>
