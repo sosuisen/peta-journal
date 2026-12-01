@@ -38,6 +38,9 @@ public sealed class ShellTests : IDisposable
     private readonly MainThread main = new();
     private readonly List<Shell> shells = [];
 
+    /// <summary>The folders that the tests made for their files, deleted at the end (#1407).</summary>
+    private readonly List<string> folders = [];
+
     /// <summary>What the clipboard holds, for the core to read.</summary>
     private string? onClipboard;
 
@@ -54,6 +57,15 @@ public sealed class ShellTests : IDisposable
     {
         shells.ForEach(shell => shell.Dispose());
         server.Dispose();
+        folders.ForEach(folder => Directory.Delete(folder, recursive: true));
+    }
+
+    /// <summary>A new folder for the files of a test, in the folder for temporary files.</summary>
+    private string NewFolder()
+    {
+        var folder = Directory.CreateTempSubdirectory("peta-shell-test-").FullName;
+        folders.Add(folder);
+        return folder;
     }
 
     private Shell NewShell(string? url)
@@ -857,7 +869,7 @@ public sealed class ShellTests : IDisposable
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
         shell.StartEditing(item);
-        var image = Path.Combine(Directory.CreateTempSubdirectory().FullName, "sample.png");
+        var image = Path.Combine(NewFolder(), "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
 
         shell.PasteImage(item, Editor("", 0), image);
@@ -879,7 +891,7 @@ public sealed class ShellTests : IDisposable
         shell.Typed("abc", item);
         shell.FinishEditing(item);
         main.WaitUntil("the item has its text", () => Bodies(shell) is ["abc"]);
-        var image = Path.Combine(Directory.CreateTempSubdirectory().FullName, "sample.png");
+        var image = Path.Combine(NewFolder(), "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
 
         shell.DropImage(item, [image]);
@@ -898,7 +910,7 @@ public sealed class ShellTests : IDisposable
         var item = shell.View.Outline.Rows[0].Item.Id;
         shell.StartEditing(item);
         shell.Typed("abcd", item);
-        var image = Path.Combine(Directory.CreateTempSubdirectory().FullName, "sample.png");
+        var image = Path.Combine(NewFolder(), "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
 
         shell.DropImage(item, Editor("abcd", 2), [image]);
@@ -916,7 +928,7 @@ public sealed class ShellTests : IDisposable
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
-        var folder = Directory.CreateTempSubdirectory().FullName;
+        var folder = NewFolder();
         string[] files = ["notes.txt", "first.png", "second.jpg"];
         foreach (var file in files)
             File.WriteAllBytes(Path.Combine(folder, file), [1, 2, 3]);
@@ -937,7 +949,7 @@ public sealed class ShellTests : IDisposable
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
-        var notes = Path.Combine(Directory.CreateTempSubdirectory().FullName, "notes.txt");
+        var notes = Path.Combine(NewFolder(), "notes.txt");
         File.WriteAllBytes(notes, [1, 2, 3]);
 
         var taken = shell.DropImage(item, [notes]);
@@ -952,7 +964,7 @@ public sealed class ShellTests : IDisposable
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
-        var image = Path.Combine(Directory.CreateTempSubdirectory().FullName, "sample.png");
+        var image = Path.Combine(NewFolder(), "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
 
         shell.DropImage(item, [image]);
