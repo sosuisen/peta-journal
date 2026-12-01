@@ -107,7 +107,8 @@ pub struct MoveRequest<'a> {
 /// One operation of a batch.
 #[derive(Debug, Clone)]
 pub enum BatchOp {
-    /// Makes an item with the given id, as the undo of a deletion makes the item again.
+    /// Makes an item with the given id: the id a `create` of the request names, or the one
+    /// the server gave an `insert`.
     Create {
         id: Hmtid,
         page_id: Hmtid,
@@ -198,6 +199,22 @@ pub struct ItemService {
 /// Formats the current time like `Instant.now().truncatedTo(SECONDS).toString()`.
 fn now_in_seconds() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Refuses to restore an item that exists, or one the server did not delete: only an id the
+/// server gave and then deleted comes back (ADR 098).
+fn check_restorable_in(tx: &Connection, id: &Hmtid) -> Result<(), AppError> {
+    if ItemRepository::find_by_id_in(tx, id)?.is_some() {
+        return Err(AppError::bad_request(format!(
+            "The item {id} cannot be restored: it exists"
+        )));
+    }
+    if ItemRepository::deleted_date_in(tx, id)?.is_none() {
+        return Err(AppError::bad_request(format!(
+            "The item {id} cannot be restored: the server did not delete it"
+        )));
+    }
+    Ok(())
 }
 
 impl ItemService {
@@ -1099,16 +1116,7 @@ impl ItemService {
                     properties,
                 } => {
                     if matches!(op, BatchOp::Restore { .. }) {
-                        if ItemRepository::find_by_id_in(&tx, id)?.is_some() {
-                            return Err(AppError::bad_request(format!(
-                                "The item {id} cannot be restored: it exists"
-                            )));
-                        }
-                        if ItemRepository::deleted_date_in(&tx, id)?.is_none() {
-                            return Err(AppError::bad_request(format!(
-                                "The item {id} cannot be restored: the server did not delete it"
-                            )));
-                        }
+                        check_restorable_in(&tx, id)?;
                     }
                     let created = self.create_item_in(
                         &tx,
