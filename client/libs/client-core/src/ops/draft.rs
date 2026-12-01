@@ -5,6 +5,7 @@
 
 use crate::app::Model;
 use crate::ops::outline_events::closed_typing;
+use crate::ops::wiki::picked_at;
 
 /// The text of the editor that is no item, as the core has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,5 +44,17 @@ pub fn typed(model: &mut Model, editor_id: &str, body: String, cursor: usize) {
             keep(model, editor_id, closed);
         }
         None => keep(model, editor_id, body),
+    }
+}
+
+/// The user picked the page name `title` for the editor `editor_id`, which is no item, with
+/// the cursor at `cursor`. The name goes into the link of the draft that the cursor is in, and
+/// the editor is asked to take the text, with the cursor after the name. Nothing happens
+/// without a draft, or with the cursor in no link.
+pub fn picked(model: &mut Model, editor_id: &str, cursor: usize, title: &str) {
+    let picked = text_of(model, editor_id).and_then(|text| picked_at(text, cursor, title));
+    if let Some((text, after)) = picked {
+        model.state.ask_editor(editor_id, text.clone(), after);
+        keep(model, editor_id, text);
     }
 }

@@ -1090,6 +1090,8 @@ pub struct SearchState {
 pub struct WikiState {
     pub item_id: Option<String>,
     pub query: String,
+    /// Where the cursor of the editor was, in characters, when it last told its text.
+    pub cursor: usize,
     pub x: f64,
     pub y: f64,
     pub suggestions: Vec<String>,

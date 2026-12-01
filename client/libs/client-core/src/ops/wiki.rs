@@ -4,6 +4,7 @@
 
 use crate::app::{cancel_timer, done, log_error, run, Cmd, Event, Model, WikiLinkContext};
 use crate::effects::{NoticeOp, TimerOutput};
+use crate::ops::draft;
 use crate::ops::edit::record_typing;
 use crate::screens::navigate::{open_page, to_page};
 use crate::util::{char_len, link_at, Link};
@@ -70,7 +71,10 @@ pub fn is_shown_for(model: &Model, item_id: &str) -> bool {
 /// popup, and so does a cursor in no link.
 pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>) -> Cmd {
     let query = match context {
-        Some(WikiLinkContext::Editor { text, cursor }) => query_at(&text, cursor),
+        Some(WikiLinkContext::Editor { text, cursor }) => {
+            model.wiki.cursor = cursor;
+            query_at(&text, cursor)
+        }
         Some(WikiLinkContext::Query(query)) => Some(query),
         Some(WikiLinkContext::Caret { x, y }) => return place(model, item_id, x, y),
         None => None,
@@ -169,6 +173,8 @@ pub fn pick(model: &mut Model, title: &str) -> Cmd {
         return done();
     };
     let Some(item) = model.current_item(&item_id) else {
+        // No item: the name goes into the draft of the editor, when the core keeps one
+        draft::picked(model, &item_id, model.wiki.cursor, title);
         return close(model);
     };
     let body = item.body.clone();
