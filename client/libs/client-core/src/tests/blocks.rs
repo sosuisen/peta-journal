@@ -278,7 +278,7 @@ fn the_indices_are_read_again_when_a_new_item_does_not_sort_in_its_place() {
     assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);
 }
 
-// 2つ以上のブロックの本文を持つ項目を消して取り消すと、1つ目のブロックが元のidの項目に戻り、2つ目からのブロックは同じ要求で新しい項目になる。答えのあと、ページを読み直す。
+// 2つ以上のブロックの本文を持つ項目を消して取り消すと、1つ目のブロックが元のidの項目に戻り、2つ目からのブロックは同じ要求で新しい項目になる。新しい項目はすぐ見え、答えのidに替わる。
 #[test]
 fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
     let mut h = Harness::with_items(vec![item("a", 1, "x"), item("d", 1, "d")]);
@@ -289,7 +289,7 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
 
     h.send(Event::Undo);
 
-    assert_eq!(h.bodies(), ["a=x", "b=para", "d=d"]);
+    assert_eq!(h.bodies(), ["a=x", "b=para", "$sync1-block2=- item", "d=d"]);
     h.release_held();
     assert_eq!(
         batch_calls(&h.api),
@@ -303,10 +303,11 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
                 transclude_item_id: None,
                 properties: Default::default(),
             },
-            insert("$block2", "b", 1, "- item"),
+            insert("$sync1-block2", "b", 1, "- item"),
         ]]
     );
-    assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
+    assert_eq!(h.bodies(), ["a=x", "b=para", "inserted2=- item", "d=d"]);
+    assert_eq!(requests(&h), ["ApplyBatch"]);
 }
 
 // 取り消しとやり直しで送る本文の更新も、2つ以上のブロックなら、送る前に項目に分ける。
@@ -332,7 +333,7 @@ fn a_redo_splits_a_body_of_two_blocks_before_it_sends_it() {
         }
         first
     });
-    assert_eq!(redo[1..], [insert("$block2", "a", 1, "- item")]);
+    assert_eq!(redo[1..], [insert("$sync2-block2", "a", 1, "- item")]);
 }
 
 // トランスクルージョンが見せていた、2つのブロックの本文の項目を消して取り消すと、元のページで、作り直した項目のすぐ下に、同じレベルで新しい項目ができる。このページは、元のページの並びを持たないためである。
@@ -347,7 +348,7 @@ fn the_undo_of_a_delete_in_a_transclusion_splits_the_body_below_the_item_made_ag
 
     h.send(Event::Undo);
 
-    let mut inserted = insert("$block2", "sd", 2, "- item");
+    let mut inserted = insert("$sync1-block2", "sd", 2, "- item");
     if let BatchOpInput::Insert { page_id, .. } = &mut inserted {
         *page_id = "src".into();
     }

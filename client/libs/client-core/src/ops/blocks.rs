@@ -66,18 +66,35 @@ fn first_and_later_blocks(body: &str) -> Option<(String, Vec<String>)> {
 
 /// The names of the new items of one batch: `$block2`, `$block3` and so on, so that the
 /// first new item of a body is named after its second block.
-struct Names(usize);
+struct Names {
+    prefix: String,
+    next: usize,
+}
 
 impl Default for Names {
     fn default() -> Self {
-        Names(2)
+        Names::with_prefix("$block")
     }
 }
 
 impl Names {
+    fn with_prefix(prefix: &str) -> Self {
+        Names {
+            prefix: prefix.into(),
+            next: 2,
+        }
+    }
+
+    /// The names of the batch of the sync `sync` of an undo or a redo: `$sync1-block2` and
+    /// so on. The undo history holds them as the ids of the new items until the server
+    /// answers, so they differ from sync to sync.
+    fn of_sync(sync: u64) -> Self {
+        Names::with_prefix(&format!("$sync{sync}-block"))
+    }
+
     fn next(&mut self) -> String {
-        let name = format!("$block{}", self.0);
-        self.0 += 1;
+        let name = format!("{}{}", self.prefix, self.next);
+        self.next += 1;
         name
     }
 }
@@ -140,16 +157,34 @@ fn split_off(place: Place, later: &[String], names: &mut Names) -> SplitOff {
     split_off
 }
 
-/// Splits the bodies of two blocks or more that the batch of an undo or a redo writes: each
-/// item keeps its first block, here and in the batch, and the later blocks become new items,
-/// inserted at the end of the batch, after everything the replay puts in place. True when a
-/// body was split: the page is to be read again for the new items.
+/// A body of two blocks or more that the batch of an undo or a redo split.
+pub struct ReplaySplit {
+    /// The item that keeps the first block.
+    pub id: String,
+    pub first: String,
+    /// The new items of the later blocks, with their names in the batch as their ids, until
+    /// the server answers.
+    pub made: Vec<Item>,
+    /// Whether the new items are shown here at once: those of a page that only a
+    /// transclusion shows are not, as this page does not hold its order.
+    pub shown: bool,
+}
+
+/// Splits the bodies of two blocks or more that the batch of the sync `sync` of an undo or a
+/// redo writes: each item keeps its first block, here and in the batch, and the later blocks
+/// become new items, inserted at the end of the batch, after everything the replay puts in
+/// place. The new items of an own item are shown at once, below it.
 ///
 /// An item that the replay makes again on a page that only a transclusion shows is not held
 /// here, nor is the order of its page: its new items go right below it, at its level.
-pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> bool {
-    let mut names = Names::default();
+pub fn split_replayed_bodies(
+    model: &mut Model,
+    ops: &mut Vec<BatchOpInput>,
+    sync: u64,
+) -> Vec<ReplaySplit> {
+    let mut names = Names::of_sync(sync);
     let mut inserts = Vec::new();
+    let mut splits = Vec::new();
     for op in ops.iter_mut() {
         let (id, body, made_again) = match op {
             BatchOpInput::Update {
@@ -179,13 +214,49 @@ pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> 
         let Some(place) = held_place_of(model, &id).or(made_again) else {
             continue;
         };
-        inserts.extend(split_off(place, &later, &mut names).inserts);
+        let shown = model.state.is_own_item(&id);
+        let mut above = place.after.clone();
+        let split_off = split_off(place, &later, &mut names);
+        let made: Vec<Item> = split_off.inserts.iter().filter_map(made_item).collect();
+        for item in made.iter().filter(|_| shown) {
+            model
+                .state
+                .add_item(item.clone(), &ItemPosition::after(above));
+            above = item.id.clone();
+        }
+        inserts.extend(split_off.inserts);
         model.state.set_body(&id, &first);
-        *body = first;
+        *body = first.clone();
+        splits.push(ReplaySplit {
+            id,
+            first,
+            made,
+            shown,
+        });
     }
-    let split = !inserts.is_empty();
     ops.extend(inserts);
-    split
+    splits
+}
+
+/// The new item of an insert, with its name as its id.
+fn made_item(insert: &BatchOpInput) -> Option<Item> {
+    let BatchOpInput::Insert {
+        name: Some(name),
+        page_id,
+        level,
+        body,
+        ..
+    } = insert
+    else {
+        return None;
+    };
+    Some(Item {
+        id: name.clone(),
+        page_id: page_id.clone(),
+        level: *level,
+        body: body.clone(),
+        ..Default::default()
+    })
 }
 
 impl BlockSplit {

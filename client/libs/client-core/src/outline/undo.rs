@@ -203,6 +203,45 @@ impl UndoStacks {
         }
     }
 
+    /// Points the entries of both stacks at the item `new` instead of the item `old_id`, as
+    /// the server gave the item a new id (ADR 098): the item that an entry makes or deletes
+    /// becomes `new`, and the updates and the cursors of the item take its id.
+    pub fn repoint(&mut self, old_id: &str, new: &Item) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for entry in entries {
+            for op in &mut entry.ops {
+                match op {
+                    UndoOp::Update { before, after } => {
+                        for item in [before, after].into_iter().filter(|i| i.id == old_id) {
+                            item.id = new.id.clone();
+                        }
+                    }
+                    UndoOp::Create { item } | UndoOp::Delete { item } if item.id == old_id => {
+                        *item = new.clone();
+                    }
+                    UndoOp::Create { .. } | UndoOp::Delete { .. } => {}
+                }
+            }
+            let cursors = [&mut entry.cursor_before, &mut entry.cursor_after];
+            for cursor in cursors.into_iter().flatten() {
+                if cursor.item_id == old_id {
+                    cursor.item_id = new.id.clone();
+                }
+            }
+        }
+    }
+
+    /// Takes the making and the deleting of the item `id` out of the entries of both stacks:
+    /// the server did not make it.
+    pub fn forget(&mut self, id: &str) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for entry in entries {
+            entry.ops.retain(|op| {
+                !matches!(op, UndoOp::Create { item } | UndoOp::Delete { item } if item.id == id)
+            });
+        }
+    }
+
     pub fn clear(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();

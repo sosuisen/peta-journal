@@ -14,7 +14,7 @@ use crate::ops::file_reload::read_again_if_out_of_place;
 use crate::outline::tree::position_by_index;
 use crate::outline::{CursorState, UndoEntry, UndoOp};
 use crux_core::Command;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Which sync of an undo or a redo wrote each item last. The answers can come back in another
 /// order than the requests went out, so the answer of an older sync is not shown over what a
@@ -23,6 +23,9 @@ use std::collections::{HashMap, HashSet};
 pub struct UndoSyncs {
     sent: u64,
     last_of_item: HashMap<String, u64>,
+    /// The names of the new items that a replay split off a body, which the undo history
+    /// holds as their ids until the server answers with the ids it gave them.
+    awaited: HashSet<String>,
 }
 
 impl UndoSyncs {
@@ -36,14 +39,29 @@ impl UndoSyncs {
                 | BatchOpInput::Update { id, .. }
                 | BatchOpInput::Delete { id } => std::slice::from_ref(id),
                 BatchOpInput::Move { ids, .. } => ids.as_slice(),
-                // The server gives the new item its id, which the batch does not know yet
-                BatchOpInput::Insert { .. } => &[],
+                // The server gives the new item its id: until then, its name stands for it
+                BatchOpInput::Insert {
+                    name: Some(name), ..
+                } => std::slice::from_ref(name),
+                BatchOpInput::Insert { name: None, .. } => &[],
             };
             for id in ids {
                 self.last_of_item.insert(id.clone(), self.sent);
             }
         }
         self.sent
+    }
+
+    /// The number the next sync takes.
+    fn next(&self) -> u64 {
+        self.sent + 1
+    }
+
+    /// Notes the id that the server gave the item that the name `name` stood for.
+    fn repoint(&mut self, name: &str, id: &str) {
+        if let Some(sync) = self.last_of_item.remove(name) {
+            self.last_of_item.insert(id.into(), sync);
+        }
     }
 
     /// True when no sync after the given one wrote the item.
@@ -73,7 +91,9 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         Direction::Undo => model.undo.pop_undo(),
         Direction::Redo => model.undo.pop_redo(),
     };
-    let Some(entry) = entry else { return done() };
+    let Some(mut entry) = entry else {
+        return done();
+    };
     // Only now: with nothing to replay, the typed text must keep its pending save
     let discard = discard_pending_edit_of_focused_item(model);
 
@@ -87,18 +107,42 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         apply_to_state(model, op, dir);
     }
     let focus = restore_cursor(model, &entry, dir, moves);
-
+    let (sync, splits) = sync_to_server(model, &ops, dir);
+    keep_split_bodies(&mut entry, dir, splits);
     match dir {
         Direction::Undo => model.undo.push_redo(entry),
         Direction::Redo => model.undo.push_undo(entry),
     }
-    let sync = sync_to_server(model, &ops, dir);
     Command::all([discard, focus, sync])
+}
+
+/// Keeps in the entry the bodies that its replay split (ADR 098): the item holds the first
+/// block, and the entry makes the new items of the later blocks with it, so that the next
+/// replay of the entry, either way, makes them or deletes them again, and splits nothing.
+fn keep_split_bodies(entry: &mut UndoEntry, dir: Direction, splits: Vec<blocks::ReplaySplit>) {
+    for split in splits {
+        for op in &mut entry.ops {
+            let sent = match (op, dir) {
+                (UndoOp::Update { before, .. }, Direction::Undo) => before,
+                (UndoOp::Update { after, .. }, Direction::Redo) => after,
+                (UndoOp::Create { item } | UndoOp::Delete { item }, _) => item,
+            };
+            if sent.id == split.id {
+                sent.body = split.first.clone();
+            }
+        }
+        entry
+            .ops
+            .extend(split.made.into_iter().map(|item| match dir {
+                Direction::Undo => UndoOp::Delete { item },
+                Direction::Redo => UndoOp::Create { item },
+            }));
+    }
 }
 
 /// True while an operation that is recorded for undo when its answer is there waits for it.
 fn answer_awaited(model: &Model) -> bool {
-    model.move_in_progress || model.task_cycles_awaited > 0
+    model.move_in_progress || model.task_cycles_awaited > 0 || !model.undo_syncs.awaited.is_empty()
 }
 
 /// Runs the undos that waited for an answer, once no answer is awaited any longer.
@@ -379,9 +423,38 @@ impl Batch {
     }
 }
 
+/// Puts the ids that the server gave the new items of the bodies that a replay split in
+/// place of their names, in the undo history and on screen (ADR 098). A name the server gave
+/// no id to stood for an item it did not make: the history forgets it.
+pub fn show_split_off(
+    model: &mut Model,
+    items: &[Item],
+    names: BTreeMap<String, String>,
+    split_off: Vec<String>,
+) {
+    for name in split_off {
+        model.undo_syncs.awaited.remove(&name);
+        let made = names
+            .get(&name)
+            .and_then(|id| items.iter().find(|i| &i.id == id));
+        match made {
+            Some(item) => {
+                model.undo.repoint(&name, item);
+                model.undo_syncs.repoint(&name, &item.id);
+                show_in_place_of(model, &name, item);
+            }
+            None => {
+                model.undo.forget(&name);
+                model.state.delete_item(&name);
+            }
+        }
+    }
+}
+
 /// Shows what the server answered to the batch of an undo or a redo: where it put each item,
 /// how it parsed the items whose body or task state changed, the items it made again, and
-/// the empty item it made when the replay left the page without an item.
+/// the empty item it made when the replay left the page without an item. The undos that
+/// waited for the answer run then.
 pub fn show_synced(
     model: &mut Model,
     sync: u64,
@@ -409,12 +482,31 @@ pub fn show_synced(
     }
     let ids: Vec<String> = items.into_iter().map(|item| item.id).collect();
     let reread = read_again_if_out_of_place(model, &ids);
-    Command::all([show_empty_item(model, created), reread])
+    let undos = replay_held_undos(model);
+    Command::all([show_empty_item(model, created), reread, undos])
+}
+
+/// Shows the item that the server made for a name, where the item of that name is shown.
+fn show_in_place_of(model: &mut Model, name: &str, item: &Item) {
+    let items = model.state.items();
+    let Some(at) = items.iter().position(|i| i.id == name) else {
+        return;
+    };
+    let position = match at {
+        0 => ItemPosition::First,
+        _ => ItemPosition::after(items[at - 1].id.clone()),
+    };
+    model.state.delete_item(name);
+    model.state.add_item(item.clone(), &position);
 }
 
 /// Sends what was replayed to the server as one request: it writes all of it or none. When
 /// it writes none, the page is shown as the server has it, as the screen is then ahead of it.
-fn sync_to_server(model: &mut Model, ops: &[UndoOp], dir: Direction) -> Cmd {
+fn sync_to_server(
+    model: &mut Model,
+    ops: &[UndoOp],
+    dir: Direction,
+) -> (Cmd, Vec<blocks::ReplaySplit>) {
     let mut batch = Batch::default();
     let mut put_back = HashSet::new();
     let mut moved = HashSet::new();
@@ -498,12 +590,18 @@ fn sync_to_server(model: &mut Model, ops: &[UndoOp], dir: Direction) -> Cmd {
     }
     // The transclusion shows the source tree as the server has it now
     let read_again = !transcluded_runs.is_empty() || !made_in_transclusions.is_empty();
-    // The core sends no body of two blocks or more (ADR 098). The page shows the new items of
-    // the later blocks once it is read again
-    let read_again = blocks::split_replayed_bodies(model, &mut batch.ops) || read_again;
+    // The core sends no body of two blocks or more (ADR 098). The new items of the later
+    // blocks of a page that only a transclusion shows are shown once it is read again
+    let next = model.undo_syncs.next();
+    let splits = blocks::split_replayed_bodies(model, &mut batch.ops, next);
+    let read_again = splits.iter().any(|split| !split.shown) || read_again;
+    let split_off: Vec<String> = (splits.iter())
+        .flat_map(|split| split.made.iter().map(|item| item.id.clone()))
+        .collect();
+    model.undo_syncs.awaited.extend(split_off.iter().cloned());
     batch.ops.extend(deletes);
     let sync = model.undo_syncs.begin(&batch.ops);
-    run(move |api| async move {
+    let cmd = run(move |api| async move {
         match api.apply_batch(batch.ops).await {
             Ok(batched) => {
                 api.send_event(Event::UndoSynced {
@@ -512,6 +610,8 @@ fn sync_to_server(model: &mut Model, ops: &[UndoOp], dir: Direction) -> Cmd {
                     reparsed: batch.reparsed,
                     recreated: batch.recreated,
                     created: batched.created,
+                    names: batched.names,
+                    split_off,
                 });
                 if read_again {
                     api.send_event(Event::ReloadShownPage);
@@ -519,8 +619,19 @@ fn sync_to_server(model: &mut Model, ops: &[UndoOp], dir: Direction) -> Cmd {
             }
             Err(e) => {
                 log_error(format!("Failed to sync undo/redo to server: {e}"));
+                // The server made none of the new items: the history forgets them
+                api.send_event(Event::UndoSynced {
+                    sync,
+                    items: Vec::new(),
+                    reparsed: Vec::new(),
+                    recreated: Vec::new(),
+                    created: Vec::new(),
+                    names: BTreeMap::new(),
+                    split_off,
+                });
                 api.send_event(Event::ReloadShownPage);
             }
         }
-    })
+    });
+    (cmd, splits)
 }

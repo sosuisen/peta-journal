@@ -131,6 +131,8 @@ fn a_late_answer_to_an_undo_does_not_show_its_parse_over_the_redone_text() {
         reparsed: vec!["a".into()],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert!(h.model.state.get_item_by_id("a").unwrap().types.is_empty());
@@ -159,6 +161,8 @@ fn a_late_answer_is_still_shown_for_an_item_no_later_sync_wrote() {
         reparsed: vec!["b".into()],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert_eq!(
@@ -185,6 +189,8 @@ fn a_late_answer_to_an_undo_does_not_put_the_item_back_at_the_old_level() {
         reparsed: vec![],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert_eq!(h.outline(), ["a:1=", "b:2="]);

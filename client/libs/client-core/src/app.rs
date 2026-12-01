@@ -293,6 +293,11 @@ pub enum Event {
         recreated: Vec<String>,
         /// The empty items the server made on the pages the batch left without an item.
         created: Vec<Item>,
+        /// The ids that the server gave the new items, by their names in the batch.
+        names: std::collections::BTreeMap<String, String>,
+        /// The names of the new items that the replay split off bodies of two blocks or
+        /// more, which the undo history holds as their ids until this answer (ADR 098).
+        split_off: Vec<String>,
     },
     /// The server split an item for an Enter: what it wrote goes on screen and into the undo
     /// history, and the new item is edited.
@@ -1453,7 +1458,12 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             reparsed,
             recreated,
             created,
-        } => ops::undo_replay::show_synced(model, sync, items, reparsed, recreated, created),
+            names,
+            split_off,
+        } => {
+            ops::undo_replay::show_split_off(model, &items, names, split_off);
+            ops::undo_replay::show_synced(model, sync, items, reparsed, recreated, created)
+        }
         PasteImage {
             item_id,
             file,
