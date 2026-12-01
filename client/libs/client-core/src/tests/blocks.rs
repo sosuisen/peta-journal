@@ -271,7 +271,7 @@ fn the_indices_are_read_again_when_a_new_item_does_not_sort_in_its_place() {
 // 2つ以上のブロックの本文を持つ項目を消して取り消すと、1つ目のブロックが元のidの項目に戻り、2つ目からのブロックは同じ要求で新しい項目になる。答えのあと、ページを読み直す。
 #[test]
 fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
-    let mut h = Harness::with_items(vec![item("a", 1, "x"), item("c", 1, "c")]);
+    let mut h = Harness::with_items(vec![item("a", 1, "x"), item("d", 1, "d")]);
     h.model.undo.begin("delete-selection", None);
     h.model.undo.push_delete(&item("b", 1, "para\n- item"));
     h.model.undo.commit(None, 0);
@@ -279,7 +279,7 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
 
     h.send(Event::Undo);
 
-    assert_eq!(h.bodies(), ["a=x", "b=para", "c=c"]);
+    assert_eq!(h.bodies(), ["a=x", "b=para", "d=d"]);
     h.release_held();
     assert_eq!(
         batch_calls(&h.api),

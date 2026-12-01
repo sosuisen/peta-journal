@@ -7,6 +7,7 @@ use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::model::ItemExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TaskState};
 use crate::ops::action::show_empty_item;
+use crate::ops::blocks;
 use crate::ops::edit::discard_pending_edit_of_focused_item;
 use crate::ops::edit::{begin_handover, save_target_id, show_parsed};
 use crate::ops::file_reload::read_again_if_out_of_place;
@@ -497,6 +498,9 @@ fn sync_to_server(model: &mut Model, ops: &[UndoOp], dir: Direction) -> Cmd {
     }
     // The transclusion shows the source tree as the server has it now
     let read_again = !transcluded_runs.is_empty() || !made_in_transclusions.is_empty();
+    // The core sends no body of two blocks or more (ADR 098). The page shows the new items of
+    // the later blocks once it is read again
+    let read_again = blocks::split_replayed_bodies(model, &mut batch.ops) || read_again;
     batch.ops.extend(deletes);
     let sync = model.undo_syncs.begin(&batch.ops);
     run(move |api| async move {

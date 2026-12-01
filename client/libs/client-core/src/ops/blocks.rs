@@ -31,12 +31,14 @@ pub struct BlockSplit {
 /// or none.
 pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     let blocks = split_into_blocks(body);
-    let (first, rest) = blocks.split_first().filter(|(_, rest)| !rest.is_empty())?;
+    let (first, later) = blocks
+        .split_first()
+        .filter(|(_, later)| !later.is_empty())?;
     let target_id = save_target_id(shown);
     let on_page = held_order_of(model, &target_id)?;
-    let (after, level) = place_of_split_off_items(on_page, &target_id)?;
-    let page_id = on_page.iter().find(|i| i.id == target_id)?.page_id.clone();
+    let target = on_page.iter().find(|i| i.id == target_id)?;
     let in_transclusion = !model.state.is_own_item(&target_id);
+    let split_off = split_off(on_page, target, later, &mut Names::default())?;
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
         body: Some(first.clone()),
@@ -46,13 +48,64 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         properties: Default::default(),
         dropped_properties: Vec::new(),
     }];
-    let mut names = Vec::new();
-    let mut above = after.clone();
-    for (at, block) in rest.iter().enumerate() {
-        let name = format!("$block{}", at + 2);
-        ops.push(BatchOpInput::Insert {
+    ops.extend(split_off.inserts);
+    Some(BlockSplit {
+        shown_id: shown.id.clone(),
+        target_id: target_id.clone(),
+        first: first.clone(),
+        names: split_off.names,
+        after: (!in_transclusion).then_some(split_off.after),
+        ops,
+    })
+}
+
+/// The names of the new items of one batch: `$block2`, `$block3` and so on, so that the
+/// first new item of a body is named after its second block.
+struct Names(usize);
+
+impl Default for Names {
+    fn default() -> Self {
+        Names(2)
+    }
+}
+
+impl Names {
+    fn next(&mut self) -> String {
+        let name = format!("$block{}", self.0);
+        self.0 += 1;
+        name
+    }
+}
+
+/// The new items that the later blocks of the body of `item` become.
+struct SplitOff {
+    /// The item the first of them goes after.
+    after: String,
+    inserts: Vec<BatchOpInput>,
+    /// The names of the inserts, in their order.
+    names: Vec<String>,
+}
+
+/// The inserts of the `later` blocks of the body of `item`, in their order, where the items
+/// split off `item` go (ADR 098). `on_page` holds the items of its page in their order.
+fn split_off(
+    on_page: &[ItemRef],
+    item: &Item,
+    later: &[String],
+    names: &mut Names,
+) -> Option<SplitOff> {
+    let (after, level) = place_of_split_off_items(on_page, &item.id)?;
+    let mut split_off = SplitOff {
+        after: after.clone(),
+        inserts: Vec::new(),
+        names: Vec::new(),
+    };
+    let mut above = after;
+    for block in later {
+        let name = names.next();
+        split_off.inserts.push(BatchOpInput::Insert {
             name: Some(name.clone()),
-            page_id: page_id.clone(),
+            page_id: item.page_id.clone(),
             position: ItemPosition::after(above),
             level,
             body: block.clone(),
@@ -60,16 +113,49 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
             properties: Default::default(),
         });
         above = name.clone();
-        names.push(name);
+        split_off.names.push(name);
     }
-    Some(BlockSplit {
-        shown_id: shown.id.clone(),
-        target_id: target_id.clone(),
-        first: first.clone(),
-        names,
-        after: (!in_transclusion).then_some(after),
-        ops,
-    })
+    Some(split_off)
+}
+
+/// Splits the bodies of two blocks or more that the batch of an undo or a redo writes: each
+/// item keeps its first block, here and in the batch, and the later blocks become new items,
+/// inserted at the end of the batch, after everything the replay puts in place. True when a
+/// body was split: the page is to be read again for the new items.
+pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> bool {
+    let mut names = Names::default();
+    let mut inserts = Vec::new();
+    for op in ops.iter_mut() {
+        let (id, body) = match op {
+            BatchOpInput::Update {
+                id,
+                body: Some(body),
+                ..
+            }
+            | BatchOpInput::Create { id, body, .. } => (id.clone(), body),
+            _ => continue,
+        };
+        let blocks = split_into_blocks(body);
+        let Some((first, later)) = blocks.split_first().filter(|(_, later)| !later.is_empty())
+        else {
+            continue;
+        };
+        let Some(on_page) = held_order_of(model, &id) else {
+            continue;
+        };
+        let Some(item) = on_page.iter().find(|i| i.id == id) else {
+            continue;
+        };
+        let Some(split_off) = split_off(on_page, item, later, &mut names) else {
+            continue;
+        };
+        *body = first.clone();
+        inserts.extend(split_off.inserts);
+        model.state.set_body(&id, first);
+    }
+    let split = !inserts.is_empty();
+    ops.extend(inserts);
+    split
 }
 
 /// The items of the page of an item in their order, as they are held here: the own items, or
