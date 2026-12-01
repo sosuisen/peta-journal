@@ -59,7 +59,7 @@ fn place_in(model: &Model, item_id: &str, place: EditPlace) -> usize {
 /// would come back at every delete.
 pub fn typed(model: &mut Model, item_id: &str, body: String, cursor: usize) -> Cmd {
     if model.current_item(item_id).is_none() {
-        draft::typed(model, item_id, &body, cursor);
+        draft::typed(model, item_id, body, cursor);
         return done();
     }
     let before = model
@@ -86,6 +86,7 @@ pub fn closed_typing(before: &str, body: &str, cursor: usize) -> Option<String> 
 /// edit is recorded for undo.
 pub fn body_changed(model: &mut Model, item_id: &str, new_body: String) -> Cmd {
     let Some(before) = model.cloned_item(item_id) else {
+        draft::changed(model, item_id, new_body);
         return done();
     };
     let cmd = record_typing(model, &before, &new_body);

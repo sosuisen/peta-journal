@@ -1167,6 +1167,8 @@ pub struct Model {
     pub saved_views: HashMap<String, SavedView>,
     pub search: SearchState,
     pub wiki: WikiState,
+    /// The text of an editor that is no item, as the dialog of a text of an atlas.
+    pub draft: Option<ops::draft::Draft>,
     pub config: ConfigState,
     pub connection: ConnectionState,
     /// The ID this client names itself with. The server sends it back with the changes this
@@ -1216,6 +1218,7 @@ impl Default for Model {
             saved_views: HashMap::new(),
             search: SearchState::default(),
             wiki: WikiState::default(),
+            draft: None,
             config: ConfigState::default(),
             connection: ConnectionState::Disconnected,
             client_id: ClientId::new(),
