@@ -1110,6 +1110,41 @@ mod tests {
         assert_eq!(queued(&conn), ["p2"]);
     }
 
+    /// The tags of the item, in their order
+    fn tags_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare(
+            "SELECT value FROM property_list_items \
+             WHERE target_type = 'item' AND target_id = ? AND key = 'tags' ORDER BY sort_order",
+        )
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    // 包んだ本文の項目のタグは、その本文のハッシュタグになる。クライアントが保存したときと同じである。空行のあとの字下げした行は、包む前は`\`の行に続く段落で、包んだあとはコードになるので、そのハッシュタグはタグでなくなる。
+    #[test]
+    fn a_callout_made_an_alert_has_the_hashtags_of_its_new_body_as_its_tags() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "see #b and #a", &[CALLOUT]);
+        add_item(&conn, "i2", "#a text\n\\\n    #e", &[CALLOUT]);
+        add_item(&conn, "i3", "#c", &[]);
+        conn.execute_batch(
+            "INSERT INTO property_list_items (target_type, target_id, key, sort_order, value) VALUES
+                 ('item', 'i1', 'tags', 0, 'b'), ('item', 'i1', 'tags', 1, 'a'),
+                 ('item', 'i2', 'tags', 0, 'a'), ('item', 'i2', 'tags', 1, 'e'),
+                 ('item', 'i3', 'tags', 0, 'c');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(tags_of(&conn, "i1"), ["b", "a"]);
+        assert_eq!(tags_of(&conn, "i2"), ["a"]);
+        assert_eq!(tags_of(&conn, "i3"), ["c"]);
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
