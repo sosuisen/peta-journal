@@ -51,3 +51,25 @@ fn inserts_placed_after_one_another_by_their_names_come_out_in_the_order_sent() 
         vs(&["1:a", "1:b", "2:c", "2:d", "1:e"])
     );
 }
+
+// バッチの答えの`names`は、名前ごとに、その作成に付いたidを返す。名前のない作成は入らない。
+#[test]
+fn the_answer_gives_the_id_each_name_got() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-insert-names");
+
+    let batch = notes.batched(json!([
+        { "op": "insert", "name": "$one", "pageId": page, "position": "first", "level": 1,
+          "body": "one" },
+        { "op": "insert", "pageId": page, "position": "after:$one", "level": 1, "body": "two" },
+        { "op": "insert", "name": "$three", "pageId": page, "position": "last", "level": 1,
+          "body": "three" },
+    ]));
+
+    let stored = notes.items(&page);
+    let made = |body: &str| id(stored.iter().find(|item| item["body"] == body).unwrap());
+    assert_eq!(
+        batch["names"],
+        json!({ "$one": made("one"), "$three": made("three") })
+    );
+}
