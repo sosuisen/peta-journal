@@ -267,3 +267,60 @@ fn the_indices_are_read_again_when_a_new_item_does_not_sort_in_its_place() {
     assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
     assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);
 }
+
+// 2つ以上のブロックの本文を持つ項目を消して取り消すと、1つ目のブロックが元のidの項目に戻り、2つ目からのブロックは同じ要求で新しい項目になる。答えのあと、ページを読み直す。
+#[test]
+fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
+    let mut h = Harness::with_items(vec![item("a", 1, "x"), item("c", 1, "c")]);
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&item("b", 1, "para\n- item"));
+    h.model.undo.commit(None, 0);
+    h.hold("ApplyBatch");
+
+    h.send(Event::Undo);
+
+    assert_eq!(h.bodies(), ["a=x", "b=para", "c=c"]);
+    h.release_held();
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            BatchOpInput::Create {
+                id: "b".into(),
+                page_id: "page1".into(),
+                position: ItemPosition::after("a"),
+                level: 1,
+                body: "para".into(),
+                transclude_item_id: None,
+                properties: Default::default(),
+            },
+            insert("$block2", "b", 1, "- item"),
+        ]]
+    );
+    assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
+}
+
+// 取り消しとやり直しで送る本文の更新も、2つ以上のブロックなら、送る前に項目に分ける。
+#[test]
+fn a_redo_splits_a_body_of_two_blocks_before_it_sends_it() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para"), item("c", 1, "c")]);
+    let mut typed = item("a", 1, "para\n- item");
+    typed.idx = "a".into();
+    h.model.undo.begin("body", None);
+    h.model.undo.push_update(&item("a", 1, "para"), &typed);
+    h.model.undo.commit(None, 0);
+    h.send(Event::Undo);
+    h.send(Event::Redo);
+    let redo = batch_calls(&h.api).pop().expect("the redo is sent");
+    assert_eq!(redo[0], {
+        let mut first = update("a", "para");
+        if let BatchOpInput::Update {
+            level, collapsed, ..
+        } = &mut first
+        {
+            *level = Some(1);
+            *collapsed = Some(false);
+        }
+        first
+    });
+    assert_eq!(redo[1..], [insert("$block2", "a", 1, "- item")]);
+}
