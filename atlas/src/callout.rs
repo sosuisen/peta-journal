@@ -1,13 +1,40 @@
 //! A callout of an atlas page as it is written (ADR 097): an item whose body is one NOTE alert
 //! of Markdown.
 
+/// The mark of the alert a callout is, in any case of its letters
+const NOTE: &str = "[!NOTE]";
+
 /// The text of a callout: what is written inside the alert, without the spaces around it.
 /// None for a body that is no callout.
 pub fn text(body: &str) -> Option<String> {
     let mut lines = body.lines();
-    lines.next().filter(|first| *first == ">>> [!NOTE]")?;
-    let inside: Vec<&str> = lines.take_while(|line| *line != ">>>").collect();
+    let marks = opening(lines.next()?)?;
+    let inside: Vec<&str> = lines.take_while(|line| !closes(line, marks)).collect();
     Some(inside.join("\n").trim().to_string())
+}
+
+/// The number of `>` a line opens a NOTE alert with; none for any other line.
+fn opening(line: &str) -> Option<usize> {
+    let marks = line.len() - line.trim_start_matches('>').len();
+    (line[marks..].strip_prefix(' ')? == NOTE).then_some(marks)
+}
+
+/// Whether a line closes a fence of `marks` marks: it has that many `>` or more and nothing
+/// else but spaces after them.
+fn closes(line: &str, marks: usize) -> bool {
+    let line = unindented(line).trim_end_matches([' ', '\t']);
+    line.len() >= marks && line.bytes().all(|byte| byte == b'>')
+}
+
+/// A line without the spaces a block of Markdown may be indented by: three at most. A line
+/// with more is code and is left as it is.
+fn unindented(line: &str) -> &str {
+    let rest = line.trim_start_matches(' ');
+    if line.len() - rest.len() <= 3 {
+        rest
+    } else {
+        line
+    }
 }
 
 #[cfg(test)]
