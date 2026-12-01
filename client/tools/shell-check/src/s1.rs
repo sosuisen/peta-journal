@@ -541,13 +541,13 @@ mod tests {
                  use client_core::typing::{self, Typing};\n\
                  let a = core_atlas::GroupLook::Text;\n\
                  let e = typing::event_of(t);\n\
-                 let p = client_core::screens::atlas::parent_dir_label(d);\n\
+                 let p = client_core::screens::atlas::icon_tags(d, t);\n\
                  let x = crate::typing::y;"
             ),
             [
                 "client_core::screens::atlas::Callout",
                 "client_core::typing::Typing",
-                "client_core::screens::atlas::parent_dir_label",
+                "client_core::screens::atlas::icon_tags",
                 "client_core::screens::atlas::GroupLook::Text",
                 "client_core::typing::event_of",
             ]

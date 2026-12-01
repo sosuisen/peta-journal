@@ -1120,21 +1120,9 @@ describe('what waits beside the canvas', () => {
 
 // 上のボタン
 describe('the up button', () => {
-  // 上のボタンは、wasmが決めた、ひとつ上のフォルダを名乗る。押すと、wasmが決めた、そのフォルダのindexのページを開く。
-  test('the up button names the folder above, and opens its index page', async () => {
-    const { wasm } = await atlas('m/n/');
-
-    fireEvent.click(screen.getByTitle('Up'));
-
-    expect(screen.getByTitle('Up').textContent).toBe('above m/n/');
-    expect(wasm.events).toEqual([
-      { kind: 'GoToPage', path: 'index above m/n/', open_in: { kind: 'Here' } },
-    ]);
-  });
-
-  // 一番上のフォルダには、上のボタンがない。
-  test('the top folder has no up button', async () => {
-    await atlas('');
+  // アトラスには、上のボタンがない。深いフォルダのページでも同じである。
+  test('an atlas has no up button, in a folder below the top too', async () => {
+    await atlas('m/n/');
 
     expect(screen.queryByTitle('Up')).toBeNull();
   });

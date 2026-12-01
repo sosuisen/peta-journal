@@ -167,8 +167,8 @@ describe('the core in wasm', () => {
     expect(core.tagUrl('tags/', 'plan')).toBe('/pages/tags/plan');
   });
 
-  // アトラスのキャンバスに描くカードと吹き出し、上のボタンの名前と開くページは、wasmが決める。
-  test('wasm gives what the canvas of an atlas draws, and the name and the page of the up button', () => {
+  // アトラスのキャンバスに描くカードと吹き出しは、wasmが決める。
+  test('wasm gives what the canvas of an atlas draws', () => {
     const { core } = shell();
     const card = new AtlasCard('a', 'A', 'm/a', false, null, [], [], false, '');
     const link = new LinkCard(
@@ -189,8 +189,6 @@ describe('the core in wasm', () => {
       links: ['l'],
     });
     expect(JSON.parse(core.atlasCallouts([callout], 'tags/'))).toEqual(['k']);
-    expect(core.parentDirLabel('a/b/')).toBe('above a/b/');
-    expect(core.parentIndexPath('a/b/')).toBe('index above a/b/');
   });
 
   // アトラスのカードが選べる色と、色を選んでいないカードの色は、wasmが決める。

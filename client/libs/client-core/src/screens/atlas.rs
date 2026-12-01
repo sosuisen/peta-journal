@@ -1824,27 +1824,3 @@ fn waiting_card(model: &Model, item: &Item, page_id: Option<&str>) -> UnplacedCa
         }
     }
 }
-
-/// The name of the directory above a directory, as the button that goes up shows it: its path
-/// with a slash at the end, or `(root)/` for the root.
-pub fn parent_dir_label(dir_path: &str) -> String {
-    match parent_dir(dir_path) {
-        Some(parent) => format!("{parent}/"),
-        None => "(root)/".to_string(),
-    }
-}
-
-/// The path of the index page of the directory above a directory, which the button that goes
-/// up opens: `a/index` above `a/b/`, and `index` of the root above a directory at the top.
-pub fn parent_index_path(dir_path: &str) -> String {
-    match parent_dir(dir_path) {
-        Some(parent) => format!("{parent}/index"),
-        None => "index".to_string(),
-    }
-}
-
-/// The directory above a directory, without the slash at the end; none above one at the top.
-fn parent_dir(dir_path: &str) -> Option<&str> {
-    let (parent, _) = dir_path.trim_end_matches('/').rsplit_once('/')?;
-    Some(parent)
-}

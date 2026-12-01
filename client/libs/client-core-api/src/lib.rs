@@ -191,13 +191,4 @@ pub mod candidate {
         // The HTML of a body works out the size of an image itself
         pub use client_core::rich_text::image_side;
     }
-
-    pub mod screens {
-        pub mod atlas {
-            // The up button of an atlas asks for its label, outside the view
-            pub use client_core::screens::atlas::parent_dir_label;
-            // The up button of an atlas asks where it goes, outside the view
-            pub use client_core::screens::atlas::parent_index_path;
-        }
-    }
 }
