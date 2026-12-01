@@ -349,6 +349,22 @@ mod tests {
         assert_eq!(title(" "), None);
     }
 
+    // コールアウトが親のグループのタイトルは、中の文である。題の付いたアラートなら、`[題] 中の文`である。中の文が空なら、タイトルはない。
+    #[test]
+    fn the_title_of_a_group_that_is_a_callout_is_the_text_of_the_callout() {
+        let title = |body: &str| group_title(&item(1, body, &[]));
+
+        assert_eq!(
+            title(">>> [!NOTE]\none\ntwo\n>>>").as_deref(),
+            Some("one\ntwo")
+        );
+        assert_eq!(
+            title("> [!NOTE] Title\n> one").as_deref(),
+            Some("[Title] one")
+        );
+        assert_eq!(title(">>> [!NOTE]\n>>>"), None);
+    }
+
     // 最初の1行が1つのwiki linkだけの項目は、2行目より後に何があってもカードである。
     #[test]
     fn an_item_whose_first_line_is_one_wiki_link_is_a_card_whatever_follows() {
