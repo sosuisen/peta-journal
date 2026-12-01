@@ -956,6 +956,80 @@ mod tests {
         }
     }
 
+    // atlas_typeがほかの値の項目、値のない項目、calloutという値をほかのキーに持つ項目は、本文も、プロパティも、更新日時もそのままである。そのページは、書き出しを待たない。
+    #[test]
+    fn an_item_that_is_no_callout_stays_as_it_is() {
+        let conn = at_version_7();
+        conn.execute(
+            "INSERT INTO property_definitions (key, value_type) VALUES ('kind', 'text')",
+            [],
+        )
+        .unwrap();
+        add_item(&conn, "i1", "Title", &[("atlas_type", "group")]);
+        add_item(&conn, "i2", "A card", &[("atlas_bounds", "1,2,3,4")]);
+        add_item(&conn, "i3", "Other", &[("kind", "callout")]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "i1"), "Title");
+        assert_eq!(body_of(&conn, "i2"), "A card");
+        assert_eq!(body_of(&conn, "i3"), "Other");
+        assert_eq!(props_of(&conn, "i1"), ["atlas_type=group"]);
+        assert_eq!(props_of(&conn, "i2"), ["atlas_bounds=1,2,3,4"]);
+        assert_eq!(props_of(&conn, "i3"), ["kind=callout"]);
+        for id in ["i1", "i2", "i3"] {
+            assert_eq!(modified_of(&conn, id), 20, "{id}");
+        }
+        assert!(queued(&conn).is_empty());
+    }
+
+    // `>>>`だけの行や、脚注の定義の行を持つ文も、そのまま包まれる。包んだ本文はNOTEのアラート1つにならず、アトラスではふつうのカードになる（#1433で扱う）。
+    #[test]
+    fn a_text_that_closes_the_alert_or_defines_a_footnote_is_wrapped_as_it_is() {
+        for (old, new) in [
+            ("a\n>>>\nb\n>>>", ">>> [!NOTE]\na\n>>>\nb\n>>>\n>>>"),
+            (
+                "a[^1]\n\\\n[^1]: note",
+                ">>> [!NOTE]\na[^1]\n\n[^1]: note\n>>>",
+            ),
+        ] {
+            let stored = migrated(old);
+
+            assert_eq!(stored, new, "{old:?}");
+            let received = flatmarkdown::body_from_file(&stored);
+            assert_eq!(peta_atlas::callout::text(&received), None, "{old:?}");
+            assert!(!is_one_note_alert(&received), "{old:?}");
+        }
+    }
+
+    // 同じ吹き出しの項目を持つ2つのデータベースは、別々に置き換えても、同じ本文、同じ更新日時、同じ型、同じプロパティになる。
+    #[test]
+    fn two_databases_with_the_same_callout_make_the_same_item_of_it() {
+        let migrated = || {
+            let conn = at_version_7();
+            add_item(
+                &conn,
+                "i1",
+                "one\n\\\ntwo",
+                &[CALLOUT, ("atlas_side", "top")],
+            );
+            run(&conn, &IdGenerator::default()).unwrap();
+            (
+                body_of(&conn, "i1"),
+                modified_of(&conn, "i1"),
+                types_of(&conn, "i1"),
+                props_of(&conn, "i1"),
+            )
+        };
+
+        let first = migrated();
+        let second = migrated();
+
+        assert_eq!(first, second);
+        assert_eq!(first.0, ">>> [!NOTE]\none\n\ntwo\n>>>");
+        assert_eq!(first.1, 21);
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
