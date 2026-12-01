@@ -757,31 +757,28 @@ describe('the dialog of a text', () => {
     expect(wasm.events).toEqual([told(6n), told(4n)]);
   });
 
-  // コアが示した名前が出て、Enterで選んだ名前がカーソルのリンクに入り、候補は閉じる。矢印はコアに送る。
-  test('the names the core offers show, an arrow goes to the core, and Enter puts the selected one in the link', async () => {
+  // コアが示した名前が出る。矢印もEnterも、コアに送る。Enterでコアが名前を入れて求めた文とカーソルが、入力欄に入る。
+  test('the names the core offers show, the arrows and Enter go to the core, and the box takes what the core asks for after Enter', async () => {
     const { input, wasm } = await dialogOf(
       asked({ text: '[[To]]' }),
       offered('atlas-dialog', ['Todo', 'Tools'], 1),
     );
-    wasm.wikiPick = (_text, _cursor, title) =>
-      JSON.stringify({ text: `[[${title}]]`, cursor: 2 + title.length });
     const names = [
       ...document.querySelectorAll('.atlas-dialog-suggestion'),
     ].map(n => n.textContent);
     input().setSelectionRange(4, 4);
 
     fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    wasm.answerNext([], [taking(1, '[[👍Tools]]', 8)]);
     fireEvent.keyDown(input(), { key: 'Enter' });
 
     expect(names).toEqual(['Todo', 'Tools']);
-    expect(wasm.picks).toEqual([['[[To]]', 4, 'Tools']]);
-    expect(input().value).toBe('[[Tools]]');
-    expect(wasm.events[0]).toEqual({ kind: 'WikiKey', key: 'ArrowDown' });
-    expect(wasm.events).toContainEqual({
-      kind: 'WikiQuery',
-      item_id: 'atlas-dialog',
-      context: null,
-    });
+    expect(wasm.events.filter(e => e.kind === 'WikiKey')).toEqual([
+      { kind: 'WikiKey', key: 'ArrowDown' },
+      { kind: 'WikiKey', key: 'Enter' },
+    ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[👍Tools]]', 9]);
+    expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
   // 打った文は、ページの編集欄と同じく、UTF-16のカーソルとともにコアに渡る。コアが括弧を閉じて求めた文とカーソルが、入力欄に入る。
