@@ -781,6 +781,22 @@ describe('the dialog of a text', () => {
     expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
+  // 押した名前も、コアに送る。コアが名前を入れて求めた文とカーソルが、入力欄に入る。
+  test('a press on an offered name hands it to the core, and the box takes what the core asks for', async () => {
+    const { input, wasm } = await dialogOf(
+      asked({ text: '[[To]]' }),
+      offered('atlas-dialog', ['Todo', 'Tools']),
+    );
+    wasm.answerNext([], [taking(1, '[[Tools]]', 7)]);
+
+    fireEvent.mouseDown(screen.getByText('Tools'));
+
+    expect(wasm.events.filter(e => e.kind !== 'WikiQuery')).toEqual([
+      { kind: 'WikiPick', title: 'Tools' },
+    ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[Tools]]', 7]);
+  });
+
   // 打った文は、ページの編集欄と同じく、UTF-16のカーソルとともにコアに渡る。コアが括弧を閉じて求めた文とカーソルが、入力欄に入る。
   test('typed text goes to the core as in the editor of a page, and the box takes the text and the cursor the core asks for', async () => {
     const { input, wasm } = await dialogOf(asked({ text: '' }));
