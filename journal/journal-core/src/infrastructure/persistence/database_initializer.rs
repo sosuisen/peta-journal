@@ -1085,6 +1085,29 @@ mod tests {
         assert_eq!(queued(&conn), ["p1", "p2"]);
     }
 
+    // ほかの項目を写している吹き出しの項目は、包まれない。その本文は元の項目の本文の写しで、元の項目に従うからである。atlas_typeの値は消え、更新日時は1つ進む。元の項目は、そのままである。
+    #[test]
+    fn a_callout_that_shows_another_item_keeps_the_copy_of_its_body() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Source", &[]);
+        add_transclusion_of(&conn, "t1", "i1");
+        conn.execute(
+            "INSERT INTO properties (target_type, target_id, key, value) \
+             VALUES ('item', 't1', 'atlas_type', 'callout')",
+            [],
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "t1"), "Source");
+        assert!(props_of(&conn, "t1").is_empty());
+        assert_eq!(modified_of(&conn, "t1"), 31);
+        assert_eq!(body_of(&conn, "i1"), "Source");
+        assert_eq!(modified_of(&conn, "i1"), 20);
+        assert_eq!(queued(&conn), ["p2"]);
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
