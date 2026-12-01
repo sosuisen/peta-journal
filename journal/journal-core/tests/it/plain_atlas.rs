@@ -13,7 +13,7 @@ use crate::common::Core;
 
 impl Device {
     /// An item at the end of the atlas with the properties given, written as they are
-    fn atlas_item(&self, level: i32, body: &str, props: &[(&str, &str)]) -> Hmtid {
+    pub(crate) fn atlas_item(&self, level: i32, body: &str, props: &[(&str, &str)]) -> Hmtid {
         let item = self
             .core
             .item_service
@@ -28,7 +28,7 @@ impl Device {
     }
 
     /// The scalar properties of the items given, by the id of the item
-    fn props_of(&self, items: &[&Hmtid]) -> BTreeMap<String, BTreeMap<String, String>> {
+    pub(crate) fn props_of(&self, items: &[&Hmtid]) -> BTreeMap<String, BTreeMap<String, String>> {
         let ids: Vec<String> = items.iter().map(|id| id.to_string()).collect();
         self.core
             .properties
