@@ -618,6 +618,83 @@ mod tests {
         conn.pragma_update(None, "user_version", version).unwrap();
     }
 
+    /// A database at version 7, before the callouts of an atlas became alerts (ADR 097), with
+    /// the page `p1` of the date 50 and no item on it.
+    fn at_version_7() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        set_version(&conn, 7);
+        conn.execute(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) \
+             VALUES ('p1', 'd/', 'index_atlas', 'doc', 1, 50)",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+
+    /// An item on the page `p1` of the date 20, with the properties given. Its index is its
+    /// id.
+    fn add_item(conn: &Connection, id: &str, body: &str, props: &[(&str, &str)]) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES (?, 'p1', 1, 20, ?, ?)",
+            params![id, id, body],
+        )
+        .unwrap();
+        for (key, value) in props {
+            conn.execute(
+                "INSERT INTO properties (target_type, target_id, key, value) \
+                 VALUES ('item', ?, ?, ?)",
+                params![id, key, value],
+            )
+            .unwrap();
+        }
+    }
+
+    const CALLOUT: (&str, &str) = ("atlas_type", "callout");
+
+    fn body_of(conn: &Connection, id: &str) -> String {
+        text(conn, "SELECT body FROM items WHERE id = ?", id)
+    }
+
+    /// The properties of the item, each as `key=value`, in the order of the keys
+    fn props_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare(
+            "SELECT key || '=' || value FROM properties \
+             WHERE target_type = 'item' AND target_id = ? ORDER BY key",
+        )
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    // 版7のデータベースを開くと、吹き出しの項目（atlas_typeがcallout）の本文は、`>>> [!NOTE]`の行と`>>>`の行で包まれ、atlas_typeの値は消える。ほかのプロパティと、atlas_typeの定義は残る。
+    #[test]
+    fn a_database_at_version_7_wraps_the_body_of_a_callout_in_a_note_alert_and_drops_its_type() {
+        let conn = at_version_7();
+        let props = [CALLOUT, ("atlas_bounds", "1,2,3,4"), ("atlas_side", "top")];
+        add_item(&conn, "i1", "Hello", &props);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(body_of(&conn, "i1"), ">>> [!NOTE]\nHello\n>>>");
+        assert_eq!(
+            props_of(&conn, "i1"),
+            ["atlas_bounds=1,2,3,4", "atlas_side=top"]
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT is_system FROM property_definitions WHERE key = 'atlas_type'"
+            ),
+            1
+        );
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
