@@ -35,7 +35,7 @@ fn web() -> &'static TestServer {
             |settings| settings.frontend_dir = Some(dist.path().to_path_buf()),
         );
         // Both folders live in the `static`, which is never dropped
-        remove_at_exit(&server.root);
+        server.remove_at_exit();
         remove_at_exit(dist.path());
         (server, dist)
     });
