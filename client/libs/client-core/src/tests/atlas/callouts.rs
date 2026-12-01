@@ -37,16 +37,41 @@ fn atlas_with_callout() -> Harness {
     atlas_with_callouts(vec![callout_item("c", "Hello", "10,20,0,60")])
 }
 
-// 吹き出しは種類がcalloutのアイテムであり、レベル1にあっても、位置・倍率・辺・テキストを持って表示される。
+// 吹き出しは、本文がNOTEのアラート1つの項目であり、レベル1にあっても、位置・倍率・辺と、アラートの中の文を持って表示される。1行ずつ`>`を付ける形も同じで、題は`[題] `として文の頭に出る。`atlas_type`がcalloutでも、本文がアラートでない項目は、吹き出しではなくカードである。
 #[test]
-fn a_callout_is_an_item_of_the_callout_type_at_level_1() {
-    let h = atlas_with_callout();
+fn a_callout_is_an_item_whose_body_is_a_note_alert_shown_with_the_text_inside() {
+    let h = atlas_with_callouts(vec![
+        atlas_item(
+            "c",
+            1,
+            ">>> [!NOTE]\nHello\nthere\n>>>",
+            &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "top")],
+        ),
+        atlas_item(
+            "q",
+            1,
+            "> [!note] Title\n> Hi",
+            &[("atlas_bounds", "1,2,0,40")],
+        ),
+        atlas_item(
+            "typed",
+            1,
+            "Typed",
+            &[("atlas_type", "callout"), ("atlas_bounds", "3,4,0,40")],
+        ),
+    ]);
 
     let shown = Callout {
         scale: 1.5,
-        ..callout("c", 10.0, 20.0, "top", "Hello")
+        ..callout("c", 10.0, 20.0, "top", "Hello\nthere")
     };
-    assert_eq!(h.view().atlas_callouts, [shown]);
+    let view = h.view();
+    assert_eq!(
+        view.atlas_callouts,
+        [shown, callout("q", 1.0, 2.0, "top", "[Title] Hi")]
+    );
+    let cards: Vec<&str> = view.atlas_links.iter().map(|l| l.label.as_str()).collect();
+    assert_eq!(cards, ["Typed"]);
 }
 
 // 境界がない吹き出しや高さが0の吹き出しは、表示から除かれる。辺のない吹き出しは上に表示される。
