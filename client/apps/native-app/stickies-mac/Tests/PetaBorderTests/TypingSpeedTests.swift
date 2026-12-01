@@ -26,28 +26,74 @@ final class TypingSpeedTests: XCTestCase {
         server?.stop()
     }
 
-    private func waitUntil(_ what: String, _ done: () -> Bool) async throws {
+    /// Waits until `done`. A wait that fails tells `more` too, after what never happened.
+    private func waitUntil(_ what: String, _ done: () -> Bool, more: (() -> String)? = nil) async throws {
         let deadline = Date().addingTimeInterval(30)
         while !done() {
             if Date() > deadline {
-                XCTFail("never happened: \(what)")
+                XCTFail("never happened: \(what)" + (more.map { "\n\($0())" } ?? ""))
                 throw CancellationError()
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
     }
 
-    /// A page with many items, each with a line of text. Gives the URL of the page.
-    private func longPage(body: (Int) -> String = { "Item \($0) with some text to draw" }) async throws -> String {
-        let maker = Shell(server: server.address, url: "/pages/long")
+    /// The long page: the URL that opens it, and its id on the server.
+    private struct LongPage {
+        let url: String
+        let id: String
+    }
+
+    /// A page with many items, each with a line of text. It prints how long the page took to
+    /// make: most of the time of a test goes there (#1436).
+    private func longPage(body: (Int) -> String = { "Item \($0) with some text to draw" }) async throws -> LongPage {
+        let start = CFAbsoluteTimeGetCurrent()
+        let id = try await newPage("/pages/long")
+        for n in 1..<Self.items {
+            try await server.post("/api/items", ["pageId": id, "position": "last", "level": n % 3, "body": body(n)])
+        }
+        print(String(format: "SPEED the long page is made: %.2f s", CFAbsoluteTimeGetCurrent() - start))
+        return LongPage(url: "/pages/long", id: id)
+    }
+
+    /// Makes the page at `url` with its one empty item, as the app makes it, and gives its id.
+    /// The shell that makes it is gone when this returns. Why not kept while the items are
+    /// posted: it would read the whole page again after each of them (#1436)
+    private func newPage(_ url: String) async throws -> String {
+        let maker = Shell(server: server.address, url: url)
         try await waitUntil("the page is made") { !maker.view.outline.rows.isEmpty }
         guard case .page(let page?) = maker.view.screen else { throw CancellationError() }
-        for n in 1..<Self.items {
-            try await server.post(
-                "/api/items",
-                ["pageId": page.page.id, "position": "last", "level": n % 3, "body": body(n)])
+        return page.page.id
+    }
+
+    /// What the shell shows of the long page, what the server has of it, and the last lines of
+    /// the server, for a wait for the page that fails. The page is shown in a moment as a rule,
+    /// so a wait that fails is no slow wait: these tell where it stopped (#1436).
+    private func whatIsShown(of page: LongPage, by shell: Shell) -> String {
+        let rows = shell.view.outline.rows
+        let empty = rows.dropFirst().filter { $0.item.body.isEmpty }.count
+        let screen: String
+        switch shell.view.screen {
+        case .page(let shown?): screen = shown.page.id == page.id ? "the long page" : "the page \(shown.page.id)"
+        case .page(nil): screen = "a page that is not loaded"
+        default: screen = "no page"
         }
-        return "/pages/long"
+        return """
+            The shell shows \(rows.count) rows on \(screen), \(empty) of them without text after the first.
+            The server has \(itemsOnServer(of: page)) items on the page.
+            The last lines of journal-server:
+            \(server.lastLines(20))
+            """
+    }
+
+    private func itemsOnServer(of page: LongPage) -> String {
+        do {
+            let answer = try JSONSerialization.jsonObject(with: try server.get("/api/pages/\(page.id)"))
+            guard let items = (answer as? [String: Any])?["items"] as? [Any] else { return "no list of" }
+            return String(items.count)
+        } catch {
+            return "unknown (\(error))"
+        }
     }
 
     private func report(_ name: String, _ seconds: [Double]) {
@@ -65,13 +111,13 @@ final class TypingSpeedTests: XCTestCase {
 
     // 1000項目のページで、1つのキーにかかる時間を測る。
     func testAKeyOnALongPage() async throws {
-        let url = try await longPage()
+        let page = try await longPage()
 
         // The border alone: the event into the core, and the changes out of it (ADR 076)
         var events: [Double] = []
         var changes: [Double] = []
         let border = Border(server: server.address) { _ in }
-        try border.open(url)
+        try border.open(page.url)
         var seen = ViewModel(first: try border.changes())
         while seen.outline.rows.count < Self.items {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -89,8 +135,10 @@ final class TypingSpeedTests: XCTestCase {
         report("changes out of the core", changes)
 
         // The whole of it: the shell takes the key and the window is drawn again
-        let shell = Shell(server: server.address, url: url)
-        try await waitUntil("the long page is shown") { shell.view.outline.rows.count >= Self.items }
+        let shell = Shell(server: server.address, url: page.url)
+        try await waitUntil(
+            "the long page is shown", { shell.view.outline.rows.count >= Self.items },
+            more: { self.whatIsShown(of: page, by: shell) })
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
             backing: .buffered, defer: false)
@@ -141,12 +189,14 @@ final class TypingSpeedTests: XCTestCase {
 
     // 装飾のある1000項目のページで、スクロールしたときに装飾付きの表示ができるまでの時間を測る（ADR 041）。
     func testScrollingALongPageWithDecoration() async throws {
-        let url = try await longPage { "Item \($0) with **bold**, `code`, [[Page \($0 % 7)]] and #tag to draw" }
-        let shell = Shell(server: server.address, url: url)
-        try await waitUntil("the long page is shown") {
-            let rows = shell.view.outline.rows
-            return rows.count >= Self.items && rows.dropFirst().allSatisfy { !$0.item.body.isEmpty }
-        }
+        let page = try await longPage { "Item \($0) with **bold**, `code`, [[Page \($0 % 7)]] and #tag to draw" }
+        let shell = Shell(server: server.address, url: page.url)
+        try await waitUntil(
+            "the long page is shown",
+            {
+                let rows = shell.view.outline.rows
+                return rows.count >= Self.items && rows.dropFirst().allSatisfy { !$0.item.body.isEmpty }
+            }, more: { self.whatIsShown(of: page, by: shell) })
 
         // The making of the text alone
         let texts = shell.view.outline.rows.dropFirst().prefix(Self.keys).map(\.bodyModel)
