@@ -730,3 +730,43 @@ impl Journal {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some_id() -> Hmtid {
+        Hmtid::parse("2026-12-02-00-00-00-AAAAAAA").unwrap()
+    }
+
+    // バッチの名前は、`$`のあとに、英数字、`_`、`-`が1つ以上続く。
+    #[test]
+    fn a_batch_name_is_a_dollar_and_then_letters_digits_underscores_or_hyphens() {
+        let mut names = BatchNames::default();
+
+        let given = names.give(Some("$Card_1-a".into()), &some_id());
+
+        assert!(given.is_ok(), "{given:?}");
+        assert_eq!(names.id_of("$Card_1-a").unwrap(), some_id());
+    }
+
+    // `$`で始まらない名前、`$`だけの名前、ほかの文字を含む名前は断られる。HMTIDの形の名前も、`$`で始まらないので断られる。
+    #[test]
+    fn a_batch_name_of_another_form_is_refused() {
+        for name in [
+            "card",
+            "",
+            "$",
+            "$a b",
+            "$a:b",
+            "2026-12-02-00-00-00-AAAAAAA",
+        ] {
+            let given = BatchNames::default().give(Some(name.into()), &some_id());
+
+            assert!(
+                matches!(given, Err(AppError::BadRequest(_))),
+                "{name}: {given:?}"
+            );
+        }
+    }
+}
