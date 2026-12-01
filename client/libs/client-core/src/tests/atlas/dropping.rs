@@ -309,9 +309,9 @@ fn a_page_with_no_card_dropped_with_a_key_gets_its_item_and_joins_in_one_batch()
     );
 }
 
-// 1回の送信で作る項目（ページのカードと、新しいグループの親）は、それぞれ新しいidを持つ。同じ送信の続きの操作は、そのidで項目を名指しする。今ある項目のidは変わらない。
+// 1回の送信で作る項目（ページのカードと、新しいグループの親）は、idを持たずに、その送信の中だけで通じる別々の名前で作られる。同じ送信の続きの操作は、その名前で項目を名指しする。idはサーバーが付けるので、シェルに時刻を尋ねない（ADR 098）。
 #[test]
-fn the_items_a_batch_makes_get_ids_of_their_own_that_the_rest_of_the_batch_names() {
+fn the_items_a_batch_makes_are_inserted_under_names_that_the_rest_of_the_batch_uses() {
     let mut h = atlas_with_a_group_and_what_waits();
     h.send(Event::DropAtlasCard {
         card_id: "a/b/four".into(),
@@ -324,8 +324,10 @@ fn the_items_a_batch_makes_get_ids_of_their_own_that_the_rest_of_the_batch_names
     });
 
     let ops = crate::harness::batch_calls(&h.api).remove(0);
-    let [BatchOpInput::Create { id: card, .. }, BatchOpInput::Create {
-        id: group,
+    let [BatchOpInput::Insert {
+        name: Some(card), ..
+    }, BatchOpInput::Insert {
+        name: Some(group),
         position,
         ..
     }, BatchOpInput::Update { id: first, .. }, BatchOpInput::Update { id: second, .. }, BatchOpInput::Move {
@@ -336,18 +338,12 @@ fn the_items_a_batch_makes_get_ids_of_their_own_that_the_rest_of_the_batch_names
     else {
         panic!("a card, a group, two levels and a move: {ops:?}");
     };
-    assert_ne!(card, group);
-    for made in [card, group] {
-        assert!(hmtid::Hmtid::parse(made).is_ok(), "{made:?}");
-    }
+    assert_eq!([card.as_str(), group.as_str()], ["$card", "$group"]);
     assert_eq!(position, &ItemPosition::after("i-three"));
-    assert_eq!(
-        [first.as_str(), second.as_str()],
-        [card.as_str(), "i-three"]
-    );
-    assert_eq!(ids, &[card.clone(), "i-three".to_string()]);
-    assert_eq!(behind, &ItemPosition::after(group));
-    assert!(h.ui.iter().any(|op| matches!(op, UiOp::LocalNow)));
+    assert_eq!([first.as_str(), second.as_str()], ["$card", "i-three"]);
+    assert_eq!(ids, &["$card", "i-three"]);
+    assert_eq!(behind, &ItemPosition::after("$group"));
+    assert!(!h.ui.iter().any(|op| matches!(op, UiOp::LocalNow)));
 }
 
 // 項目を作らない送信では、idを作らないので、シェルに時刻を尋ねない。
