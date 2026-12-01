@@ -133,14 +133,17 @@ fn close_once_no_call_waits(model: &Model) -> Cmd {
 /// is saved when a later edit took the place of the wait `timer_id`, or the body was saved
 /// another way.
 ///
-/// Nor is a body saved that ends inside a block that is not closed (ADR 050). The item stays
-/// dirty, and the body is closed and saved when the edit ends.
+/// Nor is a body saved that ends inside a block that is not closed (ADR 050), or that has two
+/// top-level blocks or more (ADR 098). The item stays dirty, and the body is closed, or split
+/// into items, and saved when the edit ends.
 pub fn auto_save(model: &mut Model, target: String, timer_id: u64) -> Cmd {
     let pending = match model.edits.pending_saves.get(&target) {
         Some(p) if p.timer_id == timer_id => model.edits.pending_saves.remove(&target).unwrap(),
         _ => return done(),
     };
-    if flatmarkdown::has_unclosed_block(&pending.body) {
+    if flatmarkdown::has_unclosed_block(&pending.body)
+        || crate::file_body::has_two_blocks_or_more(&pending.body)
+    {
         return done();
     }
     run(move |api| async move {
