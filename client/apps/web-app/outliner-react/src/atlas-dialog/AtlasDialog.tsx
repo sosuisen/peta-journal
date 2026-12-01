@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -55,8 +54,6 @@ export interface LinkSuggestions {
    * undefined outside a link.
    */
   picked(title: string): Rewritten | undefined;
-  /** The names are done with: the dialog goes */
-  close(): void;
 }
 
 /** What every form of the dialog takes */
@@ -265,13 +262,6 @@ function TextDialog({
       box.setSelectionRange(cursor.current, cursor.current);
     }
   }, [previewing, text]);
-
-  // The names go with the dialog, whichever links it was last given
-  const latest = useRef(links);
-  useEffect(() => {
-    latest.current = links;
-  });
-  useEffect(() => () => latest.current?.close(), []);
 
   const ok = () => {
     if (editing) {

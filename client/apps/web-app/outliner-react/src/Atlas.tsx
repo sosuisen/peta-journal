@@ -370,7 +370,7 @@ function colorIn(
     : (panels.links.find(l => l.item_id === id)?.color ?? null);
 }
 
-/** The name the dialog of a text goes by in the wiki link queries, which no item has */
+/** The name the dialog of a text goes by for the core, which no item has */
 const DIALOG = 'atlas-dialog';
 
 /**
@@ -438,12 +438,19 @@ function TextDialog({
     key: key => askedBy(core, () => core.send({ kind: 'WikiKey', key })),
     picked: title =>
       askedBy(core, () => core.send({ kind: 'WikiPick', title })),
-    close: () => {
-      if (core.current().panels.Outline?.wiki.item_id === DIALOG) {
-        core.send({ kind: 'WikiQuery', item_id: DIALOG, context: null });
-      }
-    },
   };
+  // The core keeps the text of the dialog as a draft, from the text it opens with to the end
+  // of the edit: OK commits it with an event of the atlas, and Cancel drops it. Either way the
+  // core closes the names it offered for it (#1386)
+  const editing = asked.mode === 'edit';
+  const start = asked.text;
+  useEffect(() => {
+    if (!editing) {
+      return undefined;
+    }
+    core.typed({ kind: 'Changed', item_id: DIALOG, body: start });
+    return () => core.send({ kind: 'EditFinished', item_id: DIALOG });
+  }, [core, editing, start]);
   return (
     <AtlasDialog
       name={asked.name}
@@ -457,7 +464,7 @@ function TextDialog({
       }
       previewHtml={text => core.bodyHtml(text, tagsDir)}
       drawn={finishBody}
-      links={asked.mode === 'edit' ? links : undefined}
+      links={editing ? links : undefined}
       onOk={(side, text, color) => {
         close();
         done(side, text, color);

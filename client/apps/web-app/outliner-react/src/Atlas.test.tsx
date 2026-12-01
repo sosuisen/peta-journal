@@ -816,15 +816,11 @@ describe('the dialog of a text', () => {
     expect([input().value, input().selectionStart]).toEqual(['👍[[]]', 4]);
   });
 
-  // ほかの項目に示された名前は、ダイアログに出ない。閉じても、その問いは閉じない。
-  test('names offered for another item do not show in the dialog, nor close with it', async () => {
-    const { wasm } = await dialogOf(asked(), offered('item', ['Todo']));
-    const list = document.querySelector('.atlas-dialog-suggestions');
+  // ほかの項目に示された名前は、ダイアログに出ない
+  test('names offered for another item do not show in the dialog', async () => {
+    await dialogOf(asked(), offered('item', ['Todo']));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(list).toBeNull();
-    expect(wasm.events).toEqual([]);
+    expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
   // 編集のダイアログは、開いたときの文をコアに渡し、閉じるときに編集の終わりを渡す。コアは、その間の文を下書きとして持ち、終わりに、示した名前とともに捨てる。
@@ -842,8 +838,8 @@ describe('the dialog of a text', () => {
     ]);
   });
 
-  // 見るだけのダイアログには、名前を出さない
-  test('a dialog to view only shows no names, and closes no query of them', async () => {
+  // 見るだけのダイアログには、名前を出さない。コアには何も渡さない。
+  test('a dialog to view only shows no names, and tells the core nothing', async () => {
     const { wasm } = await dialogOf(
       asked({ name: 'View Text', mode: 'view' }),
       offered('atlas-dialog', ['Todo']),
@@ -853,6 +849,7 @@ describe('the dialog of a text', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(list).toBeNull();
+    expect(wasm.typings).toEqual([]);
     expect(wasm.events).toEqual([]);
   });
 

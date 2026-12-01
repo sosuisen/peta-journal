@@ -61,7 +61,6 @@ function links(shown: LinkSuggestions['shown']) {
       asked.push(['picked', title]);
       return { text: `[[${title}]]`, cursor: 2 + title.length };
     },
-    close: () => asked.push(['close']),
     changed: (box, typedIn) => {
       asked.push(['changed', box.value, box.selectionStart, typedIn]);
       return typedIn && box.value.endsWith('[[')
@@ -486,19 +485,6 @@ describe('the page names offered for a link, alone', () => {
     expect([input().value, input().selectionStart]).toEqual(['[[Tools]] x', 9]);
     expect(cancel).not.toHaveBeenCalled();
     expect(ok).not.toHaveBeenCalled();
-  });
-
-  // ダイアログが閉じるときは、候補も閉じる
-  test('the names close with the dialog, by the last links it was given', () => {
-    const first = links(null);
-    const last = links(null);
-    const { redraw } = dialog({ links: first.given });
-    redraw({ links: last.given });
-
-    cleanup();
-
-    expect(first.asked).toEqual([]);
-    expect(last.asked).toEqual([['close']]);
   });
 });
 
