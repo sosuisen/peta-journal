@@ -718,6 +718,30 @@ mod tests {
         );
     }
 
+    fn modified_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT modified_date FROM items WHERE id = ?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    }
+
+    // 置き換えた吹き出しの項目の更新日時は、元の値に1を足した値になる。今の時刻にはならない。ほかの項目とページの更新日時は変わらない。
+    #[test]
+    fn a_callout_made_an_alert_is_dated_one_after_its_old_date_and_its_page_keeps_its_date() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "A card", &[("atlas_bounds", "1,2,3,4")]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(modified_of(&conn, "i1"), 21);
+        assert_eq!(modified_of(&conn, "i2"), 20);
+        assert_eq!(
+            count(&conn, "SELECT modified_date FROM pages WHERE id = 'p1'"),
+            50
+        );
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
