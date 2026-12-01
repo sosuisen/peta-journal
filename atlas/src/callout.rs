@@ -1,6 +1,15 @@
 //! A callout of an atlas page as it is written (ADR 097): an item whose body is one NOTE alert
 //! of Markdown.
 
+/// The text of a callout: what is written inside the alert, without the spaces around it.
+/// None for a body that is no callout.
+pub fn text(body: &str) -> Option<String> {
+    let mut lines = body.lines();
+    lines.next().filter(|first| *first == ">>> [!NOTE]")?;
+    let inside: Vec<&str> = lines.take_while(|line| *line != ">>>").collect();
+    Some(inside.join("\n").trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
