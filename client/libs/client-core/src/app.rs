@@ -23,14 +23,20 @@ use std::sync::Arc;
 pub type Cmd = Command<Effect, Event>;
 pub type Ctx = CommandContext<Effect, Event>;
 
-/// What the editor reports about the `[[wiki link]]` being typed: the text inside and where
-/// the caret is on the screen.
-#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
-#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
-pub struct WikiLinkContext {
-    pub query: String,
-    pub x: f64,
-    pub y: f64,
+/// What an editor reports for the page names of the `[[wiki link]]` being typed.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum WikiLinkContext {
+    /// The text of the editor and its cursor, in characters (ADR 043). The core finds the link
+    /// the cursor is in, and closes the popup when it is in none: no shell looks for the `[[`.
+    Editor { text: String, cursor: usize },
+    /// Where the caret of the editor is on the screen, for the popup to go under. A shell
+    /// tells it once the core has found a link (`WikiView::item_id` names the editor), and
+    /// not at each key: measuring a caret is not cheap.
+    Caret { x: f64, y: f64 },
+    /// The text typed inside a link, from a shell whose own completion reads it and shows the
+    /// names, as Emacs.
+    Query(String),
 }
 
 /// Where the cursor goes in an item whose edit starts (ADR 057).
@@ -409,7 +415,8 @@ pub enum Event {
     },
     /// The mouse button was released during a drag selection.
     SelectionMouseUp,
-    /// Typing inside `[[ ]]`; None closes the popup.
+    /// What an editor reports for the page names of a `[[ ]]`. None closes the popup, as
+    /// when the editor goes.
     WikiQuery {
         item_id: String,
         context: Option<WikiLinkContext>,
@@ -1083,6 +1090,8 @@ pub struct SearchState {
 pub struct WikiState {
     pub item_id: Option<String>,
     pub query: String,
+    /// Where the cursor of the editor was, in characters, when it last told its text.
+    pub cursor: usize,
     pub x: f64,
     pub y: f64,
     pub suggestions: Vec<String>,
@@ -1160,6 +1169,8 @@ pub struct Model {
     pub saved_views: HashMap<String, SavedView>,
     pub search: SearchState,
     pub wiki: WikiState,
+    /// The text of an editor that is no item, as the dialog of a text of an atlas.
+    pub draft: Option<ops::draft::Draft>,
     pub config: ConfigState,
     pub connection: ConnectionState,
     /// The ID this client names itself with. The server sends it back with the changes this
@@ -1209,6 +1220,7 @@ impl Default for Model {
             saved_views: HashMap::new(),
             search: SearchState::default(),
             wiki: WikiState::default(),
+            draft: None,
             config: ConfigState::default(),
             connection: ConnectionState::Disconnected,
             client_id: ClientId::new(),

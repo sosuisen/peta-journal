@@ -9,6 +9,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::Item;
+use crate::ops::draft;
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
@@ -343,7 +344,14 @@ pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
     if ordered == Some(item_id) {
         model.key_relay.release();
     }
-    if model.edits.edit_handovers > 0 || !model.state.is_editing(item_id) {
+    if !model.state.is_editing(item_id) {
+        // The editor that ends may be one that is no item: its draft goes, with its page names
+        return match draft::ended(model, item_id) {
+            true => close_wiki_of(model, item_id),
+            false => done(),
+        };
+    }
+    if model.edits.edit_handovers > 0 {
         return done();
     }
     let Some(item) = model.cloned_item(item_id) else {

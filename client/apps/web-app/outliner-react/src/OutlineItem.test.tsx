@@ -909,9 +909,13 @@ describe('typing in the editor', () => {
     fireEvent.input(editor, { inputType, data: text });
   }
 
-  // 打った文字は、本文とUTF-16のカーソルとともにコアに渡る。カーソルがウィキリンクにあるかも知らせる。
-  test('typed text goes to the core with the body and the UTF-16 cursor, and the wiki link is checked', () => {
+  // 打った文字は、本文とUTF-16のカーソルとともにコアに渡る。ウィキリンクを探すための文とカーソルも渡る。
+  test('typed text goes to the core with the body and the UTF-16 cursor, and with the text and the cursor for the wiki link', () => {
     const { wasm, editor } = editing('👍');
+    // The core keeps the typed body
+    wasm.answerNext([
+      { kind: 'Update', at: 0, item: row('a', '👍a', { is_editing: true }) },
+    ]);
 
     type(editor, 'a', 'insertText');
 
@@ -919,7 +923,11 @@ describe('typing in the editor', () => {
       { kind: 'Typed', item_id: 'a', body: '👍a', cursor: 3n },
     ]);
     expect(wasm.events).toEqual([
-      { kind: 'WikiQuery', item_id: 'a', context: null },
+      {
+        kind: 'WikiQuery',
+        item_id: 'a',
+        context: { kind: 'Editor', text: '👍a', cursor: 2n },
+      },
     ]);
   });
 

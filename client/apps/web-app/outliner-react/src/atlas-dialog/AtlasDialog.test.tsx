@@ -52,19 +52,20 @@ function links(shown: LinkSuggestions['shown']) {
   const asked: unknown[][] = [];
   const given: LinkSuggestions = {
     shown,
-    typed: box => asked.push(['typed', box.value, box.selectionStart]),
-    key: key => asked.push(['key', key]),
-    picked: (text, cursor, title) => {
-      asked.push(['picked', text, cursor, title]);
-      return {
-        text: `${text.slice(0, 2)}${title}]]`,
-        cursor: 2 + title.length,
-      };
+    moved: box => asked.push(['moved', box.value, box.selectionStart]),
+    key: key => {
+      asked.push(['key', key]);
+      return key === 'Enter' ? { text: '[[Tools]] x', cursor: 9 } : undefined;
     },
-    close: () => asked.push(['close']),
-    closed: (before, text, cursor) => {
-      asked.push(['closed', before, text, cursor]);
-      return text.endsWith('[[') ? `${text}]]` : undefined;
+    picked: title => {
+      asked.push(['picked', title]);
+      return { text: `[[${title}]]`, cursor: 2 + title.length };
+    },
+    changed: (box, typedIn) => {
+      asked.push(['changed', box.value, box.selectionStart, typedIn]);
+      return typedIn && box.value.endsWith('[[')
+        ? { text: `${box.value}]]`, cursor: box.value.length }
+        : undefined;
     },
   };
   return { given, asked };
@@ -382,18 +383,21 @@ test('the types refuse an edit without its text, and a Preview alone with a text
 
 // `[[`のページ名の候補（単体）
 describe('the page names offered for a link, alone', () => {
-  // 入力が変わるたびに、箱を渡す
-  test('each change of the text gives the box', () => {
+  // 入力が変わるたびに、変わったことと、カーソルのある箱を渡す
+  test('each change of the text gives the box, as changed and as where the cursor is', () => {
     const { given, asked } = links(null);
     const { input } = dialog({ links: given });
 
     fireEvent.change(input(), { target: { value: '[[To]]' } });
 
-    expect(asked).toEqual([['typed', '[[To]]', 6]]);
+    expect(asked).toEqual([
+      ['changed', '[[To]]', 6, false],
+      ['moved', '[[To]]', 6],
+    ]);
   });
 
-  // 打った`[[`は、渡された閉じ方で閉じ、カーソルは括弧の間にある。消したときは閉じ方を聞かない。
-  test('a typed opening is closed as it is given, with the cursor inside, and a delete asks nothing', () => {
+  // 打った文は、渡された書き換えの文になり、カーソルはその位置に置かれる。書き換えのないときは、打ったままである。
+  test('a typed text becomes what it is rewritten to, with the cursor where that says, and stays as typed without one', () => {
     const { given, asked } = links(null);
     const { input } = dialog({ text: 'a', links: given });
 
@@ -408,14 +412,15 @@ describe('the page names offered for a link, alone', () => {
     });
 
     expect(closed).toEqual(['a[[]]', 3]);
-    expect(asked.filter(a => a[0] === 'closed')).toEqual([
-      ['closed', 'a', 'a[[', 3],
+    expect(asked.filter(a => a[0] === 'changed')).toEqual([
+      ['changed', 'a[[', 3, true],
+      ['changed', 'a[[]', 4, false],
     ]);
     expect(input().value).toBe('a[[]');
   });
 
-  // 候補は、渡された位置に、選ばれたものに印を付けて出る。押した名前は、カーソルのリンクに入り、候補は閉じる。
-  test('the names show where they are given, the selected one marked, and a click puts one in the link', () => {
+  // 候補は、渡された位置に、選ばれたものに印を付けて出る。名前を押すと、渡された書き換えの文とカーソルが入力欄に入る。
+  test('the names show where they are given, the selected one marked, and the box takes what a press on one rewrites', () => {
     const { given, asked } = links({
       titles: ['Todo', 'Tools'],
       selected: 1,
@@ -439,7 +444,7 @@ describe('the page names offered for a link, alone', () => {
       ['Todo', 'atlas-dialog-suggestion'],
       ['Tools', 'atlas-dialog-suggestion selected'],
     ]);
-    expect(asked).toEqual([['picked', '[[To]]', 6, 'Todo'], ['close']]);
+    expect(asked).toEqual([['picked', 'Todo']]);
     expect(input().value).toBe('[[Todo]]');
     expect(input().selectionStart).toBe(6);
     expect(screen.queryByRole('dialog')).not.toBeNull();
@@ -456,8 +461,8 @@ describe('the page names offered for a link, alone', () => {
     expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
-  // 候補がある間、上下の矢印とEscapeは候補のものである。Enterは選ばれた名前を入れ、OKにならない。
-  test('while names show, the arrows and Escape are theirs, and Enter puts the selected one in', () => {
+  // 候補がある間、上下の矢印とEscapeとEnterは候補のものである。Enterで渡された書き換えの文とカーソルが入力欄に入り、OKにならない。
+  test('while names show, the arrows, Escape and Enter are theirs, and the box takes what Enter rewrites', () => {
     const { given, asked } = links({
       titles: ['Todo', 'Tools'],
       selected: 1,
@@ -471,28 +476,15 @@ describe('the page names offered for a link, alone', () => {
     fireEvent.keyDown(input(), { key: 'Escape' });
     fireEvent.keyDown(input(), { key: 'Enter' });
 
-    expect(asked).toEqual([
+    expect(asked.filter(a => a[0] === 'key')).toEqual([
       ['key', 'ArrowDown'],
       ['key', 'ArrowUp'],
       ['key', 'Escape'],
-      ['picked', '[[To]]', 6, 'Tools'],
-      ['close'],
+      ['key', 'Enter'],
     ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[Tools]] x', 9]);
     expect(cancel).not.toHaveBeenCalled();
     expect(ok).not.toHaveBeenCalled();
-  });
-
-  // ダイアログが閉じるときは、候補も閉じる
-  test('the names close with the dialog, by the last links it was given', () => {
-    const first = links(null);
-    const last = links(null);
-    const { redraw } = dialog({ links: first.given });
-    redraw({ links: last.given });
-
-    cleanup();
-
-    expect(first.asked).toEqual([]);
-    expect(last.asked).toEqual([['close']]);
   });
 });
 

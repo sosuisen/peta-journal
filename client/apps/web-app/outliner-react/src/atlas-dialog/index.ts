@@ -14,4 +14,5 @@ export type {
   AtlasPreviewDialogProps,
   AtlasTextDialogProps,
   LinkSuggestions,
+  Rewritten,
 } from './AtlasDialog';

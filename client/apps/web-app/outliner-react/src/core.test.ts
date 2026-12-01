@@ -138,11 +138,10 @@ describe('the core in wasm', () => {
     expect(wasm.copies).toBe(1);
   });
 
-  // 預けたキーの再生と、ウィキリンクの中の文字は、wasmが答える。
-  test('wasm answers what a held key does and the text inside a wiki link', () => {
+  // 預けたキーの再生は、wasmが答える。
+  test('wasm answers what a held key does', () => {
     const { core, wasm } = shell();
     wasm.replay = () => ({ kind: 'MoveTo', value: 2n });
-    wasm.wikiQuery = (text, cursor) => text.slice(2, cursor);
     const key = {
       key: 'Home',
       code: 'Home',
@@ -153,11 +152,9 @@ describe('the core in wasm', () => {
     };
 
     const replay = core.replayOf(key, 'ab', 1, 2);
-    const query = core.wikiQueryAt('[[no', 4);
 
     expect(replay).toEqual({ kind: 'MoveTo', value: 2n });
     expect(wasm.replays).toEqual([{ key, text: 'ab', start: 1, end: 2 }]);
-    expect(query).toBe('no');
   });
 
   // タグのページのURLは、wasmが決める。

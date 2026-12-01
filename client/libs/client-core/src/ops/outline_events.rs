@@ -4,7 +4,7 @@
 use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
-use crate::ops::{action, level, moves, undo_replay};
+use crate::ops::{action, draft, level, moves, undo_replay};
 use crate::outline::tree::{index_of, transclusion_context_of};
 use crate::util::auto_close;
 use crux_core::Command;
@@ -56,8 +56,13 @@ fn place_in(model: &Model, item_id: &str, place: EditPlace) -> usize {
 
 /// The user typed into the editor of an item (ADR 057). An opening just typed gets its
 /// closing. Not when the body got shorter, as by a delete back to an opening, or the closing
-/// would come back at every delete.
+/// would come back at every delete. What is typed into an editor that is no item goes to its
+/// draft (`ops::draft`).
 pub fn typed(model: &mut Model, item_id: &str, body: String, cursor: usize) -> Cmd {
+    if model.current_item(item_id).is_none() {
+        draft::typed(model, item_id, body, cursor);
+        return done();
+    }
     let before = model
         .state
         .get_item_by_id(item_id)
@@ -69,8 +74,8 @@ pub fn typed(model: &mut Model, item_id: &str, body: String, cursor: usize) -> C
 
 /// What a text typed from `before` to `body` becomes, with the cursor at the character index
 /// `cursor`: the opening just typed with its closing added, as [`auto_close`] adds it. None
-/// when it stays as it is, as when it got shorter. Also for a text the shell keeps and the core
-/// does not, as the dialog of a text of the atlas.
+/// when it stays as it is, as when it got shorter. Also for the draft of an editor that is no
+/// item (`ops::draft`).
 pub fn closed_typing(before: &str, body: &str, cursor: usize) -> Option<String> {
     if body.chars().count() < before.chars().count() {
         return None;
@@ -79,9 +84,11 @@ pub fn closed_typing(before: &str, body: &str, cursor: usize) -> Option<String> 
 }
 
 /// The user typed in an editor: the state shows it, the auto-save is scheduled and the
-/// edit is recorded for undo.
+/// edit is recorded for undo. The text of an editor that is no item is its draft, and none of
+/// this happens to it.
 pub fn body_changed(model: &mut Model, item_id: &str, new_body: String) -> Cmd {
     let Some(before) = model.cloned_item(item_id) else {
+        draft::changed(model, item_id, new_body);
         return done();
     };
     let cmd = record_typing(model, &before, &new_body);

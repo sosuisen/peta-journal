@@ -18,15 +18,29 @@ fn editing(body: &str) -> Harness {
     h
 }
 
-fn typed_in_link(h: &mut Harness, query: &str) {
+fn in_editor(h: &mut Harness, item_id: &str, text: &str, cursor: usize) {
     h.send(Event::WikiQuery {
-        item_id: "a".into(),
-        context: Some(WikiLinkContext {
-            query: query.into(),
-            x: 10.0,
-            y: 20.0,
+        item_id: item_id.into(),
+        context: Some(WikiLinkContext::Editor {
+            text: text.into(),
+            cursor,
         }),
     });
+}
+
+fn caret_at(h: &mut Harness, item_id: &str, x: f64, y: f64) {
+    h.send(Event::WikiQuery {
+        item_id: item_id.into(),
+        context: Some(WikiLinkContext::Caret { x, y }),
+    });
+}
+
+/// The editor of the item a reports a link with `query` typed in it and the cursor after it,
+/// and then its caret at (10, 20). The core takes the text the editor tells, not the body of
+/// the item.
+fn typed_in_link(h: &mut Harness, query: &str) {
+    in_editor(h, "a", &format!("[[{query}]]"), 2 + query.chars().count());
+    caret_at(h, "a", 10.0, 20.0);
 }
 
 fn offers(h: &mut Harness, titles: &[&str]) {
@@ -76,7 +90,7 @@ fn a_new_keystroke_replaces_the_pending_search() {
     ));
 }
 
-// 検索語が空になると候補は検索せずに消え、`[[` の外に出るとポップアップは閉じる。
+// 検索語が空になると候補は検索せずに消え、カーソルが `[[` の外に出るとポップアップは閉じる。
 #[test]
 fn an_empty_query_clears_the_suggestions_and_leaving_the_link_closes_the_popup() {
     let mut h = editing("[[To]]");
@@ -89,10 +103,7 @@ fn an_empty_query_clears_the_suggestions_and_leaving_the_link_closes_the_popup()
     assert!(h.pending_timer_ids().is_empty());
     assert_eq!(h.view().outline.wiki.item_id.as_deref(), Some("a"));
 
-    h.send(Event::WikiQuery {
-        item_id: "a".into(),
-        context: None,
-    });
+    in_editor(&mut h, "a", "[[To]] x", 7);
     assert_eq!(h.view().outline.wiki.item_id, None);
 }
 
@@ -318,22 +329,78 @@ fn a_name_picked_outside_a_link_goes_nowhere() {
     assert_eq!(picked_at("[[ab", 4, "x"), None);
 }
 
-// 項目でないもの（アトラスのダイアログ）の入力でも、ページ名の候補が出る。
+// 項目でないもの（アトラスのダイアログ）の入力でも、ページ名の候補が出る。編集欄がなくなったと伝わると、候補は閉じる。
 #[test]
-fn a_text_that_is_no_item_is_offered_page_names_too() {
+fn a_text_that_is_no_item_is_offered_page_names_until_its_editor_goes() {
     let mut h = Harness::with_items(vec![]);
     offers(&mut h, &["Todo"]);
-    h.send(Event::WikiQuery {
-        item_id: "atlas-dialog".into(),
-        context: Some(WikiLinkContext {
-            query: "To".into(),
-            x: 1.0,
-            y: 2.0,
-        }),
-    });
+    in_editor(&mut h, "atlas-dialog", "[[To]]", 4);
     h.fire_timers();
 
     let wiki = h.view().outline.wiki;
     assert_eq!(wiki.suggestions, ["Todo"]);
     assert_eq!(wiki.item_id.as_deref(), Some("atlas-dialog"));
+
+    h.send(Event::WikiQuery {
+        item_id: "atlas-dialog".into(),
+        context: None,
+    });
+    assert_eq!(h.view().outline.wiki.item_id, None);
+}
+
+/// What the page names were searched for, in order.
+fn searched(h: &Harness) -> Vec<String> {
+    let calls = h.api.calls.iter();
+    calls
+        .filter_map(|call| match call {
+            crate::effects::ApiOp::SearchPageNames { query, .. } => Some(query.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// 編集欄の文とカーソルを受け取ると、coreがカーソルのあるリンクを見つけ、`[[` からカーソルまでの文字でページ名を探す。カーソルは文字で数える。
+#[test]
+fn the_core_finds_the_link_the_cursor_is_in_and_searches_what_is_typed_there() {
+    let mut h = editing("👍[[To]]");
+    offers(&mut h, &["Todo"]);
+    in_editor(&mut h, "a", "👍[[To]]", 4);
+    h.fire_timers();
+
+    assert_eq!(searched(&h), ["T"]);
+    assert_eq!(h.view().outline.wiki.item_id.as_deref(), Some("a"));
+    assert_eq!(h.view().outline.wiki.suggestions, ["Todo"]);
+}
+
+// リンクが見つかったあとに届いたキャレットの位置の少し下に、候補が出る。検索はやり直さない。候補の出ていない編集欄の位置は捨てる。
+#[test]
+fn the_popup_goes_under_the_caret_told_once_the_link_is_found() {
+    let mut h = editing("[[To]]");
+    offers(&mut h, &["Todo"]);
+    in_editor(&mut h, "a", "[[To]]", 4);
+    caret_at(&mut h, "a", 10.0, 20.0);
+    assert_eq!(h.pending_timer_ids().len(), 1, "one search");
+    h.fire_timers();
+
+    let wiki = h.view().outline.wiki;
+    assert_eq!((wiki.x, wiki.y), (10.0, 24.0));
+    assert_eq!(wiki.suggestions, ["Todo"]);
+
+    caret_at(&mut h, "b", 30.0, 40.0);
+    let wiki = h.view().outline.wiki;
+    assert_eq!((wiki.x, wiki.y), (10.0, 24.0));
+    assert_eq!(wiki.item_id.as_deref(), Some("a"));
+}
+
+// 自前の補完でリンクの中の文字を得るシェル（Emacs）は、その文字をそのまま渡し、coreはそれでページ名を探す。
+#[test]
+fn a_shell_with_a_completion_of_its_own_hands_over_the_text_typed_in_the_link() {
+    let mut h = editing("[[To]]");
+    h.send(Event::WikiQuery {
+        item_id: "a".into(),
+        context: Some(WikiLinkContext::Query("To".into())),
+    });
+    h.fire_timers();
+
+    assert_eq!(searched(&h), ["To"]);
 }

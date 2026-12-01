@@ -51,6 +51,7 @@ mod wiki;
 
 // 地図で俯瞰する
 mod atlas;
+mod draft;
 
 // 設定とサーバーと付き合う
 mod file_reload;

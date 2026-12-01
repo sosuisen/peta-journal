@@ -4,6 +4,7 @@
 
 use crate::app::{cancel_timer, done, log_error, run, Cmd, Event, Model, WikiLinkContext};
 use crate::effects::{NoticeOp, TimerOutput};
+use crate::ops::draft;
 use crate::ops::edit::record_typing;
 use crate::screens::navigate::{open_page, to_page};
 use crate::util::{char_len, link_at, Link};
@@ -27,9 +28,8 @@ pub fn query_at(body: &str, cursor: usize) -> Option<String> {
 }
 
 /// The body with `title` put between the `[[` and the `]]` of the link the cursor is in, and the
-/// cursor right after it, as [`query_at`] finds that link. For a text that the shell keeps and
-/// the core does not, as the dialog of a text of the atlas. `cursor` counts characters. None
-/// when the cursor is in no link.
+/// cursor right after it, as [`query_at`] finds that link. For the draft of an editor that is
+/// no item (`ops::draft`). `cursor` counts characters. None when the cursor is in no link.
 pub fn picked_at(body: &str, cursor: usize, title: &str) -> Option<(String, usize)> {
     query_at(body, cursor)?;
     let at = body
@@ -65,28 +65,52 @@ pub fn is_shown_for(model: &Model, item_id: &str) -> bool {
     model.wiki.item_id.as_deref() == Some(item_id) && !model.wiki.suggestions.is_empty()
 }
 
-/// Typing inside `[[ ]]`: positions the popup and searches after a pause. None closes it.
+/// What an editor reports for the page names: the text and the cursor, in which the link is
+/// looked for, the text typed in a link as it is, or the place of the caret. None closes the
+/// popup, and so does a cursor in no link.
 pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>) -> Cmd {
-    let Some(ctx) = context else {
-        return close(model);
+    let query = match context {
+        Some(WikiLinkContext::Editor { text, cursor }) => {
+            model.wiki.cursor = cursor;
+            query_at(&text, cursor)
+        }
+        Some(WikiLinkContext::Query(query)) => Some(query),
+        Some(WikiLinkContext::Caret { x, y }) => return place(model, item_id, x, y),
+        None => None,
     };
+    match query {
+        Some(query) => search(model, item_id, query),
+        None => close(model),
+    }
+}
+
+/// Puts the popup of the editor `item_id` a little under the caret at (`x`, `y`). The place of
+/// any other editor is dropped: the popup is not its.
+fn place(model: &mut Model, item_id: &str, x: f64, y: f64) -> Cmd {
+    if model.wiki.item_id.as_deref() == Some(item_id) {
+        model.wiki.x = x;
+        model.wiki.y = y + 4.0;
+    }
+    done()
+}
+
+/// Opens the popup for the editor `item_id` and searches the page names for `query` after a
+/// pause. An empty query searches nothing and offers nothing.
+fn search(model: &mut Model, item_id: &str, query: String) -> Cmd {
     model.wiki.item_id = Some(item_id.to_string());
-    model.wiki.x = ctx.x;
-    model.wiki.y = ctx.y + 4.0;
-    model.wiki.query = ctx.query.clone();
-    if ctx.query.is_empty() {
+    model.wiki.query = query.clone();
+    if query.is_empty() {
         model.wiki.suggestions.clear();
         return done();
     }
     let cancel = cancel_timer(&mut model.wiki.timer_id);
     let timer_id = model.next_timer_id();
     model.wiki.timer_id = timer_id;
-    let q = ctx.query;
     let search = run(move |api| async move {
         if api.sleep(timer_id, SEARCH_DELAY_MS).await != TimerOutput::Fired {
             return;
         }
-        let titles = match api.search_page_names(&q, 10).await {
+        let titles = match api.search_page_names(&query, 10).await {
             Ok(results) => results.into_iter().map(|r| r.page_title).collect(),
             Err(e) => {
                 log_error(format!("Wiki link search failed: {e}"));
@@ -148,6 +172,8 @@ pub fn pick(model: &mut Model, title: &str) -> Cmd {
         return done();
     };
     let Some(item) = model.current_item(&item_id) else {
+        // No item: the name goes into the draft of the editor, when the core keeps one
+        draft::picked(model, &item_id, model.wiki.cursor, title);
         return close(model);
     };
     let body = item.body.clone();

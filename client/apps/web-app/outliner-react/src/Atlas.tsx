@@ -13,8 +13,14 @@ import {
   type UnplacedCard,
 } from './border/peta-types';
 import { ATLAS_OPTIONS, loadAtlasScripts } from './atlasScripts';
-import { AtlasDialog, type LinkSuggestions } from './atlas-dialog';
+import {
+  AtlasDialog,
+  type LinkSuggestions,
+  type Rewritten,
+} from './atlas-dialog';
 import { useCore, usePanel } from './context';
+import type { Core } from './core';
+import { utf16OfChars } from './dom';
 import { highlightCode, sizeImages } from './drawnBody';
 import { checkWikiLink } from './WikiSuggestions';
 import { openInOf } from './keys';
@@ -364,8 +370,25 @@ function colorIn(
     : (panels.links.find(l => l.item_id === id)?.color ?? null);
 }
 
-/** The name the dialog of a text goes by in the wiki link queries, which no item has */
+/** The name the dialog of a text goes by for the core, which no item has */
 const DIALOG = 'atlas-dialog';
+
+/**
+ * What the core asks the dialog to take once `tell` has told it something: the text as the
+ * core rewrote it, as with an opening closed, and the cursor in it. The core keeps the text of
+ * the dialog as it keeps the body of an item, and asks by the request that gives the editor of
+ * an item its cursor (#1386). Undefined when it asks for nothing new.
+ */
+function askedBy(core: Core, tell: () => void): Rewritten | undefined {
+  const last = core.current().panels.Outline?.focus_request?.seq;
+  tell();
+  const request = core.current().panels.Outline?.focus_request;
+  const text =
+    request?.item_id === DIALOG && request.seq !== last ? request.text : null;
+  return text == null
+    ? undefined
+    : { text, cursor: utf16OfChars(text, Number(request?.cursor)) };
+}
 
 /** What the Preview leaves to the shell, as a page does with a body */
 function finishBody(content: HTMLElement): void {
@@ -398,21 +421,36 @@ function TextDialog({
             y: wiki.y,
           }
         : null,
-    typed: box => checkWikiLink(core, DIALOG, box),
-    key: key => core.send({ kind: 'WikiKey', key }),
-    picked: (text, cursor, title) => {
-      const picked = core.wikiPicked(text, cursor, title);
-      return picked === undefined
-        ? undefined
-        : (JSON.parse(picked) as { text: string; cursor: number });
-    },
-    closed: (before, text, cursor) => core.autoClosed(before, text, cursor),
-    close: () => {
-      if (core.current().panels.Outline?.wiki.item_id === DIALOG) {
-        core.send({ kind: 'WikiQuery', item_id: DIALOG, context: null });
-      }
-    },
+    changed: (box, typedIn) =>
+      askedBy(core, () =>
+        core.typed(
+          typedIn
+            ? {
+                kind: 'Typed',
+                item_id: DIALOG,
+                body: box.value,
+                cursor: BigInt(box.selectionStart),
+              }
+            : { kind: 'Changed', item_id: DIALOG, body: box.value },
+        ),
+      ),
+    moved: box => checkWikiLink(core, DIALOG, box),
+    key: key => askedBy(core, () => core.send({ kind: 'WikiKey', key })),
+    picked: title =>
+      askedBy(core, () => core.send({ kind: 'WikiPick', title })),
   };
+  // The core keeps the text of the dialog as a draft, from the text it opens with to the end
+  // of the edit: OK commits it with an event of the atlas, and Cancel drops it. Either way the
+  // core closes the names it offered for it (#1386)
+  const editing = asked.mode === 'edit';
+  const start = asked.text;
+  useEffect(() => {
+    if (!editing) {
+      return undefined;
+    }
+    core.typed({ kind: 'Changed', item_id: DIALOG, body: start });
+    return () => core.send({ kind: 'EditFinished', item_id: DIALOG });
+  }, [core, editing, start]);
   return (
     <AtlasDialog
       name={asked.name}
@@ -426,7 +464,7 @@ function TextDialog({
       }
       previewHtml={text => core.bodyHtml(text, tagsDir)}
       drawn={finishBody}
-      links={asked.mode === 'edit' ? links : undefined}
+      links={editing ? links : undefined}
       onOk={(side, text, color) => {
         close();
         done(side, text, color);

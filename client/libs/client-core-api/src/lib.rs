@@ -171,20 +171,6 @@ pub mod candidate {
         pub use client_core::asts::parse;
     }
 
-    pub mod ops {
-        pub mod outline_events {
-            // The editor asks how an opening closes, outside the events
-            pub use client_core::ops::outline_events::closed_typing;
-        }
-
-        pub mod wiki {
-            // The completion of a wiki link reads its query, outside the events
-            pub use client_core::ops::wiki::query_at;
-            // The completion of a wiki link puts the picked name in, outside the events
-            pub use client_core::ops::wiki::picked_at;
-        }
-    }
-
     pub mod rich_text {
         // The HTML of a body decides itself which links are files
         pub use client_core::rich_text::asset_path;

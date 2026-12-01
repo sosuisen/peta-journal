@@ -17,6 +17,7 @@ import {
   Callout,
   ConfigView,
   eventLinkClicked,
+  FocusRequest,
   groupLookText,
   LinkCard,
   richLinkFile,
@@ -633,6 +634,23 @@ function offered(itemId: string, titles: string[], selected = 0) {
   };
 }
 
+/**
+ * The panel of the outline with what the core asks the dialog to take: the text, and the
+ * cursor in it in characters. `seq` numbers the asking.
+ */
+function taking(seq: number, text: string, cursor: number) {
+  const request = new FocusRequest(
+    BigInt(seq),
+    'atlas-dialog',
+    BigInt(cursor),
+    text,
+  );
+  return {
+    kind: 'Outline' as const,
+    value: outline({ focus_request: request }),
+  };
+}
+
 // テキストのダイアログ（Edit、Add Card、View Text）
 describe('the dialog of a text', () => {
   // キャンバスが頼むと、その名のダイアログを開く。OKは書いたものを渡して閉じる。辺のないものは、辺をnullで渡す。
@@ -723,92 +741,105 @@ describe('the dialog of a text', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // `[[`の中で打つと、ページの編集欄と同じく、コアにその問いを送る。ダイアログは、項目でない名で名乗る。
-  test('typing inside a link asks the core for page names, as the editor of a page does', async () => {
+  // 打つたび、カーソルを動かすたびに、ページの編集欄と同じく、文とカーソルをコアに送る。`[[`の中かは、コアが決める。ダイアログは、項目でない名で名乗る。
+  test('typing and moving the cursor hand the text and the cursor to the core, as the editor of a page does', async () => {
     const { input, wasm } = await dialogOf(asked({ text: '' }));
-    wasm.wikiQuery = (text, cursor) =>
-      cursor === 4 && text === '[[To]]' ? 'To' : undefined;
 
     fireEvent.change(input(), { target: { value: '[[To]]' } });
     input().setSelectionRange(4, 4);
     fireEvent.select(input());
 
-    expect(
-      wasm.events.map(e =>
-        e.kind === 'WikiQuery' ? [e.item_id, e.context?.query ?? null] : e.kind,
-      ),
-    ).toEqual([
-      ['atlas-dialog', null],
-      ['atlas-dialog', 'To'],
-    ]);
+    const told = (cursor: bigint) => ({
+      kind: 'WikiQuery',
+      item_id: 'atlas-dialog',
+      context: { kind: 'Editor', text: '[[To]]', cursor },
+    });
+    expect(wasm.events).toEqual([told(6n), told(4n)]);
   });
 
-  // コアが示した名前が出て、Enterで選んだ名前がカーソルのリンクに入り、候補は閉じる。矢印はコアに送る。
-  test('the names the core offers show, an arrow goes to the core, and Enter puts the selected one in the link', async () => {
+  // コアが示した名前が出る。矢印もEnterも、コアに送る。Enterでコアが名前を入れて求めた文とカーソルが、入力欄に入る。
+  test('the names the core offers show, the arrows and Enter go to the core, and the box takes what the core asks for after Enter', async () => {
     const { input, wasm } = await dialogOf(
       asked({ text: '[[To]]' }),
       offered('atlas-dialog', ['Todo', 'Tools'], 1),
     );
-    wasm.wikiPick = (_text, _cursor, title) =>
-      JSON.stringify({ text: `[[${title}]]`, cursor: 2 + title.length });
     const names = [
       ...document.querySelectorAll('.atlas-dialog-suggestion'),
     ].map(n => n.textContent);
     input().setSelectionRange(4, 4);
 
     fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    wasm.answerNext([], [taking(1, '[[👍Tools]]', 8)]);
     fireEvent.keyDown(input(), { key: 'Enter' });
 
     expect(names).toEqual(['Todo', 'Tools']);
-    expect(wasm.picks).toEqual([['[[To]]', 4, 'Tools']]);
-    expect(input().value).toBe('[[Tools]]');
-    expect(wasm.events[0]).toEqual({ kind: 'WikiKey', key: 'ArrowDown' });
-    expect(wasm.events).toContainEqual({
-      kind: 'WikiQuery',
-      item_id: 'atlas-dialog',
-      context: null,
-    });
+    expect(wasm.events.filter(e => e.kind === 'WikiKey')).toEqual([
+      { kind: 'WikiKey', key: 'ArrowDown' },
+      { kind: 'WikiKey', key: 'Enter' },
+    ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[👍Tools]]', 9]);
+    expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
   });
 
-  // 打った`[[`は、ページの編集欄と同じく、コアの閉じ方で閉じる
-  test('a typed opening is closed as the core closes it in the editor of a page', async () => {
+  // 押した名前も、コアに送る。コアが名前を入れて求めた文とカーソルが、入力欄に入る。
+  test('a press on an offered name hands it to the core, and the box takes what the core asks for', async () => {
+    const { input, wasm } = await dialogOf(
+      asked({ text: '[[To]]' }),
+      offered('atlas-dialog', ['Todo', 'Tools']),
+    );
+    wasm.answerNext([], [taking(1, '[[Tools]]', 7)]);
+
+    fireEvent.mouseDown(screen.getByText('Tools'));
+
+    expect(wasm.events.filter(e => e.kind !== 'WikiQuery')).toEqual([
+      { kind: 'WikiPick', title: 'Tools' },
+    ]);
+    expect([input().value, input().selectionStart]).toEqual(['[[Tools]]', 7]);
+  });
+
+  // 打った文は、ページの編集欄と同じく、UTF-16のカーソルとともにコアに渡る。コアが括弧を閉じて求めた文とカーソルが、入力欄に入る。
+  test('typed text goes to the core as in the editor of a page, and the box takes the text and the cursor the core asks for', async () => {
     const { input, wasm } = await dialogOf(asked({ text: '' }));
-    wasm.autoClose = (before, text) =>
-      before === '' && text === '[[' ? '[[]]' : undefined;
+    wasm.answerNext([], [taking(1, '👍[[]]', 3)]);
 
     fireEvent.input(input(), {
-      target: { value: '[[' },
+      target: { value: '👍[[' },
       inputType: 'insertText',
     });
 
-    expect(wasm.closes).toEqual([['', '[[', 2]]);
-    expect(input().value).toBe('[[]]');
+    expect(wasm.typings.at(-1)).toEqual({
+      kind: 'Typed',
+      item_id: 'atlas-dialog',
+      body: '👍[[',
+      cursor: 4n,
+    });
+    expect([input().value, input().selectionStart]).toEqual(['👍[[]]', 4]);
   });
 
-  // ほかの項目に示された名前は、ダイアログに出ない。閉じても、その問いは閉じない。
-  test('names offered for another item do not show in the dialog, nor close with it', async () => {
-    const { wasm } = await dialogOf(asked(), offered('item', ['Todo']));
-    const list = document.querySelector('.atlas-dialog-suggestions');
+  // ほかの項目に示された名前は、ダイアログに出ない
+  test('names offered for another item do not show in the dialog', async () => {
+    await dialogOf(asked(), offered('item', ['Todo']));
+
+    expect(document.querySelector('.atlas-dialog-suggestions')).toBeNull();
+  });
+
+  // 編集のダイアログは、開いたときの文をコアに渡し、閉じるときに編集の終わりを渡す。コアは、その間の文を下書きとして持ち、終わりに、示した名前とともに捨てる。
+  test('a dialog to edit hands its text to the core as it opens, and the end of the edit as it goes', async () => {
+    const { wasm } = await dialogOf(asked({ text: 'start' }));
+    const opened = [...wasm.typings];
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(list).toBeNull();
-    expect(wasm.events).toEqual([]);
-  });
-
-  // ダイアログを閉じると、ダイアログに示された名前の問いも閉じる
-  test('the names offered for the dialog close with it', async () => {
-    const { wasm } = await dialogOf(asked(), offered('atlas-dialog', ['Todo']));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
+    expect(opened).toEqual([
+      { kind: 'Changed', item_id: 'atlas-dialog', body: 'start' },
+    ]);
     expect(wasm.events).toEqual([
-      { kind: 'WikiQuery', item_id: 'atlas-dialog', context: null },
+      { kind: 'EditFinished', item_id: 'atlas-dialog' },
     ]);
   });
 
-  // 見るだけのダイアログには、名前を出さない
-  test('a dialog to view only shows no names, and closes no query of them', async () => {
+  // 見るだけのダイアログには、名前を出さない。コアには何も渡さない。
+  test('a dialog to view only shows no names, and tells the core nothing', async () => {
     const { wasm } = await dialogOf(
       asked({ name: 'View Text', mode: 'view' }),
       offered('atlas-dialog', ['Todo']),
@@ -818,6 +849,7 @@ describe('the dialog of a text', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(list).toBeNull();
+    expect(wasm.typings).toEqual([]);
     expect(wasm.events).toEqual([]);
   });
 

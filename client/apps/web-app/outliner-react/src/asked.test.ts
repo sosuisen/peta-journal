@@ -113,8 +113,8 @@ describe('the replay of the held keys', () => {
     expect(el.selectionStart).toBe(0);
   });
 
-  // 文字を打ったあとは、カーソルがウィキリンクの中にあるかをコアに知らせる。
-  test('after a replayed letter the core is told about the wiki link at the cursor', () => {
+  // 文字を打ったあとは、ウィキリンクを探すための文とカーソルをコアに渡す。
+  test('after a replayed letter the core is given the text and the cursor for the wiki link', () => {
     const { wasm } = shell();
     editorOf('a');
     wasm.replay = () => ({ kind: 'Type', value: 'x' });
@@ -127,7 +127,11 @@ describe('the replay of the held keys', () => {
     vi.runAllTimers();
 
     expect(wasm.events).toEqual([
-      { kind: 'WikiQuery', item_id: 'a', context: null },
+      {
+        kind: 'WikiQuery',
+        item_id: 'a',
+        context: { kind: 'Editor', text: 'x', cursor: 1n },
+      },
     ]);
   });
 
