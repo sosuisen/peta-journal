@@ -1098,12 +1098,17 @@ impl ItemService {
                     transclude,
                     properties,
                 } => {
-                    if matches!(op, BatchOp::Restore { .. })
-                        && ItemRepository::deleted_date_in(&tx, id)?.is_none()
-                    {
-                        return Err(AppError::bad_request(format!(
-                            "The item {id} cannot be restored: the server did not delete it"
-                        )));
+                    if matches!(op, BatchOp::Restore { .. }) {
+                        if ItemRepository::find_by_id_in(&tx, id)?.is_some() {
+                            return Err(AppError::bad_request(format!(
+                                "The item {id} cannot be restored: it exists"
+                            )));
+                        }
+                        if ItemRepository::deleted_date_in(&tx, id)?.is_none() {
+                            return Err(AppError::bad_request(format!(
+                                "The item {id} cannot be restored: the server did not delete it"
+                            )));
+                        }
                     }
                     let created = self.create_item_in(
                         &tx,
