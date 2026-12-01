@@ -178,14 +178,15 @@ fn write_body(conn: &Connection, id: &str, body: String) -> rusqlite::Result<()>
 }
 
 /// The body of a callout of the text an old callout has as its body. None for a body that
-/// is a callout already: it stays as it is.
+/// stays as it is: one that is a callout already, and one without a text, which the atlas
+/// did not draw and does not draw as an empty alert either.
 ///
 /// Both are in the form of the file, as the database holds a body: a blank line between two
 /// blocks is a line of one backslash (ADR 070). The text is wrapped as a client wraps it:
 /// with its blank lines, which are inside the alert then and stay blank lines.
 fn callout_body(text: &str) -> Option<String> {
     let text = flatmarkdown::body_from_file(text);
-    if peta_atlas::callout::text(&text).is_some() {
+    if text.trim().is_empty() || peta_atlas::callout::text(&text).is_some() {
         return None;
     }
     let body = peta_atlas::callout::body(&text);
