@@ -1,6 +1,6 @@
 //! A body of two top-level blocks or more is split into items when its edit ends (ADR 098).
 
-use crate::app::Event;
+use crate::app::{EditPlace, Event};
 use crate::harness::{batch_calls, item, typed, Harness};
 use crate::model::{BatchOpInput, ItemPosition, PropertyValue};
 use crate::testing::item_with;
@@ -145,4 +145,23 @@ fn one_undo_takes_back_the_items_that_the_split_made() {
             }
         ]
     );
+}
+
+// 別の項目をクリックして編集を離れたときも、本文は項目に分けて送られる。編集は、クリックした項目に移る。
+#[test]
+fn clicking_another_item_splits_the_body_of_the_one_left() {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("d", 1, "d")]);
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::EditRequested {
+        item_id: "d".into(),
+        place: EditPlace::Markdown(0),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "para"), insert("$block2", "a", 1, "- item")]]
+    );
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
+    assert!(!h.model.state.is_editing("a"));
+    assert!(h.model.state.is_editing("d"));
+    assert_eq!(h.model.edits.edit_handovers, 0);
 }
