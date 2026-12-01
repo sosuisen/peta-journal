@@ -37,8 +37,6 @@ pub enum WikiLinkContext {
     /// The text typed inside a link, from a shell whose own completion reads it and shows the
     /// names, as Emacs.
     Query(String),
-    /// The text inside the link and where the caret is on the screen.
-    Placed { query: String, x: f64, y: f64 },
 }
 
 /// Where the cursor goes in an item whose edit starts (ADR 057).
@@ -417,7 +415,8 @@ pub enum Event {
     },
     /// The mouse button was released during a drag selection.
     SelectionMouseUp,
-    /// Typing inside `[[ ]]`; None closes the popup.
+    /// What an editor reports for the page names of a `[[ ]]`. None closes the popup, as
+    /// when the editor goes.
     WikiQuery {
         item_id: String,
         context: Option<WikiLinkContext>,

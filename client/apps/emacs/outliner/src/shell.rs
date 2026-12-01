@@ -366,15 +366,11 @@ impl<H: Host> Shell<H> {
                 self.send(Event::SearchResultClicked { position })
             }
             Inbound::Answer { req, yes } => self.answer(req, yes),
-            // The popup of the web frontend has a place on the screen. Emacs shows the names
-            // with its own completion, so the place is not used
+            // Emacs shows the names with its own completion, which reads the text to search
+            // for: the core is given that text, and no place for a popup
             Inbound::PageNames { id, query } => self.send(Event::WikiQuery {
                 item_id: id,
-                context: Some(WikiLinkContext::Placed {
-                    query,
-                    x: 0.0,
-                    y: 0.0,
-                }),
+                context: Some(WikiLinkContext::Query(query)),
             }),
         }
     }

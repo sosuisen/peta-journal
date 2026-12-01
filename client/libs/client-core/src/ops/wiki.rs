@@ -65,28 +65,35 @@ pub fn is_shown_for(model: &Model, item_id: &str) -> bool {
     model.wiki.item_id.as_deref() == Some(item_id) && !model.wiki.suggestions.is_empty()
 }
 
-/// Typing inside `[[ ]]`: positions the popup and searches after a pause. None closes it.
+/// What an editor reports for the page names: the text and the cursor, in which the link is
+/// looked for, the text typed in a link as it is, or the place of the caret. None closes the
+/// popup, and so does a cursor in no link.
 pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>) -> Cmd {
     let query = match context {
         Some(WikiLinkContext::Editor { text, cursor }) => query_at(&text, cursor),
-        Some(WikiLinkContext::Caret { x, y }) => {
-            if model.wiki.item_id.as_deref() == Some(item_id) {
-                model.wiki.x = x;
-                model.wiki.y = y + 4.0;
-            }
-            return done();
-        }
         Some(WikiLinkContext::Query(query)) => Some(query),
-        Some(WikiLinkContext::Placed { query, x, y }) => {
-            model.wiki.x = x;
-            model.wiki.y = y + 4.0;
-            Some(query)
-        }
+        Some(WikiLinkContext::Caret { x, y }) => return place(model, item_id, x, y),
         None => None,
     };
-    let Some(query) = query else {
-        return close(model);
-    };
+    match query {
+        Some(query) => search(model, item_id, query),
+        None => close(model),
+    }
+}
+
+/// Puts the popup of the editor `item_id` a little under the caret at (`x`, `y`). The place of
+/// any other editor is dropped: the popup is not its.
+fn place(model: &mut Model, item_id: &str, x: f64, y: f64) -> Cmd {
+    if model.wiki.item_id.as_deref() == Some(item_id) {
+        model.wiki.x = x;
+        model.wiki.y = y + 4.0;
+    }
+    done()
+}
+
+/// Opens the popup for the editor `item_id` and searches the page names for `query` after a
+/// pause. An empty query searches nothing and offers nothing.
+fn search(model: &mut Model, item_id: &str, query: String) -> Cmd {
     model.wiki.item_id = Some(item_id.to_string());
     model.wiki.query = query.clone();
     if query.is_empty() {
@@ -96,12 +103,11 @@ pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>)
     let cancel = cancel_timer(&mut model.wiki.timer_id);
     let timer_id = model.next_timer_id();
     model.wiki.timer_id = timer_id;
-    let q = query;
     let search = run(move |api| async move {
         if api.sleep(timer_id, SEARCH_DELAY_MS).await != TimerOutput::Fired {
             return;
         }
-        let titles = match api.search_page_names(&q, 10).await {
+        let titles = match api.search_page_names(&query, 10).await {
             Ok(results) => results.into_iter().map(|r| r.page_title).collect(),
             Err(e) => {
                 log_error(format!("Wiki link search failed: {e}"));
