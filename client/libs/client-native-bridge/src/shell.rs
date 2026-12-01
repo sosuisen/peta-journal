@@ -99,7 +99,9 @@ pub enum ShellEffect {
 
 type Router = EffectRouter<BorderApp, Lanes>;
 
-/// How long closing waits for the server to save what the shell typed, as Emacs does.
+/// How long closing waits for the core to say that the shell may close, as Emacs does. The
+/// core sets no limit: how long an app may stand still when it ends is for the side of the
+/// system to say, and a server that never answers must not keep the app from ending.
 pub const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 /// The way to the shell: bytes with a list of requests.
@@ -416,8 +418,10 @@ impl NativeShell {
         Ok(())
     }
 
-    /// The shell closes: the edit ends, so that the text typed and still waiting for its save
-    /// is saved now (#766). Returns once the server has answered every request, or after
+    /// The shell closes, or goes where the system may stop it: the core is told so
+    /// (`Event::Closing`), and it saves now the text typed and still waiting for its save
+    /// (#766). What is saved is for the core to say (#1402). Returns once the core said that
+    /// the shell may close and the server has answered every request, or after
     /// [`CLOSE_LIMIT`]. A timer would never fire after the shell is gone.
     pub fn close(&self) {
         self.close_within(CLOSE_LIMIT);
