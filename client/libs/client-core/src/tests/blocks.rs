@@ -3,6 +3,7 @@
 use crate::app::Event;
 use crate::harness::{batch_calls, item, typed, Harness};
 use crate::model::{BatchOpInput, ItemPosition};
+use crate::testing::item_with;
 
 /// The update of the body of an item, as the split sends it for the first block.
 fn update(id: &str, body: &str) -> BatchOpInput {
@@ -75,6 +76,33 @@ fn the_new_items_of_an_open_parent_go_first_among_its_children() {
             "inserted1:2=para",
             "inserted2:2=- item",
             "c:2=child"
+        ]
+    );
+}
+
+// 子があり畳んでいる項目では、新しい項目は最後の子孫の下に、元の項目と同じレベルで入る。子の先頭では、隠れて見えなくなるためである。
+#[test]
+fn the_new_item_of_a_collapsed_parent_goes_after_its_last_descendant() {
+    let mut h = Harness::with_items(vec![
+        item_with("a", 1, |i| i.collapsed = true),
+        item("c", 2, "child"),
+        item("g", 3, "grandchild"),
+        item("b", 1, "b"),
+    ]);
+    typed(&mut h, "a", "para\n- item");
+    finish(&mut h, "a");
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "para"), insert("$block2", "g", 1, "- item")]]
+    );
+    assert_eq!(
+        h.outline(),
+        [
+            "a:1=para",
+            "c:2=child",
+            "g:3=grandchild",
+            "inserted1:1=- item",
+            "b:1=b"
         ]
     );
 }
