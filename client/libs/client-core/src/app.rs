@@ -471,8 +471,9 @@ pub enum Event {
         item_id: String,
         /// The first block, which the item written keeps, as it was sent.
         sent: String,
-        /// The item written with the first block: the source of a transclusion root.
-        item: Box<Item>,
+        /// The item written with the first block, the source of a transclusion root, as the
+        /// server answered it.
+        written: Vec<Item>,
         /// The items the later blocks became, in their order.
         made: Vec<Item>,
         /// The item the first of them goes after here. None when a transclusion shows them:
@@ -1511,10 +1512,10 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         BlocksSplit {
             item_id,
             sent,
-            item,
+            written,
             made,
             after,
-        } => ops::blocks::show_split(model, &item_id, &sent, *item, made, after),
+        } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
         HandoverEnded => ops::edit::end_handover(model),
         EditorSwitched {
             from_id,

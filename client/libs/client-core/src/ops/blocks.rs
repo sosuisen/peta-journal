@@ -205,18 +205,21 @@ impl BlockSplit {
             });
         }
         let batched = api.apply_batch(self.ops).await?;
-        let written = |id: &str| batched.items.iter().find(|item| item.id == id).cloned();
-        let made = (self.names.iter())
+        let made_ids: Vec<&String> = (self.names.iter())
             .filter_map(|name| batched.names.get(name))
-            .filter_map(|id| written(id))
             .collect();
-        let Some(item) = written(&self.target_id) else {
-            return Ok(());
-        };
+        let made = (made_ids.iter())
+            .filter_map(|id| batched.items.iter().find(|item| &&item.id == id))
+            .cloned()
+            .collect();
+        let written = (batched.items.iter())
+            .filter(|item| !made_ids.contains(&&item.id))
+            .cloned()
+            .collect();
         api.send_event(Event::BlocksSplit {
             item_id: self.shown_id,
             sent: self.first,
-            item: Box::new(item),
+            written,
             made,
             after: self.after,
         });
@@ -235,11 +238,14 @@ pub fn show_split(
     model: &mut Model,
     item_id: &str,
     sent: &str,
-    item: Item,
+    written: Vec<Item>,
     made: Vec<Item>,
     after: Option<String>,
 ) -> Cmd {
-    let shown = show_saved_body(model, sent, &item);
+    let shown: Vec<Cmd> = (written.iter())
+        .map(|item| show_saved_body(model, sent, item))
+        .collect();
+    let shown = Command::all(shown);
     model.undo.begin("blocks", None);
     for new in &made {
         model.undo.push_create(new);
