@@ -12,8 +12,9 @@
 //! A page of the directory that no card links to waits there too, among the pages not added:
 //! dropped on the canvas, it gets an item that links to it.
 //! A group is an item with items under it, at any depth, and a card is in every group above
-//! it; a callout is an item whose `atlas_type` is `callout`. A group that is a page card or a
-//! callout is drawn as one along its outline.
+//! it; a callout is an item whose body is one NOTE alert of Markdown (ADR 097), and the text
+//! inside the alert is what it says. A group that is a page card or a callout is drawn as one
+//! along its outline.
 //! The canvas edits the page with the item APIs that the outline uses, and no other. The
 //! place of a card or a callout is saved as a property of its item. A change of the outline
 //! is one batch of item operations, however many items it writes, so one operation of the
@@ -39,8 +40,8 @@ use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT,
-    COLOR_KEY, MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CARD_HEIGHT, COLOR_KEY,
+    MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -663,14 +664,18 @@ pub const NO_TITLE: &str = "no title";
 /// The operation that tidies `parent` when no item stays under it while the items `leaving`
 /// go: it is no parent then. It stays in the outline. It loses its side, as it has no title
 /// to lay along one; not a callout, whose side is of its own bubble. An empty body becomes
-/// [`NO_TITLE`], so the item stays on the canvas as a card. None for an item that keeps an
-/// item under it, and for one that needs neither.
+/// [`NO_TITLE`], so the item stays on the canvas as a card, and so does the text of a callout
+/// with nothing written inside it. None for an item that keeps an item under it, and for one
+/// that needs neither.
 fn emptied(model: &Model, parent: &Item, leaving: &[&Item]) -> Option<BatchOpInput> {
     let is_emptied = last_staying(model, parent, leaving).id == parent.id;
     let has_side = parent.prop_str(SIDE_KEY).is_some();
-    let is_callout = parent.prop_str(TYPE_KEY) == Some(CALLOUT_TYPE);
-    let body = parent.body.trim().is_empty().then(|| NO_TITLE.to_string());
-    let side: Vec<String> = (has_side && !is_callout)
+    let callout = callout::text(&parent.body);
+    let body = match &callout {
+        Some(text) => text.is_empty().then(|| callout::body(NO_TITLE)),
+        None => parent.body.trim().is_empty().then(|| NO_TITLE.to_string()),
+    };
+    let side: Vec<String> = (has_side && callout.is_none())
         .then(|| SIDE_KEY.to_string())
         .into_iter()
         .collect();
