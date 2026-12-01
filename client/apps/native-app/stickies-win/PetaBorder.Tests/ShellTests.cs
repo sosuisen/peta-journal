@@ -995,6 +995,26 @@ public sealed class ShellTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(image));
     }
 
+    // 窓を閉じなくても、次に画像を貼るときに、前に貼った画像のフォルダーが消える（#1440）。
+    [Fact]
+    public void The_folder_of_a_pasted_image_is_gone_when_the_next_image_is_pasted()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        var first = NewFolder();
+        var image = Path.Combine(first, "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the file is deleted", () => !File.Exists(image));
+        var next = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(next, [4, 5, 6]);
+
+        shell.PasteImage(item, Editor("", 0), next);
+
+        Assert.False(Directory.Exists(first));
+    }
+
     // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
     [Fact]
     public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_window_closes()
