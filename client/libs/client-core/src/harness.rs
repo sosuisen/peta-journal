@@ -646,6 +646,17 @@ impl Harness {
     /// Answers the held requests, oldest first, and runs what follows.
     pub fn release_held(&mut self) {
         self.holding = None;
+        self.answer_held();
+    }
+
+    /// Answers the held requests as `release_held` does, and holds the requests of `name`
+    /// from then on: what the answers send next waits.
+    pub fn release_held_and_hold(&mut self, name: &'static str) {
+        self.holding = Some(name);
+        self.answer_held();
+    }
+
+    fn answer_held(&mut self) {
         for request in std::mem::take(&mut self.held) {
             self.handle(Effect::Api(request));
         }

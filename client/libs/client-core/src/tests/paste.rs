@@ -774,6 +774,22 @@ fn the_link_of_an_image_is_not_pasted_into_an_item_that_is_gone() {
     assert!(h.api.calls.is_empty());
 }
 
+// 画像のアップロードを待つ間にシェルが閉じると伝えても、閉じてよいという答えは、リンクの貼り付けの答えが届いてから返る。アップロードの答えが、貼り付けを送るためである。
+#[test]
+fn closing_while_an_image_uploads_is_ready_only_after_its_link_is_pasted() {
+    let mut h = harness();
+    h.hold("UploadAsset");
+    paste_image(&mut h, "a", 2);
+    h.send(Event::Closing);
+
+    h.release_held_and_hold("PasteText");
+
+    assert_eq!(h.closes, 0);
+    h.release_held();
+    assert!(h.api.called("PasteText"));
+    assert_eq!(h.closes, 1);
+}
+
 // 貼り付けで作られた項目の並び順の値が、上と下の項目の値の間にないときは、ページの並び順の値を読み直す。サーバーが周りの項目の値を振り直したためである。
 #[test]
 fn a_paste_whose_new_item_is_out_of_place_reads_the_indices_again() {
