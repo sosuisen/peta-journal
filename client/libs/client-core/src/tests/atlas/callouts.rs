@@ -89,7 +89,7 @@ fn a_callout_without_a_place_is_left_out() {
     );
 }
 
-// 吹き出しは、丸めた座標と辺、前後の空白を除いたテキストを持つレベル1の項目として作られ、読み直したアウトラインが表示される。
+// 吹き出しは、丸めた座標と辺を持つレベル1の項目として作られる。本文は、前後の空白を除いたテキストを`>>> [!NOTE]`の行と`>>>`の行で包んだものである。`atlas_type`は書かれない。読み直したアウトラインが表示される。
 #[test]
 fn a_callout_is_made_as_an_item_at_the_point_with_its_side_and_text() {
     let mut h = atlas_with_callouts(vec![]);
@@ -108,12 +108,8 @@ fn a_callout_is_made_as_an_item_at_the_point_with_its_side_and_text() {
         batches(&h),
         [[made(
             ItemPosition::Last,
-            "Hi: there",
-            &[
-                ("atlas_type", "callout"),
-                ("atlas_bounds", "10,-21,0,40"),
-                ("atlas_side", "left")
-            ]
+            ">>> [!NOTE]\nHi: there\n>>>",
+            &[("atlas_bounds", "10,-21,0,40"), ("atlas_side", "left")]
         )]]
     );
     assert_eq!(h.view().atlas_callouts.len(), 1);
