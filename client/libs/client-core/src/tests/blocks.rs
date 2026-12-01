@@ -93,7 +93,10 @@ fn the_new_item_of_a_collapsed_parent_goes_after_its_last_descendant() {
     finish(&mut h, "a");
     assert_eq!(
         batch_calls(&h.api),
-        [vec![update("a", "para"), insert("$block2", "g", 1, "- item")]]
+        [vec![
+            update("a", "para"),
+            insert("$block2", "g", 1, "- item")
+        ]]
     );
     assert_eq!(
         h.outline(),
