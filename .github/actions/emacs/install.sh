@@ -78,12 +78,6 @@ install_from() {
   snap list
 }
 
-# TEMPORARY, to be reverted (#1471): simulates a snap store that does not answer
-echo "0.0.0.0 api.snapcraft.io dashboard.snapcraft.io storage.snapcraftcontent.com" | sudo tee -a /etc/hosts
-sudo iptables -I OUTPUT -d 185.125.188.0/22 -j REJECT
-sudo ip6tables -I OUTPUT -d 2620:2d:4000::/44 -j REJECT
-if timeout 60 snap info hello-world > /dev/null; then echo "the simulation does not block the store"; exit 1; fi
-echo "the store is blocked"
 fresh="$RUNNER_TEMP/emacs-snap-fresh"
 if [ "$HIT" = true ]; then
   echo "The snaps come from the cache of this week ($MATCHED)"
