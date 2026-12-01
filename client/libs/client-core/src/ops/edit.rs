@@ -322,6 +322,8 @@ pub fn show_root_parsed(model: &mut Model, root_id: &str, source: Item) -> Cmd {
 pub struct DirtyEdit {
     item: Item,
     body: String,
+    /// The split of a body of two blocks or more into items (ADR 098).
+    split: Option<blocks::BlockSplit>,
 }
 
 /// Takes the typed text of an item for a save right away, with the command that drops its
@@ -331,9 +333,11 @@ pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
         return None;
     }
     let discard = discard_pending_edit(model, item);
+    let body = left_text(model, item);
     let edit = DirtyEdit {
         item: item.clone(),
-        body: left_text(model, item),
+        split: blocks::plan(model, item, &body),
+        body,
     };
     Some((edit, discard))
 }
@@ -342,7 +346,8 @@ impl DirtyEdit {
     /// Saves the typed text and closes the editor of the item. The editor stays open when
     /// the save fails.
     pub async fn save(self, api: &Api<Event>) {
-        if save_shown_body(api, &self.item, &self.body).await.is_ok() {
+        let saved = save_left_text(api, &self.item, &self.body, self.split).await;
+        if saved.is_ok() {
             close_editor(api, self.item.id);
         }
     }

@@ -122,7 +122,10 @@ fn the_new_items_take_no_properties_and_a_task_prefix_stays_in_the_first_block()
     finish(&mut h, "a");
     assert_eq!(
         batch_calls(&h.api),
-        [vec![update("a", "- [ ] task"), insert("$block2", "a", 1, "# H")]]
+        [vec![
+            update("a", "- [ ] task"),
+            insert("$block2", "a", 1, "# H")
+        ]]
     );
 }
 
@@ -151,6 +154,10 @@ fn one_undo_takes_back_the_items_that_the_split_made() {
 #[test]
 fn clicking_another_item_splits_the_body_of_the_one_left() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("d", 1, "d")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Markdown(0),
+    });
     typed(&mut h, "a", "para\n- item");
     h.send(Event::EditRequested {
         item_id: "d".into(),
@@ -158,7 +165,10 @@ fn clicking_another_item_splits_the_body_of_the_one_left() {
     });
     assert_eq!(
         batch_calls(&h.api),
-        [vec![update("a", "para"), insert("$block2", "a", 1, "- item")]]
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
     );
     assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
     assert!(!h.model.state.is_editing("a"));
