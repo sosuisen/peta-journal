@@ -1000,7 +1000,8 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
         );
       } else if (panning.button === 2 && panning.extra?.calloutData && !panning.extra.destroyed) {
         const data = panning.extra.calloutData;
-        this.openMenu([['View Text', () => this.onText?.(calloutViewAsked(data), () => {})]], e.global.x, e.global.y);
+        const items: MenuItem[] = this.onText ? [['View Text', () => this.onText?.(calloutViewAsked(data), () => {})]] : [];
+        this.openMenu(items, e.global.x, e.global.y);
       } else if (panning.button === 2 && panning.area && !panning.area.destroyed) {
         this.openMenu(this.linkItems(this.groupData(panning.area.label)?.links), e.global.x, e.global.y);
       }
