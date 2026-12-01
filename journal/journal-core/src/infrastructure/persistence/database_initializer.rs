@@ -850,6 +850,37 @@ mod tests {
         }
     }
 
+    /// The types of the item, in their order
+    fn types_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare("SELECT type FROM item_types WHERE item_id = ? ORDER BY type")
+            .unwrap()
+            .query_map([id], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    // 包んだ本文の項目の型は、その本文から決まる型（blockquote）になる。元の本文から決まっていた型は消える。タスクの型は残る。
+    #[test]
+    fn a_callout_made_an_alert_has_the_types_of_its_new_body_and_stays_a_task() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "# Title", &[CALLOUT]);
+        add_item(&conn, "i2", "```\ncode\n```", &[CALLOUT]);
+        add_item(&conn, "i3", "> quote", &[("atlas_bounds", "1,2,3,4")]);
+        conn.execute_batch(
+            "INSERT INTO item_types (item_id, type) VALUES
+                 ('i1', 'heading'), ('i1', 'task'), ('i2', 'code'), ('i3', 'blockquote'),
+                 ('i3', 'task');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(types_of(&conn, "i1"), ["blockquote", "task"]);
+        assert_eq!(types_of(&conn, "i2"), ["blockquote"]);
+        assert_eq!(types_of(&conn, "i3"), ["blockquote", "task"]);
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
