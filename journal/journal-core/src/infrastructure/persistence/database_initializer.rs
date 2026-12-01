@@ -127,17 +127,22 @@ fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
 /// file of a device that has not done it yet holds the old date, and loses to the item.
 fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     const IS_CALLOUT: &str = "target_type = 'item' AND key = 'atlas_type' AND value = 'callout'";
-    let callouts: Vec<(String, String)> = conn
+    let callouts: Vec<(String, String, String)> = conn
         .prepare(&format!(
-            "SELECT id, body FROM items \
+            "SELECT id, page_id, body FROM items \
              WHERE id IN (SELECT target_id FROM properties WHERE {IS_CALLOUT})"
         ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, body) in callouts {
+    for (id, page_id, body) in callouts {
         conn.execute(
             "UPDATE items SET body = ?, modified_date = modified_date + 1 WHERE id = ?",
             params![peta_atlas::callout::body(&body), id],
+        )?;
+        // A page that waits already keeps its place in the queue
+        conn.execute(
+            "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
+            [page_id],
         )?;
     }
     conn.execute(&format!("DELETE FROM properties WHERE {IS_CALLOUT}"), [])?;
