@@ -96,7 +96,9 @@ impl BlockSplit {
 }
 
 /// Shows what the server wrote for a split of a body: the item keeps the first block, and
-/// the new items go below it.
+/// the new items go below it. The split is one undo entry, which takes the new items back.
+/// It holds no update of the item: an undo that put the whole body back would have to split
+/// it again before it sends it.
 pub fn show_split(
     model: &mut Model,
     _item_id: &str,
@@ -106,6 +108,11 @@ pub fn show_split(
     after: Option<String>,
 ) -> Cmd {
     let shown = show_saved_body(model, sent, &item);
+    model.undo.begin("blocks", None);
+    for new in &made {
+        model.undo.push_create(new);
+    }
+    model.undo.commit(None, model.clock_ms);
     if let Some(mut above) = after {
         for new in made {
             let id = new.id.clone();
