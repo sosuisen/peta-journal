@@ -1284,7 +1284,8 @@ fn link_path(model: &Model, link: plain::CardLink) -> Option<String> {
 
 /// Gives a group of the shown atlas page a title along a side of its outline. An empty title
 /// takes the title away. The title is the body of the item of the group, written as Markdown
-/// in its Edit, and the side a property of it.
+/// in its Edit, and the side a property of it. The title of a group that is a callout is the
+/// text of the callout, and is written in its fence again (ADR 097).
 pub fn set_group_title(model: &mut Model, group_id: String, side: String, title: String) -> Cmd {
     let Some(group) = entries(model)
         .into_iter()
@@ -1294,8 +1295,11 @@ pub fn set_group_title(model: &mut Model, group_id: String, side: String, title:
         return done();
     };
     let side = side_or_default(&side).to_string();
-    let title = title.trim().to_string();
-    let body = (group.body.trim() != title).then_some(title);
+    let title = title.trim();
+    let body = match callout::text(&group.body) {
+        Some(text) => (text != title).then(|| callout::body(title)),
+        None => (group.body.trim() != title).then(|| title.to_string()),
+    };
     let side = (side_of(&group) != side).then_some(side);
     change(
         model,
