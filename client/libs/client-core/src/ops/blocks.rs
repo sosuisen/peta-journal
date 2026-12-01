@@ -5,7 +5,7 @@
 use crate::app::{Cmd, Event, Model};
 use crate::effects::{Api, ApiResult};
 use crate::file_body::split_into_blocks;
-use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
+use crate::model::{BatchOpInput, Item, ItemPosition};
 use crate::ops::edit::{save_target_id, show_saved_body};
 use crate::ops::file_reload::{read_again, read_again_if_out_of_place, reload_shown_page};
 use crate::ops::split::host_page_of_transclusion;
@@ -32,10 +32,9 @@ pub struct BlockSplit {
 pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     let (first, later) = first_and_later_blocks(body)?;
     let target_id = save_target_id(shown);
-    let on_page = held_order_of(model, &target_id)?;
-    let target = on_page.iter().find(|i| i.id == target_id)?;
+    let place = held_place_of(model, &target_id)?;
     let in_transclusion = !model.state.is_own_item(&target_id);
-    let split_off = split_off(on_page, target, &later, &mut Names::default())?;
+    let split_off = split_off(place, &later, &mut Names::default());
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
         body: Some(first.clone()),
@@ -83,7 +82,32 @@ impl Names {
     }
 }
 
-/// The new items that the later blocks of the body of `item` become.
+/// Where the items split off an item go: after the item `after`, at `level`, on its page.
+struct Place {
+    after: String,
+    level: i32,
+    page_id: String,
+}
+
+/// Where the items split off an item go (ADR 098), as the order held here of the items of its
+/// page says: the own items, or the tree of the transclusion that shows it, which holds every
+/// item below its source item. None for an item held in neither.
+fn held_place_of(model: &Model, item_id: &str) -> Option<Place> {
+    let mut trees = model.state.transcluded_trees().values().map(Vec::as_slice);
+    let on_page = match model.state.is_own_item(item_id) {
+        true => model.state.items(),
+        false => trees.find(|tree| tree.iter().any(|i| i.id == item_id))?,
+    };
+    let (after, level) = place_of_split_off_items(on_page, item_id)?;
+    let page_id = on_page.iter().find(|i| i.id == item_id)?.page_id.clone();
+    Some(Place {
+        after,
+        level,
+        page_id,
+    })
+}
+
+/// The new items that the later blocks of a body become.
 struct SplitOff {
     /// The item the first of them goes after.
     after: String,
@@ -92,28 +116,21 @@ struct SplitOff {
     names: Vec<String>,
 }
 
-/// The inserts of the `later` blocks of the body of `item`, in their order, where the items
-/// split off `item` go (ADR 098). `on_page` holds the items of its page in their order.
-fn split_off(
-    on_page: &[ItemRef],
-    item: &Item,
-    later: &[String],
-    names: &mut Names,
-) -> Option<SplitOff> {
-    let (after, level) = place_of_split_off_items(on_page, &item.id)?;
+/// The inserts of the `later` blocks of a body, in their order, at `place`.
+fn split_off(place: Place, later: &[String], names: &mut Names) -> SplitOff {
     let mut split_off = SplitOff {
-        after: after.clone(),
+        after: place.after.clone(),
         inserts: Vec::new(),
         names: Vec::new(),
     };
-    let mut above = after;
+    let mut above = place.after;
     for block in later {
         let name = names.next();
         split_off.inserts.push(BatchOpInput::Insert {
             name: Some(name.clone()),
-            page_id: item.page_id.clone(),
+            page_id: place.page_id.clone(),
             position: ItemPosition::after(above),
-            level,
+            level: place.level,
             body: block.clone(),
             transclude_item_id: None,
             properties: Default::default(),
@@ -121,57 +138,55 @@ fn split_off(
         above = name.clone();
         split_off.names.push(name);
     }
-    Some(split_off)
+    split_off
 }
 
 /// Splits the bodies of two blocks or more that the batch of an undo or a redo writes: each
 /// item keeps its first block, here and in the batch, and the later blocks become new items,
 /// inserted at the end of the batch, after everything the replay puts in place. True when a
 /// body was split: the page is to be read again for the new items.
+///
+/// An item that the replay makes again on a page that only a transclusion shows is not held
+/// here, nor is the order of its page: its new items go right below it, at its level.
 pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> bool {
     let mut names = Names::default();
     let mut inserts = Vec::new();
     for op in ops.iter_mut() {
-        let (id, body) = match op {
+        let (id, body, made_again) = match op {
             BatchOpInput::Update {
                 id,
                 body: Some(body),
                 ..
+            } => (id.clone(), body, None),
+            BatchOpInput::Create {
+                id,
+                body,
+                level,
+                page_id,
+                ..
+            } => {
+                let place = Place {
+                    after: id.clone(),
+                    level: *level,
+                    page_id: page_id.clone(),
+                };
+                (id.clone(), body, Some(place))
             }
-            | BatchOpInput::Create { id, body, .. } => (id.clone(), body),
             _ => continue,
         };
         let Some((first, later)) = first_and_later_blocks(body) else {
             continue;
         };
-        let Some(on_page) = held_order_of(model, &id) else {
+        let Some(place) = held_place_of(model, &id).or(made_again) else {
             continue;
         };
-        let Some(item) = on_page.iter().find(|i| i.id == id) else {
-            continue;
-        };
-        let Some(split_off) = split_off(on_page, item, &later, &mut names) else {
-            continue;
-        };
+        inserts.extend(split_off(place, &later, &mut names).inserts);
         model.state.set_body(&id, &first);
         *body = first;
-        inserts.extend(split_off.inserts);
     }
     let split = !inserts.is_empty();
     ops.extend(inserts);
     split
-}
-
-/// The items of the page of an item in their order, as they are held here: the own items, or
-/// the tree of the transclusion that shows it, which holds every item below its source item.
-fn held_order_of<'a>(model: &'a Model, item_id: &str) -> Option<&'a [ItemRef]> {
-    if model.state.is_own_item(item_id) {
-        return Some(model.state.items());
-    }
-    let trees = model.state.transcluded_trees().values();
-    trees
-        .map(Vec::as_slice)
-        .find(|tree| tree.iter().any(|i| i.id == item_id))
 }
 
 impl BlockSplit {
