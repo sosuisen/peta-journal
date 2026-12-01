@@ -881,6 +881,24 @@ public sealed class ShellTests : IDisposable
         main.WaitUntil("the file is deleted", () => !File.Exists(image));
     }
 
+    // 貼った画像のフォルダーは、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
+    [Fact]
+    public void The_folder_of_a_pasted_image_is_gone_once_the_window_closes()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        var folder = NewFolder();
+        var image = Path.Combine(folder, "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the file is deleted", () => !File.Exists(image));
+
+        shell.Dispose();
+
+        Assert.False(Directory.Exists(folder));
+    }
+
     // 描かれた項目に落とした画像は、本文の末尾にリンクされる。
     [Fact]
     public void An_image_dropped_on_a_drawn_item_is_linked_at_the_end_of_its_body()
