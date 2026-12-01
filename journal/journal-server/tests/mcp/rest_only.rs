@@ -104,6 +104,62 @@ async fn the_batch_tool_tells_of_the_insert_the_names_and_the_restore() {
     }
 }
 
+// RESTのバッチのルートも、ツールと同じく、名前を付けた作成と消した項目を戻す操作を行い、戻せないidを断る。
+#[tokio::test]
+async fn the_rest_route_of_a_batch_inserts_and_restores_as_the_tool_does() {
+    let mcp = connect().await;
+    let page = new_doc_page("rest-batch-restore").await;
+    let rows = fill(&page.id, &["a", "gone"]).await;
+    delete(&format!("/api/items/{}", rows[1].id)).await;
+    let restore = |position: String| {
+        json!({ "op": "restore", "id": rows[1].id, "pageId": page.id, "position": position,
+                "level": 1, "body": "back" })
+    };
+
+    let (status, batch) = post(
+        "/api/items/batch",
+        json!({ "ops": [
+            { "op": "insert", "name": "$new", "pageId": page.id, "position": "first",
+              "level": 1, "body": "new" },
+            restore("after:$new".into()),
+        ] }),
+    )
+    .await;
+    let (again, _) = post(
+        "/api/items/batch",
+        json!({ "ops": [restore("last".into())] }),
+    )
+    .await;
+    let by_tool = call_err(
+        &mcp,
+        "apply_batch",
+        json!({ "ops": [restore("last".into())] }),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{batch}");
+    let stored = items(&page.id).await;
+    assert_eq!(outline_of(&page.id).await, vec!["1:new", "1:back", "1:a"]);
+    assert_eq!(stored[1].id, rows[1].id);
+    assert_eq!(batch["names"], json!({ "$new": stored[0].id }));
+    assert_eq!(again, 400);
+    assert!(by_tool.contains("cannot be restored"), "{by_tool}");
+}
+
+// バッチのツールのスキーマは、操作に`insert`と`restore`を挙げる。
+#[tokio::test]
+async fn the_schema_of_the_batch_tool_lists_the_insert_and_the_restore() {
+    let mcp = connect().await;
+
+    let tools = mcp.list_all_tools().await.expect("tools");
+    let batch = tools.iter().find(|t| t.name == "apply_batch").unwrap();
+    let schema = serde_json::to_string(&batch.input_schema).unwrap();
+
+    for op in ["\"insert\"", "\"restore\"", "\"name\""] {
+        assert!(schema.contains(op), "{op}: {schema}");
+    }
+}
+
 // 項目のプロパティの削除、トランスクルードの問い合わせ、Flat Markdownの解析が、ツールでもできる。
 #[tokio::test]
 async fn a_property_is_deleted_transclusions_are_asked_and_flat_markdown_is_parsed_by_tools() {
