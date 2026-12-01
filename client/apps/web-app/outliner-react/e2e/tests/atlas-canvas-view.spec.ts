@@ -305,6 +305,18 @@ test('on a canvas that is not editable the menu of a callout has View Text, whic
   ]);
 });
 
+// ダイアログを開けないページの、編集できない地図では、吹き出しにメニューがない
+test('on a canvas that is not editable a callout has no menu when the page cannot open the dialog', async ({
+  page,
+}) => {
+  await drawScene(page, readOnly);
+  await page.evaluate(() => {
+    (window as any).canvas.onText = undefined;
+  });
+  await page.mouse.click(...(await calloutAt(page, 'k')), { button: 'right' });
+  expect(await menuItems(page)).toEqual([]);
+});
+
 // 編集できない地図でも、ラベルを隠したカードには、メニューがない
 test('on a canvas that is not editable a card with a hidden label has no menu', async ({
   page,
