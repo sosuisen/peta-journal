@@ -438,7 +438,9 @@ next start, the title bar, the colors, the menu of a sticky and the zoom.
 links and headings, and where a touch on it lands. `AssetImagesTests` check that the images of
 the assets are read once.
 
-The tests start the server themselves, with all its files in a temporary folder.
+The tests start the server themselves, with all its files in a temporary folder. The output of
+the server goes to a file there, and a wait of `TypingSpeedTests` for the long page that fails
+tells its last lines (#1436).
 `OutlineScreenTests` use port 18094, `TypingSpeedTests` 18095, `ShellTests` 18097,
 `StickyDeskTests` 18098 and `JournalScreenTests` 18100. The tests check that the server writes
 its Markdown there before they use it. The notes of whoever runs the tests are never touched.
