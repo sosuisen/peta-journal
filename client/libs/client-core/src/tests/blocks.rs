@@ -247,3 +247,13 @@ fn the_new_items_of_a_transcluded_descendant_go_below_it_on_its_page() {
     assert_eq!(batch_calls(&h.api), [vec![update("sc", "para"), inserted]]);
     assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
 }
+
+// 答えを待つ間、トランスクルージョンのルートは、1つ目のブロックだけを見せる。
+#[test]
+fn a_transclusion_root_shows_the_first_block_while_the_split_is_on_its_way() {
+    let mut h = transclusion_harness();
+    typed(&mut h, "root", "para\n- item");
+    h.hold("ApplyBatch");
+    finish(&mut h, "root");
+    assert_eq!(h.bodies(), ["root=para", "d=d"]);
+}
