@@ -30,3 +30,24 @@ fn an_insert_makes_an_item_with_an_id_the_server_gives() {
         vec![json!(id(&stored[1]))]
     );
 }
+
+// 名前を付けた作成のあとに、その名前を`after:`に書いた作成を続けると、項目は送った順に並ぶ。
+#[test]
+fn inserts_placed_after_one_another_by_their_names_come_out_in_the_order_sent() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-insert-order");
+    let rows = notes.fill(&page, &["a", "e"]);
+
+    notes.batched(json!([
+        { "op": "insert", "name": "$b", "pageId": page,
+          "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "b" },
+        { "op": "insert", "name": "$c", "pageId": page, "position": "after:$b",
+          "level": 2, "body": "c" },
+        { "op": "insert", "pageId": page, "position": "after:$c", "level": 2, "body": "d" },
+    ]));
+
+    assert_eq!(
+        notes.outline_of(&page),
+        vs(&["1:a", "1:b", "2:c", "2:d", "1:e"])
+    );
+}
