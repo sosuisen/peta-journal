@@ -2,6 +2,7 @@ import { Page, expect } from '@playwright/test';
 import { test } from './atlas-coverage';
 import {
   Scene,
+  bubbleAt,
   calloutAt,
   calls,
   card,
@@ -287,6 +288,30 @@ test('on a canvas that is not editable the menu of a callout has View Text, whic
 }) => {
   await drawScene(page, readOnly);
   await page.mouse.click(...(await calloutAt(page, 'k')), { button: 'right' });
+  expect(await menuItems(page)).toEqual(['View Text']);
+  await clickMenu(page, 'View Text');
+  expect(await calls(page)).toEqual([
+    [
+      'text',
+      {
+        name: 'View Text',
+        id: null,
+        text: 'k',
+        side: null,
+        color: null,
+        mode: 'view',
+        html: '<p>k</p>',
+      },
+    ],
+  ]);
+});
+
+// 編集できない地図では、吹き出しのフキダシの右クリックも、文字の上を含めて、View Textを出す
+test('on a canvas that is not editable the bubble of a callout, over its text too, has View Text', async ({
+  page,
+}) => {
+  await drawScene(page, readOnly);
+  await page.mouse.click(...(await bubbleAt(page, 'k')), { button: 'right' });
   expect(await menuItems(page)).toEqual(['View Text']);
   await clickMenu(page, 'View Text');
   expect(await calls(page)).toEqual([

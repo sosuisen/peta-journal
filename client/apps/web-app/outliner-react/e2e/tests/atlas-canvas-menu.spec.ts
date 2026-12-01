@@ -2,6 +2,7 @@ import { Page, expect } from '@playwright/test';
 import { test } from './atlas-coverage';
 import {
   Scene,
+  bubbleAt,
   calloutAt,
   calls,
   card,
@@ -215,6 +216,15 @@ test('the menu of a callout has Edit, which gives its text and its side', async 
   ]);
 });
 
+// 吹き出しのフキダシも、文字の上を含めて、右クリックでEditのメニューを出す
+test('the bubble of a callout, over its text too, has the menu of Edit', async ({
+  page,
+}) => {
+  await drawScene(page, scene);
+  await rightClick(page, await bubbleAt(page, 'k'));
+  expect(await menuItems(page)).toEqual(['Edit']);
+});
+
 // メニューは、Escapeでも、ほかの所を押しても閉じる
 test('a menu closes with Escape and with a press elsewhere', async ({
   page,
@@ -265,6 +275,20 @@ test('a double click opens the Edit of a card, of a callout and of a group', asy
     ['Edit', 'k'],
     ['Edit', 'body of g'],
   ]);
+});
+
+// 吹き出しのフキダシも、文字の上を含めて、ダブルクリックでEditを開く
+test('a double click on the bubble of a callout, over its text too, opens its Edit', async ({
+  page,
+}) => {
+  await drawScene(page, scene);
+  await doubleClick(page, await bubbleAt(page, 'k'));
+  expect(
+    (await asked(page)).map(a => [
+      (a as { name: string }).name,
+      (a as { text: string }).text,
+    ]),
+  ).toEqual([['Edit', 'k']]);
 });
 
 // ページのカードは、ダブルクリックでEditを開かない
