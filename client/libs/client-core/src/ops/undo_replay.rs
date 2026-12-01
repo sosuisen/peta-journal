@@ -31,9 +31,12 @@ impl UndoSyncs {
         for op in ops {
             let ids = match op {
                 BatchOpInput::Create { id, .. }
+                | BatchOpInput::Restore { id, .. }
                 | BatchOpInput::Update { id, .. }
                 | BatchOpInput::Delete { id } => std::slice::from_ref(id),
                 BatchOpInput::Move { ids, .. } => ids.as_slice(),
+                // The server gives the new item its id, which the batch does not know yet
+                BatchOpInput::Insert { .. } => &[],
             };
             for id in ids {
                 self.last_of_item.insert(id.clone(), self.sent);

@@ -26,7 +26,10 @@ pub fn op_to_file(mut op: ApiOp) -> ApiOp {
         ApiOp::ApplyBatch { ops } => ops.iter_mut().for_each(|op| match op {
             BatchOpInput::Create { body, .. } => body_to_file(body),
             BatchOpInput::Update { body, .. } => body.iter_mut().for_each(body_to_file),
-            BatchOpInput::Move { .. } | BatchOpInput::Delete { .. } => {}
+            BatchOpInput::Move { .. }
+            | BatchOpInput::Delete { .. }
+            | BatchOpInput::Insert { .. }
+            | BatchOpInput::Restore { .. } => {}
         }),
         // The requests without bodies. They are listed, so that a new request with a body is
         // a build error here and not a body that the file splits at its blank lines.

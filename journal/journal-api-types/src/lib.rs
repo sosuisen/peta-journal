@@ -656,6 +656,43 @@ pub enum BatchOpInput {
     Delete {
         id: String,
     },
+    /// Makes a new item. The server gives it its id (ADR 098)
+    #[serde(rename_all = "camelCase")]
+    Insert {
+        /// A name for the new item, valid only in this batch: '$' and then letters, digits,
+        /// '_' or '-'. A later operation of the batch may write it where an item id goes
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        page_id: String,
+        position: ItemPosition,
+        level: i32,
+        #[serde(default)]
+        body: String,
+        /// ID of the source item the item shows
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transclude_item_id: Option<String>,
+        /// The properties of the item. The tags are left out: they come from the hashtags of
+        /// the body
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        properties: std::collections::BTreeMap<String, PropertyValue>,
+    },
+    /// Makes again, with its id, an item the server deleted (ADR 098)
+    #[serde(rename_all = "camelCase")]
+    Restore {
+        id: String,
+        page_id: String,
+        position: ItemPosition,
+        level: i32,
+        #[serde(default)]
+        body: String,
+        /// ID of the source item the item shows
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transclude_item_id: Option<String>,
+        /// The properties of the item. The tags are left out: they come from the hashtags of
+        /// the body
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        properties: std::collections::BTreeMap<String, PropertyValue>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

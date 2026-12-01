@@ -570,7 +570,10 @@ fn change(model: &Model, ops: Vec<BatchOpInput>) -> Cmd {
 /// behind.
 fn ids_in(op: &mut BatchOpInput) -> impl Iterator<Item = &mut String> {
     let (ids, position): (Vec<&mut String>, Option<&mut ItemPosition>) = match op {
-        BatchOpInput::Create { id, position, .. } => (vec![id], Some(position)),
+        BatchOpInput::Create { id, position, .. } | BatchOpInput::Restore { id, position, .. } => {
+            (vec![id], Some(position))
+        }
+        BatchOpInput::Insert { position, .. } => (Vec::new(), Some(position)),
         BatchOpInput::Move { ids, position, .. } => (ids.iter_mut().collect(), Some(position)),
         BatchOpInput::Update { id, .. } | BatchOpInput::Delete { id } => (vec![id], None),
     };

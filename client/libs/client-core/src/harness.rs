@@ -342,9 +342,30 @@ impl FakeApi {
                             level,
                             body,
                             ..
+                        }
+                        | BatchOpInput::Restore {
+                            id,
+                            page_id,
+                            level,
+                            body,
+                            ..
                         } => {
                             self.created += 1;
                             let mut item = plain_item(id, *level, body);
+                            item.page_id = page_id.clone();
+                            item.idx = format!("created{}", self.created);
+                            item
+                        }
+                        BatchOpInput::Insert {
+                            page_id,
+                            level,
+                            body,
+                            ..
+                        } => {
+                            // The fake server gives the new item its id, as the server does
+                            self.created += 1;
+                            let mut item =
+                                plain_item(&format!("inserted{}", self.created), *level, body);
                             item.page_id = page_id.clone();
                             item.idx = format!("created{}", self.created);
                             item

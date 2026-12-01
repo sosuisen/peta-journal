@@ -83,6 +83,9 @@ fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
             position: parse_position(Some(position))?,
         },
         BatchOpInput::Delete { id } => BatchOp::Delete { id: parse_id(&id)? },
+        BatchOpInput::Insert { .. } | BatchOpInput::Restore { .. } => {
+            return Err(AppError::bad_request("Not done yet"))
+        }
     })
 }
 
