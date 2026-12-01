@@ -24,4 +24,24 @@ mod tests {
         );
         assert_eq!(text(">>> [!NOTE]\n>>>").as_deref(), Some(""));
     }
+
+    // フェンスは、開きの印の数以上の`>`だけの行で閉じる。閉じの行は3つまでの空白で字下げでき、後ろに空白を持てる。閉じていないフェンスは、最後までが中の文である。
+    #[test]
+    fn a_fence_is_closed_by_a_line_of_no_fewer_marks_than_it_opens_with() {
+        assert_eq!(
+            text(">>>> [!NOTE]\na\n>>>\nb\n>>>>").as_deref(),
+            Some("a\n>>>\nb")
+        );
+        assert_eq!(text(">>> [!NOTE]\na\n>>>>>").as_deref(), Some("a"));
+        assert_eq!(text(">>> [!NOTE]\na\n   >>> \t").as_deref(), Some("a"));
+        assert_eq!(
+            text(">>> [!NOTE]\na\n    >>>").as_deref(),
+            Some("a\n    >>>")
+        );
+        assert_eq!(text(">>> [!NOTE]\na\n>>> b").as_deref(), Some("a\n>>> b"));
+        assert_eq!(
+            text(">>> [!NOTE]\r\na\r\nb\r\n>>>\r\n").as_deref(),
+            Some("a\nb")
+        );
+    }
 }
