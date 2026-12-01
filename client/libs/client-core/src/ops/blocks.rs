@@ -88,10 +88,17 @@ impl BlockSplit {
     /// Shows the first block in the item, and sends the batch. The answer goes on screen
     /// with [`Event::BlocksSplit`].
     pub async fn send(self, api: &Api<Event>) -> ApiResult<()> {
-        api.send_event(Event::BodyShown {
-            item_id: self.target_id.clone(),
-            body: self.first.clone(),
-        });
+        // A transclusion root shows the body of its source, and holds a copy of it
+        let mut shown = vec![self.target_id.clone()];
+        if self.shown_id != self.target_id {
+            shown.push(self.shown_id.clone());
+        }
+        for item_id in shown {
+            api.send_event(Event::BodyShown {
+                item_id,
+                body: self.first.clone(),
+            });
+        }
         let batched = api.apply_batch(self.ops).await?;
         let written = |id: &str| batched.items.iter().find(|item| item.id == id).cloned();
         let made = (self.names.iter())
