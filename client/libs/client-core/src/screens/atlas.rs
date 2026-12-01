@@ -1382,7 +1382,8 @@ fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
 }
 
 /// Puts a new callout on the shown atlas page with the center of its character at the
-/// point: an item of level 1 at the end of the outline. An empty text puts nothing.
+/// point: an item of level 1 at the end of the outline, its body the text in the fence of a
+/// NOTE alert (ADR 097). An empty text puts nothing.
 pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String) -> Cmd {
     let text = text.trim().to_string();
     if text.is_empty() || !x.is_finite() || !y.is_finite() {
@@ -1397,12 +1398,8 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
         atlas_id,
         NEW_CARD.to_string(),
         ItemPosition::Last,
-        text,
-        &[
-            (TYPE_KEY, CALLOUT_TYPE.to_string()),
-            (BOUNDS_KEY, bounds),
-            (SIDE_KEY, side),
-        ],
+        callout::body(&text),
+        &[(BOUNDS_KEY, bounds), (SIDE_KEY, side)],
     );
     change(model, vec![callout])
 }
