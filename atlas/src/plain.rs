@@ -54,7 +54,8 @@ impl<'a, T> Entry<'a, T> {
 }
 
 /// The items of a plain atlas page that the screen can show, in their order. An item with
-/// nothing written and nothing under it is left out: there is nothing to draw.
+/// nothing written and nothing under it is left out: there is nothing to draw. So is a
+/// callout with nothing written inside it.
 pub fn entries<'a, T: AtlasItem + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<Entry<'a, T>> {
     // The items the next one may be under, each with where it lies on the canvas
     let mut open: Vec<(&'a T, Option<Bounds>)> = Vec::new();
@@ -74,12 +75,14 @@ pub fn entries<'a, T: AtlasItem + 'a>(items: impl IntoIterator<Item = &'a T>) ->
             None => Some((0.0, 0.0)),
         };
         let place = frame.and_then(|(x, y)| Some(bounds_of(item)?.moved_by(x, y)));
+        let callout = callout::text(item.body());
+        let written = callout.as_deref().unwrap_or(item.body());
         if is_parent {
             open.push((item, place));
-        } else if item.body().trim().is_empty() {
+        } else if written.trim().is_empty() {
             continue;
         }
-        let kind = if callout::text(item.body()).is_some() {
+        let kind = if callout.is_some() {
             Kind::Callout
         } else if card_link(item.body()).is_some() {
             Kind::Card
