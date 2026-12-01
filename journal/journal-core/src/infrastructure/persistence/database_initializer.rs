@@ -137,19 +137,40 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     for (id, page_id, body) in callouts {
         if let Some(body) = callout_body(&body) {
+            copy_to_transcluders(conn, &id, &body)?;
             write_body(conn, &id, body)?;
         }
-        conn.execute(
-            "UPDATE items SET modified_date = modified_date + 1 WHERE id = ?",
-            [&id],
-        )?;
-        // A page that waits already keeps its place in the queue
-        conn.execute(
-            "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
-            [page_id],
-        )?;
+        change_in(conn, &id, &page_id)?;
     }
     conn.execute(&format!("DELETE FROM properties WHERE {IS_CALLOUT}"), [])?;
+    Ok(())
+}
+
+/// Dates the item one after its old date, and queues its page for its file to be written. A
+/// page that waits already keeps its place in the queue.
+fn change_in(conn: &Connection, id: &str, page_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE items SET modified_date = modified_date + 1 WHERE id = ?",
+        [id],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
+        [page_id],
+    )?;
+    Ok(())
+}
+
+/// Copies the new body of an item into the items that show it (its transcluders), as a save
+/// of the item does: the file of a page is written from the copy.
+fn copy_to_transcluders(conn: &Connection, source_id: &str, body: &str) -> rusqlite::Result<()> {
+    let transcluders: Vec<(String, String)> = conn
+        .prepare("SELECT id, page_id FROM items WHERE transclude_item_id = ?")?
+        .query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, page_id) in transcluders {
+        conn.execute("UPDATE items SET body = ? WHERE id = ?", [body, &id])?;
+        change_in(conn, &id, &page_id)?;
+    }
     Ok(())
 }
 
