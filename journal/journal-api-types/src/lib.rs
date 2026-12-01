@@ -1092,6 +1092,35 @@ mod tests {
         );
     }
 
+    // バッチの答えは、名前ごとに付いたidを`names`に書き、読み戻される。名前がなければ`names`は書かれない。
+    #[test]
+    fn a_batch_answer_writes_the_id_each_name_got_and_leaves_out_no_names() {
+        let named: Batched<String> = Batched {
+            items: vec!["a".into()],
+            created: Vec::new(),
+            names: [("$new".to_string(), "a".to_string())].into(),
+        };
+        let unnamed: Batched<String> = Batched {
+            names: BTreeMap::new(),
+            ..named.clone()
+        };
+
+        let written = serde_json::to_value(&named).unwrap();
+
+        assert_eq!(
+            written,
+            json!({ "items": ["a"], "created": [], "names": { "$new": "a" } })
+        );
+        assert_eq!(
+            serde_json::from_value::<Batched<String>>(written).unwrap(),
+            named
+        );
+        assert_eq!(
+            serde_json::to_value(&unnamed).unwrap(),
+            json!({ "items": ["a"], "created": [] })
+        );
+    }
+
     // 位置は、JSONでは"first"、"last"、"after:<id>"の文字列として書かれ、同じ位置に読み戻される。
     #[test]
     fn a_position_is_written_in_json_as_its_text_and_read_back() {
