@@ -37,8 +37,10 @@ final class TypingSpeedTests: XCTestCase {
         }
     }
 
-    /// A page with many items, each with a line of text. Gives the URL of the page.
+    /// A page with many items, each with a line of text. Gives the URL of the page. It prints
+    /// how long the page took to make: most of the time of a test goes there (#1436).
     private func longPage(body: (Int) -> String = { "Item \($0) with some text to draw" }) async throws -> String {
+        let start = CFAbsoluteTimeGetCurrent()
         let maker = Shell(server: server.address, url: "/pages/long")
         try await waitUntil("the page is made") { !maker.view.outline.rows.isEmpty }
         guard case .page(let page?) = maker.view.screen else { throw CancellationError() }
@@ -47,6 +49,7 @@ final class TypingSpeedTests: XCTestCase {
                 "/api/items",
                 ["pageId": page.page.id, "position": "last", "level": n % 3, "body": body(n)])
         }
+        print(String(format: "SPEED the long page is made: %.2f s", CFAbsoluteTimeGetCurrent() - start))
         return "/pages/long"
     }
 
