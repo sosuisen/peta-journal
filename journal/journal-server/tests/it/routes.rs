@@ -357,7 +357,7 @@ async fn an_answer_to_a_question_that_no_one_waits_for_is_not_found() {
 // 拡張の問い合わせが待っているあいだ、`POST /api/confirm/{id}`は200で答え、問い合わせはその答えを受け取る。
 #[tokio::test]
 async fn the_confirm_route_answers_a_question_that_waits() {
-    let confirm = server().state.confirm.clone();
+    let confirm = server().state().confirm.clone();
     let mut events = client().get(url("/api/events")).send().await.unwrap();
     let message = unique_name("routes-confirm");
     let asked = message.clone();

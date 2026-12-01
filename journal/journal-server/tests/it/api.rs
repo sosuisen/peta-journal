@@ -178,7 +178,7 @@ async fn the_status_names_the_folder_and_says_it_is_there() {
 #[tokio::test]
 async fn a_file_gone_from_the_folder_is_listed_on_the_page_that_asks_about_it() {
     let page = new_doc_page("sync-pending").await;
-    let state = &server().state;
+    let state = &server().state();
     state.export.process_whole_queue();
     let file = server()
         .markdown_dir
