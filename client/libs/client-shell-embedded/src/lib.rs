@@ -17,8 +17,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use client_api_embedded::{EmbeddedJournal, EventQueue};
-use client_core_api::candidate::screens::page::split_doc_path;
-use client_core_api::candidate::util::filename::is_journal_file_name;
 use client_core_api::effects::{ApiError, ApiOp, ApiOutput, ApiResult, SseEvent};
 use client_core_api::rest::ClientId;
 use client_core_api::Route;
@@ -337,21 +335,18 @@ impl PetaCore {
     }
 
     /// True when the route shows without a new page. The core makes the page of a route
-    /// that has none, as the web app does for a link to a new page.
+    /// that has none, as the web app does for a link to a new page. The core says what to
+    /// look for, and whether it is a journal or a doc page; a route with nothing to look for
+    /// shows without a page. The journal is asked without `Door::call`: looking changes no
+    /// page, and it does not wait for a sync.
     fn is_there(&self, route: &Route) -> bool {
-        let Route::Page { name, .. } = route else {
+        let today = SystemClock.now().0.day_name();
+        let Some(lookup) = route.lookup(&today) else {
             return true;
         };
-        let today = SystemClock.now().0.day_name();
-        let name = if name == "today" { &today } else { name };
-        let page = if is_journal_file_name(name) {
-            let journals = &self.core.pages;
-            journals.find_by_type_dir_path_file_name("journal", "", name)
-        } else {
-            let (dir_path, title) = split_doc_path(name);
-            self.core.page_service.find_doc(&title, &dir_path)
-        };
-        matches!(page, Ok(Some(_)))
+        let journal = self.door.journal.read().unwrap();
+        let found = journal.as_ref().map(|journal| journal.call(lookup));
+        matches!(found, Some(Ok(ApiOutput::FoundPage(Some(_)))))
     }
 }
 

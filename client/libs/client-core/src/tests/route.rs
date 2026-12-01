@@ -1,3 +1,4 @@
+use crate::effects::ApiOp;
 use crate::Route;
 
 const ITEM: &str = "20260426035700_QZ998PX";
@@ -87,4 +88,61 @@ fn a_japanese_page_name_that_is_not_encoded_is_read_as_it_is() {
         Route::parse_url("/pages/日記/メモ"),
         page("日記/メモ", None)
     );
+}
+
+// 日記の名前のページのルートを探す操作は、その名前の日記を探す。フォルダーと題は空である。
+#[test]
+fn the_lookup_of_a_page_with_the_name_of_a_journal_finds_the_journal() {
+    let route = Route::Page {
+        name: "2001-02-03".into(),
+        fragment: None,
+    };
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: Some("2001-02-03".into()),
+            title: String::new(),
+            dir_path: String::new(),
+        })
+    );
+}
+
+// 日記でない名前のページのルートを探す操作は、名前をフォルダーと題に分けて、ドキュメントを探す。
+#[test]
+fn the_lookup_of_a_page_with_another_name_finds_the_doc_by_its_folder_and_title() {
+    let route = Route::Page {
+        name: "work/plan".into(),
+        fragment: Some(ITEM.into()),
+    };
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: None,
+            title: "plan".into(),
+            dir_path: "work/".into(),
+        })
+    );
+}
+
+// todayのルートを探す操作は、渡した今日の日付の日記を探す。
+#[test]
+fn the_lookup_of_today_finds_the_journal_of_the_given_date() {
+    let route = Route::parse_url("/today").unwrap();
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: Some("2020-01-01".into()),
+            title: String::new(),
+            dir_path: String::new(),
+        })
+    );
+}
+
+// 設定のルートには、探す操作がない。ページなしで出る画面だからである。
+#[test]
+fn settings_has_no_lookup() {
+    assert_eq!(Route::Settings.lookup("2020-01-01"), None);
 }

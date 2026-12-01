@@ -6,7 +6,7 @@
 //! events a command sends before the next effect reaches the shell.
 
 use crate::calls::Calls;
-use crate::effects::{Api, Effect, SseEvent};
+use crate::effects::{Api, ApiOp, Effect, SseEvent};
 use crate::model::*;
 use crate::ops;
 use crate::outline::{KeyRelay, OutlineState, Selection, UndoStacks};
@@ -117,6 +117,17 @@ impl Route {
             name: address.name,
             fragment: address.item,
         })
+    }
+
+    /// The operation that looks for the page of the route and makes none, for a shell that
+    /// must know whether the page is there before it opens it. `today` is the local date as
+    /// `YYYY-MM-DD`.
+    pub fn lookup(&self, today: &str) -> Option<ApiOp> {
+        let Route::Page { name, .. } = self else {
+            return None;
+        };
+        let name = if name == "today" { today } else { name };
+        Some(ApiOp::find_page(name))
     }
 }
 
