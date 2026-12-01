@@ -173,89 +173,25 @@ fn upserts(h: &Harness) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// The id a batch is shown with for the item it makes, whose real id is new each time
-const NEW: &str = "new";
+/// The name in its batch of the card that a batch makes
+const CARD: &str = "$card";
+/// The name in its batch of the group that a batch makes
+const GROUP: &str = "$group";
 
-/// The batches sent to change the outline, each one operation of the user. The id of the
-/// item that a batch makes is written as [`NEW`].
+/// The batches sent to change the outline, each one operation of the user
 fn batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
     crate::harness::batch_calls(&h.api)
-        .into_iter()
-        .map(|ops| {
-            let made: Vec<String> = ops
-                .iter()
-                .filter_map(|op| match op {
-                    BatchOpInput::Insert { name, .. } => name.clone(),
-                    _ => None,
-                })
-                .collect();
-            let named = |position: ItemPosition| match position {
-                ItemPosition::After(id) if made.contains(&id) => ItemPosition::after(NEW),
-                position => position,
-            };
-            let name = |id: String| {
-                if made.contains(&id) {
-                    NEW.to_string()
-                } else {
-                    id
-                }
-            };
-            ops.into_iter()
-                .map(|op| match op {
-                    BatchOpInput::Insert {
-                        page_id,
-                        position,
-                        level,
-                        body,
-                        transclude_item_id,
-                        properties,
-                        ..
-                    } => BatchOpInput::Insert {
-                        name: Some(NEW.into()),
-                        page_id,
-                        position: named(position),
-                        level,
-                        body,
-                        transclude_item_id,
-                        properties,
-                    },
-                    BatchOpInput::Move {
-                        ids,
-                        page_id,
-                        position,
-                    } => BatchOpInput::Move {
-                        ids: ids.into_iter().map(name).collect(),
-                        page_id,
-                        position: named(position),
-                    },
-                    BatchOpInput::Update {
-                        id,
-                        body,
-                        level,
-                        collapsed,
-                        task,
-                        properties,
-                        dropped_properties,
-                    } => BatchOpInput::Update {
-                        id: name(id),
-                        body,
-                        level,
-                        collapsed,
-                        task,
-                        properties,
-                        dropped_properties,
-                    },
-                    op => op,
-                })
-                .collect()
-        })
-        .collect()
 }
 
-/// The operation that makes an item of level 1 on the atlas page
+/// The operation that makes an item of level 1 on the atlas page, a card in its batch
 fn made(position: ItemPosition, body: &str, props: &[(&str, &str)]) -> BatchOpInput {
+    made_as(CARD, position, body, props)
+}
+
+/// The operation that makes an item of level 1 on the atlas page under the name in its batch
+fn made_as(name: &str, position: ItemPosition, body: &str, props: &[(&str, &str)]) -> BatchOpInput {
     BatchOpInput::Insert {
-        name: Some(NEW.into()),
+        name: Some(name.into()),
         page_id: ATLAS_ID.into(),
         position,
         level: 1,
@@ -283,7 +219,7 @@ fn leveled(id: &str, level: i32) -> BatchOpInput {
 
 /// The operation that makes the item of a new group at the bounds
 fn made_group(position: ItemPosition, bounds: &str) -> BatchOpInput {
-    made(position, "", &[("atlas_bounds", bounds)])
+    made_as(GROUP, position, "", &[("atlas_bounds", bounds)])
 }
 
 /// The operation that gives an item a level and the bounds counted from its new parent

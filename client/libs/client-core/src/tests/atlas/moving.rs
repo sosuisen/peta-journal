@@ -394,7 +394,7 @@ fn a_card_let_go_with_a_key_is_placed_and_joined_in_one_batch() {
             made_group(ItemPosition::after("i-four"), "510,520,0,40"),
             leveled_at("i-four", 2, "-10,-20,0,40"),
             leveled_at("i-three", 2, "10,20,0,60"),
-            moved(&["i-four", "i-three"], NEW),
+            moved(&["i-four", "i-three"], GROUP),
         ]]
     );
     assert_eq!(
@@ -470,7 +470,7 @@ fn a_callout_and_an_item_with_items_under_it_join_and_leave_as_a_card_does() {
             leveled("q", 3),
             leveled("x", 4),
             leveled_at("i-three", 2, "100,100,0,40"),
-            moved(&["p", "i-two", "q", "x", "i-three"], NEW),
+            moved(&["p", "i-two", "q", "x", "i-three"], GROUP),
         ]]
     );
     assert_eq!(
