@@ -1001,6 +1001,60 @@ mod tests {
         );
     }
 
+    // idを持たない作成と、消した項目を戻す操作は、JSONに書かれ、同じ値に読み戻される。
+    #[test]
+    fn an_insert_and_a_restore_are_written_in_json_and_read_back() {
+        let batch = BatchInput {
+            ops: vec![
+                BatchOpInput::Insert {
+                    name: Some("$new".into()),
+                    page_id: "p".into(),
+                    position: ItemPosition::after("i"),
+                    level: 2,
+                    body: "text".into(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
+                },
+                BatchOpInput::Insert {
+                    name: None,
+                    page_id: "p".into(),
+                    position: ItemPosition::after("$new"),
+                    level: 1,
+                    body: String::new(),
+                    transclude_item_id: Some("s".into()),
+                    properties: [("side".to_string(), PropertyValue::Text("left".into()))].into(),
+                },
+                BatchOpInput::Restore {
+                    id: "i".into(),
+                    page_id: "p".into(),
+                    position: ItemPosition::First,
+                    level: 1,
+                    body: "back".into(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
+                },
+            ],
+        };
+
+        let written = serde_json::to_value(&batch).unwrap();
+
+        assert_eq!(
+            written,
+            json!({ "ops": [
+                { "op": "insert", "name": "$new", "pageId": "p", "position": "after:i",
+                  "level": 2, "body": "text" },
+                { "op": "insert", "pageId": "p", "position": "after:$new", "level": 1,
+                  "body": "", "transcludeItemId": "s", "properties": { "side": "left" } },
+                { "op": "restore", "id": "i", "pageId": "p", "position": "first", "level": 1,
+                  "body": "back" },
+            ] })
+        );
+        assert_eq!(
+            serde_json::from_value::<BatchInput>(written).unwrap(),
+            batch
+        );
+    }
+
     // 位置は、JSONでは"first"、"last"、"after:<id>"の文字列として書かれ、同じ位置に読み戻される。
     #[test]
     fn a_position_is_written_in_json_as_its_text_and_read_back() {
