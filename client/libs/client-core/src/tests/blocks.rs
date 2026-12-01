@@ -2,7 +2,7 @@
 
 use crate::app::Event;
 use crate::harness::{batch_calls, item, typed, Harness};
-use crate::model::{BatchOpInput, ItemPosition};
+use crate::model::{BatchOpInput, ItemPosition, PropertyValue};
 use crate::testing::item_with;
 
 /// The update of the body of an item, as the split sends it for the first block.
@@ -106,6 +106,43 @@ fn the_new_item_of_a_collapsed_parent_goes_after_its_last_descendant() {
             "g:3=grandchild",
             "inserted1:1=- item",
             "b:1=b"
+        ]
+    );
+}
+
+// 新しい項目は、元の項目のプロパティを引き継がない。タスクの接頭辞は、1つ目のブロックに付いたまま元の項目に残る。
+#[test]
+fn the_new_items_take_no_properties_and_a_task_prefix_stays_in_the_first_block() {
+    let mut h = Harness::with_items(vec![item_with("a", 1, |i| {
+        i.types = vec!["task".into()];
+        i.properties
+            .insert("plan".into(), PropertyValue::Text("2026-12-02".into()));
+    })]);
+    typed(&mut h, "a", "- [ ] task\n# H");
+    finish(&mut h, "a");
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "- [ ] task"), insert("$block2", "a", 1, "# H")]]
+    );
+}
+
+// 分けた結果は、取り消しの記録1つになる。取り消すと、新しい項目が消え、元の項目は1つ目のブロックのまま残る。
+#[test]
+fn one_undo_takes_back_the_items_that_the_split_made() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    typed(&mut h, "a", "# H\npara\n- item");
+    finish(&mut h, "a");
+    h.send(Event::Undo);
+    assert_eq!(h.outline(), ["a:1=# H"]);
+    assert_eq!(
+        batch_calls(&h.api)[1],
+        [
+            BatchOpInput::Delete {
+                id: "inserted2".into()
+            },
+            BatchOpInput::Delete {
+                id: "inserted1".into()
+            }
         ]
     );
 }
