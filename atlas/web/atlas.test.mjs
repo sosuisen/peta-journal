@@ -319,6 +319,12 @@ test('View Text of a callout is to view only, and hands its text and the HTML of
   });
 });
 
+// 吹き出しのHTMLは、文をそのまま文字として出す。改行は改行のまま出る
+test('the HTML of View Text of a callout shows its text as it is, with its line breaks', () => {
+  const asked = atlas.calloutViewAsked({ key: 'k', x: 0, y: 0, text: 'a < b & "c"\nnext' });
+  assert.equal(asked.html, '<p>a &lt; b &amp; &quot;c&quot;<br>next</p>');
+});
+
 // グループと吹き出しには、今の辺がある。辺のないものや、知らない辺は、上である
 test('a group or a callout asks with its side, the top when it has none it knows', () => {
   const sides = [undefined, 'sideways', 'right'].map(side =>
