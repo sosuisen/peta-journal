@@ -123,13 +123,14 @@ impl Route {
     /// The operation that looks for the page of the route and makes none, for a shell that
     /// must know whether the page is there before it opens it. `today` is the local date as
     /// `YYYY-MM-DD`.
-    pub fn lookup(&self, _today: &str) -> Option<ApiOp> {
+    pub fn lookup(&self, today: &str) -> Option<ApiOp> {
         let Route::Page { name, .. } = self else {
             return None;
         };
+        let name = if name == "today" { today } else { name };
         if is_journal_file_name(name) {
             return Some(ApiOp::FindPage {
-                journal: Some(name.clone()),
+                journal: Some(name.to_string()),
                 title: String::new(),
                 dir_path: String::new(),
             });
