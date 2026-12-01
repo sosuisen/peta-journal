@@ -175,3 +175,18 @@ fn clicking_another_item_splits_the_body_of_the_one_left() {
     assert!(h.model.state.is_editing("d"));
     assert_eq!(h.model.edits.edit_handovers, 0);
 }
+
+// シェルが閉じると伝えたとき、エディタが閉じたあとも保存を待っている2つのブロックの本文は、項目に分けて送られる。
+#[test]
+fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    typed(&mut h, "a", "para\n- item");
+    h.model.state.remove_editing_item("a");
+    h.send(Event::Closing);
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "para"), insert("$block2", "a", 1, "- item")]]
+    );
+    assert_eq!(h.api.calls.len(), 1);
+    assert_eq!(h.closes, 1);
+}
