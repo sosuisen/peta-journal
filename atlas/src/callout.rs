@@ -6,20 +6,42 @@ const NOTE: &str = "[!NOTE]";
 
 /// The text of a callout: what is written inside the alert, without the spaces around it.
 /// None for a body that is no callout: one that is not one NOTE alert and nothing else.
+///
+/// The alert is read in both forms of Markdown: inside a fence (`>>> [!NOTE]` to `>>>`), and
+/// quoted line by line (`> [!NOTE]`, then `> text`).
 pub fn text(body: &str) -> Option<String> {
     let mut lines = body.lines().skip_while(|line| is_blank(line));
     let marks = opening(lines.next()?)?;
     let lines: Vec<&str> = lines.collect();
-    let inside = fenced(&lines, marks)?;
+    let inside = if marks == 1 {
+        quoted(&lines)?
+    } else {
+        fenced(&lines, marks)?.to_vec()
+    };
     Some(inside.join("\n").trim().to_string())
 }
 
-/// The number of `>` a line opens the fence of a NOTE alert with; none for any other line.
+/// The number of `>` a line opens a NOTE alert with: one for a quote, three or more for a
+/// fence. None for any other line.
 fn opening(line: &str) -> Option<usize> {
     let line = unindented(line);
     let marks = line.len() - line.trim_start_matches('>').len();
     let mark = line[marks..].strip_prefix(' ')?;
-    (marks >= 3 && mark.eq_ignore_ascii_case(NOTE)).then_some(marks)
+    (marks != 2 && mark.eq_ignore_ascii_case(NOTE)).then_some(marks)
+}
+
+/// The lines of a quote, each without its `>` and the one space after it. Blank lines may
+/// follow the quote. None when any other line has no `>`: Markdown reads such a line as more
+/// of the last paragraph or as a block after the quote, and only a parser can tell which.
+fn quoted<'a>(lines: &[&'a str]) -> Option<Vec<&'a str>> {
+    let blank = lines.iter().rev().take_while(|line| is_blank(line)).count();
+    lines[..lines.len() - blank]
+        .iter()
+        .map(|line| {
+            let line = unindented(line).strip_prefix('>')?;
+            Some(line.strip_prefix(' ').unwrap_or(line))
+        })
+        .collect()
 }
 
 /// The lines inside a fence of `marks` marks: those before the line that closes it, or all of
