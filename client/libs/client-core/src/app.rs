@@ -30,6 +30,10 @@ pub enum WikiLinkContext {
     /// The text of the editor and its cursor, in characters (ADR 043). The core finds the link
     /// the cursor is in, and closes the popup when it is in none: no shell looks for the `[[`.
     Editor { text: String, cursor: usize },
+    /// Where the caret of the editor is on the screen, for the popup to go under. A shell
+    /// tells it once the core has found a link (`WikiView::item_id` names the editor), and
+    /// not at each key: measuring a caret is not cheap.
+    Caret { x: f64, y: f64 },
     /// The text inside the link and where the caret is on the screen.
     Placed { query: String, x: f64, y: f64 },
 }

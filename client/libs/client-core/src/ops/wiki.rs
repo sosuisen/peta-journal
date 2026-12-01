@@ -69,6 +69,13 @@ pub fn is_shown_for(model: &Model, item_id: &str) -> bool {
 pub fn query(model: &mut Model, item_id: &str, context: Option<WikiLinkContext>) -> Cmd {
     let query = match context {
         Some(WikiLinkContext::Editor { text, cursor }) => query_at(&text, cursor),
+        Some(WikiLinkContext::Caret { x, y }) => {
+            if model.wiki.item_id.as_deref() == Some(item_id) {
+                model.wiki.x = x;
+                model.wiki.y = y + 4.0;
+            }
+            return done();
+        }
         Some(WikiLinkContext::Placed { query, x, y }) => {
             model.wiki.x = x;
             model.wiki.y = y + 4.0;
