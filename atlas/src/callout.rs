@@ -1,0 +1,18 @@
+//! A callout of an atlas page as it is written (ADR 097): an item whose body is one NOTE alert
+//! of Markdown.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 複数行の形（`>>> [!NOTE]`の行と`>>>`の行の間）の本文から、中の文が取り出される。前後の空白は除かれる。
+    #[test]
+    fn the_text_of_a_callout_is_what_is_written_inside_its_fence() {
+        assert_eq!(text(">>> [!NOTE]\nHello\n>>>").as_deref(), Some("Hello"));
+        assert_eq!(
+            text(">>> [!NOTE]\n\n one\n\ntwo \n\n>>>\n").as_deref(),
+            Some("one\n\ntwo")
+        );
+        assert_eq!(text(">>> [!NOTE]\n>>>").as_deref(), Some(""));
+    }
+}
