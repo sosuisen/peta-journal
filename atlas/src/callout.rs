@@ -71,4 +71,42 @@ mod tests {
             Some("a\nb")
         );
     }
+
+    // NOTEのアラート1つだけの本文が、吹き出しである。`[!note]`は大文字と小文字を区別しない。開きの行は3つまでの空白で字下げでき、前に空の行を持てる。閉じの行のあとは、空の行だけである。
+    #[test]
+    fn a_body_that_is_one_note_alert_and_nothing_else_is_a_callout() {
+        for body in [
+            ">>> [!note]\na\n>>>",
+            ">>> [!Note]\na\n>>>",
+            "   >>> [!NOTE]\na\n>>>",
+            "\n \t\n>>> [!NOTE]\na\n>>>",
+            ">>> [!NOTE]\na\n>>>\n\n \t\n",
+        ] {
+            assert_eq!(text(body).as_deref(), Some("a"), "{body:?}");
+        }
+    }
+
+    // NOTEのアラート1つでない本文は、吹き出しではない。ほかの種類のアラート、印の数が2つの行、印のあとの空白が1つでない行、閉じの行のあとに文のある本文などである。
+    #[test]
+    fn a_body_that_is_not_one_note_alert_is_no_callout() {
+        for body in [
+            "",
+            "Hello",
+            "[!NOTE]",
+            ">>> [!TIP]\na\n>>>",
+            ">>> [!NOTES]\na\n>>>",
+            ">>>\n[!NOTE]\na\n>>>",
+            ">>>[!NOTE]\na\n>>>",
+            ">>>  [!NOTE]\na\n>>>",
+            ">> [!NOTE]\n>> a",
+            "    >>> [!NOTE]\na\n>>>",
+            "\u{3000}\n>>> [!NOTE]\na\n>>>",
+            "Hello\n>>> [!NOTE]\na\n>>>",
+            ">>> [!NOTE]\na\n>>>\nafter",
+            ">>> [!NOTE]\na\n>>>\n\n>>> [!NOTE]\nb\n>>>",
+            ">>> [!NOTE]\na\n>>>\nb\n>>>",
+        ] {
+            assert_eq!(text(body), None, "{body:?}");
+        }
+    }
 }
