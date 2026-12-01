@@ -48,13 +48,17 @@ mod tests {
     // 境界の型が、TypeScriptの型として書かれる。
     #[test]
     fn the_types_of_the_border_are_written_as_typescript() {
-        let out = std::env::temp_dir().join(format!("peta-web-types-{}", std::process::id()));
+        // Removed when it is dropped, at the end of the test, passed or failed
+        let folder = tempfile::Builder::new()
+            .prefix("peta-web-types-")
+            .tempdir()
+            .unwrap();
+        let out = folder.path().join("types");
 
         write_typescript_types(&out).unwrap();
 
         let types = std::fs::read_to_string(out.join("peta-types.ts")).unwrap();
         let runtime = out.join("serde/json.ts").exists();
-        std::fs::remove_dir_all(&out).unwrap();
         for name in [
             "class Changes",
             "type RowChange",

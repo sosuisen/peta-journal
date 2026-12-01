@@ -9,3 +9,7 @@ publish = false
 [dependencies]
 serde.workspace = true
 toml = "1.2.2"
+
+[dev-dependencies]
+# The small repositories of the tests, which are removed at the end of each test
+tempfile = "3"

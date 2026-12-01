@@ -151,17 +151,23 @@ mod tests {
     // C#の型では、シェルが種類で分ける列挙型（ShellEffect、UiOp、RichBlockなど）は閉じたrecordで、プロジェクトは.NET 11である。
     #[test]
     fn the_enums_of_csharp_are_closed_records_of_dotnet_11() {
-        let out = std::env::temp_dir().join(format!("peta-csharp-types-{}", std::process::id()));
+        let folder = temporary_folder("peta-csharp-types-");
+        let out = folder.path().join("types");
         write_csharp_types(&out).unwrap();
 
         let types = std::fs::read_to_string(out.join("csharp/PetaTypes/PetaTypes.cs")).unwrap();
         let project = std::fs::read_to_string(out.join("csharp/PetaTypes.csproj")).unwrap();
-        std::fs::remove_dir_all(&out).unwrap();
         for name in CLOSED_RECORDS {
             assert!(types.contains(&format!("public closed record {name} : ")));
             assert!(!types.contains(&format!("abstract record {name} ")));
         }
         assert!(project.contains("<TargetFramework>net11.0</TargetFramework>"));
+    }
+
+    /// A folder that is removed when its value is dropped, at the end of the test, passed or
+    /// failed.
+    fn temporary_folder(prefix: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(prefix).tempdir().unwrap()
     }
 
     /// Every file the generator wrote under `folder`, as one text.
@@ -181,13 +187,13 @@ mod tests {
     // 画面の差分の型（Changes、Panel、RowChange）が、Swift、C#、Kotlinの型として書かれる（ADR 076）。
     #[test]
     fn the_types_of_the_changes_are_written_for_every_shell() {
-        let out = std::env::temp_dir().join(format!("peta-change-types-{}", std::process::id()));
+        let folder = temporary_folder("peta-change-types-");
+        let out = folder.path().join("types");
         write_swift_types(&out).unwrap();
         write_csharp_types(&out).unwrap();
         write_kotlin_types(&out).unwrap();
 
         let languages = ["swift", "csharp", "kotlin"].map(|language| written(&out.join(language)));
-        std::fs::remove_dir_all(&out).unwrap();
         for types in languages {
             for name in ["Changes", "Panel", "OutlinePanel", "RowChange"] {
                 assert!(types.contains(name), "no {name}");

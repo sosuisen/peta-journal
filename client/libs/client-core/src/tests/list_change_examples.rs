@@ -4,6 +4,7 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
+use tempfile::TempDir;
 
 // 行の例は、差分の5つの種類をすべて含む。
 #[test]
@@ -63,22 +64,24 @@ fn the_row_examples_change_empty_lists_and_both_ends() {
     ));
 }
 
-/// A file in a folder of its own under the temporary folder, holding `text` when given.
-fn examples_file(name: &str, text: Option<&str>) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("peta-examples-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
-    let file = folder.join("examples.json");
+/// A file in a folder of its own under the temporary folder, holding `text` when given, and
+/// that folder. The folder is removed when its value is dropped, at the end of the test.
+fn examples_file(name: &str, text: Option<&str>) -> (TempDir, PathBuf) {
+    let folder = tempfile::Builder::new()
+        .prefix(&format!("peta-examples-{name}-"))
+        .tempdir()
+        .unwrap();
+    let file = folder.path().join("examples.json");
     if let Some(text) = text {
         fs::write(&file, text).unwrap();
     }
-    file
+    (folder, file)
 }
 
 // 例のファイルの節が今の例と違うと、書き直さずに、書き直し方を返す。
 #[test]
 fn a_part_that_differs_is_an_error_and_stays() {
-    let file = examples_file("differs", Some(r#"{"web": 1}"#));
+    let (_folder, file) = examples_file("differs", Some(r#"{"web": 1}"#));
 
     let result = is_part(&file, "web", json!(2), false);
 
@@ -89,7 +92,7 @@ fn a_part_that_differs_is_an_error_and_stays() {
 // 書き直すときは、その節だけを今の例にし、ほかの節は残す。
 #[test]
 fn writing_a_part_keeps_the_other_parts() {
-    let file = examples_file("keeps", Some(r#"{"web": 1, "native": 3}"#));
+    let (_folder, file) = examples_file("keeps", Some(r#"{"web": 1, "native": 3}"#));
 
     is_part(&file, "web", json!(2), true).unwrap();
 
@@ -102,7 +105,7 @@ fn writing_a_part_keeps_the_other_parts() {
 // 例のファイルがまだなければ、書き直すときに作る。
 #[test]
 fn writing_makes_the_file_that_is_not_there() {
-    let file = examples_file("new", None);
+    let (_folder, file) = examples_file("new", None);
 
     is_part(&file, "native", json!("00"), true).unwrap();
 
@@ -112,7 +115,7 @@ fn writing_makes_the_file_that_is_not_there() {
 // 書き直すかは、環境変数`PETA_WRITE_EXAMPLES`で決まる。ふだんのテストでは、違う節は失敗になる。
 #[test]
 fn whether_a_part_is_written_is_told_by_the_environment() {
-    let file = examples_file("environment", Some(r#"{"web": 1}"#));
+    let (_folder, file) = examples_file("environment", Some(r#"{"web": 1}"#));
 
     let result = is_current(&file, "web", json!(2));
 

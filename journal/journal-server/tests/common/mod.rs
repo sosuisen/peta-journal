@@ -4,10 +4,11 @@
 
 #![allow(dead_code)]
 
+use std::future::IntoFuture;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use axum::serve::ListenerExt;
 use journal_server::config::Settings;
@@ -21,14 +22,157 @@ pub struct TestServer {
     /// The state of the server, for what a test does on the server side, such as writing
     /// the file of a page.
     pub state: SharedState,
+    running: Arc<Running>,
     _keep: tempfile::TempDir,
+}
+
+/// Stops the server before `_keep` removes its folder.
+///
+/// Why: a server that still ran committed its search index a second after a write. A commit
+/// that put a file into the folder while it was removed made the removal fail, and the whole
+/// folder stayed (#1407). It happened on a slow machine, where a test took that second.
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.running.stop();
+    }
+}
+
+impl TestServer {
+    /// Stops the server and removes its folder when the test process comes to its end, for a
+    /// server that lives in a `static`, which Rust never drops. On Windows nothing is done; see
+    /// [`remove_at_exit`].
+    pub fn remove_at_exit(&self) {
+        #[cfg(not(windows))]
+        at_exit::stop(&self.running);
+        remove_at_exit(&self.root);
+    }
+}
+
+/// A server that runs on a thread of its own, and the way to end it.
+pub struct Running {
+    /// The sender asks the server to stop, and the receiver hears when it has. `None` after
+    /// the server was stopped.
+    ends: Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+    >,
+}
+
+impl Running {
+    /// Ends the server, and waits until nothing of it runs: its tasks are gone, and the work
+    /// that was on its way, such as a commit of the search index, is done. The second call
+    /// does nothing.
+    fn stop(&self) {
+        let ends = self
+            .ends
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((stop, stopped)) = ends {
+            let _ = stop.send(());
+            // An error is a thread of the server that has ended already, as after a panic
+            let _ = stopped.recv();
+        }
+    }
 }
 
 static SERVER: OnceLock<TestServer> = OnceLock::new();
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn server() -> &'static TestServer {
-    SERVER.get_or_init(|| start(|_| {}))
+    SERVER.get_or_init(|| {
+        let server = start(|_| {});
+        server.remove_at_exit();
+        server
+    })
+}
+
+/// Removes the folder when the test process comes to its end, for a folder that lives in a
+/// `static`, as that of a server the tests share. The servers that are stopped at the end are
+/// stopped first.
+///
+/// Why: Rust never drops a `static`, so the `TempDir` in it removes nothing. Every run of the
+/// tests left the folders of its shared servers, and they filled the temporary folder of the
+/// machine (#1407). A process that is killed still leaves them: nothing runs at its end.
+///
+/// On Windows the folder stays, and nothing is tried: the server is not stopped and still runs
+/// when the process ends, and nothing removes a file that is open there.
+pub fn remove_at_exit(folder: &Path) {
+    #[cfg(not(windows))]
+    at_exit::remove(folder);
+    #[cfg(windows)]
+    let _ = folder;
+}
+
+#[cfg(not(windows))]
+mod at_exit {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex, Once, PoisonError};
+
+    use super::Running;
+
+    static SERVERS: Mutex<Vec<Arc<Running>>> = Mutex::new(Vec::new());
+    static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static AT_EXIT: Once = Once::new();
+
+    extern "C" {
+        /// `atexit` of the C library: calls the function when the process exits.
+        fn atexit(function: extern "C" fn()) -> std::ffi::c_int;
+    }
+
+    pub fn stop(server: &Arc<Running>) {
+        SERVERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(server));
+        at_the_exit();
+    }
+
+    pub fn remove(folder: &Path) {
+        FOLDERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(folder.to_path_buf());
+        at_the_exit();
+    }
+
+    fn at_the_exit() {
+        // SAFETY: `atexit` is in the C library with this signature, and may be called from any
+        // thread. The function it is given is a `static` one that does not unwind
+        AT_EXIT.call_once(|| unsafe {
+            atexit(stop_and_remove);
+        });
+    }
+
+    // Must not panic: a panic cannot leave a function that C calls
+    extern "C" fn stop_and_remove() {
+        // The servers first: one that runs writes into its folder while the folder is removed
+        let servers = std::mem::take(&mut *SERVERS.lock().unwrap_or_else(PoisonError::into_inner));
+        for server in servers {
+            server.stop();
+        }
+        let folders = std::mem::take(&mut *FOLDERS.lock().unwrap_or_else(PoisonError::into_inner));
+        for folder in folders {
+            remove_with_retries(&folder);
+        }
+    }
+
+    /// Removes the folder of a server that was stopped. Its state is still alive in the
+    /// `static`, and the search index has threads of its own, which may still merge segments.
+    /// A file that lands in the folder while it is removed makes the removal fail, so it is
+    /// tried again. A folder that stays after that is told, as it should not happen.
+    fn remove_with_retries(folder: &Path) {
+        for _ in 0..5 {
+            match std::fs::remove_dir_all(folder) {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            }
+        }
+        eprintln!("the temporary folder {} stays", folder.display());
+    }
 }
 
 /// Starts a server of its own. `prepare` gets the config folder before the server starts, to
@@ -63,6 +207,8 @@ pub fn start_with(
         adjust(&mut settings);
 
         let (tx, rx) = std::sync::mpsc::channel::<(SocketAddr, SharedState)>();
+        let (stop, stop_asked) = tokio::sync::oneshot::channel::<()>();
+        let (tell_stopped, stopped) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
             .name("test-server".into())
             .spawn(move || {
@@ -85,8 +231,16 @@ pub fn start_with(
                     let listener = listener.tap_io(|tcp| {
                         let _ = tcp.set_nodelay(true);
                     });
-                    axum::serve(listener, app).await.unwrap();
+                    // No graceful shutdown: it waits for the connections that the clients of
+                    // the tests keep open
+                    tokio::select! {
+                        served = axum::serve(listener, app).into_future() => served.unwrap(),
+                        _ = stop_asked => {}
+                    }
                 });
+                // Ends the tasks, and waits for the blocking work that is on its way
+                drop(rt);
+                let _ = tell_stopped.send(());
             })
             .unwrap();
         let (addr, state) = rx.recv().expect("server address");
@@ -95,6 +249,9 @@ pub fn start_with(
             root,
             markdown_dir,
             state,
+            running: Arc::new(Running {
+                ends: Mutex::new(Some((stop, stopped))),
+            }),
             _keep: dir,
         }
     }

@@ -456,9 +456,12 @@ fn an_image_file_goes_to_the_server_as_a_form() {
     server.has_page(&[item("a", "first")]);
     let saved = json!({ "fileName": "saved.png", "originalName": "pic.png" });
     server.answers("POST", "/api/assets/upload", 200, &saved);
-    let folder = std::env::temp_dir().join(format!("outliner-emacs-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let file = folder.join("pic.png");
+    // Removed when it is dropped, at the end of the test, passed or failed
+    let folder = tempfile::Builder::new()
+        .prefix("outliner-emacs-")
+        .tempdir()
+        .unwrap();
+    let file = folder.path().join("pic.png");
     std::fs::write(&file, b"\x89PNG bytes").unwrap();
     let mut emacs = Emacs::opens_notes(&server);
     emacs.waits_for_rows(&["first"]);
@@ -468,7 +471,6 @@ fn an_image_file_goes_to_the_server_as_a_form() {
     }));
 
     let upload = server.waits_for("POST", "/api/assets/upload", 1);
-    let _ = std::fs::remove_dir_all(&folder);
     let form = upload.text();
     assert!(upload
         .header("Content-Type")

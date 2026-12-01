@@ -2,9 +2,10 @@
 //! temporary folder.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use shell_check::common::Problem;
+use tempfile::TempDir;
 
 const APP_RS: &str = "pub enum Event {\n    Start,\n}\n";
 
@@ -21,18 +22,21 @@ fn shell_toml(entry: &str) -> String {
 }
 
 /// A repository with the core, the rules of `shell` and the files of `files`, each a path from
-/// the root and its text.
-fn repository(name: &str, shell: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("shell-check-common-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+/// the root and its text. It is a folder of its own under the temporary folder, and is removed
+/// when the value is dropped, at the end of the test.
+fn repository(name: &str, shell: &str, files: &[(&str, &str)]) -> TempDir {
+    let dir = tempfile::Builder::new()
+        .prefix(&format!("shell-check-common-{name}-"))
+        .tempdir()
+        .unwrap();
+    let root = dir.path();
     write(&root.join("client/libs/client-core/src/app.rs"), APP_RS);
     write(&root.join("rules/core.toml"), CORE_TOML);
     write(&root.join("rules/shell.toml"), shell);
     for (path, text) in files {
         write(&root.join(path), text);
     }
-    root
+    dir
 }
 
 fn write(path: &Path, text: &str) {
@@ -40,7 +44,8 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-fn problems(root: &Path) -> Vec<Problem> {
+fn problems(repository: &TempDir) -> Vec<Problem> {
+    let root = repository.path();
     shell_check::run_common(root, &root.join("rules"), "shell").unwrap()
 }
 

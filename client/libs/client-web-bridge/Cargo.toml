@@ -45,6 +45,8 @@ web-sys = { version = "0.3", features = [
 facet_generate = "=0.22.3"
 
 [dev-dependencies]
+# The folder of the types that a test writes, which is removed at the end of the test
+tempfile = "3"
 # The samples of the types of the border, for the examples of D2 (ADR 090, src/examples.rs),
 # and the fixtures of the tests (ADR 095)
 client-core-api = { path = "../client-core-api", features = ["border_examples", "testing"] }

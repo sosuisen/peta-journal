@@ -9,3 +9,7 @@ description = "PetaJournal: the requests of the frontend core, sent to the journ
 client-core = { path = "../client-core" }
 serde_json = { workspace = true }
 ureq = { version = "3.5.1", default-features = false, features = ["json"] }
+
+[dev-dependencies]
+# The folder of the file of a test, which is removed at the end of the test
+tempfile = "3"

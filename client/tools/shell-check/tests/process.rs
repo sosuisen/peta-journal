@@ -1,8 +1,10 @@
 //! Runs the program on a small repository in a temporary folder.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
+
+use tempfile::TempDir;
 
 const APP_RS: &str = "pub enum Event {\n    Start,\n    PasteText {\n        text: String,\n    },\n    PageLoaded,\n}\n";
 
@@ -11,10 +13,12 @@ const CORE_TOML: &str = "[s2.excluded]\nPageLoaded = \"answer: the doc page\"\n"
 const SHELL_TOML: &str =
     "[s2]\nlanguage = \"swift\"\nsources = [\"app/Sources\"]\n\n[s2.excluded]\n";
 
-/// A repository with the core and one Swift shell, and the rules of the shell as `shell`.
-fn repository(name: &str, swift: &str, shell_toml: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("shell-check-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+/// A repository with the core and one Swift shell, and the rules of the shell as `shell`. It is
+/// a folder of its own under the temporary folder, and is removed when the value is dropped, at
+/// the end of the test.
+fn repository(name: &str, swift: &str, shell_toml: &str) -> TempDir {
+    let dir = temporary_folder(&format!("shell-check-{name}-"));
+    let root = dir.path();
     write(&root.join("client/libs/client-core/src/app.rs"), APP_RS);
     write(&root.join("app/Sources/Shell/Shell.swift"), swift);
     write(
@@ -24,7 +28,11 @@ fn repository(name: &str, swift: &str, shell_toml: &str) -> PathBuf {
     write(&root.join("app/Sources/notes.txt"), ".pasteText");
     write(&root.join("rules/core.toml"), CORE_TOML);
     write(&root.join("rules/shell.toml"), shell_toml);
-    root
+    dir
+}
+
+fn temporary_folder(prefix: &str) -> TempDir {
+    tempfile::Builder::new().prefix(prefix).tempdir().unwrap()
 }
 
 fn write(path: &Path, text: &str) {
@@ -58,7 +66,7 @@ fn stdout(output: &Output) -> String {
 #[test]
 fn prints_the_missing_kinds_and_exits_with_1() {
     let root = repository("missing", "send(.start)\n", SHELL_TOML);
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "missing: PasteText\n");
     assert_eq!(output.status.code(), Some(1));
 }
@@ -71,7 +79,7 @@ fn prints_nothing_and_exits_with_0_when_every_kind_is_named() {
         "send(.start)\nsend(.pasteText(text: t))\n",
         SHELL_TOML,
     );
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "");
     assert_eq!(output.status.code(), Some(0));
 }
@@ -85,10 +93,10 @@ fn does_not_read_a_skipped_folder() {
     );
     let root = repository("skipped", "send(.start)\n", &rules);
     write(
-        &root.join("app/Sources/Generated/Event.swift"),
+        &root.path().join("app/Sources/Generated/Event.swift"),
         "case .pasteText(let text):\n",
     );
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "missing: PasteText\n");
     assert_eq!(output.status.code(), Some(1));
 }
@@ -101,7 +109,7 @@ fn prints_a_kind_named_only_in_a_comment() {
         "send(.start)\n// send(.pasteText(text: t))\n/* send(.pasteText(text: t)) */\n",
         SHELL_TOML,
     );
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "missing: PasteText\n");
     assert_eq!(output.status.code(), Some(1));
 }
@@ -111,10 +119,10 @@ fn prints_a_kind_named_only_in_a_comment() {
 fn a_block_comment_left_open_hides_no_other_file() {
     let root = repository("open-comment", "send(.start) /* left open\n", SHELL_TOML);
     write(
-        &root.join("app/Sources/Shell/Paste.swift"),
+        &root.path().join("app/Sources/Shell/Paste.swift"),
         "send(.pasteText(text: t)) /* left open\n",
     );
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "");
     assert_eq!(output.status.code(), Some(0));
 }
@@ -124,7 +132,7 @@ fn a_block_comment_left_open_hides_no_other_file() {
 fn prints_an_exclusion_that_is_no_kind_of_event() {
     let rules = format!("{SHELL_TOML}Removed = \"gone\"\nPasteText = \"no paste\"\n");
     let root = repository("unknown", "send(.start)\n", &rules);
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(stdout(&output), "unknown exclusion: Removed\n");
     assert_eq!(output.status.code(), Some(1));
 }
@@ -134,7 +142,7 @@ fn prints_an_exclusion_that_is_no_kind_of_event() {
 fn exits_with_2_when_a_source_folder_is_not_there() {
     let rules = SHELL_TOML.replace("app/Sources", "app/Missing");
     let root = repository("no-folder", "", &rules);
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(output.status.code(), Some(2));
 }
 
@@ -142,7 +150,7 @@ fn exits_with_2_when_a_source_folder_is_not_there() {
 #[test]
 fn exits_with_2_when_the_rules_are_no_toml() {
     let root = repository("bad-toml", "", "[s2\n");
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(output.status.code(), Some(2));
 }
 
@@ -151,10 +159,10 @@ fn exits_with_2_when_the_rules_are_no_toml() {
 fn exits_with_2_when_the_core_has_no_event() {
     let root = repository("no-event", "", SHELL_TOML);
     write(
-        &root.join("client/libs/client-core/src/app.rs"),
+        &root.path().join("client/libs/client-core/src/app.rs"),
         "pub enum Route {\n}\n",
     );
-    let output = run_s2(&root);
+    let output = run_s2(root.path());
     assert_eq!(output.status.code(), Some(2));
 }
 
@@ -193,13 +201,13 @@ fn exits_with_2_for_a_wrong_option() {
 fn common_prints_what_it_found_and_exits_with_1() {
     let core = format!("{CORE_TOML}\n[common.list-changes]\nexamples = \"list-changes.json\"\n");
     let missing = repository("common-missing", "send(.start)\n", SHELL_TOML);
-    write(&missing.join("rules/core.toml"), &core);
+    write(&missing.path().join("rules/core.toml"), &core);
     let pending = repository(
         "common-pending",
         "send(.start)\n",
         &format!("{SHELL_TOML}\n[common.list-changes]\npending = 1208\n"),
     );
-    write(&pending.join("rules/core.toml"), &core);
+    write(&pending.path().join("rules/core.toml"), &core);
 
     let run = |root: &Path| {
         shell_check(&[
@@ -211,8 +219,8 @@ fn common_prints_what_it_found_and_exits_with_1() {
             root.join("rules").to_str().unwrap(),
         ])
     };
-    let found = run(&missing);
-    let clean = run(&pending);
+    let found = run(missing.path());
+    let clean = run(pending.path());
 
     assert_eq!(
         stdout(&found),
@@ -230,14 +238,14 @@ const S1_BRIDGE_TOML: &str = "core = \"client_core\"\nsources = [\"bridge/src\"]
     [candidate]\n\"client_core::util::utf16\" = \"the shell counts in UTF-16\"\n";
 
 /// A repository with a boundary into the core, `bridge`, whose `lib.rs` is `code`, and the rules
-/// of S1.
-fn s1_repository(name: &str, code: &str, bridge_toml: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("shell-check-s1-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+/// of S1. It is removed as that of [`repository`] is.
+fn s1_repository(name: &str, code: &str, bridge_toml: &str) -> TempDir {
+    let dir = temporary_folder(&format!("shell-check-s1-{name}-"));
+    let root = dir.path();
     write(&root.join("bridge/src/lib.rs"), code);
     write(&root.join("rules/s1/core.toml"), S1_CORE_TOML);
     write(&root.join("rules/s1/bridge.toml"), bridge_toml);
-    root
+    dir
 }
 
 fn run_s1(root: &Path) -> Output {
@@ -261,7 +269,7 @@ fn s1_prints_the_paths_outside_and_the_unused_entries_and_exits_with_1() {
          fn f() { client_core::util::date::today(); }\n",
         S1_BRIDGE_TOML,
     );
-    let output = run_s1(&root);
+    let output = run_s1(root.path());
     assert_eq!(
         stdout(&output),
         "outside: client_core::util::date::today\nunused: client_core::util::utf16\n"
@@ -280,14 +288,14 @@ fn s1_reads_no_test_module_and_exits_with_0_when_it_finds_nothing() {
         S1_BRIDGE_TOML,
     );
     write(
-        &root.join("bridge/src/tests.rs"),
+        &root.path().join("bridge/src/tests.rs"),
         "use client_core::testing::plain_item;\nmod more;\n",
     );
     write(
-        &root.join("bridge/src/tests/more.rs"),
+        &root.path().join("bridge/src/tests/more.rs"),
         "use client_core::Model;\n",
     );
-    let output = run_s1(&root);
+    let output = run_s1(root.path());
     assert_eq!(stdout(&output), "");
     assert_eq!(output.status.code(), Some(0));
 }
@@ -296,7 +304,7 @@ fn s1_reads_no_test_module_and_exits_with_0_when_it_finds_nothing() {
 #[test]
 fn s1_exits_with_2_without_its_rules_its_core_or_its_sources() {
     let no_rules = s1_repository("no-rules", "", S1_BRIDGE_TOML);
-    fs::remove_file(no_rules.join("rules/s1/bridge.toml")).unwrap();
+    fs::remove_file(no_rules.path().join("rules/s1/bridge.toml")).unwrap();
     let no_core = s1_repository(
         "no-core",
         "",
@@ -308,6 +316,11 @@ fn s1_exits_with_2_without_its_rules_its_core_or_its_sources() {
         &S1_BRIDGE_TOML.replace("bridge/src", "bridge/missing"),
     );
     for root in [no_rules, no_core, no_sources] {
-        assert_eq!(run_s1(&root).status.code(), Some(2), "{}", root.display());
+        assert_eq!(
+            run_s1(root.path()).status.code(),
+            Some(2),
+            "{}",
+            root.path().display()
+        );
     }
 }
