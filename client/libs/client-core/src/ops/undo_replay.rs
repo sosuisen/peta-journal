@@ -480,16 +480,15 @@ pub fn show_synced(
     Command::all([show_empty_item(model, created), reread, undos])
 }
 
-/// Shows the item that the server made for a name, where the item of that name is shown.
+/// Shows the item that the server made for a name, where the item of that name is shown:
+/// after the item above it, as such an item is shown below the item it was split off.
 fn show_in_place_of(model: &mut Model, name: &str, item: &Item) {
     let items = model.state.items();
-    let Some(at) = items.iter().position(|i| i.id == name) else {
+    let at = items.iter().position(|i| i.id == name);
+    let Some(above) = at.and_then(|at| at.checked_sub(1)) else {
         return;
     };
-    let position = match at {
-        0 => ItemPosition::First,
-        _ => ItemPosition::after(items[at - 1].id.clone()),
-    };
+    let position = ItemPosition::after(items[above].id.clone());
     model.state.delete_item(name);
     model.state.add_item(item.clone(), &position);
 }
