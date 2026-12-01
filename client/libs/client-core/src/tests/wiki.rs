@@ -367,3 +367,40 @@ fn the_core_finds_the_link_the_cursor_is_in_and_searches_what_is_typed_there() {
     assert_eq!(h.view().outline.wiki.item_id.as_deref(), Some("a"));
     assert_eq!(h.view().outline.wiki.suggestions, ["Todo"]);
 }
+
+fn in_editor(h: &mut Harness, item_id: &str, text: &str, cursor: usize) {
+    h.send(Event::WikiQuery {
+        item_id: item_id.into(),
+        context: Some(WikiLinkContext::Editor {
+            text: text.into(),
+            cursor,
+        }),
+    });
+}
+
+fn caret_at(h: &mut Harness, item_id: &str, x: f64, y: f64) {
+    h.send(Event::WikiQuery {
+        item_id: item_id.into(),
+        context: Some(WikiLinkContext::Caret { x, y }),
+    });
+}
+
+// リンクが見つかったあとに届いたキャレットの位置の少し下に、候補が出る。検索はやり直さない。候補の出ていない編集欄の位置は捨てる。
+#[test]
+fn the_popup_goes_under_the_caret_told_once_the_link_is_found() {
+    let mut h = editing("[[To]]");
+    offers(&mut h, &["Todo"]);
+    in_editor(&mut h, "a", "[[To]]", 4);
+    caret_at(&mut h, "a", 10.0, 20.0);
+    assert_eq!(h.pending_timer_ids().len(), 1, "one search");
+    h.fire_timers();
+
+    let wiki = h.view().outline.wiki;
+    assert_eq!((wiki.x, wiki.y), (10.0, 24.0));
+    assert_eq!(wiki.suggestions, ["Todo"]);
+
+    caret_at(&mut h, "b", 30.0, 40.0);
+    let wiki = h.view().outline.wiki;
+    assert_eq!((wiki.x, wiki.y), (10.0, 24.0));
+    assert_eq!(wiki.item_id.as_deref(), Some("a"));
+}
