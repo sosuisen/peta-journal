@@ -1,10 +1,10 @@
 //! Reads the outline of an atlas page that is a plain page (ADR 053): anybody may write it,
-//! in the outline or in the `.md`, so what an item is comes from its body, its place in the
-//! tree and its `atlas_type`, and not from marks the server once left on it.
+//! in the outline or in the `.md`, so what an item is comes from its body and its place in the
+//! tree, and not from marks the server once left on it.
 //!
 //! Every item is a card, and any item may be the parent of others (ADR 053). A page card is
 //! an item whose first line is one wiki link, a plain card one whose first line is anything
-//! else, and a callout an item whose `atlas_type` says so. An item with items under it is a
+//! else, and a callout an item whose body is one NOTE alert (ADR 097). An item with items under it is a
 //! parent: the screen draws a blob around them, with the text of the parent along it.
 //!
 //! The `atlas_bounds` of an item are counted from the item it is right under, and those of an
@@ -12,10 +12,9 @@
 //! takes the place of an item on the canvas from [`Entry::place`] and does no walk of its own.
 //! An item without `atlas_bounds` is not drawn, and neither is any item under it.
 
-use crate::{bounds_of, card_label, link_target, AtlasItem, Bounds};
-use crate::{CALLOUT_TYPE, TYPE_KEY};
+use crate::{bounds_of, callout, card_label, link_target, AtlasItem, Bounds};
 
-/// What an item of a plain atlas page is, by its body and its `atlas_type`.
+/// What an item of a plain atlas page is, by its body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// An item whose first line is one wiki link and nothing else, whatever follows on the
@@ -23,7 +22,7 @@ pub enum Kind {
     Card,
     /// An item whose first line is not one wiki link: its text is the card.
     Plain,
-    /// An item whose `atlas_type` is `callout`, at any level. Its body is the text.
+    /// An item whose body is one NOTE alert, at any level. [`callout::text`] is its text.
     Callout,
 }
 
@@ -80,7 +79,7 @@ pub fn entries<'a, T: AtlasItem + 'a>(items: impl IntoIterator<Item = &'a T>) ->
         } else if item.body().trim().is_empty() {
             continue;
         }
-        let kind = if item.prop(TYPE_KEY) == Some(CALLOUT_TYPE) {
+        let kind = if callout::text(item.body()).is_some() {
             Kind::Callout
         } else if card_link(item.body()).is_some() {
             Kind::Card
@@ -149,7 +148,7 @@ pub fn group_title<T: AtlasItem>(group: &T) -> Option<String> {
 mod tests {
     use super::*;
     use crate::tests::item;
-    use crate::{callout, BOUNDS_KEY, SIDE_KEY};
+    use crate::{BOUNDS_KEY, SIDE_KEY};
 
     fn read(items: &[crate::tests::Item]) -> Vec<(&str, Kind, Option<&str>)> {
         entries(items)
@@ -236,10 +235,10 @@ mod tests {
         );
     }
 
-    // 何も書かれていない項目は、読み飛ばされる。子のない空の項目と、テキストのないコールアウトである。
+    // 何も書かれていない、子のない項目は、読み飛ばされる。
     #[test]
     fn an_item_with_nothing_written_is_left_out() {
-        let items = [item(1, " ", &[(TYPE_KEY, "callout")]), item(1, " \n ", &[])];
+        let items = [item(1, " ", &[]), item(1, " \n ", &[])];
 
         assert_eq!(read(&items), []);
     }
@@ -294,12 +293,12 @@ mod tests {
         );
     }
 
-    // 知らないatlas_typeの項目は、種類のない項目と同じに読まれる。移行の前のgroupも同じである。
+    // `atlas_type`を持つ項目は、持たない項目と同じに読まれる。移行の前のgroupも同じである。
     #[test]
-    fn an_item_of_an_unknown_type_is_read_as_one_of_no_type() {
+    fn an_item_with_an_atlas_type_is_read_as_one_without_it() {
         let items = [
-            item(1, "G", &[(TYPE_KEY, "group")]),
-            item(2, "[[d/a]]", &[(TYPE_KEY, "other")]),
+            item(1, "G", &[("atlas_type", "group")]),
+            item(2, "[[d/a]]", &[("atlas_type", "other")]),
         ];
 
         assert_eq!(
@@ -311,14 +310,15 @@ mod tests {
     // コールアウトの下のカードは、そのコールアウトに属する。
     #[test]
     fn a_card_under_a_callout_belongs_to_it() {
+        let hi = callout::body("Hi");
         let items = [
             item(1, "G", &[]),
             item(2, "[[d/a]]", &[]),
-            item(1, "Hi", &[(TYPE_KEY, "callout")]),
+            item(1, &hi, &[]),
             item(2, "[[d/b]]", &[]),
         ];
 
-        assert_eq!(read(&items)[3], ("[[d/b]]", Kind::Card, Some("Hi")));
+        assert_eq!(read(&items)[3], ("[[d/b]]", Kind::Card, Some(hi.as_str())));
     }
 
     // グループのタイトルは本文である。本文がwiki linkだけなら、そのカードのラベルである。空ならタイトルはない。
