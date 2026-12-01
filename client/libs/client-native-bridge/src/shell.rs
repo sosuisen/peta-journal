@@ -433,7 +433,8 @@ impl NativeShell {
         self.router.routes.may_close.store(false, Ordering::SeqCst);
         self.router.update(Event::Closing);
         let deadline = Instant::now() + limit;
-        while !self.may_end() && Instant::now() < deadline {
+        let time_is_left = || !deadline.saturating_duration_since(Instant::now()).is_zero();
+        while !self.may_end() && time_is_left() {
             thread::sleep(Duration::from_millis(5));
         }
     }
