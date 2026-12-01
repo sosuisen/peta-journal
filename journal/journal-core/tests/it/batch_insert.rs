@@ -3,6 +3,8 @@
 
 use serde_json::json;
 
+use journal_core::error::AppError;
+
 use crate::batch::is_bad_request;
 use crate::common::items::{field_of_each, id, vs};
 use crate::common::Core;
@@ -95,6 +97,35 @@ fn a_batch_that_gives_a_name_twice_is_refused_and_writes_nothing() {
     ]));
 
     assert!(is_bad_request(&batch), "{batch:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
+}
+
+// どの作成にも付いていない名前や、作成より前の操作で使った名前があるバッチは、その名前を挙げて断られ、ほかの操作も書かれない。
+#[test]
+fn a_batch_that_uses_a_name_not_given_before_is_refused_and_writes_nothing() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-name-unknown");
+    let rows = notes.fill(&page, &["a"]);
+
+    let unknown = notes.batch(json!([
+        { "op": "update", "id": id(&rows[0]), "body": "changed" },
+        { "op": "insert", "pageId": page, "position": "after:$nobody", "level": 1,
+          "body": "x" },
+    ]));
+    let too_early = notes.batch(json!([
+        { "op": "update", "id": id(&rows[0]), "body": "changed" },
+        { "op": "delete", "id": "$later" },
+        { "op": "insert", "name": "$later", "pageId": page, "position": "last", "level": 1,
+          "body": "x" },
+    ]));
+
+    for (batch, name) in [(unknown, "$nobody"), (too_early, "$later")] {
+        let Err(AppError::BadRequest(message)) = batch else {
+            panic!("{batch:?}");
+        };
+        assert!(message.contains(&format!("'{name}'")), "{message}");
+        assert!(message.contains("name"), "{message}");
+    }
     assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
 }
 
