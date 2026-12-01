@@ -43,6 +43,7 @@ AtlasBoundsRefused = "answer: the server refused the new bounds of a card or a c
 AtlasChanged = "answer: the server changed the outline of an atlas page"
 AutoSaveFired = "timer: the pause after typing ended"
 BacklinksLoaded = "answer: the backlinks of a doc page"
+BlocksSplit = "answer: the server wrote the items that a body of two blocks or more was split into"
 BodySaved = "answer: the server saved a body"
 BodyShown = "step: a body goes to the server after it is shown"
 CanDemoteLoaded = "answer: whether an index page has no pages under it"

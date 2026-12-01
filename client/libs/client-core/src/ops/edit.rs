@@ -9,7 +9,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::Item;
-use crate::ops::draft;
+use crate::ops::{blocks, draft};
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
@@ -294,6 +294,20 @@ async fn save_shown_body(api: &Api<Event>, item: &Item, body: &str) -> ApiResult
     Ok(updated)
 }
 
+/// Saves the text left in the shown item as its edit ends: split into items when it has two
+/// top-level blocks or more (ADR 098), else as the body of the item.
+async fn save_left_text(
+    api: &Api<Event>,
+    item: &Item,
+    body: &str,
+    split: Option<blocks::BlockSplit>,
+) -> ApiResult<()> {
+    match split {
+        Some(split) => split.send(api).await,
+        None => save_shown_body(api, item, body).await.map(|_| ()),
+    }
+}
+
 /// The server saved the source of a transclusion root: the root takes the types that the
 /// server found in it.
 pub fn show_root_parsed(model: &mut Model, root_id: &str, source: Item) -> Cmd {
@@ -416,8 +430,9 @@ fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
 /// Saves the shown item and closes its editor, whether or not the save went through.
 fn save_and_close(model: &Model, item: Item) -> Cmd {
     let body = left_text(model, &item);
+    let split = blocks::plan(model, &item, &body);
     run(move |api| async move {
-        if let Err(e) = save_shown_body(&api, &item, &body).await {
+        if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
         }
         close_editor(&api, item.id);

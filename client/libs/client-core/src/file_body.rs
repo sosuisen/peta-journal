@@ -81,6 +81,16 @@ pub fn has_two_blocks_or_more(body: &str) -> bool {
     flatmarkdown::top_level_blocks(&flatmarkdown::body_to_file(body)) > 1
 }
 
+/// The top-level blocks of a body, each a body of its own as the shell sees it, in their
+/// order. The blocks are those of the form of the file, as [`has_two_blocks_or_more`] counts
+/// them.
+pub fn split_into_blocks(body: &str) -> Vec<String> {
+    flatmarkdown::split_into_blocks(&flatmarkdown::body_to_file(body))
+        .iter()
+        .map(|block| flatmarkdown::body_from_file(block))
+        .collect()
+}
+
 /// The character `cursor` of `from`, moved to the same place in `to`, the other form of the
 /// same body. The two have the same lines. Only a blank line or a line of backslashes differs.
 /// A cursor on a blank line, or on the backslash in its place, goes to the start of the line.

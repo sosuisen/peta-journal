@@ -44,7 +44,10 @@ fn the_end_of_an_edit_splits_a_body_of_two_blocks_into_two_items_in_one_batch() 
     finish(&mut h, "a");
     assert_eq!(
         batch_calls(&h.api),
-        [vec![update("a", "para"), insert("$block2", "a", 1, "- item")]]
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
     );
     assert_eq!(h.api.calls.len(), 1, "one request does it all");
     assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);

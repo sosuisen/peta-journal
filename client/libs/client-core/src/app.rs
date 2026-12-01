@@ -465,6 +465,20 @@ pub enum Event {
         sent: String,
         item: Box<Item>,
     },
+    /// The server wrote the batch that split the body of two blocks or more of the shown item
+    /// `item_id` into items, as its edit ended (ADR 098).
+    BlocksSplit {
+        item_id: String,
+        /// The first block, which the item written keeps, as it was sent.
+        sent: String,
+        /// The item written with the first block: the source of a transclusion root.
+        item: Box<Item>,
+        /// The items the later blocks became, in their order.
+        made: Vec<Item>,
+        /// The item the first of them goes after here. None when a transclusion shows them:
+        /// the page that shows it is read again.
+        after: Option<String>,
+    },
     /// The server saved the source of the transclusion root `root_id`.
     RootParsed {
         root_id: String,
@@ -1494,6 +1508,13 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         BodyShown { item_id, body } => ops::edit::show_body(model, &item_id, body),
         BodySaved { sent, item } => ops::edit::show_saved_body(model, &sent, &item),
         RootParsed { root_id, source } => ops::edit::show_root_parsed(model, &root_id, *source),
+        BlocksSplit {
+            item_id,
+            sent,
+            item,
+            made,
+            after,
+        } => ops::blocks::show_split(model, &item_id, &sent, *item, made, after),
         HandoverEnded => ops::edit::end_handover(model),
         EditorSwitched {
             from_id,
