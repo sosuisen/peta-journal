@@ -1626,6 +1626,8 @@ window.AtlasCanvas = class AtlasCanvas implements AtlasCanvasApi {
       view.extraSelection = view.calloutSelection;
       if (this.editable) {
         this.makeDraggable(view, data);
+      } else {
+        view.calloutText.eventMode = 'none';
       }
       view.frameNode = this.frameOf(groupsOf(data));
       view.frameNode.calloutLayer.addChild(view);
