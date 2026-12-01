@@ -136,25 +136,13 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, page_id, body) in callouts {
-        let body = ItemBody {
-            text: callout_body(&body),
-            task: false,
-        };
-        conn.execute(
-            "UPDATE items SET body = ?, modified_date = modified_date + 1 WHERE id = ?",
-            params![body.text, id],
-        )?;
-        // The types follow the body, as when a client saves it: a task stays a task
-        conn.execute(
-            "DELETE FROM item_types WHERE item_id = ? AND type <> ?",
-            params![id, TASK_TYPE],
-        )?;
-        for item_type in body.text_types() {
-            conn.execute(
-                "INSERT INTO item_types (item_id, type) VALUES (?, ?)",
-                params![id, item_type],
-            )?;
+        if let Some(body) = callout_body(&body) {
+            write_body(conn, &id, body)?;
         }
+        conn.execute(
+            "UPDATE items SET modified_date = modified_date + 1 WHERE id = ?",
+            [&id],
+        )?;
         // A page that waits already keeps its place in the queue
         conn.execute(
             "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
@@ -165,13 +153,43 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The body of a callout of the text an old callout has as its body. Both are in the form of
-/// the file, as the database holds a body: a blank line between two blocks is a line of one
-/// backslash (ADR 070). The text is wrapped as a client wraps it: with its blank lines, which
-/// are inside the alert then and stay blank lines.
-fn callout_body(text: &str) -> String {
+/// Gives the item the body. Its types follow the body, as when a client saves it: a task
+/// stays a task.
+fn write_body(conn: &Connection, id: &str, body: String) -> rusqlite::Result<()> {
+    let body = ItemBody {
+        text: body,
+        task: false,
+    };
+    conn.execute(
+        "UPDATE items SET body = ? WHERE id = ?",
+        params![body.text, id],
+    )?;
+    conn.execute(
+        "DELETE FROM item_types WHERE item_id = ? AND type <> ?",
+        params![id, TASK_TYPE],
+    )?;
+    for item_type in body.text_types() {
+        conn.execute(
+            "INSERT INTO item_types (item_id, type) VALUES (?, ?)",
+            params![id, item_type],
+        )?;
+    }
+    Ok(())
+}
+
+/// The body of a callout of the text an old callout has as its body. None for a body that
+/// is a callout already: it stays as it is.
+///
+/// Both are in the form of the file, as the database holds a body: a blank line between two
+/// blocks is a line of one backslash (ADR 070). The text is wrapped as a client wraps it:
+/// with its blank lines, which are inside the alert then and stay blank lines.
+fn callout_body(text: &str) -> Option<String> {
     let text = flatmarkdown::body_from_file(text);
-    flatmarkdown::body_to_file(&peta_atlas::callout::body(&text))
+    if peta_atlas::callout::text(&text).is_some() {
+        return None;
+    }
+    let body = peta_atlas::callout::body(&text);
+    Some(flatmarkdown::body_to_file(&body))
 }
 
 /// Version 7: what the sync of the definitions through `settings/properties.json` needs
