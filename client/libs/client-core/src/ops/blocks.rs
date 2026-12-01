@@ -30,15 +30,12 @@ pub struct BlockSplit {
 /// The split of `body`, the text left in the shown item `shown`. None for a body of one block
 /// or none.
 pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
-    let blocks = split_into_blocks(body);
-    let (first, later) = blocks
-        .split_first()
-        .filter(|(_, later)| !later.is_empty())?;
+    let (first, later) = first_and_later_blocks(body)?;
     let target_id = save_target_id(shown);
     let on_page = held_order_of(model, &target_id)?;
     let target = on_page.iter().find(|i| i.id == target_id)?;
     let in_transclusion = !model.state.is_own_item(&target_id);
-    let split_off = split_off(on_page, target, later, &mut Names::default())?;
+    let split_off = split_off(on_page, target, &later, &mut Names::default())?;
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
         body: Some(first.clone()),
@@ -52,11 +49,20 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     Some(BlockSplit {
         shown_id: shown.id.clone(),
         target_id: target_id.clone(),
-        first: first.clone(),
+        first,
         names: split_off.names,
         after: (!in_transclusion).then_some(split_off.after),
         ops,
     })
+}
+
+/// The first top-level block of a body, and the later ones. None for a body of one block or
+/// none.
+fn first_and_later_blocks(body: &str) -> Option<(String, Vec<String>)> {
+    let mut blocks = split_into_blocks(body).into_iter();
+    let first = blocks.next()?;
+    let later: Vec<String> = blocks.collect();
+    (!later.is_empty()).then_some((first, later))
 }
 
 /// The names of the new items of one batch: `$block2`, `$block3` and so on, so that the
@@ -135,9 +141,7 @@ pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> 
             | BatchOpInput::Create { id, body, .. } => (id.clone(), body),
             _ => continue,
         };
-        let blocks = split_into_blocks(body);
-        let Some((first, later)) = blocks.split_first().filter(|(_, later)| !later.is_empty())
-        else {
+        let Some((first, later)) = first_and_later_blocks(body) else {
             continue;
         };
         let Some(on_page) = held_order_of(model, &id) else {
@@ -146,12 +150,12 @@ pub fn split_replayed_bodies(model: &mut Model, ops: &mut Vec<BatchOpInput>) -> 
         let Some(item) = on_page.iter().find(|i| i.id == id) else {
             continue;
         };
-        let Some(split_off) = split_off(on_page, item, later, &mut names) else {
+        let Some(split_off) = split_off(on_page, item, &later, &mut names) else {
             continue;
         };
-        *body = first.clone();
+        model.state.set_body(&id, &first);
+        *body = first;
         inserts.extend(split_off.inserts);
-        model.state.set_body(&id, first);
     }
     let split = !inserts.is_empty();
     ops.extend(inserts);
