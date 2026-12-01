@@ -1292,7 +1292,8 @@ fn link_path(model: &Model, link: plain::CardLink) -> Option<String> {
 /// Gives a group of the shown atlas page a title along a side of its outline. An empty title
 /// takes the title away. The title is the body of the item of the group, written as Markdown
 /// in its Edit, and the side a property of it. The title of a group that is a callout is the
-/// text of the callout, and is written in its fence again (ADR 097).
+/// text of the callout, and is written in its fence again (ADR 097). A new body of two blocks
+/// or more saves neither the title nor the side, and shows an error ([`TWO_BLOCKS_OR_MORE`]).
 pub fn set_group_title(model: &mut Model, group_id: String, side: String, title: String) -> Cmd {
     let Some(group) = entries(model)
         .into_iter()
@@ -1307,6 +1308,12 @@ pub fn set_group_title(model: &mut Model, group_id: String, side: String, title:
         Some(text) => (text != title).then(|| callout::body(title)),
         None => (group.body.trim() != title).then(|| title.to_string()),
     };
+    if body
+        .as_deref()
+        .is_some_and(file_body::has_two_blocks_or_more)
+    {
+        return two_blocks_or_more();
+    }
     let side = (side_of(&group) != side).then_some(side);
     change(
         model,
