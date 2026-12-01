@@ -5,9 +5,12 @@
 use crate::app::{Cmd, Event, Model};
 use crate::effects::{Api, ApiResult};
 use crate::file_body::split_into_blocks;
-use crate::model::{BatchOpInput, Item, ItemPosition};
+use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
 use crate::ops::edit::{save_target_id, show_saved_body};
+use crate::ops::file_reload::{read_again, reload_shown_page};
+use crate::ops::split::host_page_of_transclusion;
 use crate::outline::tree::place_of_split_off_items;
+use crux_core::Command;
 
 /// The batch that splits the body of an item into items, with what the answer needs.
 pub struct BlockSplit {
@@ -30,8 +33,10 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     let blocks = split_into_blocks(body);
     let (first, rest) = blocks.split_first().filter(|(_, rest)| !rest.is_empty())?;
     let target_id = save_target_id(shown);
-    let target = model.cloned_item(&target_id)?;
-    let (after, level) = place_of_split_off_items(model.state.items(), &target_id)?;
+    let on_page = held_order_of(model, &target_id)?;
+    let (after, level) = place_of_split_off_items(on_page, &target_id)?;
+    let page_id = on_page.iter().find(|i| i.id == target_id)?.page_id.clone();
+    let in_transclusion = !model.state.is_own_item(&target_id);
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
         body: Some(first.clone()),
@@ -47,7 +52,7 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         let name = format!("$block{}", at + 2);
         ops.push(BatchOpInput::Insert {
             name: Some(name.clone()),
-            page_id: target.page_id.clone(),
+            page_id: page_id.clone(),
             position: ItemPosition::after(above),
             level,
             body: block.clone(),
@@ -62,9 +67,21 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         target_id: target_id.clone(),
         first: first.clone(),
         names,
-        after: Some(after),
+        after: (!in_transclusion).then_some(after),
         ops,
     })
+}
+
+/// The items of the page of an item in their order, as they are held here: the own items, or
+/// the tree of the transclusion that shows it, which holds every item below its source item.
+fn held_order_of<'a>(model: &'a Model, item_id: &str) -> Option<&'a [ItemRef]> {
+    if model.state.is_own_item(item_id) {
+        return Some(model.state.items());
+    }
+    let trees = model.state.transcluded_trees().values();
+    trees
+        .map(Vec::as_slice)
+        .find(|tree| tree.iter().any(|i| i.id == item_id))
 }
 
 impl BlockSplit {
@@ -99,9 +116,12 @@ impl BlockSplit {
 /// the new items go below it. The split is one undo entry, which takes the new items back.
 /// It holds no update of the item: an undo that put the whole body back would have to split
 /// it again before it sends it.
+///
+/// New items that a transclusion shows are on the page of its source, whose order this page
+/// does not hold: the page that shows them is read again.
 pub fn show_split(
     model: &mut Model,
-    _item_id: &str,
+    item_id: &str,
     sent: &str,
     item: Item,
     made: Vec<Item>,
@@ -113,12 +133,17 @@ pub fn show_split(
         model.undo.push_create(new);
     }
     model.undo.commit(None, model.clock_ms);
-    if let Some(mut above) = after {
-        for new in made {
-            let id = new.id.clone();
-            model.state.add_item(new, &ItemPosition::after(above));
-            above = id;
-        }
+    let Some(mut above) = after else {
+        let read = match host_page_of_transclusion(model, item_id) {
+            Some(page_id) => read_again(model, &page_id),
+            None => reload_shown_page(model),
+        };
+        return Command::all([shown, read]);
+    };
+    for new in made {
+        let id = new.id.clone();
+        model.state.add_item(new, &ItemPosition::after(above));
+        above = id;
     }
     shown
 }
