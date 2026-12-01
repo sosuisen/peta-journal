@@ -25,6 +25,7 @@ use crux_core::render::RenderOperation;
 use crux_core::{Core, Request};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -117,6 +118,8 @@ struct Lanes {
     /// (`client_core_api::policy`).
     questions: Arc<Mutex<Questions<Request<UiOp>>>>,
     pasted: Arc<Mutex<PastedFiles>>,
+    /// True once the core said that the shell may close (`Effect::Close`).
+    may_close: Arc<AtomicBool>,
 }
 
 impl Routes<BorderApp> for Lanes {
@@ -128,6 +131,7 @@ impl Routes<BorderApp> for Lanes {
             to_server: Arc::default(),
             questions: Arc::default(),
             pasted: Arc::default(),
+            may_close: Arc::default(),
         }
     }
 }
@@ -293,9 +297,7 @@ impl NativeShell {
                     send(ShellEffect::Ui(request))
                 }
                 Effect::Navigate(request) => send(ShellEffect::Navigate(request)),
-                // Only a shell that sends `Event::Closing` gets it, and this one closes with
-                // `close`
-                Effect::Close(_) => {}
+                Effect::Close(_) => lanes.may_close.store(true, Ordering::SeqCst),
                 // A key that opens no link shows nothing in a native shell, as before the core
                 // said so (#1398)
                 Effect::Notice(_) => {}
@@ -418,11 +420,9 @@ impl NativeShell {
     /// is saved now (#766). Returns once the server has answered every request, or after
     /// [`CLOSE_LIMIT`]. A timer would never fire after the shell is gone.
     pub fn close(&self) {
-        if let Some(item_id) = self.router.view().outline.focused_item_id {
-            self.router.update(Event::EditFinished { item_id });
-        }
+        self.router.update(Event::Closing);
         let deadline = Instant::now() + CLOSE_LIMIT;
-        while !self.router.routes.to_server.lock().unwrap().is_idle() && Instant::now() < deadline {
+        while !self.router.routes.may_close.load(Ordering::SeqCst) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
     }
