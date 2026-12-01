@@ -13,6 +13,7 @@ use anyhow::Context;
 use rusqlite::{params, Connection};
 
 use crate::domain::id_generator::IdGenerator;
+use crate::domain::item_body::{ItemBody, TASK_TYPE};
 use crate::domain::nfc::to_nfc;
 use crate::domain::number_text::format_number;
 
@@ -135,10 +136,25 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, page_id, body) in callouts {
+        let body = ItemBody {
+            text: callout_body(&body),
+            task: false,
+        };
         conn.execute(
             "UPDATE items SET body = ?, modified_date = modified_date + 1 WHERE id = ?",
-            params![callout_body(&body), id],
+            params![body.text, id],
         )?;
+        // The types follow the body, as when a client saves it: a task stays a task
+        conn.execute(
+            "DELETE FROM item_types WHERE item_id = ? AND type <> ?",
+            params![id, TASK_TYPE],
+        )?;
+        for item_type in body.text_types() {
+            conn.execute(
+                "INSERT INTO item_types (item_id, type) VALUES (?, ?)",
+                params![id, item_type],
+            )?;
+        }
         // A page that waits already keeps its place in the queue
         conn.execute(
             "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
