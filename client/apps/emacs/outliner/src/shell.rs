@@ -202,10 +202,10 @@ impl<H: Host> Shell<H> {
         &self.client_id
     }
 
-    /// True when the shell may end: the core said so after [`Shell::shutdown`], and no call
-    /// waits for its answer, as one sent before may still save something.
+    /// True when the shell may end: the core said so after [`Shell::shutdown`]. The core says
+    /// it once the server has answered every call, also those sent before (#1418).
     pub fn may_end(&self) -> bool {
-        self.may_close && self.apis.is_empty()
+        self.may_close
     }
 
     fn on_api_done(&mut self, id: u64, result: ApiResult<ApiOutput>) {
