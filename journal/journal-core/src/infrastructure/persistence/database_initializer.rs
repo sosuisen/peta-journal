@@ -121,6 +121,10 @@ fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
 /// Version 8: a callout of an atlas is an item whose body is a NOTE alert (ADR 097). It was
 /// an item whose `atlas_type` is `callout` before, with its text as the body. The text is
 /// wrapped in the alert, and the value of `atlas_type` goes. The definition of the key stays.
+///
+/// The item is dated one after its old date, and not now: every device makes the same item
+/// of the same old one, so the file of a device that did this later changes nothing here. A
+/// file of a device that has not done it yet holds the old date, and loses to the item.
 fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     const IS_CALLOUT: &str = "target_type = 'item' AND key = 'atlas_type' AND value = 'callout'";
     let callouts: Vec<(String, String)> = conn
@@ -132,7 +136,7 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     for (id, body) in callouts {
         conn.execute(
-            "UPDATE items SET body = ? WHERE id = ?",
+            "UPDATE items SET body = ?, modified_date = modified_date + 1 WHERE id = ?",
             params![peta_atlas::callout::body(&body), id],
         )?;
     }
