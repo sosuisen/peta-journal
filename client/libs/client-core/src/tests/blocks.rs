@@ -40,7 +40,7 @@ fn finish(h: &mut Harness, item_id: &str) {
 // 編集を終えると、2つのブロックの本文は1つのbatchで送られる。1つ目のブロックは元の項目に残り、2つ目は元の項目のすぐ下の同じレベルの新しい項目になる。答えのidで手元に並び、エディタは閉じる。
 #[test]
 fn the_end_of_an_edit_splits_a_body_of_two_blocks_into_two_items_in_one_batch() {
-    let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "b")]);
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("d", 1, "d")]);
     typed(&mut h, "a", "para\n- item");
     finish(&mut h, "a");
     assert_eq!(
@@ -51,7 +51,7 @@ fn the_end_of_an_edit_splits_a_body_of_two_blocks_into_two_items_in_one_batch() 
         ]]
     );
     assert_eq!(h.api.calls.len(), 1, "one request does it all");
-    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
     assert!(!h.model.state.is_editing("a"));
 }
 
@@ -256,4 +256,14 @@ fn a_transclusion_root_shows_the_first_block_while_the_split_is_on_its_way() {
     h.hold("ApplyBatch");
     finish(&mut h, "root");
     assert_eq!(h.bodies(), ["root=para", "d=d"]);
+}
+
+// サーバーが新しい項目に、手元の並びで上と下の間に入らない並びの値を付けたときは、ページの並びの値を読み直す。サーバーは周りの値を付け直すことがある。
+#[test]
+fn the_indices_are_read_again_when_a_new_item_does_not_sort_in_its_place() {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "b")]);
+    typed(&mut h, "a", "para\n- item");
+    finish(&mut h, "a");
+    assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);
 }
