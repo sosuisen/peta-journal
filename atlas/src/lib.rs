@@ -23,14 +23,10 @@ pub mod scene;
 /// was set apart from its scale, where `x` and `y` are counted from the place of the item it is
 /// right under, or from the center of the canvas at the top (ADR 053).
 pub const BOUNDS_KEY: &str = "atlas_bounds";
-/// What an item that is no card is: `callout`.
-pub const TYPE_KEY: &str = "atlas_type";
 /// The side of a group its title lies along, or the side of a callout its bubble is on.
 pub const SIDE_KEY: &str = "atlas_side";
 /// The color of a plain card: one of [`CARD_COLORS`] as `#RRGGBB`.
 pub const COLOR_KEY: &str = "atlas_color";
-
-pub const CALLOUT_TYPE: &str = "callout";
 
 /// A color a plain card can take, by the name its legend shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
