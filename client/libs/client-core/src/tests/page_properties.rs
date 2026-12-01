@@ -408,6 +408,20 @@ fn a_row_sends_its_value_with_the_type_of_its_definition() {
     assert_eq!(type_of("books_list"), "list");
 }
 
+// ページ自身の日付の行は、定義が届いていなくても、日時の型で送られる。
+#[test]
+fn the_rows_of_the_own_dates_of_a_page_are_datetimes_without_a_definition() {
+    let h = Harness::with_items(vec![]);
+    assert!(h.model.config.property_definitions.is_empty());
+    assert_eq!(
+        value_types(&h),
+        [
+            ("created".to_string(), "datetime".to_string()),
+            ("modified".to_string(), "datetime".to_string()),
+        ]
+    );
+}
+
 // 新しい行が取れるキーは、ページに使える定義のうち、まだページにないものである。キーは表示の名前と型を持つ。
 #[test]
 fn a_new_row_may_take_the_page_keys_the_page_does_not_have_yet() {
