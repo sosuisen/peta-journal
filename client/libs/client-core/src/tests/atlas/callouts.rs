@@ -192,7 +192,10 @@ fn the_text_and_the_side_of_a_callout_edited_at_once_are_saved_in_one_batch() {
     );
     edit(&mut h, "bottom", "Bye");
 
-    assert_eq!(batches(&h), [[sided("c", Some("Bye"), "bottom")]]);
+    assert_eq!(
+        batches(&h),
+        [[sided("c", Some(">>> [!NOTE]\nBye\n>>>"), "bottom")]]
+    );
     assert!(upserts(&h).is_empty());
     let shown = &h.view().atlas_callouts[0];
     assert_eq!(

@@ -1405,7 +1405,9 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
 }
 
 /// Changes the text and the side of a callout of the shown atlas page. It keeps its place and
-/// its scale. An empty text takes the callout away: its item is deleted.
+/// its scale. A text that changes is written in the fence of a NOTE alert, whatever form the
+/// body had (ADR 097); the text that the callout shows already writes nothing. An empty text
+/// takes the callout away: its item is deleted.
 pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -> Cmd {
     let Some((_, callout)) = callout_item(model, &key) else {
         return done();
@@ -1415,7 +1417,7 @@ pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -
         return delete(model, key);
     }
     let side = side_or_default(&side).to_string();
-    let body = (callout.text != text).then_some(text);
+    let body = (callout.text != text).then(|| callout::body(&text));
     let side = (callout.side != side).then_some(side);
     change(model, rewritten(&key, body, side).into_iter().collect())
 }
