@@ -337,8 +337,8 @@ impl PetaCore {
     /// True when the route shows without a new page. The core makes the page of a route
     /// that has none, as the web app does for a link to a new page. The core says what to
     /// look for, and whether it is a journal or a doc page; a route with nothing to look for
-    /// shows without a page. The journal is read past the queue of the door: looking makes no
-    /// change, and it does not wait for a sync.
+    /// shows without a page. The journal is asked without `Door::call`: looking changes no
+    /// page, and it does not wait for a sync.
     fn is_there(&self, route: &Route) -> bool {
         let today = SystemClock.now().0.day_name();
         let Some(lookup) = route.lookup(&today) else {
