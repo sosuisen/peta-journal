@@ -137,7 +137,7 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     for (id, page_id, body) in callouts {
         conn.execute(
             "UPDATE items SET body = ?, modified_date = modified_date + 1 WHERE id = ?",
-            params![peta_atlas::callout::body(&body), id],
+            params![callout_body(&body), id],
         )?;
         // A page that waits already keeps its place in the queue
         conn.execute(
@@ -147,6 +147,15 @@ fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
     }
     conn.execute(&format!("DELETE FROM properties WHERE {IS_CALLOUT}"), [])?;
     Ok(())
+}
+
+/// The body of a callout of the text an old callout has as its body. Both are in the form of
+/// the file, as the database holds a body: a blank line between two blocks is a line of one
+/// backslash (ADR 070). The text is wrapped as a client wraps it: with its blank lines, which
+/// are inside the alert then and stay blank lines.
+fn callout_body(text: &str) -> String {
+    let text = flatmarkdown::body_from_file(text);
+    flatmarkdown::body_to_file(&peta_atlas::callout::body(&text))
 }
 
 /// Version 7: what the sync of the definitions through `settings/properties.json` needs
