@@ -39,7 +39,8 @@ impl Drop for TestServer {
 
 impl TestServer {
     /// Stops the server and removes its folder when the test process comes to its end, for a
-    /// server that lives in a `static`, which Rust never drops.
+    /// server that lives in a `static`, which Rust never drops. On Windows nothing is done; see
+    /// [`remove_at_exit`].
     pub fn remove_at_exit(&self) {
         #[cfg(not(windows))]
         at_exit::stop(&self.running);
@@ -96,9 +97,8 @@ pub fn server() -> &'static TestServer {
 /// tests left the folders of its shared servers, and they filled the temporary folder of the
 /// machine (#1407). A process that is killed still leaves them: nothing runs at its end.
 ///
-/// On Windows the folder stays, and nothing is tried: the `static` still holds the database
-/// and the search index open when the process ends, and nothing removes a file that is open
-/// there.
+/// On Windows the folder stays, and nothing is tried: the server is not stopped and still runs
+/// when the process ends, and nothing removes a file that is open there.
 pub fn remove_at_exit(folder: &Path) {
     #[cfg(not(windows))]
     at_exit::remove(folder);
