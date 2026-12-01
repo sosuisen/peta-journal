@@ -1,8 +1,10 @@
 //! The text of an editor that is no item, as the dialog of a text of an atlas: the core keeps it
 //! as a draft and rewrites it as it does the body of an item, and saves nothing of it.
 
-use crate::app::Event;
+use crate::app::{Event, WikiLinkContext};
+use crate::effects::ApiOutput;
 use crate::harness::Harness;
+use crate::model::SearchResult;
 
 /// The name the dialog goes by, which no item has.
 const DIALOG: &str = "atlas-dialog";
@@ -65,4 +67,50 @@ fn a_text_that_got_shorter_than_the_draft_is_not_closed() {
         h.view().outline.focus_request.map(|request| request.seq),
         closed
     );
+}
+
+/// The editor tells its text and its cursor, and the page name `title` is offered for the
+/// link the cursor is in.
+fn offered(h: &mut Harness, text: &str, cursor: usize, title: &str) {
+    let found = SearchResult {
+        page_title: title.into(),
+        ..Default::default()
+    };
+    h.api
+        .answer_next("SearchPageNames", Ok(ApiOutput::SearchResults(vec![found])));
+    h.send(Event::WikiQuery {
+        item_id: DIALOG.into(),
+        context: Some(WikiLinkContext::Editor {
+            text: text.into(),
+            cursor,
+        }),
+    });
+    h.fire_timers();
+}
+
+// 選んだページ名は、下書きの、カーソルのあるリンクに入る。カーソルは、編集欄が最後に伝えた位置である。coreは、その文と名前の後のカーソルを編集欄に求め、候補を閉じる。何も保存しない。
+#[test]
+fn a_picked_name_goes_into_the_link_of_the_draft_that_the_cursor_is_in() {
+    let mut h = Harness::with_items(vec![]);
+    let text = "[[a/b]] 日 [[To]] c";
+    changed(&mut h, text);
+    offered(&mut h, text, 14, "Todo");
+    h.send(Event::WikiPick {
+        title: "Todo".into(),
+    });
+
+    assert_eq!(
+        asked(&h),
+        Some((
+            DIALOG.into(),
+            Some("[[a/b]] 日 [[Todo]] c".into()),
+            Some(16)
+        ))
+    );
+    assert_eq!(h.view().outline.wiki.item_id, None);
+    assert_eq!(
+        h.api.calls_named("SearchPageNames").len(),
+        h.api.calls.len()
+    );
+    assert!(h.pending_timer_ids().is_empty());
 }
