@@ -137,15 +137,33 @@ fn edit(h: &mut Harness, side: &str, text: &str) {
     });
 }
 
-// テキストを編集された吹き出しは、項目の本文が書き換えられる。変更のない編集は送られない。
+// テキストを編集された吹き出しは、項目の本文が、新しい文を`>>> [!NOTE]`の行と`>>>`の行で包み直したものに書き換えられる。中の文が変わらない編集は送られない。
 #[test]
-fn the_body_of_the_item_of_an_edited_callout_is_written() {
+fn the_body_of_the_item_of_an_edited_callout_is_the_new_text_wrapped_again() {
     let mut h = atlas_with_callout();
     edit(&mut h, "top", "Bye");
     // No change
     edit(&mut h, "top", " Hello ");
 
-    assert_eq!(batches(&h), [[written("c", "Bye")]]);
+    assert_eq!(batches(&h), [[written("c", ">>> [!NOTE]\nBye\n>>>")]]);
+}
+
+// 1行ずつ`>`を付ける形の吹き出しも、題の付いた吹き出しも、出ている文のままの編集では送られない。文を変えると、複数行の形に包み直され、題は文の一部になる。
+#[test]
+fn a_callout_written_in_another_form_is_wrapped_in_the_fence_once_its_text_changes() {
+    let mut h = atlas_with_callouts(vec![atlas_item(
+        "c",
+        1,
+        "> [!NOTE] Title\n> Hello",
+        &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "top")],
+    )]);
+    edit(&mut h, "top", "[Title] Hello");
+    edit(&mut h, "top", "[Title] Bye");
+
+    assert_eq!(
+        batches(&h),
+        [[written("c", ">>> [!NOTE]\n[Title] Bye\n>>>")]]
+    );
 }
 
 // 辺を変えられた吹き出しは、項目のプロパティが項目の操作で書き換えられる。知らない辺は上になる。
