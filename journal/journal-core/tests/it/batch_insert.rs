@@ -168,3 +168,38 @@ fn the_answer_gives_the_id_each_name_got() {
         json!({ "$one": made("one"), "$three": made("three") })
     );
 }
+
+impl Core {
+    /// How many marks of deletion the item has: 1 after the server deleted it, else 0
+    fn deletion_marks(&self, item_id: &str) -> i64 {
+        let conn = self.core.db.conn().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM deleted_items WHERE id = ?",
+            [item_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+}
+
+// 戻す操作は、消した項目を同じidで指定の位置と階層に作り直し、消した印を消す。
+#[test]
+fn a_restore_makes_a_deleted_item_again_with_its_id_and_forgets_the_mark() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-restore");
+    let rows = notes.fill(&page, &["a", "  gone", "c"]);
+    notes.delete_item(&id(&rows[1]));
+
+    let batch = notes.batched(json!([{
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
+        "position": format!("after:{}", id(&rows[0])), "level": 2, "body": "back",
+    }]));
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "2:back", "1:c"]));
+    assert_eq!(id(&notes.items(&page)[1]), id(&rows[1]));
+    assert_eq!(
+        field_of_each(&batch, "items", "id"),
+        vec![json!(id(&rows[1]))]
+    );
+    assert_eq!(notes.deletion_marks(&id(&rows[1])), 0);
+}
