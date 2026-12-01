@@ -1015,6 +1015,32 @@ public sealed class ShellTests : IDisposable
         Assert.False(Directory.Exists(first));
     }
 
+    // 続けて2つ貼ると、両方リンクされ、窓を閉じると両方のフォルダーが消える。coreがまだ消していないファイルのフォルダーは、2つ目を貼るときに消さない（#1440）。
+    [Fact]
+    public void Two_images_pasted_one_after_the_other_are_linked_and_leave_no_folder()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        string[] folders = [NewFolder(), NewFolder()];
+        string[] names = ["first.png", "second.png"];
+        for (var n = 0; n < 2; n++)
+        {
+            var image = Path.Combine(folders[n], names[n]);
+            File.WriteAllBytes(image, [1, 2, 3]);
+            shell.PasteImage(item, Editor("", 0), image);
+        }
+        main.WaitUntil("both images are linked", () =>
+            Bodies(shell) is [var body]
+            && body.Contains("![first.png]", StringComparison.Ordinal)
+            && body.Contains("![second.png]", StringComparison.Ordinal)
+        );
+
+        shell.Dispose();
+
+        Assert.DoesNotContain(folders, Directory.Exists);
+    }
+
     // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
     [Fact]
     public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_window_closes()
