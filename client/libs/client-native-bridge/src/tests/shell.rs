@@ -66,6 +66,12 @@ impl Host for FakeHost {
         if format!("{op:?}").contains("slowly") {
             thread::sleep(Duration::from_millis(100));
         }
+        // Text the server never answers for, as when the network is gone
+        if format!("{op:?}").contains("never") {
+            loop {
+                thread::park();
+            }
+        }
         self.calls.lock().unwrap().push(op.clone());
         if let ApiOp::GetOrCreateDoc { title, .. } = &op {
             // A page the server is slow with: a request made after it could overtake it
@@ -967,6 +973,30 @@ fn closing_the_shell_waits_for_the_save_that_was_sent_before_it() {
     assert!(calls
         .iter()
         .any(|op| format!("{op:?}").contains("typed slowly before the edit ended")));
+}
+
+// サーバーが保存に答えなくても、シェルは待つ上限で閉じる。アプリの終了が止まったままにならない。
+#[test]
+fn closing_returns_at_the_limit_when_the_server_never_answers() {
+    let screen = Screen::new();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let typing = Typing::Typed {
+        item_id: "a".into(),
+        body: "never saved".into(),
+        cursor: 11,
+    };
+    let mut bytes = Vec::new();
+    BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
+    screen.shell.typed(&bytes).unwrap();
+    let limit = Duration::from_millis(50);
+    let started = Instant::now();
+
+    screen.shell.close_within(limit);
+
+    assert!(started.elapsed() >= limit);
 }
 
 // 保存を待つものがなければ、シェルはすぐに閉じる。待つ上限まで止まらない。
