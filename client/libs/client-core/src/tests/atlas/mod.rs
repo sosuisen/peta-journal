@@ -28,6 +28,7 @@ mod groups;
 mod moving;
 
 // 書き込む
+mod alerts;
 mod callouts;
 mod editing;
 mod links;
