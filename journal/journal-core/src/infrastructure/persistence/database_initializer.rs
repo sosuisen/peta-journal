@@ -12,7 +12,10 @@
 use anyhow::Context;
 use rusqlite::{params, Connection};
 
+use crate::application::markdown_parser::MarkdownParser;
+use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
+use crate::domain::item_body::{ItemBody, TASK_TYPE};
 use crate::domain::nfc::to_nfc;
 use crate::domain::number_text::format_number;
 
@@ -28,6 +31,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     drop_item_asts,
     use_one_value_column,
     add_definition_dates,
+    make_callouts_note_alerts,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -115,6 +119,119 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     Ok(version as usize)
+}
+
+/// Version 8: a callout of an atlas is an item whose body is a NOTE alert (ADR 097). It was
+/// an item whose `atlas_type` is `callout` before, with its text as the body. The text is
+/// wrapped in the alert, and the value of `atlas_type` goes. The definition of the key stays.
+///
+/// The item is dated one after its old date, and not now: every device makes the same item
+/// of the same old one, so the file of a device that did this later changes nothing here. A
+/// file of a device that has not done it yet holds the old date, and loses to the item.
+fn make_callouts_note_alerts(conn: &Connection) -> rusqlite::Result<()> {
+    const IS_CALLOUT: &str = "target_type = 'item' AND key = 'atlas_type' AND value = 'callout'";
+    let callouts: Vec<(String, String, String, bool)> = conn
+        .prepare(&format!(
+            "SELECT id, page_id, body, transclude_item_id IS NULL FROM items \
+             WHERE id IN (SELECT target_id FROM properties WHERE {IS_CALLOUT})"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, page_id, body, has_own_body) in callouts {
+        // The body of an item that shows another item is a copy of the body of that item,
+        // and follows it: it stays
+        if let Some(body) = callout_body(&body).filter(|_| has_own_body) {
+            copy_to_transcluders(conn, &id, &body)?;
+            write_body(conn, &id, body)?;
+        }
+        change_in(conn, &id, &page_id)?;
+    }
+    conn.execute(&format!("DELETE FROM properties WHERE {IS_CALLOUT}"), [])?;
+    Ok(())
+}
+
+/// Dates the item one after its old date, and queues its page for its file to be written. A
+/// page that waits already keeps its place in the queue.
+fn change_in(conn: &Connection, id: &str, page_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE items SET modified_date = modified_date + 1 WHERE id = ?",
+        [id],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO export_queue (page_id, queued_at) VALUES (?, 0)",
+        [page_id],
+    )?;
+    Ok(())
+}
+
+/// Copies the new body of an item into the items that show it (its transcluders), as a save
+/// of the item does: the file of a page is written from the copy.
+fn copy_to_transcluders(conn: &Connection, source_id: &str, body: &str) -> rusqlite::Result<()> {
+    let transcluders: Vec<(String, String)> = conn
+        .prepare("SELECT id, page_id FROM items WHERE transclude_item_id = ?")?
+        .query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, page_id) in transcluders {
+        conn.execute("UPDATE items SET body = ? WHERE id = ?", [body, &id])?;
+        change_in(conn, &id, &page_id)?;
+    }
+    Ok(())
+}
+
+/// Gives the item the body. Its types and its tags follow the body, as when a client saves
+/// it: a task stays a task, and the tags are the hashtags of the body.
+///
+/// Why not the repositories: they write the tables of the latest version, and this runs on
+/// those of version 7.
+fn write_body(conn: &Connection, id: &str, body: String) -> rusqlite::Result<()> {
+    let body = ItemBody {
+        text: body,
+        task: false,
+    };
+    conn.execute(
+        "UPDATE items SET body = ? WHERE id = ?",
+        params![body.text, id],
+    )?;
+    conn.execute(
+        "DELETE FROM item_types WHERE item_id = ? AND type <> ?",
+        params![id, TASK_TYPE],
+    )?;
+    for item_type in body.text_types() {
+        conn.execute(
+            "INSERT INTO item_types (item_id, type) VALUES (?, ?)",
+            params![id, item_type],
+        )?;
+    }
+    conn.execute(
+        "DELETE FROM property_list_items \
+         WHERE target_type = 'item' AND target_id = ? AND key = 'tags'",
+        [id],
+    )?;
+    let tags = hashtag::extract_hashtags(&MarkdownParser.parse(&body.text));
+    for (order, tag) in tags.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO property_list_items (target_type, target_id, key, sort_order, value) \
+             VALUES ('item', ?, 'tags', ?, ?)",
+            params![id, order as i64, tag],
+        )?;
+    }
+    Ok(())
+}
+
+/// The body of a callout of the text an old callout has as its body. None for a body that
+/// stays as it is: one that is a callout already, and one without a text, which the atlas
+/// did not draw and does not draw as an empty alert either.
+///
+/// Both are in the form of the file, as the database holds a body: a blank line between two
+/// blocks is a line of one backslash (ADR 070). The text is wrapped as a client wraps it:
+/// with its blank lines, which are inside the alert then and stay blank lines.
+fn callout_body(text: &str) -> Option<String> {
+    let text = flatmarkdown::body_from_file(text);
+    if text.trim().is_empty() || peta_atlas::callout::text(&text).is_some() {
+        return None;
+    }
+    let body = peta_atlas::callout::body(&text);
+    Some(flatmarkdown::body_to_file(&body))
 }
 
 /// Version 7: what the sync of the definitions through `settings/properties.json` needs
@@ -583,7 +700,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 5. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 7. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
@@ -616,6 +733,433 @@ mod tests {
                 .unwrap();
         }
         conn.pragma_update(None, "user_version", version).unwrap();
+    }
+
+    /// A database at version 7, before the callouts of an atlas became alerts (ADR 097), with
+    /// the page `p1` of the date 50 and no item on it.
+    fn at_version_7() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        set_version(&conn, 7);
+        conn.execute(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) \
+             VALUES ('p1', 'd/', 'index_atlas', 'doc', 1, 50)",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+
+    /// An item on the page `p1` of the date 20, with the properties given. Its index is its
+    /// id.
+    fn add_item(conn: &Connection, id: &str, body: &str, props: &[(&str, &str)]) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES (?, 'p1', 1, 20, ?, ?)",
+            params![id, id, body],
+        )
+        .unwrap();
+        for (key, value) in props {
+            conn.execute(
+                "INSERT INTO properties (target_type, target_id, key, value) \
+                 VALUES ('item', ?, ?, ?)",
+                params![id, key, value],
+            )
+            .unwrap();
+        }
+    }
+
+    const CALLOUT: (&str, &str) = ("atlas_type", "callout");
+
+    fn body_of(conn: &Connection, id: &str) -> String {
+        text(conn, "SELECT body FROM items WHERE id = ?", id)
+    }
+
+    /// The properties of the item, each as `key=value`, in the order of the keys
+    fn props_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare(
+            "SELECT key || '=' || value FROM properties \
+             WHERE target_type = 'item' AND target_id = ? ORDER BY key",
+        )
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    // 版7のデータベースを開くと、吹き出しの項目（atlas_typeがcallout）の本文は、`>>> [!NOTE]`の行と`>>>`の行で包まれ、atlas_typeの値は消える。ほかのプロパティと、atlas_typeの定義は残る。
+    #[test]
+    fn a_database_at_version_7_wraps_the_body_of_a_callout_in_a_note_alert_and_drops_its_type() {
+        let conn = at_version_7();
+        let props = [CALLOUT, ("atlas_bounds", "1,2,3,4"), ("atlas_side", "top")];
+        add_item(&conn, "i1", "Hello", &props);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(body_of(&conn, "i1"), ">>> [!NOTE]\nHello\n>>>");
+        assert_eq!(
+            props_of(&conn, "i1"),
+            ["atlas_bounds=1,2,3,4", "atlas_side=top"]
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT is_system FROM property_definitions WHERE key = 'atlas_type'"
+            ),
+            1
+        );
+    }
+
+    fn modified_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT modified_date FROM items WHERE id = ?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    }
+
+    // 置き換えた吹き出しの項目の更新日時は、元の値に1を足した値になる。今の時刻にはならない。ほかの項目とページの更新日時は変わらない。
+    #[test]
+    fn a_callout_made_an_alert_is_dated_one_after_its_old_date_and_its_page_keeps_its_date() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "A card", &[("atlas_bounds", "1,2,3,4")]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(modified_of(&conn, "i1"), 21);
+        assert_eq!(modified_of(&conn, "i2"), 20);
+        assert_eq!(
+            count(&conn, "SELECT modified_date FROM pages WHERE id = 'p1'"),
+            50
+        );
+    }
+
+    /// The pages that wait for their file to be written, in the order of their ids
+    fn queued(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT page_id FROM export_queue ORDER BY page_id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    // 吹き出しを置き換えたページは、ファイルへの書き出しを待つ。すでに待っているページは、待つ順を変えない。吹き出しのないページは、待たない。
+    #[test]
+    fn the_page_of_a_callout_made_an_alert_waits_for_its_file_to_be_written() {
+        let conn = at_version_7();
+        conn.execute_batch(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) VALUES
+                 ('p2', 'e/', 'index_atlas', 'doc', 1, 50), ('p3', 'e/', 'a', 'doc', 1, 50);
+             INSERT INTO items (id, page_id, created_date, modified_date, idx, body) VALUES
+                 ('i3', 'p2', 1, 20, 'a0', 'There'), ('i4', 'p3', 1, 20, 'a0', 'No callout');
+             INSERT INTO properties (target_type, target_id, key, value) VALUES
+                 ('item', 'i3', 'atlas_type', 'callout');
+             INSERT INTO export_queue (page_id, queued_at) VALUES ('p2', 7);",
+        )
+        .unwrap();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "Again", &[CALLOUT]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(queued(&conn), ["p1", "p2"]);
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT queued_at FROM export_queue WHERE page_id = 'p2'"
+            ),
+            7
+        );
+    }
+
+    /// The body the migration makes of the body of a callout
+    fn migrated(body: &str) -> String {
+        let conn = at_version_7();
+        add_item(&conn, "i1", body, &[CALLOUT]);
+        run(&conn, &IdGenerator::default()).unwrap();
+        body_of(&conn, "i1")
+    }
+
+    /// Whether Markdown reads the body as one NOTE alert and nothing else
+    fn is_one_note_alert(body: &str) -> bool {
+        use flatmarkdown_ast::{AlertType, Node};
+        let Node::Document { children } = MarkdownParser.parse(body) else {
+            return false;
+        };
+        matches!(
+            &children[..],
+            [Node::Alert {
+                alert_type: AlertType::Note,
+                ..
+            }]
+        )
+    }
+
+    // 複数行の本文と、複数の段落の本文は、クライアントが書くのと同じ形に包まれる。データベースの本文はファイルの形で、段落の間の空行は`\`だけの行である。包んだあとは、アラートの中の空行になる。クライアントが受け取る本文は、NOTEのアラート1つで、その文は元の文である。
+    #[test]
+    fn a_callout_of_many_lines_or_paragraphs_is_wrapped_as_a_client_writes_it() {
+        for (old, new) in [
+            ("one\ntwo", ">>> [!NOTE]\none\ntwo\n>>>"),
+            ("one\n\\\ntwo", ">>> [!NOTE]\none\n\ntwo\n>>>"),
+            (
+                "one\n\\\n- a\n- b\n\\\n\\\nthree",
+                ">>> [!NOTE]\none\n\n- a\n- b\n\n\nthree\n>>>",
+            ),
+            // A line of one backslash that the user wrote is a line of two in the file
+            ("one\n\\\\\ntwo", ">>> [!NOTE]\none\n\\\\\ntwo\n>>>"),
+        ] {
+            let stored = migrated(old);
+
+            assert_eq!(stored, new, "{old:?}");
+            let received = flatmarkdown::body_from_file(&stored);
+            assert_eq!(
+                peta_atlas::callout::text(&received),
+                Some(flatmarkdown::body_from_file(old)),
+                "{old:?}"
+            );
+            assert!(is_one_note_alert(&received), "{old:?}");
+            assert_eq!(flatmarkdown::body_to_file(&received), stored, "{old:?}");
+        }
+    }
+
+    /// The types of the item, in their order
+    fn types_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare("SELECT type FROM item_types WHERE item_id = ? ORDER BY type")
+            .unwrap()
+            .query_map([id], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    // 包んだ本文の項目の型は、その本文から決まる型（blockquote）になる。元の本文から決まっていた型は消える。タスクの型は残る。
+    #[test]
+    fn a_callout_made_an_alert_has_the_types_of_its_new_body_and_stays_a_task() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "# Title", &[CALLOUT]);
+        add_item(&conn, "i2", "```\ncode\n```", &[CALLOUT]);
+        add_item(&conn, "i3", "> quote", &[("atlas_bounds", "1,2,3,4")]);
+        conn.execute_batch(
+            "INSERT INTO item_types (item_id, type) VALUES
+                 ('i1', 'heading'), ('i1', 'task'), ('i2', 'code'), ('i3', 'blockquote'),
+                 ('i3', 'task');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(types_of(&conn, "i1"), ["blockquote", "task"]);
+        assert_eq!(types_of(&conn, "i2"), ["blockquote"]);
+        assert_eq!(types_of(&conn, "i3"), ["blockquote", "task"]);
+    }
+
+    // 本文がすでにNOTEのアラート1つである吹き出しの項目は、包み直されない。atlas_typeの値は消え、更新日時は1つ進み、ページは書き出しを待つ。型は、本文を変えないので、そのままである。
+    #[test]
+    fn a_callout_whose_body_is_a_note_alert_already_only_loses_its_type() {
+        for body in [
+            ">>> [!NOTE]\nHello\n>>>",
+            ">>> [!NOTE]\none\n\ntwo\n>>>",
+            ">>> [!note] Title\nHello\n>>>",
+            "> [!NOTE]\n> Hello",
+        ] {
+            let conn = at_version_7();
+            add_item(&conn, "i1", body, &[CALLOUT, ("atlas_side", "top")]);
+            conn.execute("INSERT INTO item_types VALUES ('i1', 'task')", [])
+                .unwrap();
+
+            run(&conn, &IdGenerator::default()).unwrap();
+
+            assert_eq!(body_of(&conn, "i1"), body);
+            assert_eq!(props_of(&conn, "i1"), ["atlas_side=top"], "{body:?}");
+            assert_eq!(modified_of(&conn, "i1"), 21, "{body:?}");
+            assert_eq!(queued(&conn), ["p1"], "{body:?}");
+            assert_eq!(types_of(&conn, "i1"), ["task"], "{body:?}");
+        }
+    }
+
+    // 本文が空か、空白だけの吹き出しの項目は、本文がそのままである。前のアトラスは、その項目を描かなかったからである。atlas_typeの値は消え、更新日時は1つ進む。
+    #[test]
+    fn a_callout_without_a_text_keeps_its_body_and_only_loses_its_type() {
+        for body in ["", " \t", "\\\n "] {
+            let conn = at_version_7();
+            add_item(&conn, "i1", body, &[CALLOUT]);
+
+            run(&conn, &IdGenerator::default()).unwrap();
+
+            assert_eq!(body_of(&conn, "i1"), body);
+            assert!(props_of(&conn, "i1").is_empty(), "{body:?}");
+            assert_eq!(modified_of(&conn, "i1"), 21, "{body:?}");
+            assert!(types_of(&conn, "i1").is_empty(), "{body:?}");
+        }
+    }
+
+    // atlas_typeがほかの値の項目、値のない項目、calloutという値をほかのキーに持つ項目は、本文も、プロパティも、更新日時もそのままである。そのページは、書き出しを待たない。
+    #[test]
+    fn an_item_that_is_no_callout_stays_as_it_is() {
+        let conn = at_version_7();
+        conn.execute(
+            "INSERT INTO property_definitions (key, value_type) VALUES ('kind', 'text')",
+            [],
+        )
+        .unwrap();
+        add_item(&conn, "i1", "Title", &[("atlas_type", "group")]);
+        add_item(&conn, "i2", "A card", &[("atlas_bounds", "1,2,3,4")]);
+        add_item(&conn, "i3", "Other", &[("kind", "callout")]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "i1"), "Title");
+        assert_eq!(body_of(&conn, "i2"), "A card");
+        assert_eq!(body_of(&conn, "i3"), "Other");
+        assert_eq!(props_of(&conn, "i1"), ["atlas_type=group"]);
+        assert_eq!(props_of(&conn, "i2"), ["atlas_bounds=1,2,3,4"]);
+        assert_eq!(props_of(&conn, "i3"), ["kind=callout"]);
+        for id in ["i1", "i2", "i3"] {
+            assert_eq!(modified_of(&conn, id), 20, "{id}");
+        }
+        assert!(queued(&conn).is_empty());
+    }
+
+    // `>>>`だけの行や、脚注の定義の行を持つ文も、そのまま包まれる。包んだ本文はNOTEのアラート1つにならず、アトラスではふつうのカードになる（#1433で扱う）。
+    #[test]
+    fn a_text_that_closes_the_alert_or_defines_a_footnote_is_wrapped_as_it_is() {
+        for (old, new) in [
+            ("a\n>>>\nb\n>>>", ">>> [!NOTE]\na\n>>>\nb\n>>>\n>>>"),
+            (
+                "a[^1]\n\\\n[^1]: note",
+                ">>> [!NOTE]\na[^1]\n\n[^1]: note\n>>>",
+            ),
+        ] {
+            let stored = migrated(old);
+
+            assert_eq!(stored, new, "{old:?}");
+            let received = flatmarkdown::body_from_file(&stored);
+            assert_eq!(peta_atlas::callout::text(&received), None, "{old:?}");
+            assert!(!is_one_note_alert(&received), "{old:?}");
+        }
+    }
+
+    // 同じ吹き出しの項目を持つ2つのデータベースは、別々に置き換えても、同じ本文、同じ更新日時、同じ型、同じプロパティになる。
+    #[test]
+    fn two_databases_with_the_same_callout_make_the_same_item_of_it() {
+        let migrated = || {
+            let conn = at_version_7();
+            add_item(
+                &conn,
+                "i1",
+                "one\n\\\ntwo",
+                &[CALLOUT, ("atlas_side", "top")],
+            );
+            run(&conn, &IdGenerator::default()).unwrap();
+            (
+                body_of(&conn, "i1"),
+                modified_of(&conn, "i1"),
+                types_of(&conn, "i1"),
+                props_of(&conn, "i1"),
+            )
+        };
+
+        let first = migrated();
+        let second = migrated();
+
+        assert_eq!(first, second);
+        assert_eq!(first.0, ">>> [!NOTE]\none\n\ntwo\n>>>");
+        assert_eq!(first.1, 21);
+    }
+
+    /// An item on a page `p2` of its own that shows the item given (a transclusion), with a
+    /// copy of its body, of the date 30
+    fn add_transclusion_of(conn: &Connection, id: &str, source: &str) {
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO pages (id, dir_path, name, type, created_date, modified_date)
+             VALUES ('p2', 'e/', 'a', 'doc', 1, 50);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body, transclude_item_id) \
+             SELECT ?1, 'p2', 1, 30, ?1, body, id FROM items WHERE id = ?2",
+            params![id, source],
+        )
+        .unwrap();
+    }
+
+    // 吹き出しを写している項目（トランスクルージョン）が持つ本文の写しは、包んだ本文になる。ファイルは、この写しから書かれるからである。写している項目の更新日時は1つ進み、そのページは書き出しを待つ。
+    #[test]
+    fn the_copy_of_a_callout_in_an_item_that_shows_it_follows_the_new_body() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "A card", &[]);
+        add_transclusion_of(&conn, "t1", "i1");
+        add_transclusion_of(&conn, "t2", "i2");
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "t1"), ">>> [!NOTE]\nHello\n>>>");
+        assert_eq!(modified_of(&conn, "t1"), 31);
+        assert_eq!(body_of(&conn, "t2"), "A card");
+        assert_eq!(modified_of(&conn, "t2"), 30);
+        assert_eq!(queued(&conn), ["p1", "p2"]);
+    }
+
+    // ほかの項目を写している吹き出しの項目は、包まれない。その本文は元の項目の本文の写しで、元の項目に従うからである。atlas_typeの値は消え、更新日時は1つ進む。元の項目は、そのままである。
+    #[test]
+    fn a_callout_that_shows_another_item_keeps_the_copy_of_its_body() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "Source", &[]);
+        add_transclusion_of(&conn, "t1", "i1");
+        conn.execute(
+            "INSERT INTO properties (target_type, target_id, key, value) \
+             VALUES ('item', 't1', 'atlas_type', 'callout')",
+            [],
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(body_of(&conn, "t1"), "Source");
+        assert!(props_of(&conn, "t1").is_empty());
+        assert_eq!(modified_of(&conn, "t1"), 31);
+        assert_eq!(body_of(&conn, "i1"), "Source");
+        assert_eq!(modified_of(&conn, "i1"), 20);
+        assert_eq!(queued(&conn), ["p2"]);
+    }
+
+    /// The tags of the item, in their order
+    fn tags_of(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare(
+            "SELECT value FROM property_list_items \
+             WHERE target_type = 'item' AND target_id = ? AND key = 'tags' ORDER BY sort_order",
+        )
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    // 包んだ本文の項目のタグは、その本文のハッシュタグになる。クライアントが保存したときと同じである。空行のあとの字下げした行は、包む前は`\`の行に続く段落で、包んだあとはコードになるので、そのハッシュタグはタグでなくなる。
+    #[test]
+    fn a_callout_made_an_alert_has_the_hashtags_of_its_new_body_as_its_tags() {
+        let conn = at_version_7();
+        add_item(&conn, "i1", "see #b and #a", &[CALLOUT]);
+        add_item(&conn, "i2", "#a text\n\\\n    #e", &[CALLOUT]);
+        add_item(&conn, "i3", "#c", &[]);
+        conn.execute_batch(
+            "INSERT INTO property_list_items (target_type, target_id, key, sort_order, value) VALUES
+                 ('item', 'i1', 'tags', 0, 'b'), ('item', 'i1', 'tags', 1, 'a'),
+                 ('item', 'i2', 'tags', 0, 'a'), ('item', 'i2', 'tags', 1, 'e'),
+                 ('item', 'i3', 'tags', 0, 'c');",
+        )
+        .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(tags_of(&conn, "i1"), ["b", "a"]);
+        assert_eq!(tags_of(&conn, "i2"), ["a"]);
+        assert_eq!(tags_of(&conn, "i3"), ["c"]);
     }
 
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
