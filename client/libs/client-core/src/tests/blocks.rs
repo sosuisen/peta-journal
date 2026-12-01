@@ -415,3 +415,51 @@ fn the_items_that_an_undo_splits_off_are_undone_and_redone_with_it() {
     assert!(made_again("b") && made_again("inserted2"));
     assert!(!inserts(&batches[1]) && !inserts(&batches[2]));
 }
+
+/// A harness whose undo stack deletes the item `c`, and then the item `b` of two blocks.
+fn deleted_two_blocks() -> Harness {
+    let mut h = Harness::with_items(vec![item("a", 1, "x"), item("d", 1, "d")]);
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&item("c", 1, "c"));
+    h.model.undo.commit(None, 0);
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&item("b", 1, "para\n- item"));
+    h.model.undo.commit(None, 0);
+    h
+}
+
+// 取り消しが分けた項目のidを待つ間に押した取り消しは、答えのあとで走る。待つ間の履歴は、項目のidを持たないためである。
+#[test]
+fn an_undo_waits_for_the_ids_of_the_items_that_the_undo_before_split_off() {
+    let mut h = deleted_two_blocks();
+    h.hold("ApplyBatch");
+    h.send(Event::Undo);
+    h.send(Event::Undo);
+    assert!(!h.bodies().contains(&"c=c".to_string()));
+
+    h.release_held();
+
+    assert_eq!(batch_calls(&h.api).len(), 2);
+    assert!(h.bodies().contains(&"c=c".to_string()));
+}
+
+// 取り消しが分けた項目のやり直しは、そのidが届くまで送らない。
+#[test]
+fn a_redo_is_not_sent_while_the_items_that_an_undo_split_off_have_no_id() {
+    let mut h = deleted_two_blocks();
+    h.hold("ApplyBatch");
+    h.send(Event::Undo);
+    h.send(Event::Redo);
+    h.release_held();
+    assert_eq!(batch_calls(&h.api).len(), 1);
+}
+
+// 取り消しの要求が断られたら、履歴は、分けた項目を忘れる。サーバーは、その項目を作っていない。
+#[test]
+fn the_history_forgets_the_items_split_off_by_an_undo_that_the_server_refused() {
+    let mut h = deleted_two_blocks();
+    h.api.fail_next("ApplyBatch", "refused");
+    h.send(Event::Undo);
+    let redo = h.model.undo.pop_redo().expect("the undo is there to redo");
+    assert_eq!(redo.ops.len(), 1);
+}
