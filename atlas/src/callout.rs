@@ -5,18 +5,39 @@
 const NOTE: &str = "[!NOTE]";
 
 /// The text of a callout: what is written inside the alert, without the spaces around it.
-/// None for a body that is no callout.
+/// None for a body that is no callout: one that is not one NOTE alert and nothing else.
 pub fn text(body: &str) -> Option<String> {
-    let mut lines = body.lines();
+    let mut lines = body.lines().skip_while(|line| is_blank(line));
     let marks = opening(lines.next()?)?;
-    let inside: Vec<&str> = lines.take_while(|line| !closes(line, marks)).collect();
+    let lines: Vec<&str> = lines.collect();
+    let inside = fenced(&lines, marks)?;
     Some(inside.join("\n").trim().to_string())
 }
 
-/// The number of `>` a line opens a NOTE alert with; none for any other line.
+/// The number of `>` a line opens the fence of a NOTE alert with; none for any other line.
 fn opening(line: &str) -> Option<usize> {
+    let line = unindented(line);
     let marks = line.len() - line.trim_start_matches('>').len();
-    (line[marks..].strip_prefix(' ')? == NOTE).then_some(marks)
+    let mark = line[marks..].strip_prefix(' ')?;
+    (marks >= 3 && mark.eq_ignore_ascii_case(NOTE)).then_some(marks)
+}
+
+/// The lines inside a fence of `marks` marks: those before the line that closes it, or all of
+/// them in a fence that is not closed. None when something is written after the closing line:
+/// the body is more than the alert then.
+fn fenced<'a, 'b>(lines: &'b [&'a str], marks: usize) -> Option<&'b [&'a str]> {
+    let Some(end) = lines.iter().position(|line| closes(line, marks)) else {
+        return Some(lines);
+    };
+    lines[end + 1..]
+        .iter()
+        .all(|line| is_blank(line))
+        .then_some(&lines[..end])
+}
+
+/// Whether a line is blank as Markdown reads it: nothing but spaces and tabs.
+fn is_blank(line: &str) -> bool {
+    line.trim_matches([' ', '\t']).is_empty()
 }
 
 /// Whether a line closes a fence of `marks` marks: it has that many `>` or more and nothing
