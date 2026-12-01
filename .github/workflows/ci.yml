@@ -135,11 +135,11 @@ jobs:
       # The Emacs is the snap, not the apt package. The apt Emacs of Ubuntu is 30. The indent of
       # Emacs 30 differs from Emacs 31, which the developer uses, so the format check fails there.
       # Why not purcell/setup-emacs: its Emacs has no X and no images, and some of the tests are
-      # about them. The snap moves to a new major version by itself, so the step checks it.
+      # about them. The action installs the snap from files kept in the cache, so a snap store
+      # that does not answer stops no run that has a cache, and checks that it is Emacs 31. With
+      # no store and no cache, the step fails (#1471)
       - if: matrix.workspace == 'client'
-        run: |
-          sudo snap install emacs --classic
-          emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'
+        uses: ./.github/actions/emacs
       # The formatter of the Emacs Lisp is shared with other projects. A new tag of it changes
       # nothing here until this line asks for it
       - if: matrix.workspace == 'client'
@@ -168,10 +168,8 @@ jobs:
           workspaces: |
             journal
             client
-      # The same Emacs as the client job. See there why it is the snap
-      - run: |
-          sudo snap install emacs --classic
-          emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'
+      # The same Emacs as the client job. See there and the action why it is the snap
+      - uses: ./.github/actions/emacs
       - run: node scripts/checks.mjs run emacs-e2e
         env:
           PETA_EMACS: emacs

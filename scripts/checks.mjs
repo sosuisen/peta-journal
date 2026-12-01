@@ -50,6 +50,8 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
 const JOURNAL = ['journal/'];
 const ATLAS = ['atlas/', ...JOURNAL];
 const CLIENT_RUST = ['client/', ...ATLAS];
+// The action that installs Emacs in the CI, for the jobs that use it (#1471)
+const EMACS_ACTION = '.github/actions/emacs/';
 // Files that change every job
 const ALL = ['rust-toolchain.toml', '.github/workflows/ci.yml', 'scripts/checks.mjs'];
 
@@ -112,7 +114,7 @@ export const JOBS = {
   },
   client: {
     dir: 'client',
-    touchedBy: CLIENT_RUST,
+    touchedBy: [...CLIENT_RUST, EMACS_ACTION],
     // The web apps have jobs of their own
     notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
     steps: [
@@ -146,7 +148,7 @@ export const JOBS = {
   // The E2E tests of the Emacs mode press real keys, with the real shell and a real server
   'emacs-e2e': {
     dir: '.',
-    touchedBy: CLIENT_RUST,
+    touchedBy: [...CLIENT_RUST, EMACS_ACTION],
     notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
     steps: [
       { cwd: 'journal', run: 'cargo build -p journal-server' },
