@@ -53,3 +53,23 @@ fn the_end_of_an_edit_splits_a_body_of_two_blocks_into_two_items_in_one_batch() 
     assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "b:1=b"]);
     assert!(!h.model.state.is_editing("a"));
 }
+
+// 子があり開いている項目では、新しい項目は元の項目のすぐ下に、子の先頭として1つ深いレベルで順に入る。元の項目の子を奪わない。
+#[test]
+fn the_new_items_of_an_open_parent_go_first_among_its_children() {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("c", 2, "child")]);
+    typed(&mut h, "a", "# H\npara\n- item");
+    finish(&mut h, "a");
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "# H"),
+            insert("$block2", "a", 2, "para"),
+            insert("$block3", "$block2", 2, "- item"),
+        ]]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=# H", "inserted1:2=para", "inserted2:2=- item", "c:2=child"]
+    );
+}
