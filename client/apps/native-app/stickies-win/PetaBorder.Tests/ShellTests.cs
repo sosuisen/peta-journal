@@ -57,7 +57,11 @@ public sealed class ShellTests : IDisposable
     {
         shells.ForEach(shell => shell.Dispose());
         server.Dispose();
-        folders.ForEach(folder => Directory.Delete(folder, recursive: true));
+        // The shell deletes the folder of a pasted file itself
+        folders
+            .Where(Directory.Exists)
+            .ToList()
+            .ForEach(folder => Directory.Delete(folder, recursive: true));
     }
 
     /// <summary>A new folder for the files of a test, in the folder for temporary files.</summary>
@@ -881,6 +885,24 @@ public sealed class ShellTests : IDisposable
         main.WaitUntil("the file is deleted", () => !File.Exists(image));
     }
 
+    // 貼った画像のフォルダーは、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
+    [Fact]
+    public void The_folder_of_a_pasted_image_is_gone_once_the_window_closes()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        var folder = NewFolder();
+        var image = Path.Combine(folder, "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the file is deleted", () => !File.Exists(image));
+
+        shell.Dispose();
+
+        Assert.False(Directory.Exists(folder));
+    }
+
     // 描かれた項目に落とした画像は、本文の末尾にリンクされる。
     [Fact]
     public void An_image_dropped_on_a_drawn_item_is_linked_at_the_end_of_its_body()
@@ -972,6 +994,70 @@ public sealed class ShellTests : IDisposable
         main.WaitUntil("the image is linked", () => Bodies(shell) is [var body] && body.Length > 0);
         Assert.Equal([1, 2, 3], File.ReadAllBytes(image));
     }
+
+    // 窓を閉じなくても、次に画像を貼るときに、前に貼った画像のフォルダーが消える（#1440）。
+    [Fact]
+    public void The_folder_of_a_pasted_image_is_gone_when_the_next_image_is_pasted()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        var first = NewFolder();
+        var image = Path.Combine(first, "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the file is deleted", () => !File.Exists(image));
+        var next = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(next, [4, 5, 6]);
+
+        shell.PasteImage(item, Editor("", 0), next);
+
+        Assert.False(Directory.Exists(first));
+    }
+
+    // coreが貼った画像のファイルを消せなかったときは、窓を閉じても、そのフォルダーとファイルは残る（#1440）。
+    [Fact]
+    public void The_folder_of_a_pasted_image_the_core_could_not_delete_stays()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        shell.StartEditing(item);
+        var image = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        // Open without FileShare.Delete: the core reads the file, but cannot delete it
+        using var held = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read);
+        shell.PasteImage(item, Editor("", 0), image);
+        main.WaitUntil("the item links the image", () =>
+            Bodies(shell) is [var body]
+            && body.StartsWith("![sample.png]", StringComparison.Ordinal)
+        );
+
+        shell.Dispose();
+
+        Assert.True(File.Exists(image));
+    }
+
+    // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
+    [Fact]
+    public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_window_closes()
+    {
+        var shell = ShellWithPage();
+        var item = shell.View.Outline.Rows[0].Item.Id;
+        var image = Path.Combine(NewFolder(), "sample.png");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        var before = DroppedFolders();
+        shell.DropImage(item, [image]);
+        // The core links the image after its copy is uploaded and deleted
+        main.WaitUntil("the image is linked", () => Bodies(shell) is [var body] && body.Length > 0);
+
+        shell.Dispose();
+
+        Assert.Equal(before, DroppedFolders());
+    }
+
+    /// <summary>The folders of the copies of dropped files, in the folder for temporary files.</summary>
+    private static List<string> DroppedFolders() =>
+        [.. Directory.GetDirectories(Path.GetTempPath(), "peta-dropped-*").Order()];
 
     /// <summary>The level and the body of each item, as "level body".</summary>
     private static List<string> LevelsAndBodies(Shell shell) =>

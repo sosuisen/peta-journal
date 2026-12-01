@@ -67,13 +67,13 @@ public sealed partial class Shell
 
     /// <summary>
     /// The user pasted an image into the editor of an item. The shell wrote it to the file at
-    /// <paramref name="path"/>, which the core uploads, links at the cursor and then deletes
-    /// (ADR 071).
+    /// <paramref name="path"/>, in a folder of its own. The core uploads the file, links it at
+    /// the cursor and then deletes it (ADR 071); the shell deletes the folder after that.
     /// </summary>
     public void PasteImage(string itemId, EditorState editor, string path)
     {
         ArgumentNullException.ThrowIfNull(editor);
-        border.PasteImage(itemId, path, CursorOf(editor));
+        Hand(itemId, path, CursorOf(editor));
     }
 
     /// <summary>
@@ -121,7 +121,7 @@ public sealed partial class Shell
         );
         if (image is null)
             return false;
-        border.PasteImage(itemId, CopyOf(image), cursor);
+        Hand(itemId, CopyOf(image), cursor);
         return true;
     }
 
@@ -137,6 +137,31 @@ public sealed partial class Shell
         );
         File.Copy(path, copy);
         return copy;
+    }
+
+    /// <summary>The files handed to the core, each in a folder of its own (#1440).</summary>
+    private readonly List<string> handed = [];
+
+    /// <summary>Hands the image <paramref name="file"/> to the core, to link it at <paramref name="cursor"/>.</summary>
+    private void Hand(string itemId, string file, ulong cursor)
+    {
+        // A window may stay open for days: the folders of the images before go now
+        DeleteEmptiedFolders();
+        handed.Add(file);
+        border.PasteImage(itemId, file, cursor);
+    }
+
+    /// <summary>
+    /// Deletes the folder of each handed file that the core has deleted. The core deletes the
+    /// file only (ADR 071), and nobody else would delete the folder.
+    /// </summary>
+    private void DeleteEmptiedFolders()
+    {
+        foreach (var file in handed.Where(file => !File.Exists(file)).ToList())
+        {
+            handed.Remove(file);
+            Directory.Delete(Path.GetDirectoryName(file)!);
+        }
     }
 
     /// <summary>Where the cursor is in the editor, in the characters that the core counts.</summary>
