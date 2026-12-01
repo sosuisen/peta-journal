@@ -13,8 +13,14 @@ import {
   type UnplacedCard,
 } from './border/peta-types';
 import { ATLAS_OPTIONS, loadAtlasScripts } from './atlasScripts';
-import { AtlasDialog, type LinkSuggestions } from './atlas-dialog';
+import {
+  AtlasDialog,
+  type LinkSuggestions,
+  type Rewritten,
+} from './atlas-dialog';
 import { useCore, usePanel } from './context';
+import type { Core } from './core';
+import { utf16OfChars } from './dom';
 import { highlightCode, sizeImages } from './drawnBody';
 import { checkWikiLink } from './WikiSuggestions';
 import { openInOf } from './keys';
@@ -367,6 +373,23 @@ function colorIn(
 /** The name the dialog of a text goes by in the wiki link queries, which no item has */
 const DIALOG = 'atlas-dialog';
 
+/**
+ * What the core asks the dialog to take once `tell` has told it something: the text as the
+ * core rewrote it, as with an opening closed, and the cursor in it. The core keeps the text of
+ * the dialog as it keeps the body of an item, and asks by the request that gives the editor of
+ * an item its cursor (#1386). Undefined when it asks for nothing new.
+ */
+function askedBy(core: Core, tell: () => void): Rewritten | undefined {
+  const last = core.current().panels.Outline?.focus_request?.seq;
+  tell();
+  const request = core.current().panels.Outline?.focus_request;
+  const text =
+    request?.item_id === DIALOG && request.seq !== last ? request.text : null;
+  return text == null
+    ? undefined
+    : { text, cursor: utf16OfChars(text, Number(request?.cursor)) };
+}
+
 /** What the Preview leaves to the shell, as a page does with a body */
 function finishBody(content: HTMLElement): void {
   sizeImages(content);
@@ -398,7 +421,20 @@ function TextDialog({
             y: wiki.y,
           }
         : null,
-    typed: box => checkWikiLink(core, DIALOG, box),
+    changed: (box, typedIn) =>
+      askedBy(core, () =>
+        core.typed(
+          typedIn
+            ? {
+                kind: 'Typed',
+                item_id: DIALOG,
+                body: box.value,
+                cursor: BigInt(box.selectionStart),
+              }
+            : { kind: 'Changed', item_id: DIALOG, body: box.value },
+        ),
+      ),
+    moved: box => checkWikiLink(core, DIALOG, box),
     key: key => core.send({ kind: 'WikiKey', key }),
     picked: (text, cursor, title) => {
       const picked = core.wikiPicked(text, cursor, title);
@@ -406,7 +442,6 @@ function TextDialog({
         ? undefined
         : (JSON.parse(picked) as { text: string; cursor: number });
     },
-    closed: (before, text, cursor) => core.autoClosed(before, text, cursor),
     close: () => {
       if (core.current().panels.Outline?.wiki.item_id === DIALOG) {
         core.send({ kind: 'WikiQuery', item_id: DIALOG, context: null });

@@ -19,6 +19,12 @@ import './atlas-dialog.css';
  */
 export type AtlasDialogMode = AtlasDialogProps['mode'];
 
+/** What the text of the box becomes, with the UTF-16 place of the cursor in it */
+export interface Rewritten {
+  readonly text: string;
+  readonly cursor: number;
+}
+
 /**
  * The page names offered for the `[[wiki link]]` the cursor is in, and what the dialog tells
  * of the typing. The app gives them from its core, as for the editor of a page.
@@ -31,8 +37,14 @@ export interface LinkSuggestions {
     readonly x: number;
     readonly y: number;
   } | null;
-  /** The text or the cursor of the box changed */
-  typed(box: HTMLTextAreaElement): void;
+  /**
+   * The text of the box changed: `typedIn` when letters were typed in, not deleted or pasted.
+   * Gives what the text becomes when the app rewrites it, as an opening just typed, as `[[`,
+   * gets its closing; undefined when it stays as it is.
+   */
+  changed(box: HTMLTextAreaElement, typedIn: boolean): Rewritten | undefined;
+  /** The cursor of the box is somewhere else, or its text is another */
+  moved(box: HTMLTextAreaElement): void;
   /** An arrow moves the selected name; Escape closes the names */
   key(key: 'ArrowUp' | 'ArrowDown' | 'Escape'): void;
   /**
@@ -46,12 +58,6 @@ export interface LinkSuggestions {
   ): { readonly text: string; readonly cursor: number } | undefined;
   /** The names are done with: after a pick, and when the dialog goes */
   close(): void;
-  /**
-   * What a text typed from `before` to `text` becomes with the cursor at the UTF-16 place
-   * `cursor`: an opening just typed, as `[[`, with its closing added. Undefined when it stays
-   * as it is. Asked only when something was typed in, not deleted.
-   */
-  closed(before: string, text: string, cursor: number): string | undefined;
 }
 
 /** What every form of the dialog takes */
@@ -353,16 +359,14 @@ function TextDialog({
             const box = event.target;
             const typedIn =
               (event.nativeEvent as InputEvent).inputType === 'insertText';
-            const closed = typedIn
-              ? links?.closed(text, box.value, box.selectionStart)
-              : undefined;
-            cursor.current = box.selectionStart;
-            setText(closed ?? box.value);
-            links?.typed(box);
+            const rewritten = links?.changed(box, typedIn);
+            cursor.current = rewritten?.cursor ?? box.selectionStart;
+            setText(rewritten?.text ?? box.value);
+            links?.moved(box);
           }}
           onSelect={event => {
             cursor.current = event.currentTarget.selectionStart;
-            links?.typed(event.currentTarget);
+            links?.moved(event.currentTarget);
           }}
         />
       )}

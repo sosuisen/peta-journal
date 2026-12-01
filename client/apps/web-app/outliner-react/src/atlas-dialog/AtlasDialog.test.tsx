@@ -52,7 +52,7 @@ function links(shown: LinkSuggestions['shown']) {
   const asked: unknown[][] = [];
   const given: LinkSuggestions = {
     shown,
-    typed: box => asked.push(['typed', box.value, box.selectionStart]),
+    moved: box => asked.push(['moved', box.value, box.selectionStart]),
     key: key => asked.push(['key', key]),
     picked: (text, cursor, title) => {
       asked.push(['picked', text, cursor, title]);
@@ -62,9 +62,11 @@ function links(shown: LinkSuggestions['shown']) {
       };
     },
     close: () => asked.push(['close']),
-    closed: (before, text, cursor) => {
-      asked.push(['closed', before, text, cursor]);
-      return text.endsWith('[[') ? `${text}]]` : undefined;
+    changed: (box, typedIn) => {
+      asked.push(['changed', box.value, box.selectionStart, typedIn]);
+      return typedIn && box.value.endsWith('[[')
+        ? { text: `${box.value}]]`, cursor: box.value.length }
+        : undefined;
     },
   };
   return { given, asked };
@@ -382,18 +384,21 @@ test('the types refuse an edit without its text, and a Preview alone with a text
 
 // `[[`のページ名の候補（単体）
 describe('the page names offered for a link, alone', () => {
-  // 入力が変わるたびに、箱を渡す
-  test('each change of the text gives the box', () => {
+  // 入力が変わるたびに、変わったことと、カーソルのある箱を渡す
+  test('each change of the text gives the box, as changed and as where the cursor is', () => {
     const { given, asked } = links(null);
     const { input } = dialog({ links: given });
 
     fireEvent.change(input(), { target: { value: '[[To]]' } });
 
-    expect(asked).toEqual([['typed', '[[To]]', 6]]);
+    expect(asked).toEqual([
+      ['changed', '[[To]]', 6, false],
+      ['moved', '[[To]]', 6],
+    ]);
   });
 
-  // 打った`[[`は、渡された閉じ方で閉じ、カーソルは括弧の間にある。消したときは閉じ方を聞かない。
-  test('a typed opening is closed as it is given, with the cursor inside, and a delete asks nothing', () => {
+  // 打った文は、渡された書き換えの文になり、カーソルはその位置に置かれる。書き換えのないときは、打ったままである。
+  test('a typed text becomes what it is rewritten to, with the cursor where that says, and stays as typed without one', () => {
     const { given, asked } = links(null);
     const { input } = dialog({ text: 'a', links: given });
 
@@ -408,8 +413,9 @@ describe('the page names offered for a link, alone', () => {
     });
 
     expect(closed).toEqual(['a[[]]', 3]);
-    expect(asked.filter(a => a[0] === 'closed')).toEqual([
-      ['closed', 'a', 'a[[', 3],
+    expect(asked.filter(a => a[0] === 'changed')).toEqual([
+      ['changed', 'a[[', 3, true],
+      ['changed', 'a[[]', 4, false],
     ]);
     expect(input().value).toBe('a[[]');
   });
