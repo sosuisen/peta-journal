@@ -46,6 +46,17 @@ fn the_auto_save_is_not_sent_while_a_block_is_unclosed() {
     assert!(h.model.edits.dirty_item_ids.contains("a"));
 }
 
+// 本文がトップレベルのブロックを2つ以上持つ間は、自動保存は送られない。項目は保存待ちのまま残り、編集を離れるときに項目に分けて送られる（ADR 098）。
+#[test]
+fn the_auto_save_is_not_sent_while_the_body_has_two_blocks_or_more() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.state.add_editing_item("a");
+    typed(&mut h, "a", "para\n- item");
+    h.fire_timers();
+    assert!(h.api.calls.is_empty());
+    assert!(h.model.edits.dirty_item_ids.contains("a"));
+}
+
 // トランスクルージョンのルート項目への入力は、元の項目に対する保存として予約される。
 #[test]
 fn a_transclusion_root_schedules_the_save_for_its_source_item() {
