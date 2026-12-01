@@ -202,4 +202,12 @@ mod tests {
         // A title alone is shown
         assert_eq!(text(">>> [!NOTE] Title\n>>>").as_deref(), Some("[Title]"));
     }
+
+    // 文を包むと、`>>> [!NOTE]`の行と`>>>`の行に挟まれた本文になる。その本文からは、同じ文が取り出される。
+    #[test]
+    fn a_text_is_wrapped_in_the_fence_of_a_note_alert() {
+        assert_eq!(body("Hello"), ">>> [!NOTE]\nHello\n>>>");
+        assert_eq!(body("one\n\n> two"), ">>> [!NOTE]\none\n\n> two\n>>>");
+        assert_eq!(text(&body("one\n\n> two")).as_deref(), Some("one\n\n> two"));
+    }
 }
