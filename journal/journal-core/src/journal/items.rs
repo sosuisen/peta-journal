@@ -44,7 +44,7 @@ fn parse_batch_op(
         } => BatchOp::Create {
             id: parse_id(&id)?,
             page_id: parse_id(&page_id)?,
-            position: parse_position(Some(position))?,
+            position: names.position(position)?,
             level,
             body,
             transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
@@ -59,7 +59,7 @@ fn parse_batch_op(
             properties,
             dropped_properties,
         } => BatchOp::Update {
-            id: parse_id(&id)?,
+            id: names.id_of(&id)?,
             body,
             level,
             collapsed,
@@ -80,11 +80,16 @@ fn parse_batch_op(
             page_id,
             position,
         } => BatchOp::Move {
-            ids: parse_ids(Some(&ids), "ids")?,
+            ids: ids
+                .iter()
+                .map(|id| names.id_of(id))
+                .collect::<Result<_, _>>()?,
             page_id: parse_id(&page_id)?,
-            position: parse_position(Some(position))?,
+            position: names.position(position)?,
         },
-        BatchOpInput::Delete { id } => BatchOp::Delete { id: parse_id(&id)? },
+        BatchOpInput::Delete { id } => BatchOp::Delete {
+            id: names.id_of(&id)?,
+        },
         BatchOpInput::Insert {
             name,
             page_id,
@@ -119,6 +124,14 @@ impl BatchNames {
     fn give(&mut self, name: Option<String>, id: &Hmtid) {
         if let Some(name) = name {
             self.0.insert(name, id.clone());
+        }
+    }
+
+    /// The id an operation names: the id a name got, or an HMTID.
+    fn id_of(&self, text: &str) -> Result<Hmtid, AppError> {
+        match self.0.get(text) {
+            Some(id) => Ok(id.clone()),
+            None => parse_id(text),
         }
     }
 
