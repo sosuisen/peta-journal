@@ -876,13 +876,12 @@ fn page_titles(result: &ApiResult<ApiOutput>) -> Vec<String> {
     }
 }
 
-/// The keys whose value is a date and a time. Only the page's own dates cannot be removed, and
-/// they are dates without a definition.
+/// The keys whose value is a date and a time, as the view of the page gives their types.
 fn datetime_keys(page: &PageView) -> Vec<String> {
     let of_rows = page
         .properties
         .iter()
-        .filter(|row| !row.removable || row.value_type == "datetime")
+        .filter(|row| row.value_type == "datetime")
         .map(|row| row.key.clone());
     let of_free_keys = page
         .free_keys
