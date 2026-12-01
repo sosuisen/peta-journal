@@ -267,6 +267,59 @@ mod tests {
     use super::*;
     use crate::testing::plain_item;
 
+    // 付け替えは、その項目の作成を新しい項目に替え、その項目の更新とカーソルのidを付け替える。ほかの項目には触れない。
+    #[test]
+    fn a_repoint_puts_the_new_item_in_place_of_the_old_id_only() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", Some(CursorState::new("$n", 1)));
+        undo.push_create(&plain_item("$n", 1, "new"));
+        undo.push_create(&plain_item("c", 1, "c"));
+        undo.push_update(&plain_item("$n", 1, "a"), &plain_item("b", 1, "b"));
+        undo.commit(Some(CursorState::new("c", 2)), 0);
+        let new = plain_item("n", 2, "made");
+        let mut updated = plain_item("$n", 1, "a");
+        updated.id = "n".into();
+
+        undo.repoint("$n", &new);
+
+        let entry = undo.pop_undo().unwrap();
+        assert_eq!(
+            entry.ops,
+            [
+                UndoOp::Create { item: new },
+                UndoOp::Create {
+                    item: plain_item("c", 1, "c")
+                },
+                UndoOp::Update {
+                    before: updated,
+                    after: plain_item("b", 1, "b"),
+                },
+            ]
+        );
+        assert_eq!(entry.cursor_before, Some(CursorState::new("n", 1)));
+        assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
+    }
+
+    // 忘れるのは、その項目の作成と削除だけである。
+    #[test]
+    fn forgetting_an_item_keeps_the_ops_of_the_others() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", None);
+        undo.push_delete(&plain_item("b", 1, "b"));
+        undo.push_delete(&plain_item("$n", 1, "new"));
+        undo.commit(None, 0);
+
+        undo.forget("$n");
+
+        let ops = undo.pop_undo().unwrap().ops;
+        assert_eq!(
+            ops,
+            [UndoOp::Delete {
+                item: plain_item("b", 1, "b")
+            }]
+        );
+    }
+
     // 同じ項目への本文編集が短い間隔で続くと、一つの undo エントリにまとめられる。
     #[test]
     fn groups_quick_body_edits() {

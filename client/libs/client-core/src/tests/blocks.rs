@@ -290,6 +290,8 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
     h.send(Event::Undo);
 
     assert_eq!(h.bodies(), ["a=x", "b=para", "$sync1-block2=- item", "d=d"]);
+    let shown = h.model.state.get_item_by_id("$sync1-block2").unwrap();
+    assert_eq!((shown.page_id.as_str(), shown.level), ("page1", 1));
     h.release_held();
     assert_eq!(
         batch_calls(&h.api),
@@ -387,6 +389,33 @@ fn undoing_and_redoing_a_split_again_and_again_makes_no_item_twice() {
     }
     let batches = batch_calls(&h.api);
     assert!(!batches[1..].iter().any(|batch| inserts(batch)));
+}
+
+// 分けたあと、トランスクルージョンのルートに打った記録は1つ目のブロックを持つ。ほかの項目の記録の、2つ以上のブロックの本文には触れない。
+#[test]
+fn a_split_keeps_the_first_block_in_the_typing_of_its_item_only() {
+    let mut h = transclusion_harness();
+    let other = item("x", 1, "para\n- other");
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&other);
+    h.model.undo.commit(None, 0);
+    typed(&mut h, "root", "para\n- item");
+    finish(&mut h, "root");
+
+    assert_eq!(h.model.undo.pop_undo().unwrap().label, "blocks");
+    let typing = h.model.undo.pop_undo().unwrap();
+    let bodies: Vec<&str> = (typing.ops.iter())
+        .filter_map(|op| match op {
+            crate::outline::UndoOp::Update { after, .. } => Some(after.body.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!bodies.is_empty() && bodies.iter().all(|body| *body == "para"));
+    let deleted = h.model.undo.pop_undo().unwrap();
+    assert_eq!(
+        deleted.ops,
+        [crate::outline::UndoOp::Delete { item: other }]
+    );
 }
 
 // 取り消しで分けた本文の新しい項目は、取り消しの履歴に入る。やり直しは2つの項目を消し、もう一度の取り消しは、2つを同じidで戻す。
