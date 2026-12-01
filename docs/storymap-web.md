@@ -4,7 +4,7 @@
 
 ローカルの Markdown ファイルの上に載る、オフラインファーストのアウトライナー。毎日のジャーナルに書いたものが、ページ・リンク・タグ・地図（アトラス）へ育っていく。ジャーナルサーバーを中心に、拡張機能・外部アプリ・AI エージェント・別の PC がゆるくつながる。
 
-これは Web 版（`outliner-react`）とサーバーのストーリーマップで、PetaJournal 全体の地図も兼ねる。ほかのアプリのストーリーマップは、`storymap-emacs.md`、`storymap-smartphone.md`、`storymap-stickies.md` にある。
+これは Web 版（`outliner-react`）とサーバーのストーリーマップで、PetaJournal 全体の地図も兼ねる。アトラスのストーリーマップは `storymap-atlas.md` にあり、ここでは「ページをアトラスにして、カードを平面に並べる」の1枚だけである。ほかのアプリのストーリーマップは、`storymap-emacs.md`、`storymap-smartphone.md`、`storymap-stickies.md` にある。
 
 このストーリーマップは、2026-11-02 時点のフロントエンド（`client`）の仕様から逆算して作った。出典は、コアのテスト（`client/libs/client-core/src/tests/*.rs` の日本語の説明）、E2E テスト（`client/apps/web-app/outliner-react/e2e/tests/*.spec.ts`）、画面のモジュールコメント、`docs/properties.md`、`docs/folder-sync-journeys.md` である。
 
@@ -131,37 +131,9 @@
         - Shift+ホイールで項目ごとの文字の大きさを変え、Reset Zoom で戻す
           - ^ サイドバーの Contents に見出しの目次が出る
 - 地図で俯瞰する #利用者
-  - // 出典: tests/atlas/*.rs, docs/properties.md の atlas の節
-  - アトラスを開く
-    - vvv ページのメニューの Make this page an atlas でページをアトラスにし、Turn this atlas back into a page で戻す
-      - ^ アトラスのページの切り替えボタンで、同じページをアトラスとアウトラインで見る
-        - ^ ページは最後に見た形（アトラスかアウトラインか）で開く
-          - ^ 上へボタンで1つ上のフォルダの index を開く
-    - vvv 右ドラッグで視点を動かし、ホイールやピンチで倍率を変える
-  - カードを置く
-    - vvv 未配置の一覧からキャンバスへドラッグして置く
-      - ^ 保存が断られるとカードは元の場所に戻り、理由が出る
-        - ^ カードのアイコンはページのタグから決まり、公開済みのページは分かる
-    - vvv ドラッグで動かし、Ctrl+ホイールで大きさを変える（半分より小さくならない）
-    - vvv カードに項目の本文の全体が出て、リンクだけの本文は押すと開き、ほかのリンクは右クリックの Open で開く
-    - vvv 右クリックの Remove from Atlas で未配置に戻す
-    - vvv 右クリックの Delete Card でリンクカードやノーマルカードを項目ごと消す
-    - vvv 右クリックの Edit で項目の本文を Markdown のまま書き換える
-    - vvv Edit のダイアログで複数行を書き、Preview で描いた形を見る
-    - vvv Edit のダイアログで `[[` と打ち、ページ名の候補からリンクを書く
-    - vvv 何もない所の右クリックの Add Card で、書いた本文のカードを作る
-    - vvv Edit と Add Card のダイアログで、ノーマルカードの色を9色から選ぶ（選ばなければ白）
-  - まとまりを作る
-    - vvv Ctrl を押しながらカードの上に落とすとグループになり、同じ色が付く
-    - vvv グループの縁にタイトルを書く（どの辺に沿わせるかを選ぶ）
-    - vvv グループの外へドラッグすると抜ける
-  - 書き込む
-    - vvv 空いた場所の右クリックで吹き出しを置き、文と向きを書く
-      - ^ 空いた場所の右クリックでリンクカードを置く（候補から選ぶ）
-    - vvv 吹き出しもリンクカードも、カードと同じように動かして大きさを変える
-  - ほかで眺める
-    - vvvv 他の PC やサイトがアトラスを書き換えると、表示が追いつく
-      - ^ `atlas.js` で、編集なしの地図を別のサイトに貼る
+  - // アトラスのストーリーマップは storymap-atlas.md に分けた（2026-12-01）
+  - アトラスで眺める
+    - vvv ページをアトラスにして、カードを平面に並べる
 - 設定とサーバーと付き合う #利用者 #同期
   - // 出典: tests/settings.rs, tests/file_reload.rs, screens/sse.rs, ops/file_reload.rs, docs/folder-sync-journeys.md
   - 設定を変える
@@ -196,4 +168,3 @@
 
 - 月・年のジャーナルは開けるが、週以外の前後移動はない。要るかどうか。
 - due と cancelled は MCP が付けるだけで、画面に出す処理がない。
-- アトラスの大きなフォルダ（カードが数百枚）での使い心地は確かめていない。
