@@ -2,7 +2,7 @@
 
 use crate::app::{EditPlace, Event};
 use crate::harness::{batch_calls, item, typed, Harness};
-use crate::model::{BatchOpInput, ItemPosition, PropertyValue};
+use crate::model::{BatchOpInput, ItemPosition, PropertyValue, TranscludedTrees};
 use crate::testing::item_with;
 
 /// The update of the body of an item, as the split sends it for the first block.
@@ -192,4 +192,58 @@ fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
     );
     assert_eq!(h.api.calls.len(), 1);
     assert_eq!(h.closes, 1);
+}
+
+/// A page with a transclusion root `root` of the source item `s` of the page `src`, which has
+/// the child `sc`, and with the item `d` below it.
+fn transclusion_harness() -> Harness {
+    let mut h = Harness::with_items(vec![
+        item_with("root", 1, |i| i.transclude_item_id = Some("s".into())),
+        item("d", 1, "d"),
+    ]);
+    let on_source = |id: &str, level: i32, body: &str| {
+        let mut source = item(id, level, body);
+        source.page_id = "src".into();
+        source
+    };
+    let mut trees = TranscludedTrees::new();
+    trees.insert(
+        "s".into(),
+        vec![on_source("s", 1, "src"), on_source("sc", 2, "child")],
+    );
+    h.model.state.set_transcluded_trees(trees);
+    h
+}
+
+/// The names of the requests sent, in their order
+fn requests(h: &Harness) -> Vec<&'static str> {
+    h.api.calls.iter().map(crate::harness::op_name).collect()
+}
+
+// トランスクルージョンのルートに打った本文を分けた新しい項目は、表示している元の項目のページに、元の項目について決まる場所に作られる。答えが届くと、ページを読み直す。
+#[test]
+fn the_new_items_of_a_transclusion_root_go_on_the_page_of_its_source() {
+    let mut h = transclusion_harness();
+    typed(&mut h, "root", "para\n- item");
+    finish(&mut h, "root");
+    let mut inserted = insert("$block2", "s", 2, "- item");
+    if let BatchOpInput::Insert { page_id, .. } = &mut inserted {
+        *page_id = "src".into();
+    }
+    assert_eq!(batch_calls(&h.api), [vec![update("s", "para"), inserted]]);
+    assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
+}
+
+// トランスクルージョンで表示している子孫の項目に打った本文も、その項目のページに、その項目について決まる場所に分けられる。
+#[test]
+fn the_new_items_of_a_transcluded_descendant_go_below_it_on_its_page() {
+    let mut h = transclusion_harness();
+    typed(&mut h, "sc", "para\n- item");
+    finish(&mut h, "sc");
+    let mut inserted = insert("$block2", "sc", 2, "- item");
+    if let BatchOpInput::Insert { page_id, .. } = &mut inserted {
+        *page_id = "src".into();
+    }
+    assert_eq!(batch_calls(&h.api), [vec![update("sc", "para"), inserted]]);
+    assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);
 }
