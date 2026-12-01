@@ -1212,7 +1212,8 @@ pub struct AtlasGroup {
     /// The id of the item
     pub id: String,
     pub title: Option<GroupTitle>,
-    /// The body of the item as it is written, which the Edit of the group shows
+    /// What the Edit of the group shows: the body of the item as it is written, or the text
+    /// of a callout
     pub body: String,
     pub look: GroupLook,
     /// Where the item lies, counted from the item it is right under: the `x` and `y` of its
@@ -1247,7 +1248,7 @@ fn groups(model: &Model, parents: &[&Item]) -> Vec<AtlasGroup> {
             AtlasGroup {
                 id: parent.id.clone(),
                 title: group_title(parent),
-                body: parent.body.clone(),
+                body: callout::text(&parent.body).unwrap_or_else(|| parent.body.clone()),
                 look: group_look(model, parent),
                 x: place.map_or(0.0, |b| b.x),
                 y: place.map_or(0.0, |b| b.y),
@@ -1257,7 +1258,7 @@ fn groups(model: &Model, parents: &[&Item]) -> Vec<AtlasGroup> {
 }
 
 fn group_look(model: &Model, parent: &Item) -> GroupLook {
-    if parent.prop_str(TYPE_KEY) == Some(CALLOUT_TYPE) {
+    if callout::text(&parent.body).is_some() {
         return GroupLook::Callout;
     }
     let Some(link) = plain::card_link(&parent.body) else {
