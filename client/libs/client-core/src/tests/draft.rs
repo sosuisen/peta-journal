@@ -34,7 +34,12 @@ fn asked(h: &Harness) -> Option<(String, Option<String>, Option<usize>)> {
     Some((request.item_id, request.text, request.cursor))
 }
 
-// 項目でない編集欄に打った開き括弧は、coreが閉じる。coreは、閉じた文と、打った所のカーソルを、その編集欄に求める。何も保存しない。
+/// The number of what the core last asked the editor to take.
+fn asking(h: &Harness) -> Option<u64> {
+    h.view().outline.focus_request.map(|request| request.seq)
+}
+
+// 項目でない編集欄に打った開き括弧は、coreが閉じる。coreは、閉じた文と、打った所のカーソルを、その編集欄に求める。求めるたびに、番号が進む。何も保存しない。
 #[test]
 fn an_opening_typed_into_an_editor_that_is_no_item_is_closed_and_the_editor_is_asked_to_take_it() {
     let mut h = Harness::with_items(vec![]);
@@ -44,6 +49,9 @@ fn an_opening_typed_into_an_editor_that_is_no_item_is_closed_and_the_editor_is_a
         asked(&h),
         Some((DIALOG.into(), Some("see [[]]".into()), Some(6)))
     );
+    let first = asking(&h);
+    typed(&mut h, "see [[]] and [[", 15);
+    assert!(asking(&h) > first);
     assert!(h.api.calls.is_empty());
     assert!(h.pending_timer_ids().is_empty());
 }
@@ -61,12 +69,9 @@ fn a_text_that_got_shorter_than_the_draft_is_not_closed() {
         asked(&h),
         Some((DIALOG.into(), Some("[[ and [[]]".into()), Some(9)))
     );
-    let closed = h.view().outline.focus_request.map(|request| request.seq);
+    let closed = asking(&h);
     typed(&mut h, "[[ and [[", 9);
-    assert_eq!(
-        h.view().outline.focus_request.map(|request| request.seq),
-        closed
-    );
+    assert_eq!(asking(&h), closed);
 }
 
 /// The editor tells its text and its cursor, and the page name `title` is offered for the
