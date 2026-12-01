@@ -185,7 +185,10 @@ fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
     h.send(Event::Closing);
     assert_eq!(
         batch_calls(&h.api),
-        [vec![update("a", "para"), insert("$block2", "a", 1, "- item")]]
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
     );
     assert_eq!(h.api.calls.len(), 1);
     assert_eq!(h.closes, 1);

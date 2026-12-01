@@ -100,8 +100,13 @@ fn save_what_was_typed(model: &mut Model) -> Vec<Cmd> {
         saves.push(cancel_save(model, &target));
         // The server refuses a body with a block that is not closed (ADR 050)
         let body = flatmarkdown::close_blocks(&body);
+        let split = (model.cloned_item(&target)).and_then(|item| blocks::plan(model, &item, &body));
         saves.push(run(move |api| async move {
-            if let Err(e) = api.update_body(&target, &body).await {
+            let saved = match split {
+                Some(split) => split.send(&api).await,
+                None => api.update_body(&target, &body).await.map(|_| ()),
+            };
+            if let Err(e) = saved {
                 log_error(format!("Failed to save item: {e}"));
             }
         }));
