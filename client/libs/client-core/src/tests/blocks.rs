@@ -324,3 +324,26 @@ fn a_redo_splits_a_body_of_two_blocks_before_it_sends_it() {
     });
     assert_eq!(redo[1..], [insert("$block2", "a", 1, "- item")]);
 }
+
+// トランスクルージョンが見せていた、2つのブロックの本文の項目を消して取り消すと、元のページで、作り直した項目のすぐ下に、同じレベルで新しい項目ができる。このページは、元のページの並びを持たないためである。
+#[test]
+fn the_undo_of_a_delete_in_a_transclusion_splits_the_body_below_the_item_made_again() {
+    let mut h = transclusion_harness();
+    let mut gone = item("sd", 2, "para\n- item");
+    gone.page_id = "src".into();
+    h.model.undo.begin("delete-selection", None);
+    h.model.undo.push_delete(&gone);
+    h.model.undo.commit(None, 0);
+
+    h.send(Event::Undo);
+
+    let mut inserted = insert("$block2", "sd", 2, "- item");
+    if let BatchOpInput::Insert { page_id, .. } = &mut inserted {
+        *page_id = "src".into();
+    }
+    let batch = batch_calls(&h.api).remove(0);
+    assert!(
+        matches!(&batch[0], BatchOpInput::Create { id, body, .. } if id == "sd" && body == "para")
+    );
+    assert_eq!(batch[1..], [inserted]);
+}
