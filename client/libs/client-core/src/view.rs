@@ -6,7 +6,7 @@ use crate::model::ItemExt;
 use crate::model::PageExt;
 use crate::model::{
     bare_name, shown_name, value_type_of, IndexSort, Item, ItemRef, Page, PropertyDefinition,
-    PropertyValue, SearchResult, WeekNumbering, USER_VALUE_TYPES,
+    PropertyValue, SearchResult, ValueType, WeekNumbering, USER_VALUE_TYPES,
 };
 use crate::ops::wiki;
 use crate::outline::tree::starts_date_group;
@@ -157,6 +157,8 @@ impl PageProperty {
         }
     }
 
+    /// The row of one of the page's own dates, `created` or `modified`: always a date and a
+    /// time.
     fn date(key: &str, millis: i64, definitions: &[PropertyDefinition]) -> PageProperty {
         PageProperty {
             key: key.to_string(),
@@ -165,7 +167,9 @@ impl PageProperty {
             value: format_instant(millis),
             is_list: false,
             values: Vec::new(),
-            value_type: value_type_of(key, false, definitions),
+            // Why not the definition: the value is an instant of the page itself, whether
+            // the definitions of the server have arrived or not
+            value_type: ValueType::Datetime.as_str().to_string(),
             removable: false,
             editable: key != "modified",
         }

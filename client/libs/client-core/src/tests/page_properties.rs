@@ -382,11 +382,12 @@ fn value_types(h: &Harness) -> Vec<(String, String)> {
 fn a_row_sends_its_value_with_the_type_of_its_definition() {
     let mut h = Harness::with_items(vec![]);
     h.model.config.property_definitions = vec![
-        definition("created", "datetime", false),
+        definition("due_dt", "datetime", true),
         definition("rating_n", "number", true),
     ];
     if let Screen::Page(p) = &mut h.model.screen {
         let properties = &mut p.page.as_mut().unwrap().properties;
+        properties.insert("due_dt".into(), "2026-01-02T03:04:05Z".into());
         properties.insert("rating_n".into(), "3".into());
         properties.insert("note".into(), "x".into());
         properties.insert("tags".into(), ["a"].into());
@@ -400,8 +401,7 @@ fn a_row_sends_its_value_with_the_type_of_its_definition() {
             .map(|(_, t)| t.as_str())
             .unwrap()
     };
-    assert_eq!(type_of("created"), "datetime");
-    assert_eq!(type_of("modified"), "text");
+    assert_eq!(type_of("due_dt"), "datetime");
     assert_eq!(type_of("rating_n"), "number");
     assert_eq!(type_of("note"), "text");
     assert_eq!(type_of("tags"), "tags");
