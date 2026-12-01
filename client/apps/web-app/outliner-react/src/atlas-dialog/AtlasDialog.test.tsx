@@ -57,12 +57,9 @@ function links(shown: LinkSuggestions['shown']) {
       asked.push(['key', key]);
       return key === 'Enter' ? { text: '[[Tools]] x', cursor: 9 } : undefined;
     },
-    picked: (text, cursor, title) => {
-      asked.push(['picked', text, cursor, title]);
-      return {
-        text: `${text.slice(0, 2)}${title}]]`,
-        cursor: 2 + title.length,
-      };
+    picked: title => {
+      asked.push(['picked', title]);
+      return { text: `[[${title}]]`, cursor: 2 + title.length };
     },
     close: () => asked.push(['close']),
     changed: (box, typedIn) => {
@@ -423,8 +420,8 @@ describe('the page names offered for a link, alone', () => {
     expect(input().value).toBe('a[[]');
   });
 
-  // 候補は、渡された位置に、選ばれたものに印を付けて出る。押した名前は、カーソルのリンクに入り、候補は閉じる。
-  test('the names show where they are given, the selected one marked, and a click puts one in the link', () => {
+  // 候補は、渡された位置に、選ばれたものに印を付けて出る。名前を押すと、渡された書き換えの文とカーソルが入力欄に入る。
+  test('the names show where they are given, the selected one marked, and the box takes what a press on one rewrites', () => {
     const { given, asked } = links({
       titles: ['Todo', 'Tools'],
       selected: 1,
@@ -448,7 +445,7 @@ describe('the page names offered for a link, alone', () => {
       ['Todo', 'atlas-dialog-suggestion'],
       ['Tools', 'atlas-dialog-suggestion selected'],
     ]);
-    expect(asked).toEqual([['picked', '[[To]]', 6, 'Todo'], ['close']]);
+    expect(asked).toEqual([['picked', 'Todo']]);
     expect(input().value).toBe('[[Todo]]');
     expect(input().selectionStart).toBe(6);
     expect(screen.queryByRole('dialog')).not.toBeNull();

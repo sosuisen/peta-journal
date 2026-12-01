@@ -51,15 +51,11 @@ export interface LinkSuggestions {
    */
   key(key: 'ArrowUp' | 'ArrowDown' | 'Escape' | 'Enter'): Rewritten | undefined;
   /**
-   * The text with `title` put into the link at the UTF-16 place `cursor`, and the UTF-16
-   * place after it; undefined outside a link.
+   * The name `title` was pressed: what the text becomes with it in the link the cursor is in;
+   * undefined outside a link.
    */
-  picked(
-    text: string,
-    cursor: number,
-    title: string,
-  ): { readonly text: string; readonly cursor: number } | undefined;
-  /** The names are done with: after a pick, and when the dialog goes */
+  picked(title: string): Rewritten | undefined;
+  /** The names are done with: the dialog goes */
   close(): void;
 }
 
@@ -289,13 +285,6 @@ function TextDialog({
       setText(rewritten.text);
     }
   };
-  const pick = (title: string) => {
-    const box = input.current;
-    const picked =
-      box === null ? undefined : links?.picked(text, box.selectionStart, title);
-    links?.close();
-    take(picked);
-  };
   const pressed = (event: ReactKeyboardEvent) => {
     const composing = event.nativeEvent.isComposing;
     if (shown !== null && shown.titles.length > 0 && !composing) {
@@ -395,7 +384,7 @@ function TextDialog({
                 // The box keeps the focus and its cursor
                 event.preventDefault();
                 event.stopPropagation();
-                pick(title);
+                take(links?.picked(title));
               }}
             >
               {title}

@@ -436,12 +436,8 @@ function TextDialog({
       ),
     moved: box => checkWikiLink(core, DIALOG, box),
     key: key => askedBy(core, () => core.send({ kind: 'WikiKey', key })),
-    picked: (text, cursor, title) => {
-      const picked = core.wikiPicked(text, cursor, title);
-      return picked === undefined
-        ? undefined
-        : (JSON.parse(picked) as { text: string; cursor: number });
-    },
+    picked: title =>
+      askedBy(core, () => core.send({ kind: 'WikiPick', title })),
     close: () => {
       if (core.current().panels.Outline?.wiki.item_id === DIALOG) {
         core.send({ kind: 'WikiQuery', item_id: DIALOG, context: null });
