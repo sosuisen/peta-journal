@@ -203,3 +203,21 @@ fn a_restore_makes_a_deleted_item_again_with_its_id_and_forgets_the_mark() {
     );
     assert_eq!(notes.deletion_marks(&id(&rows[1])), 0);
 }
+
+// 消した印のないidを戻す操作があるバッチは断られ、ほかの操作も書かれない。サーバーが付けて消したidだけを戻せるためである。
+#[test]
+fn a_batch_that_restores_an_id_without_the_mark_is_refused_and_writes_nothing() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-restore-unmarked");
+    let rows = notes.fill(&page, &["a"]);
+    let never_made = hmtid::Generator::new('_', false).generate().to_string();
+
+    let batch = notes.batch(json!([
+        { "op": "update", "id": id(&rows[0]), "body": "changed" },
+        { "op": "restore", "id": never_made, "pageId": page, "position": "last", "level": 1,
+          "body": "x" },
+    ]));
+
+    assert!(is_bad_request(&batch), "{batch:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
+}
