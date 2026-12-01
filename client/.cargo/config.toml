@@ -1,7 +1,3 @@
-# hmtid uses rand, whose getrandom needs the JavaScript backend on wasm32.
-[target.wasm32-unknown-unknown]
-rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
-
 # `cargo cov` measures the test coverage of every crate of the workspace with cargo-llvm-cov. It
 # prints a table per file; `cargo cov --html` writes a browsable report to target/llvm-cov/html/.
 # Setup, once: `rustup component add llvm-tools-preview` and
