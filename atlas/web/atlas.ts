@@ -2494,7 +2494,7 @@ function viewAsked(data: CardData, body: string | undefined): AtlasTextAsked {
 
 function calloutViewAsked(data: CalloutData): AtlasTextAsked {
   const asked = textAsked({ name: 'View Text', text: data.text, view: true });
-  return { ...asked, html: `<p>${data.text ?? ''}</p>` };
+  return { ...asked, html: `<p>${escapeHtml(asked.text).replace(/\n/g, '<br>')}</p>` };
 }
 
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card

@@ -1925,7 +1925,7 @@ function viewAsked(data, body) {
 }
 function calloutViewAsked(data) {
     const asked = textAsked({ name: 'View Text', text: data.text, view: true });
-    return { ...asked, html: `<p>${data.text ?? ''}</p>` };
+    return { ...asked, html: `<p>${escapeHtml(asked.text).replace(/\n/g, '<br>')}</p>` };
 }
 // The groups that what a drag moves can be taken out of with Ctrl: every group a dragged card
 // or callout is in, however deep, and every group around a dragged group. `dragged` holds the
