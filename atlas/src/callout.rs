@@ -217,12 +217,15 @@ mod tests {
         assert_eq!(text(&body("one\n\n> two")).as_deref(), Some("one\n\n> two"));
     }
 
-    // 脚注の定義かもしれない行（`[^`のある行）を持つ本文は、吹き出しではない。Markdownは、脚注の定義をアラートの外に出すためである。
+    // 脚注の定義かもしれない行（`[^`のあとに`]:`のある行）を持つ本文は、吹き出しではない。Markdownは、脚注の定義をアラートの外に出すためである。脚注の印（`[^1]`）だけの文は、吹き出しのままである。
     #[test]
     fn a_body_with_a_line_that_may_define_a_footnote_is_no_callout() {
         assert_eq!(text(">>> [!NOTE]\n[^1]: note\n>>>"), None);
         assert_eq!(text("> [!NOTE]\n> a\n> > [^n]: note"), None);
-        // A caret alone is no footnote
-        assert_eq!(text(">>> [!NOTE]\n[a] ^b\n>>>").as_deref(), Some("[a] ^b"));
+        // The mark of a footnote in a text defines none
+        assert_eq!(
+            text(">>> [!NOTE]\nsee[^1] it\n>>>").as_deref(),
+            Some("see[^1] it")
+        );
     }
 }
