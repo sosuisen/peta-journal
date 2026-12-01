@@ -4,6 +4,12 @@
 /// The mark of the alert a callout is, in any case of its letters
 const NOTE: &str = "[!NOTE]";
 
+/// The body of a callout of the text, as the core writes it: the text inside a fence. The
+/// core writes no other form (ADR 097).
+pub fn body(text: &str) -> String {
+    format!(">>> {NOTE}\n{text}\n>>>")
+}
+
 /// The text of a callout: what is written inside the alert, without the spaces around it.
 /// None for a body that is no callout: one that is not one NOTE alert and nothing else.
 ///
