@@ -1188,7 +1188,6 @@ pub struct Model {
     /// The year and the month the calendar was moved to; None while it shows the month of
     /// today.
     pub calendar_month: Option<(i32, u32)>,
-    pub hmtid: hmtid::Generator,
     /// The last wall-clock time the shell reported, in milliseconds.
     pub clock_ms: u64,
     pub next_timer_id: u64,
@@ -1230,7 +1229,6 @@ impl Default for Model {
             today: String::new(),
             opens_new_day: true,
             calendar_month: None,
-            hmtid: hmtid::Generator::for_pages_and_items(),
             clock_ms: 0,
             next_timer_id: 1,
             undo_syncs: Default::default(),
@@ -1267,11 +1265,6 @@ impl Model {
     /// state has changed.
     pub fn cloned_item(&self, item_id: &str) -> Option<Item> {
         self.current_item(item_id).map(|item| (*item).clone())
-    }
-
-    /// A fresh HMTID for an item created on the client.
-    pub fn new_item_id(&self, now_ms: u64) -> String {
-        self.hmtid.generate_at(now_ms).as_str().to_string()
     }
 }
 
