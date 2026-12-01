@@ -8,7 +8,7 @@ use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::serve::ListenerExt;
 use journal_server::config::Settings;
@@ -19,9 +19,10 @@ pub struct TestServer {
     pub base_url: String,
     pub root: PathBuf,
     pub markdown_dir: PathBuf,
-    /// The state of the server, for what a test does on the server side, such as writing
-    /// the file of a page.
-    pub state: SharedState,
+    /// Held weakly: the server thread holds the state, and lets it go when the server stops.
+    /// Then its files are closed, and Windows can remove them. A `static` that held the state
+    /// kept the files of a shared server open to the end of the process (#1407).
+    state: Weak<AppState>,
     running: Arc<Running>,
     _keep: tempfile::TempDir,
 }
@@ -38,11 +39,15 @@ impl Drop for TestServer {
 }
 
 impl TestServer {
+    /// The state of the server, for what a test does on the server side, such as writing
+    /// the file of a page.
+    pub fn state(&self) -> SharedState {
+        self.state.upgrade().expect("the server runs")
+    }
+
     /// Stops the server and removes its folder when the test process comes to its end, for a
-    /// server that lives in a `static`, which Rust never drops. On Windows nothing is done; see
-    /// [`remove_at_exit`].
+    /// server that lives in a `static`, which Rust never drops. See [`remove_at_exit`].
     pub fn remove_at_exit(&self) {
-        #[cfg(not(windows))]
         at_exit::stop(&self.running);
         remove_at_exit(&self.root);
     }
@@ -97,16 +102,13 @@ pub fn server() -> &'static TestServer {
 /// tests left the folders of its shared servers, and they filled the temporary folder of the
 /// machine (#1407). A process that is killed still leaves them: nothing runs at its end.
 ///
-/// On Windows the folder stays, and nothing is tried: the server is not stopped and still runs
-/// when the process ends, and nothing removes a file that is open there.
+/// The test harness returns from `main` after the tests, also after a failed one, and the C
+/// library calls `atexit` then, on Windows too. `std::process::exit` would not call it on
+/// Windows: there it ends the process at once.
 pub fn remove_at_exit(folder: &Path) {
-    #[cfg(not(windows))]
     at_exit::remove(folder);
-    #[cfg(windows)]
-    let _ = folder;
 }
 
-#[cfg(not(windows))]
 mod at_exit {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex, Once, PoisonError};
@@ -159,8 +161,8 @@ mod at_exit {
         }
     }
 
-    /// Removes the folder of a server that was stopped. Its state is still alive in the
-    /// `static`, and the search index has threads of its own, which may still merge segments.
+    /// Removes the folder of a server that was stopped. The search index has threads of its
+    /// own, which may still merge segments.
     /// A file that lands in the folder while it is removed makes the removal fail, so it is
     /// tried again. A folder that stays after that is told, as it should not happen.
     fn remove_with_retries(folder: &Path) {
@@ -206,7 +208,7 @@ pub fn start_with(
         let mut settings = Settings::under(&root, 0);
         adjust(&mut settings);
 
-        let (tx, rx) = std::sync::mpsc::channel::<(SocketAddr, SharedState)>();
+        let (tx, rx) = std::sync::mpsc::channel::<(SocketAddr, Weak<AppState>)>();
         let (stop, stop_asked) = tokio::sync::oneshot::channel::<()>();
         let (tell_stopped, stopped) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
@@ -227,7 +229,8 @@ pub fn start_with(
                     state.start_index_commits();
                     let app = journal_server::build_router(state.clone());
                     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                    tx.send((listener.local_addr().unwrap(), state)).unwrap();
+                    tx.send((listener.local_addr().unwrap(), Arc::downgrade(&state)))
+                        .unwrap();
                     let listener = listener.tap_io(|tcp| {
                         let _ = tcp.set_nodelay(true);
                     });

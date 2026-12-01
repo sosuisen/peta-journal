@@ -40,11 +40,11 @@ async fn a_throw_away_server_keeps_its_pages_under_its_folder_whatever_the_confi
 
     // A page is written under the folder of the server, and nothing into the folder outside
     let page = server
-        .state
+        .state()
         .page_service
         .get_or_create_doc(Some("kept-inside"), Some(""))
         .unwrap();
-    server.state.export.process_export_queue();
+    server.state().export.process_export_queue();
     assert!(
         server.root.join("markdown/docs/kept-inside.md").is_file(),
         "{}",

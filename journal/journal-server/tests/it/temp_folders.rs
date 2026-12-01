@@ -13,18 +13,20 @@ const TESTS: [&str; 3] = [
     "throwaway::a_throw_away_server_keeps_its_pages_under_its_folder_whatever_the_config_file_says",
 ];
 
-// テストのプロセスは、普通に終わると、一時フォルダーに何も残さない。テストが共有するサーバーのフォルダーも消える。Windowsでは、動いているサーバーが開いているファイルを消せないので、確かめない。
-#[cfg(not(windows))]
+// テストのプロセスは、普通に終わると、一時フォルダーに何も残さない。テストが共有するサーバーのフォルダーも消える。Windowsでも同じである。
 #[test]
 fn a_run_of_the_tests_leaves_nothing_in_the_temporary_folder() {
     // The run has a temporary folder of its own: other runs on the machine leave folders with
     // the same names in the shared one
     let tmp = tempfile::tempdir().unwrap();
 
+    // TMPDIR names the temporary folder on Linux and macOS, TMP and TEMP on Windows
     let output = Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
         .args(TESTS)
         .env("TMPDIR", tmp.path())
+        .env("TMP", tmp.path())
+        .env("TEMP", tmp.path())
         .output()
         .unwrap();
 
