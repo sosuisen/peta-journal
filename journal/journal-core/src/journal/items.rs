@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::application::item_service::{BatchOp, MoveRequest, TaskState, TreeMarkdownExport};
 use crate::application::paste::PasteMode;
+use crate::domain::id_generator::IdGenerator;
 use crate::domain::model::{Item, ItemPosition};
 use crate::domain::property_key::PropertyKey;
 use crate::dto::{ItemDto, ItemFields, NarrowItem};
@@ -26,7 +27,7 @@ pub use journal_api_types::{
 // ---- inputs ----
 
 /// The operation of a batch, with its IDs and its position read.
-fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
+fn parse_batch_op(input: BatchOpInput, ids: &IdGenerator) -> Result<BatchOp, AppError> {
     Ok(match input {
         BatchOpInput::Create {
             id,
@@ -83,9 +84,27 @@ fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
             position: parse_position(Some(position))?,
         },
         BatchOpInput::Delete { id } => BatchOp::Delete { id: parse_id(&id)? },
-        BatchOpInput::Insert { .. } | BatchOpInput::Restore { .. } => {
-            return Err(AppError::bad_request("Not done yet"))
-        }
+        BatchOpInput::Insert {
+            name: _,
+            page_id,
+            position,
+            level,
+            body,
+            transclude_item_id,
+            properties,
+        } => BatchOp::Create {
+            id: ids.generate_item_id(),
+            page_id: parse_id(&page_id)?,
+            position: parse_position(Some(position))?,
+            level,
+            body,
+            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
+            properties: properties
+                .into_iter()
+                .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
+                .collect::<Result<_, AppError>>()?,
+        },
+        BatchOpInput::Restore { .. } => return Err(AppError::bad_request("Not done yet")),
     })
 }
 
@@ -374,7 +393,7 @@ impl Journal {
         let ops = input
             .ops
             .into_iter()
-            .map(parse_batch_op)
+            .map(|op| parse_batch_op(op, &self.services.ids))
             .collect::<Result<Vec<_>, AppError>>()?;
         let applied = self.services.item_service.apply_batch(&ops)?;
         self.tell(&applied.page_ids, by);
