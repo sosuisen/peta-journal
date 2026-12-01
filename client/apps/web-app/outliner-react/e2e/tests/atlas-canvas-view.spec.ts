@@ -281,6 +281,30 @@ test('on a canvas that is not editable the menu of a card has View Text and its 
   ]);
 });
 
+// 編集できない地図の吹き出しのメニューは、View Textであり、吹き出しの文を読むだけで開く
+test('on a canvas that is not editable the menu of a callout has View Text, which opens its text to read', async ({
+  page,
+}) => {
+  await drawScene(page, readOnly);
+  await page.mouse.click(...(await calloutAt(page, 'k')), { button: 'right' });
+  expect(await menuItems(page)).toEqual(['View Text']);
+  await clickMenu(page, 'View Text');
+  expect(await calls(page)).toEqual([
+    [
+      'text',
+      {
+        name: 'View Text',
+        id: null,
+        text: 'k',
+        side: null,
+        color: null,
+        mode: 'view',
+        html: '<p>k</p>',
+      },
+    ],
+  ]);
+});
+
 // 編集できない地図でも、ラベルを隠したカードには、メニューがない
 test('on a canvas that is not editable a card with a hidden label has no menu', async ({
   page,
