@@ -143,17 +143,16 @@ impl BatchNames {
             .collect()
     }
 
-    /// The position, with a name after `after:` read as the id it got.
+    /// The position, with the id after `after:` read as `id_of` reads it.
     fn position(
         &self,
         position: journal_api_types::ItemPosition,
     ) -> Result<ItemPosition, AppError> {
-        match position {
-            journal_api_types::ItemPosition::After(name) if self.0.contains_key(&name) => {
-                Ok(ItemPosition::After(self.0[&name].clone()))
-            }
-            position => parse_position(Some(position)),
-        }
+        Ok(match position {
+            journal_api_types::ItemPosition::First => ItemPosition::First,
+            journal_api_types::ItemPosition::Last => ItemPosition::Last,
+            journal_api_types::ItemPosition::After(id) => ItemPosition::After(self.id_of(&id)?),
+        })
     }
 }
 
