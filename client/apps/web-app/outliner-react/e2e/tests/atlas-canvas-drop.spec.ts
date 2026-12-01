@@ -1,6 +1,7 @@
 import { Page, expect } from '@playwright/test';
 import { test } from './atlas-coverage';
 import {
+  bubbleAt,
   calloutAt,
   calls,
   card,
@@ -182,6 +183,23 @@ test('a callout dragged without keys changes only its place', async ({
   const at = await calloutAt(page, 'k');
   await drag(page, at, by(at, -30, 20));
   expect(await calls(page)).toEqual([['place', 'k', 170, -130]]);
+});
+
+// 吹き出しは、フキダシの文字の上からも、つかんで動かせる。カーソルはつかむ形である
+test('a callout is dragged by the text of its bubble too, with the cursor to grab', async ({
+  page,
+}) => {
+  const at = await bubbleAt(page, 'k');
+  await page.mouse.move(...at);
+  const cursor = await page.evaluate(
+    () => (window as any).canvas.app.canvas.style.cursor,
+  );
+  await drag(page, at, by(at, -30, 20));
+  expect(cursor).toBe('grab');
+  expect(await calls(page)).toEqual([['place', 'k', 170, -130]]);
+  expect(
+    await page.evaluate(() => [...(window as any).canvas.selected]),
+  ).toEqual(['k']);
 });
 
 // 吹き出しも、Ctrlでカードの上に離すと、そのカードの兄弟になる

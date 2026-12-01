@@ -31,8 +31,9 @@
 // The menus are drawn with PixiJS alone.
 // A canvas that is not editable only shows the atlas, as a static site does: a drag with
 // either button moves the view, the wheel scales it, and a click on a label opens its page.
-// The right button on a card or a callout opens View Text, when the page has set onText. A card
-// whose label is hidden (`masked`) shows a softened blob only, and opens nothing.
+// The right button on a card or a callout, its face or its bubble, opens View Text, when the
+// page has set onText. A card whose label is hidden (`masked`) shows a softened blob only, and
+// opens nothing.
 // A card shows the whole body of its item, laid out from the HTML that a page draws from its
 // Markdown as blocks of Text (#1306, #1334; mdText at the end of this file). The text is one
 // target, so no part of it takes a click of its own: a click on
@@ -1127,6 +1128,13 @@ window.AtlasCanvas = class AtlasCanvas {
             view.extraSelection = view.calloutSelection;
             if (this.editable) {
                 this.makeDraggable(view, data);
+            }
+            else {
+                // The text only shows. A press on it goes to the bubble under it, and the right button
+                // there opens View Text. Left 'passive', the text took the press for the canvas, and
+                // the bubble never had it (#1427). An editable canvas leaves the text as it is: there
+                // the whole callout takes the press, and the text shows the cursor to grab.
+                view.calloutText.eventMode = 'none';
             }
             view.frameNode = this.frameOf(groupsOf(data));
             view.frameNode.calloutLayer.addChild(view);
