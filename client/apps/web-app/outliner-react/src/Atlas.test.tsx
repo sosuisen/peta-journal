@@ -723,24 +723,20 @@ describe('the dialog of a text', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // `[[`の中で打つと、ページの編集欄と同じく、コアにその問いを送る。ダイアログは、項目でない名で名乗る。
-  test('typing inside a link asks the core for page names, as the editor of a page does', async () => {
+  // 打つたび、カーソルを動かすたびに、ページの編集欄と同じく、文とカーソルをコアに送る。`[[`の中かは、コアが決める。ダイアログは、項目でない名で名乗る。
+  test('typing and moving the cursor hand the text and the cursor to the core, as the editor of a page does', async () => {
     const { input, wasm } = await dialogOf(asked({ text: '' }));
-    wasm.wikiQuery = (text, cursor) =>
-      cursor === 4 && text === '[[To]]' ? 'To' : undefined;
 
     fireEvent.change(input(), { target: { value: '[[To]]' } });
     input().setSelectionRange(4, 4);
     fireEvent.select(input());
 
-    expect(
-      wasm.events.map(e =>
-        e.kind === 'WikiQuery' ? [e.item_id, e.context?.query ?? null] : e.kind,
-      ),
-    ).toEqual([
-      ['atlas-dialog', null],
-      ['atlas-dialog', 'To'],
-    ]);
+    const told = (cursor: bigint) => ({
+      kind: 'WikiQuery',
+      item_id: 'atlas-dialog',
+      context: { kind: 'Editor', text: '[[To]]', cursor },
+    });
+    expect(wasm.events).toEqual([told(6n), told(4n)]);
   });
 
   // コアが示した名前が出て、Enterで選んだ名前がカーソルのリンクに入り、候補は閉じる。矢印はコアに送る。

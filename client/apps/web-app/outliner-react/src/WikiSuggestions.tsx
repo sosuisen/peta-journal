@@ -1,12 +1,13 @@
-import { WikiLinkContext } from './border/peta-types';
 import { useCore, usePanel } from './context';
 import type { Core } from './core';
+import { charsOfUtf16 } from './dom';
 import { caretRect } from './layout';
 
 /**
- * Tells the core the `[[wiki link]]` the cursor of the editor is in, with the place of the
- * cursor on the screen, or that it is in none. The core searches the page names and closes
- * the popup.
+ * Tells the core the text and the cursor of the editor. The core finds the `[[wiki link]]`
+ * the cursor is in, searches the page names, and closes the popup when it is in none. Once it
+ * has found a link, it is told the place of the caret on the screen too, for the popup: the
+ * caret is measured only then, not at each key.
  */
 export function checkWikiLink(
   core: Core,
@@ -14,13 +15,20 @@ export function checkWikiLink(
   el: HTMLTextAreaElement,
 ): void {
   const start = el.selectionStart;
-  const query = core.wikiQueryAt(el.value, start);
-  let context: WikiLinkContext | null = null;
-  if (query !== undefined) {
+  const cursor = BigInt(charsOfUtf16(el.value, start));
+  core.send({
+    kind: 'WikiQuery',
+    item_id: itemId,
+    context: { kind: 'Editor', text: el.value, cursor },
+  });
+  if (core.current().panels.Outline?.wiki.item_id === itemId) {
     const { x, bottom } = caretRect(el, start);
-    context = new WikiLinkContext(query, x, bottom);
+    core.send({
+      kind: 'WikiQuery',
+      item_id: itemId,
+      context: { kind: 'Caret', x, y: bottom },
+    });
   }
-  core.send({ kind: 'WikiQuery', item_id: itemId, context });
 }
 
 /** The popup with the page names that match the text typed inside a `[[wiki link]]`. */

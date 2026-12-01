@@ -4,8 +4,8 @@ import { WikiView } from './border/peta-types';
 import { draw, outline, shell } from './test/screens';
 import WikiSuggestions, { checkWikiLink } from './WikiSuggestions';
 
-// ウィキリンクの中の文字
-describe('the text inside a wiki link', () => {
+// 編集欄のカーソルのウィキリンク
+describe('the wiki link at the cursor of an editor', () => {
   function editor(text: string): HTMLTextAreaElement {
     const el = document.createElement('textarea');
     el.value = text;
@@ -39,14 +39,23 @@ describe('the text inside a wiki link', () => {
     document.body.replaceChildren();
   });
 
-  // リンクの外では、リンクがないことをコアに渡す。コアは候補を閉じる。
-  test('outside a link the core is told there is none', () => {
+  // カーソルの下の位置は、コアがこの編集欄のリンクを見つけたときだけ測って渡す。見つけないときも、候補がほかの編集欄のものであるときも、文とカーソルだけを渡す。
+  test.each([
+    ['no link is found', null],
+    ['the names are of another editor', 'b'],
+  ])('the caret is not told when %s', (_, shownFor) => {
     const { core, wasm } = shell();
+    const wiki = new WikiView(shownFor, [], 0n, 0, 0);
+    wasm.answerNext([], [{ kind: 'Outline', value: outline({ wiki }) }]);
 
     checkWikiLink(core, 'a', editor('no'));
 
     expect(wasm.events).toEqual([
-      { kind: 'WikiQuery', item_id: 'a', context: null },
+      {
+        kind: 'WikiQuery',
+        item_id: 'a',
+        context: { kind: 'Editor', text: 'no', cursor: 2n },
+      },
     ]);
     document.body.replaceChildren();
   });
