@@ -98,7 +98,11 @@ pub fn closing(model: &mut Model) -> Cmd {
             }
         }));
     }
-    Command::all(saves).then(Command::notify_shell(CloseOp).into())
+    let calls = model.calls.clone();
+    Command::all(saves).then(run(move |api| async move {
+        calls.idle().await;
+        api.ctx().notify_shell(CloseOp);
+    }))
 }
 
 /// The pause after typing ended: the body waiting for the item `target` is saved. Nothing

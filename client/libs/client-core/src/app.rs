@@ -5,6 +5,7 @@
 //! hands it to the function that writes it to the model (ADR 011). `update` handles the
 //! events a command sends before the next effect reaches the shell.
 
+use crate::calls::Calls;
 use crate::effects::{Api, Effect, SseEvent};
 use crate::model::*;
 use crate::ops;
@@ -17,6 +18,7 @@ use crux_core::{render, App, Command};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
+use std::sync::Arc;
 
 pub type Cmd = Command<Effect, Event>;
 pub type Ctx = CommandContext<Effect, Event>;
@@ -1120,6 +1122,8 @@ pub struct Model {
     pub selection: Selection,
     pub key_relay: KeyRelay,
     pub edits: EditState,
+    /// The calls to the server that wait for their answers.
+    pub calls: Arc<Calls>,
     /// The images on their way to the server, whose links are pasted when they are there.
     pub image_uploads: Vec<ops::paste::ImageUpload>,
     /// Moves run one after another; see `ops::moves`.
@@ -1177,6 +1181,7 @@ impl Default for Model {
             selection: Selection::default(),
             key_relay: KeyRelay::default(),
             edits: EditState::default(),
+            calls: Arc::default(),
             move_in_progress: false,
             move_queue: VecDeque::new(),
             held_undos: 0,
@@ -1270,7 +1275,8 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
         let cmd = dispatch(event, model);
-        Command::all([cmd, render::render()])
+        let calls = model.calls.clone();
+        Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
 
     fn view(&self, model: &Model) -> Self::ViewModel {
