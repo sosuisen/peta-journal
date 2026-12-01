@@ -27,7 +27,8 @@
 //! more. Nothing is cleaned up for a change made in the outline or in the `.md`.
 
 use crate::app::{done, run, Cmd, Event, Model};
-use crate::effects::{Api, ApiResult};
+use crate::effects::{Api, ApiResult, UiOp};
+use crate::file_body;
 use crate::model::{BatchOpInput, Item, ItemPosition, Page, PropertyValue};
 use crate::model::{ItemExt, PageExt};
 use crate::ops::file_reload;
@@ -35,6 +36,7 @@ use crate::rich_text::{RichBlock, RichRun, RichText};
 use crate::screens::sidebar;
 use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
+use crux_core::Command;
 use peta_atlas::callout;
 use peta_atlas::plain::{self, Kind};
 
@@ -1393,7 +1395,8 @@ fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
 
 /// Puts a new callout on the shown atlas page with the center of its character at the
 /// point: an item of level 1 at the end of the outline, its body the text in the fence of a
-/// NOTE alert (ADR 097). An empty text puts nothing.
+/// NOTE alert (ADR 097). An empty text puts nothing. A body of two blocks or more puts
+/// nothing and shows an error ([`TWO_BLOCKS_OR_MORE`]).
 pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String) -> Cmd {
     let text = text.trim().to_string();
     if text.is_empty() || !x.is_finite() || !y.is_finite() {
@@ -1404,11 +1407,15 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
     let Some(atlas_id) = shown_atlas_page(model).map(|p| p.id.clone()) else {
         return done();
     };
+    let body = callout::body(&text);
+    if file_body::has_two_blocks_or_more(&body) {
+        return two_blocks_or_more();
+    }
     let callout = new_item(
         atlas_id,
         NEW_CARD.to_string(),
         ItemPosition::Last,
-        callout::body(&text),
+        body,
         &[(BOUNDS_KEY, bounds), (SIDE_KEY, side)],
     );
     change(model, vec![callout])
@@ -1417,7 +1424,8 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
 /// Changes the text and the side of a callout of the shown atlas page. It keeps its place and
 /// its scale. A text that changes is written in the fence of a NOTE alert, whatever form the
 /// body had (ADR 097); the text that the callout shows already writes nothing. An empty text
-/// takes the callout away: its item is deleted.
+/// takes the callout away: its item is deleted. A body of two blocks or more saves neither
+/// the text nor the side, and shows an error ([`TWO_BLOCKS_OR_MORE`]).
 pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -> Cmd {
     let Some((_, callout)) = callout_item(model, &key) else {
         return done();
@@ -1428,8 +1436,23 @@ pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -
     }
     let side = side_or_default(&side).to_string();
     let body = (callout.text != text).then(|| callout::body(&text));
+    if body
+        .as_deref()
+        .is_some_and(file_body::has_two_blocks_or_more)
+    {
+        return two_blocks_or_more();
+    }
     let side = (callout.side != side).then_some(side);
     change(model, rewritten(&key, body, side).into_iter().collect())
+}
+
+/// The error shown for a body that a dialog of the atlas would save with two blocks of
+/// Markdown or more: the page would split it into items when it is read again (ADR 097).
+const TWO_BLOCKS_OR_MORE: &str = "Markdownのブロックが2つ以上あるので、保存できません。";
+
+/// Saves nothing and shows [`TWO_BLOCKS_OR_MORE`].
+fn two_blocks_or_more() -> Cmd {
+    Command::notify_shell(UiOp::Alert(TWO_BLOCKS_OR_MORE.into())).into()
 }
 
 /// The tags the icon of a card is drawn from. A tag page stands for its tag, and so does a
@@ -1600,6 +1623,7 @@ fn shown_atlas_page(model: &Model) -> Option<&Page> {
 /// White is the color of a card that stores none, so picking it takes the property away. Only
 /// a plain card has a color: a card that is a link card after the Edit stores none, and one it
 /// stored before goes in the same batch (ADR 053).
+/// A new body of two blocks or more saves nothing and shows an error ([`TWO_BLOCKS_OR_MORE`]).
 pub fn set_card_text(
     model: &mut Model,
     card_id: String,
@@ -1625,6 +1649,12 @@ pub fn set_card_text(
         None => (None, None),
     };
     let body = (item.body.trim() != text).then_some(text);
+    if body
+        .as_deref()
+        .is_some_and(file_body::has_two_blocks_or_more)
+    {
+        return two_blocks_or_more();
+    }
     change(
         model,
         updated(&item.id, body, colored, uncolored)
@@ -1638,6 +1668,7 @@ pub fn set_card_text(
 /// link makes it a link card. An empty text adds nothing. The color picked for a plain card is
 /// stored in the same batch; white is the color of a card that stores none, and is not stored.
 /// A link card stores no color, and neither does a card of a color that is none a card can take.
+/// A body of two blocks or more adds nothing and shows an error ([`TWO_BLOCKS_OR_MORE`]).
 pub fn add_text_card(
     model: &mut Model,
     x: f64,
@@ -1652,6 +1683,9 @@ pub fn add_text_card(
     let Some(atlas_id) = shown_atlas_page(model).map(|p| p.id.clone()) else {
         return done();
     };
+    if file_body::has_two_blocks_or_more(&text) {
+        return two_blocks_or_more();
+    }
     let bounds = Bounds {
         x: x.round(),
         y: y.round(),
