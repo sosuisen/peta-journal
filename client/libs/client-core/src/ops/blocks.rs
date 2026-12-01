@@ -93,17 +93,16 @@ struct Place {
 /// page says: the own items, or the tree of the transclusion that shows it, which holds every
 /// item below its source item. None for an item held in neither.
 fn held_place_of(model: &Model, item_id: &str) -> Option<Place> {
-    let mut trees = model.state.transcluded_trees().values().map(Vec::as_slice);
-    let on_page = match model.state.is_own_item(item_id) {
-        true => model.state.items(),
-        false => trees.find(|tree| tree.iter().any(|i| i.id == item_id))?,
-    };
-    let (after, level) = place_of_split_off_items(on_page, item_id)?;
-    let page_id = on_page.iter().find(|i| i.id == item_id)?.page_id.clone();
-    Some(Place {
-        after,
-        level,
-        page_id,
+    let own = (model.state.is_own_item(item_id)).then(|| model.state.items());
+    let trees = model.state.transcluded_trees().values().map(Vec::as_slice);
+    own.into_iter().chain(trees).find_map(|on_page| {
+        let (after, level) = place_of_split_off_items(on_page, item_id)?;
+        let page_id = on_page.iter().find(|i| i.id == item_id)?.page_id.clone();
+        Some(Place {
+            after,
+            level,
+            page_id,
+        })
     })
 }
 
