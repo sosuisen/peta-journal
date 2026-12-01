@@ -613,7 +613,8 @@ impl<'de> Deserialize<'de> for ItemPosition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-/// One operation of a batch: 'create', 'update', 'move' or 'delete', named by `op`.
+/// One operation of a batch: 'insert', 'update', 'move', 'delete', 'restore' or 'create', named
+/// by `op`. A later operation may write the name of an insert where an item id goes.
 pub enum BatchOpInput {
     #[serde(rename_all = "camelCase")]
     Create {
