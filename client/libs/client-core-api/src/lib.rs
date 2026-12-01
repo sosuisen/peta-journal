@@ -199,18 +199,5 @@ pub mod candidate {
             // The up button of an atlas asks where it goes, outside the view
             pub use client_core::screens::atlas::parent_index_path;
         }
-
-        pub mod page {
-            // The shell splits the path of a page itself, as the effects of the core do too
-            pub use client_core::screens::page::split_doc_path;
-        }
-    }
-
-    pub mod util {
-        pub mod filename {
-            // The shell decides itself whether a name is a journal, as the effects of the core do
-            // too
-            pub use client_core::util::filename::is_journal_file_name;
-        }
     }
 }
