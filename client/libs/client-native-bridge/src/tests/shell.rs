@@ -943,7 +943,7 @@ fn closing_again_saves_what_was_typed_after_the_first_close() {
         .any(|op| format!("{op:?}").contains("typed slowly after a close")));
 }
 
-// 閉じる前に編集を終えて送った保存も、その答えが届いてから閉じる。コアは閉じてよいとすぐに答えるが、送った保存はまだサーバーに届いていないことがある。
+// 閉じる前に編集を終えて送った保存も、その答えが届いてから閉じる。コアは、送った保存の答えが届くまで、閉じてよいと答えない。
 #[test]
 fn closing_the_shell_waits_for_the_save_that_was_sent_before_it() {
     let screen = Screen::new();

@@ -420,8 +420,8 @@ impl NativeShell {
 
     /// The shell closes, or goes where the system may stop it: the core is told so
     /// (`Event::Closing`), and it saves now the text typed and still waiting for its save
-    /// (#766). What is saved is for the core to say (#1402). Returns once the core said that
-    /// the shell may close and the server has answered every request, or after
+    /// (#766). What is saved, and when the shell may close, is for the core to say (#1402,
+    /// #1418). Returns once the core said that the shell may close (`Effect::Close`), or after
     /// [`CLOSE_LIMIT`]. A timer would never fire after the shell is gone.
     pub fn close(&self) {
         self.close_within(CLOSE_LIMIT);
@@ -429,22 +429,15 @@ impl NativeShell {
 
     /// [`NativeShell::close`] that waits no longer than `limit`.
     pub(crate) fn close_within(&self, limit: Duration) {
+        let may_close = &self.router.routes.may_close;
         // The answer to an earlier close is not the answer to this one
-        self.router.routes.may_close.store(false, Ordering::SeqCst);
+        may_close.store(false, Ordering::SeqCst);
         self.router.update(Event::Closing);
         let deadline = Instant::now() + limit;
         let time_is_left = || !deadline.saturating_duration_since(Instant::now()).is_zero();
-        while !self.may_end() && time_is_left() {
+        while !may_close.load(Ordering::SeqCst) && time_is_left() {
             thread::sleep(Duration::from_millis(5));
         }
-    }
-
-    /// True when the shell may end: the core said so after [`NativeShell::close`], and no
-    /// request to the server waits for its answer, as one sent before the close may still save
-    /// something. The shell of Emacs ends on the same two.
-    fn may_end(&self) -> bool {
-        let routes = &self.router.routes;
-        routes.may_close.load(Ordering::SeqCst) && routes.to_server.lock().unwrap().is_idle()
     }
 
     /// The URL on screen, as the history of the core has it (ADR 035). None while nothing was
