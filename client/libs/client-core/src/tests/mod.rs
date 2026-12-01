@@ -14,6 +14,7 @@ mod list_changes;
 mod merge;
 mod moves;
 mod split;
+mod blocks;
 mod typing;
 mod undo_replay;
 
