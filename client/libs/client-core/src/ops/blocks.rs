@@ -7,7 +7,7 @@ use crate::effects::{Api, ApiResult};
 use crate::file_body::split_into_blocks;
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
 use crate::ops::edit::{save_target_id, show_saved_body};
-use crate::ops::file_reload::{read_again, reload_shown_page};
+use crate::ops::file_reload::{read_again, read_again_if_out_of_place, reload_shown_page};
 use crate::ops::split::host_page_of_transclusion;
 use crate::outline::tree::place_of_split_off_items;
 use crux_core::Command;
@@ -147,10 +147,12 @@ pub fn show_split(
         };
         return Command::all([shown, read]);
     };
+    let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     for new in made {
         let id = new.id.clone();
         model.state.add_item(new, &ItemPosition::after(above));
         above = id;
     }
-    shown
+    let reread = read_again_if_out_of_place(model, &ids);
+    Command::all([shown, reread])
 }
