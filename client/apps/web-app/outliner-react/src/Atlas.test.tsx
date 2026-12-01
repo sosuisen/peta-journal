@@ -827,14 +827,18 @@ describe('the dialog of a text', () => {
     expect(wasm.events).toEqual([]);
   });
 
-  // ダイアログを閉じると、ダイアログに示された名前の問いも閉じる
-  test('the names offered for the dialog close with it', async () => {
-    const { wasm } = await dialogOf(asked(), offered('atlas-dialog', ['Todo']));
+  // 編集のダイアログは、開いたときの文をコアに渡し、閉じるときに編集の終わりを渡す。コアは、その間の文を下書きとして持ち、終わりに、示した名前とともに捨てる。
+  test('a dialog to edit hands its text to the core as it opens, and the end of the edit as it goes', async () => {
+    const { wasm } = await dialogOf(asked({ text: 'start' }));
+    const opened = [...wasm.typings];
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
+    expect(opened).toEqual([
+      { kind: 'Changed', item_id: 'atlas-dialog', body: 'start' },
+    ]);
     expect(wasm.events).toEqual([
-      { kind: 'WikiQuery', item_id: 'atlas-dialog', context: null },
+      { kind: 'EditFinished', item_id: 'atlas-dialog' },
     ]);
   });
 
