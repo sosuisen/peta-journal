@@ -1921,6 +1921,31 @@ fn the_shell_may_end_only_after_the_core_says_that_it_may_close() {
     assert!(driver.shell.may_end());
 }
 
+// 終了を伝える前に編集を終えて送った保存も、その答えが届くまでは終わってよい状態にならない。
+#[test]
+fn a_save_sent_before_the_shutdown_keeps_the_shell_from_ending_until_it_is_answered() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.fail_all_waiting_calls();
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 1,
+    });
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "xy".into(),
+    });
+    driver.send(Inbound::EditFinished { id: "a".into() });
+    assert!(driver.waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "xy")));
+
+    driver.shell.shutdown();
+    assert!(!driver.shell.may_end());
+
+    let updated = serde_json::from_value(json!({ "Item": item("a", 1, "xy") })).unwrap();
+    driver.answer(|op| matches!(op, ApiOp::UpdateItem { .. }), updated);
+    driver.fail_all_waiting_calls();
+    assert!(driver.shell.may_end());
+}
+
 // 検索の待ちのように、何も保存しないタイマーだけが動いている間は、終了を伝えればすぐに終わってよい状態になる。
 #[test]
 fn a_timer_that_saves_nothing_does_not_keep_the_shell_from_ending() {
