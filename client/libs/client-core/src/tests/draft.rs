@@ -17,6 +17,15 @@ fn typed(h: &mut Harness, body: &str, cursor: usize) {
     });
 }
 
+fn changed(h: &mut Harness, body: &str) {
+    let now_ms = h.now_ms;
+    h.send(Event::BodyChanged {
+        item_id: DIALOG.into(),
+        body: body.into(),
+        now_ms,
+    });
+}
+
 /// What the core asks the editor to take: whose editor, the text, and the cursor in it.
 fn asked(h: &Harness) -> Option<(String, Option<String>, Option<usize>)> {
     let request = h.view().outline.focus_request?;
@@ -35,4 +44,25 @@ fn an_opening_typed_into_an_editor_that_is_no_item_is_closed_and_the_editor_is_a
     );
     assert!(h.api.calls.is_empty());
     assert!(h.pending_timer_ids().is_empty());
+}
+
+// 短くなった文は閉じない。前の文は、coreが持つ下書きである。編集欄が渡した文も、coreが閉じた文も、下書きになる。
+#[test]
+fn a_text_that_got_shorter_than_the_draft_is_not_closed() {
+    let mut h = Harness::with_items(vec![]);
+    changed(&mut h, "see [[abc");
+    typed(&mut h, "[[", 2);
+    assert_eq!(asked(&h), None);
+
+    typed(&mut h, "[[ and [[", 9);
+    assert_eq!(
+        asked(&h),
+        Some((DIALOG.into(), Some("[[ and [[]]".into()), Some(9)))
+    );
+    let closed = h.view().outline.focus_request.map(|request| request.seq);
+    typed(&mut h, "[[ and [[", 9);
+    assert_eq!(
+        h.view().outline.focus_request.map(|request| request.seq),
+        closed
+    );
 }
