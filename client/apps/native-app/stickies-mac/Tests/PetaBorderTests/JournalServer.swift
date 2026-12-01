@@ -11,6 +11,8 @@ final class JournalServer {
     let markdown: URL
     private let process = Process()
     private let root: URL
+    /// The file that the server writes its output to, for a test that fails to tell.
+    private let output: URL
 
     /// Starts the server on a port that is free, and waits until it answers. `functions` are
     /// the extensions of the server: the `main.js` of each, by its name. With `later`, the
@@ -45,8 +47,13 @@ final class JournalServer {
             // would write into the notes of whoever runs the test (ADR 002)
             "--throwaway-dir", root.path,
         ]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        output = root.appendingPathComponent("journal-server.log")
+        FileManager.default.createFile(atPath: output.path, contents: nil)
+        let file = try FileHandle(forWritingTo: output)
+        process.standardOutput = file
+        process.standardError = file
+        // The log is read as text: no colours
+        process.environment = ProcessInfo.processInfo.environment.merging(["NO_COLOR": "1"]) { $1 }
         if !later { try start() }
     }
 
@@ -99,6 +106,13 @@ final class JournalServer {
         let (_, answer) = try await URLSession.shared.data(for: request)
         let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw ServerError.refused("\(path): \(status)") }
+    }
+
+    /// The last `count` lines that the server wrote. A test that fails tells them: the folder
+    /// of the server is gone after the test, and the CI keeps only the log of the tests.
+    func lastLines(_ count: Int) -> String {
+        let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").suffix(count).joined(separator: "\n")
     }
 
     func stop() {
