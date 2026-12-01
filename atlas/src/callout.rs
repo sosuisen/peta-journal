@@ -11,23 +11,30 @@ const NOTE: &str = "[!NOTE]";
 /// quoted line by line (`> [!NOTE]`, then `> text`).
 pub fn text(body: &str) -> Option<String> {
     let mut lines = body.lines().skip_while(|line| is_blank(line));
-    let marks = opening(lines.next()?)?;
+    let (marks, title) = opening(lines.next()?)?;
     let lines: Vec<&str> = lines.collect();
     let inside = if marks == 1 {
         quoted(&lines)?
     } else {
         fenced(&lines, marks)?.to_vec()
     };
-    Some(inside.join("\n").trim().to_string())
+    let inside = inside.join("\n");
+    let text = match title {
+        "" => inside,
+        title => format!("[{title}] {inside}"),
+    };
+    Some(text.trim().to_string())
 }
 
-/// The number of `>` a line opens a NOTE alert with: one for a quote, three or more for a
-/// fence. None for any other line.
-fn opening(line: &str) -> Option<usize> {
+/// The number of `>` a line opens a NOTE alert with, and the title of the alert: what follows
+/// the mark, empty without one. The number is one for a quote and three or more for a fence.
+/// None for any other line.
+fn opening(line: &str) -> Option<(usize, &str)> {
     let line = unindented(line);
     let marks = line.len() - line.trim_start_matches('>').len();
-    let mark = line[marks..].strip_prefix(' ')?;
-    (marks != 2 && mark.eq_ignore_ascii_case(NOTE)).then_some(marks)
+    let rest = line[marks..].strip_prefix(' ')?;
+    let (mark, title) = rest.split_at_checked(NOTE.len())?;
+    (matches!(marks, 1 | 3..) && mark.eq_ignore_ascii_case(NOTE)).then_some((marks, title.trim()))
 }
 
 /// The lines of a quote, each without its `>` and the one space after it. Blank lines may
