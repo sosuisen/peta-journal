@@ -1,6 +1,7 @@
 //! Operations on the outline. Each module ports one Angular service.
 
 pub mod action;
+pub mod draft;
 pub mod edit;
 pub mod file_reload;
 pub mod level;

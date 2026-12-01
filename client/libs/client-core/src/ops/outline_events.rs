@@ -4,7 +4,7 @@
 use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
-use crate::ops::{action, level, moves, undo_replay};
+use crate::ops::{action, draft, level, moves, undo_replay};
 use crate::outline::tree::{index_of, transclusion_context_of};
 use crate::util::auto_close;
 use crux_core::Command;
@@ -58,6 +58,10 @@ fn place_in(model: &Model, item_id: &str, place: EditPlace) -> usize {
 /// closing. Not when the body got shorter, as by a delete back to an opening, or the closing
 /// would come back at every delete.
 pub fn typed(model: &mut Model, item_id: &str, body: String, cursor: usize) -> Cmd {
+    if model.current_item(item_id).is_none() {
+        draft::typed(model, item_id, &body, cursor);
+        return done();
+    }
     let before = model
         .state
         .get_item_by_id(item_id)

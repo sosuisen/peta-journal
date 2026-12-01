@@ -24,6 +24,10 @@ pub struct FocusRequest {
     pub seq: u64,
     pub item_id: String,
     pub cursor: Option<usize>,
+    /// The text the editor takes with the cursor, when the core rewrote the text of an editor
+    /// that is no item, as the dialog of a text of an atlas (`ops::draft`). None for the
+    /// editor of an item: its text is the body of its row.
+    pub text: Option<String>,
 }
 
 /// An order to put the cursor into the editor of an item, as the shell is asked to with
@@ -415,6 +419,19 @@ impl OutlineState {
             seq: self.focus_seq,
             item_id: item_id.to_string(),
             cursor,
+            text: None,
+        });
+    }
+
+    /// Asks the editor `editor_id`, which is no item, to take `text` with the cursor at
+    /// `cursor`. No item is focused by it: the outline stays as it is.
+    pub fn ask_editor(&mut self, editor_id: &str, text: String, cursor: usize) {
+        self.focus_seq += 1;
+        self.focus_request = Some(FocusRequest {
+            seq: self.focus_seq,
+            item_id: editor_id.to_string(),
+            cursor: Some(cursor),
+            text: Some(text),
         });
     }
 
