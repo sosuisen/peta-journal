@@ -70,6 +70,11 @@ fn the_new_items_of_an_open_parent_go_first_among_its_children() {
     );
     assert_eq!(
         h.outline(),
-        ["a:1=# H", "inserted1:2=para", "inserted2:2=- item", "c:2=child"]
+        [
+            "a:1=# H",
+            "inserted1:2=para",
+            "inserted2:2=- item",
+            "c:2=child"
+        ]
     );
 }

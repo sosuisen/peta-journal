@@ -7,6 +7,7 @@ use crate::effects::{Api, ApiResult};
 use crate::file_body::split_into_blocks;
 use crate::model::{BatchOpInput, Item, ItemPosition};
 use crate::ops::edit::{save_target_id, show_saved_body};
+use crate::outline::tree::place_of_split_off_items;
 
 /// The batch that splits the body of an item into items, with what the answer needs.
 pub struct BlockSplit {
@@ -30,6 +31,7 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     let (first, rest) = blocks.split_first().filter(|(_, rest)| !rest.is_empty())?;
     let target_id = save_target_id(shown);
     let target = model.cloned_item(&target_id)?;
+    let (after, level) = place_of_split_off_items(model.state.items(), &target_id)?;
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
         body: Some(first.clone()),
@@ -40,14 +42,14 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         dropped_properties: Vec::new(),
     }];
     let mut names = Vec::new();
-    let mut above = target_id.clone();
+    let mut above = after.clone();
     for (at, block) in rest.iter().enumerate() {
         let name = format!("$block{}", at + 2);
         ops.push(BatchOpInput::Insert {
             name: Some(name.clone()),
             page_id: target.page_id.clone(),
             position: ItemPosition::after(above),
-            level: target.level,
+            level,
             body: block.clone(),
             transclude_item_id: None,
             properties: Default::default(),
@@ -60,7 +62,7 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         target_id: target_id.clone(),
         first: first.clone(),
         names,
-        after: Some(target_id),
+        after: Some(after),
         ops,
     })
 }
