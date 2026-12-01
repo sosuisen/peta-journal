@@ -789,23 +789,20 @@ fn the_title_and_the_side_of_a_group_are_written_and_the_side_dropped_in_one_bat
     );
 }
 
-// アトラスの吹き出しは、種類と位置と辺を持つ項目として、1回の送信で作られる。
+// アトラスの吹き出しは、本文がNOTEのアラートで、位置と辺を持つ項目として、1回の送信で作られる（ADR 097）。
 #[test]
-fn a_callout_of_an_atlas_is_made_as_an_item_with_its_type_place_and_side() {
+fn a_callout_of_an_atlas_is_made_as_a_note_alert_with_its_place_and_side() {
     let f = Fixture::new();
     let atlas_id = f.doc("index_atlas", "map/").page.id;
     let id = client_core::app::Model::default().new_item_id(1_634_115_600_000);
-    let props = [
-        ("atlas_type", "callout"),
-        ("atlas_bounds", "10,20,0,60"),
-        ("atlas_side", "left"),
-    ];
+    let body = ">>> [!NOTE]\nHello\nthere\n>>>";
+    let props = [("atlas_bounds", "10,20,0,60"), ("atlas_side", "left")];
 
-    let callout = batch(&f, vec![made(&id, &atlas_id, "Hello", &props)])
+    let callout = batch(&f, vec![made(&id, &atlas_id, body, &props)])
         .items
         .remove(0);
 
-    assert_eq!(callout.body, "Hello");
+    assert_eq!(callout.body, body);
     for (key, value) in props {
         assert_eq!(callout.properties.get(key), Some(&value.into()), "{key}");
     }
