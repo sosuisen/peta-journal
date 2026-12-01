@@ -107,3 +107,21 @@ fn the_lookup_of_a_page_with_the_name_of_a_journal_finds_the_journal() {
         })
     );
 }
+
+// 日記でない名前のページのルートを探す操作は、名前をフォルダーと題に分けて、ドキュメントを探す。
+#[test]
+fn the_lookup_of_a_page_with_another_name_finds_the_doc_by_its_folder_and_title() {
+    let route = Route::Page {
+        name: "work/plan".into(),
+        fragment: Some(ITEM.into()),
+    };
+
+    assert_eq!(
+        route.lookup("2020-01-01"),
+        Some(ApiOp::FindPage {
+            journal: None,
+            title: "plan".into(),
+            dir_path: "work/".into(),
+        })
+    );
+}
