@@ -76,8 +76,15 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
 }
 
 /// The shell is about to close: the edits end, so what was typed is saved now, and the core
-/// answers that the shell may close once the saves are answered.
+/// answers that the shell may close once the server has answered these saves and every call
+/// sent before (#1418).
 pub fn closing(model: &mut Model) -> Cmd {
+    let may_close = close_once_no_call_waits(model);
+    Command::all(save_what_was_typed(model)).then(may_close)
+}
+
+/// Ends the edits and sends the bodies that wait for the auto-save, without the wait.
+fn save_what_was_typed(model: &mut Model) -> Vec<Cmd> {
     let mut editing: Vec<String> = model.state.editing_item_ids().iter().cloned().collect();
     editing.sort();
     let mut saves = editing
@@ -98,18 +105,27 @@ pub fn closing(model: &mut Model) -> Cmd {
             }
         }));
     }
+    saves
+}
+
+/// Tells the shell that it may close (`Effect::Close`) when no call to the server waits for its
+/// answer. When an answer came since this was made, the core looks again with a new
+/// [`Event::Closing`] instead: an answer may send the next call through an event that is not
+/// handled yet, as the upload of an image sends the paste of its link.
+///
+/// Why the core sets no limit of time: how long an app may stand still when it ends is for the
+/// shell to say.
+fn close_once_no_call_waits(model: &Model) -> Cmd {
     let calls = model.calls.clone();
     let answered = calls.answered_so_far();
-    Command::all(saves).then(run(move |api| async move {
+    run(move |api| async move {
         calls.idle().await;
         if calls.answered_so_far() == answered {
             api.ctx().notify_shell(CloseOp);
-            return;
+        } else {
+            api.send_event(Event::Closing);
         }
-        // An answer may send the next call through an event that is not handled yet, as the
-        // upload of an image sends the paste of its link. The core looks again after it
-        api.send_event(Event::Closing);
-    }))
+    })
 }
 
 /// The pause after typing ended: the body waiting for the item `target` is saved. Nothing
