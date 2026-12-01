@@ -186,7 +186,9 @@ pub enum Event {
         item_id: String,
     },
     /// The shell is about to close. The core saves what was typed and not saved yet at once,
-    /// without waiting for the auto-save, and answers with `Effect::Close` once it is saved.
+    /// without waiting for the auto-save, and answers with `Effect::Close` once the server has
+    /// answered these saves and every call sent before (#1418). The core sends it to itself too,
+    /// to look again after an answer.
     Closing,
     EnterPressed {
         item_id: String,
