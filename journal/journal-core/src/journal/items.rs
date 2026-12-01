@@ -112,7 +112,23 @@ fn parse_batch_op(
                 properties: keyed_properties(properties)?,
             }
         }
-        BatchOpInput::Restore { .. } => return Err(AppError::bad_request("Not done yet")),
+        BatchOpInput::Restore {
+            id,
+            page_id,
+            position,
+            level,
+            body,
+            transclude_item_id,
+            properties,
+        } => BatchOp::Create {
+            id: parse_id(&id)?,
+            page_id: parse_id(&page_id)?,
+            position: names.position(position)?,
+            level,
+            body,
+            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
+            properties: keyed_properties(properties)?,
+        },
     })
 }
 
