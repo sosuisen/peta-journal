@@ -171,6 +171,40 @@ D系統は、どのシェルも回さなければならない共通のテスト�
 <code>client</code>のジョブは<code>journal/</code>の変更でも選ばれるので、どの境界を変えても、<code>client</code>の<code>cargo test</code>がS1を回す。<br>
 それを、<code>scripts/verification.test.mjs</code>が確かめる。</p>
 
+<h3>境界の値のバイト表現（D2、ADR 090）</h3>
+<p>型の形が合っていても、エンコードの細部で食い違うことがある。<br>
+列挙型のタグ、<code>Option</code>のあり・なし、整数の幅、マップの順序である。<br>
+D2は、これをゴールデンファイルのテストで確かめる。</p>
+<table>
+  <thead>
+    <tr><th>確かめること</th><th>やり方</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ゴールデンファイルがある</td><td>コアが作った例を、<code>client/tools/shell-check/common/</code>にコミットする。Webの境界はJSON（<code>border-web.json</code>）、ネイティブの境界はbincodeのバイト列を16進の文字列で書く（<code>border-native.json</code>）</td><td class="ok">ある</td></tr>
+    <tr><td>読んで書き戻すと、元と一致する</td><td>各シェルが、生成された型で例を読み、書き直し、元のJSONまたはバイト列と比べる。Emacsは、Rustが送るすべての種類の行を、Lispが誤りなく読む</td><td class="ok">回る（6つのシェルすべて）</td></tr>
+    <tr><td>例が古くなっていない</td><td>コアのテストが例を作り直し、コミットしたファイルと比べる（<code>client-core</code>の<code>changes/examples.rs</code>の<code>is_current</code>）。型を変えて例を作り直していなければ、落ちる</td><td class="ok">回る</td></tr>
+    <tr><td>例を飛ばしていない</td><td>上の「共通のテストのテスト」の3段</td><td class="ok">回る</td></tr>
+  </tbody>
+</table>
+<p>例の値は、手で書かない。<br>
+<code>client-core</code>の<code>changes/samples.rs</code>が、各言語の型を作る生成器と同じ型の記述（facet_generateのレジストリ）から作る。<br>
+新しい型や変種を足すと、例にも入る。</p>
+<p class="legend"><span class="swatch ok" style="margin-left:0"></span>例に入っている<span class="swatch" style="margin-left:16px"></span>まだ入っていない</p>
+<table>
+  <thead>
+    <tr><th>食い違いやすい所</th><th>例の値</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>列挙型のタグ</td><td>中のすべての列挙型の、すべての変種。入っていない変種があれば、テストが落ちる（<code>uncovered</code>）</td><td class="ok">入っている</td></tr>
+    <tr><td><code>Option</code></td><td>値のある例と、任意の値がなくリストが空の例（<code>empty</code>）</td><td class="ok">入っている</td></tr>
+    <tr><td>整数と小数の幅</td><td>端の値を順に使う。<code>u64</code>は最大、2<sup>53</sup>+1（JavaScriptの数が正確に持てない値）、0、1。<code>i64</code>は最小、-1、最大。<code>u32</code>、<code>i32</code>、<code>u8</code>、<code>f32</code>、<code>f64</code>も端の値を持つ</td><td class="ok">入っている</td></tr>
+    <tr><td>文字列</td><td>ASCIIの外の文字、結合文字（NFCでない形）、UTF-16の16ビットを超える絵文字、JSONがエスケープする文字、空の文字列</td><td class="ok">入っている</td></tr>
+    <tr><td>マップの順序</td><td>マップは、要素を1つだけ持つ。要素が2つ以上のときの順序は、確かめていない</td><td class="missing">まだ（#1469）</td></tr>
+    <tr><td>リストの長さ</td><td>列挙型のリストは、変種ごとに1つずつ持つ。ほかのリストは、要素を1つだけ持つ</td><td class="missing">まだ（#1469）</td></tr>
+    <tr><td>長い値、値の組み合わせ</td><td>値は、決まった組を順に使う。長い文字列や、乱数で作った値の組み合わせ（proptest）は、入っていない</td><td class="missing">まだ（#1469）</td></tr>
+  </tbody>
+</table>
+
 <h2>手元だけで回すもの</h2>
 <p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブである。</p>
 
