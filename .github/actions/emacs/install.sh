@@ -19,8 +19,8 @@ order() {
 
 # Downloads one snap, and its assertions, into the current folder, unless a try before did. A
 # store that does not answer can hang, so each download has a limit of time. A download that was
-# stopped can leave a part of the snap beside its assertions, which `snap ack` takes and `snap
-# install` refuses ("cannot find signatures with metadata", 2026-12-01). So the files get their
+# stopped can leave files that are not whole: on 2026-12-01 the next try took them as done, and
+# `snap install` refused them ("cannot find signatures with metadata"). So the files get their
 # names only when the download ended well. The three snaps take about 550 MB; the store gave them
 # in about 30 seconds to the runner on a good day
 fetch() {
