@@ -12,7 +12,8 @@ use crate::ops;
 use crate::outline::{KeyRelay, OutlineState, Selection, UndoStacks};
 use crate::rest::ClientId;
 use crate::screens;
-use crate::util::filename::JournalType;
+use crate::screens::page::split_doc_path;
+use crate::util::filename::{is_journal_file_name, JournalType};
 use crux_core::command::CommandContext;
 use crux_core::{render, App, Command};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -126,10 +127,18 @@ impl Route {
         let Route::Page { name, .. } = self else {
             return None;
         };
+        if is_journal_file_name(name) {
+            return Some(ApiOp::FindPage {
+                journal: Some(name.clone()),
+                title: String::new(),
+                dir_path: String::new(),
+            });
+        }
+        let (dir_path, title) = split_doc_path(name);
         Some(ApiOp::FindPage {
-            journal: Some(name.clone()),
-            title: String::new(),
-            dir_path: String::new(),
+            journal: None,
+            title,
+            dir_path,
         })
     }
 }
