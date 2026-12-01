@@ -1035,7 +1035,7 @@ mod tests {
         assert!(!is_one_note_alert(&received));
     }
 
-    // 脚注の定義の行を持つ文も、そのまま包まれ、書いたとおりの文の吹き出しのままである。Markdownは定義をアラートの外に出すが、例外の場合は文字を書いたとおりに見せるためである（ADR 097）。
+    // 脚注の定義の行を持つ文も、そのまま包まれ、書いたとおりの文の吹き出しのままである。flatmarkdownは脚注の定義をブロックに数えず、本文はアラート1つのままだからである（ADR 097）。
     #[test]
     fn a_text_that_defines_a_footnote_stays_a_callout_with_its_text_as_written() {
         let stored = migrated("a[^1]\n\\\n[^1]: note");
