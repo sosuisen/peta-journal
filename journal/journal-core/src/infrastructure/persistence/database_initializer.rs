@@ -12,6 +12,8 @@
 use anyhow::Context;
 use rusqlite::{params, Connection};
 
+use crate::application::markdown_parser::MarkdownParser;
+use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::item_body::{ItemBody, TASK_TYPE};
 use crate::domain::nfc::to_nfc;
@@ -176,8 +178,11 @@ fn copy_to_transcluders(conn: &Connection, source_id: &str, body: &str) -> rusql
     Ok(())
 }
 
-/// Gives the item the body. Its types follow the body, as when a client saves it: a task
-/// stays a task.
+/// Gives the item the body. Its types and its tags follow the body, as when a client saves
+/// it: a task stays a task, and the tags are the hashtags of the body.
+///
+/// Why not the repositories: they write the tables of the latest version, and this runs on
+/// those of version 7.
 fn write_body(conn: &Connection, id: &str, body: String) -> rusqlite::Result<()> {
     let body = ItemBody {
         text: body,
@@ -195,6 +200,19 @@ fn write_body(conn: &Connection, id: &str, body: String) -> rusqlite::Result<()>
         conn.execute(
             "INSERT INTO item_types (item_id, type) VALUES (?, ?)",
             params![id, item_type],
+        )?;
+    }
+    conn.execute(
+        "DELETE FROM property_list_items \
+         WHERE target_type = 'item' AND target_id = ? AND key = 'tags'",
+        [id],
+    )?;
+    let tags = hashtag::extract_hashtags(&MarkdownParser.parse(&body.text));
+    for (order, tag) in tags.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO property_list_items (target_type, target_id, key, sort_order, value) \
+             VALUES ('item', ?, 'tags', ?, ?)",
+            params![id, order as i64, tag],
         )?;
     }
     Ok(())
@@ -481,7 +499,6 @@ fn seed_system_keys(conn: &Connection) -> rusqlite::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::markdown_parser::MarkdownParser;
 
     fn count(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
