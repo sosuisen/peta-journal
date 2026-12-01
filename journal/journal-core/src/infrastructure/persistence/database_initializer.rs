@@ -746,6 +746,45 @@ mod tests {
         );
     }
 
+    /// The pages that wait for their file to be written, in the order of their ids
+    fn queued(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT page_id FROM export_queue ORDER BY page_id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    // 吹き出しを置き換えたページは、ファイルへの書き出しを待つ。すでに待っているページは、待つ順を変えない。吹き出しのないページは、待たない。
+    #[test]
+    fn the_page_of_a_callout_made_an_alert_waits_for_its_file_to_be_written() {
+        let conn = at_version_7();
+        conn.execute_batch(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) VALUES
+                 ('p2', 'e/', 'index_atlas', 'doc', 1, 50), ('p3', 'e/', 'a', 'doc', 1, 50);
+             INSERT INTO items (id, page_id, created_date, modified_date, idx, body) VALUES
+                 ('i3', 'p2', 1, 20, 'a0', 'There'), ('i4', 'p3', 1, 20, 'a0', 'No callout');
+             INSERT INTO properties (target_type, target_id, key, value) VALUES
+                 ('item', 'i3', 'atlas_type', 'callout');
+             INSERT INTO export_queue (page_id, queued_at) VALUES ('p2', 7);",
+        )
+        .unwrap();
+        add_item(&conn, "i1", "Hello", &[CALLOUT]);
+        add_item(&conn, "i2", "Again", &[CALLOUT]);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(queued(&conn), ["p1", "p2"]);
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT queued_at FROM export_queue WHERE page_id = 'p2'"
+            ),
+            7
+        );
+    }
+
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
     #[test]
     fn a_database_at_version_5_moves_numbers_and_checkboxes_into_the_one_value_column_as_text() {
