@@ -499,6 +499,29 @@ fn a_group_whose_body_is_a_link_gives_its_edit_the_body_and_keeps_it_while_it_co
     assert_eq!(batches(&label), [[written("g", "Tools")]]);
 }
 
+// コールアウトが親のグループのタイトルを変えると、本文は、新しい文を`>>> [!NOTE]`の行と`>>>`の行で包み直したものになる。出ている文のままなら、本文は書き換えられない。空のタイトルは中の文を空にし、項目はコールアウトのままである。
+#[test]
+fn the_title_of_a_group_that_is_a_callout_is_wrapped_in_its_fence_again() {
+    let titled_as = |title: &str| {
+        let mut h = atlas_of(
+            vec![child("one")],
+            vec![
+                parent_item("g", 1, "> [!NOTE]\n> Hello", &[]),
+                card_item("one", 2, Some("0,0,0,40")),
+            ],
+        );
+        titled(&mut h, "g", "top", title);
+        batches(&h)
+    };
+
+    assert!(titled_as(" Hello ").is_empty());
+    assert_eq!(
+        titled_as(" Bye "),
+        [[written("g", ">>> [!NOTE]\nBye\n>>>")]]
+    );
+    assert_eq!(titled_as(" "), [[written("g", ">>> [!NOTE]\n\n>>>")]]);
+}
+
 // グループの各カードはそのタイトルを持ち、辺が指定されていなければタイトルは上辺に沿う。
 #[test]
 fn every_card_of_a_group_carries_its_title_which_lies_along_the_top_by_default() {

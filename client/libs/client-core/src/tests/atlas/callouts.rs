@@ -19,16 +19,13 @@ fn atlas_with_callouts(callouts: Vec<Item>) -> Harness {
     atlas_of(vec![], callouts)
 }
 
+/// The item of a callout of the text, as the core writes it, with its bubble above
 fn callout_item(id: &str, text: &str, bounds: &str) -> Item {
     atlas_item(
         id,
         1,
-        text,
-        &[
-            ("atlas_type", "callout"),
-            ("atlas_bounds", bounds),
-            ("atlas_side", "top"),
-        ],
+        &callout_body(text),
+        &[("atlas_bounds", bounds), ("atlas_side", "top")],
     )
 }
 
@@ -37,16 +34,41 @@ fn atlas_with_callout() -> Harness {
     atlas_with_callouts(vec![callout_item("c", "Hello", "10,20,0,60")])
 }
 
-// 吹き出しは種類がcalloutのアイテムであり、レベル1にあっても、位置・倍率・辺・テキストを持って表示される。
+// 吹き出しは、本文がNOTEのアラート1つの項目であり、レベル1にあっても、位置・倍率・辺と、アラートの中の文を持って表示される。1行ずつ`>`を付ける形も同じで、題は`[題] `として文の頭に出る。`atlas_type`がcalloutでも、本文がアラートでない項目は、吹き出しではなくカードである。
 #[test]
-fn a_callout_is_an_item_of_the_callout_type_at_level_1() {
-    let h = atlas_with_callout();
+fn a_callout_is_an_item_whose_body_is_a_note_alert_shown_with_the_text_inside() {
+    let h = atlas_with_callouts(vec![
+        atlas_item(
+            "c",
+            1,
+            ">>> [!NOTE]\nHello\nthere\n>>>",
+            &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "top")],
+        ),
+        atlas_item(
+            "q",
+            1,
+            "> [!note] Title\n> Hi",
+            &[("atlas_bounds", "1,2,0,40")],
+        ),
+        atlas_item(
+            "typed",
+            1,
+            "Typed",
+            &[("atlas_type", "callout"), ("atlas_bounds", "3,4,0,40")],
+        ),
+    ]);
 
     let shown = Callout {
         scale: 1.5,
-        ..callout("c", 10.0, 20.0, "top", "Hello")
+        ..callout("c", 10.0, 20.0, "top", "Hello\nthere")
     };
-    assert_eq!(h.view().atlas_callouts, [shown]);
+    let view = h.view();
+    assert_eq!(
+        view.atlas_callouts,
+        [shown, callout("q", 1.0, 2.0, "top", "[Title] Hi")]
+    );
+    let cards: Vec<&str> = view.atlas_links.iter().map(|l| l.label.as_str()).collect();
+    assert_eq!(cards, ["Typed"]);
 }
 
 // 境界がない吹き出しや高さが0の吹き出しは、表示から除かれる。辺のない吹き出しは上に表示される。
@@ -55,7 +77,7 @@ fn a_callout_without_a_place_is_left_out() {
     let mut no_side = callout_item("b", "Hi", "1,2,0,40");
     no_side.properties.remove("atlas_side");
     let h = atlas_with_callouts(vec![
-        atlas_item("a", 1, "Hi", &[("atlas_type", "callout")]),
+        atlas_item("a", 1, &callout_body("Hi"), &[]),
         no_side,
         callout_item("z", "Hi", "1,2,0,0"),
     ]);
@@ -67,7 +89,7 @@ fn a_callout_without_a_place_is_left_out() {
     );
 }
 
-// 吹き出しは、丸めた座標と辺、前後の空白を除いたテキストを持つレベル1の項目として作られ、読み直したアウトラインが表示される。
+// 吹き出しは、丸めた座標と辺を持つレベル1の項目として作られる。本文は、前後の空白を除いたテキストを`>>> [!NOTE]`の行と`>>>`の行で包んだものである。`atlas_type`は書かれない。読み直したアウトラインが表示される。
 #[test]
 fn a_callout_is_made_as_an_item_at_the_point_with_its_side_and_text() {
     let mut h = atlas_with_callouts(vec![]);
@@ -86,12 +108,8 @@ fn a_callout_is_made_as_an_item_at_the_point_with_its_side_and_text() {
         batches(&h),
         [[made(
             ItemPosition::Last,
-            "Hi: there",
-            &[
-                ("atlas_type", "callout"),
-                ("atlas_bounds", "10,-21,0,40"),
-                ("atlas_side", "left")
-            ]
+            ">>> [!NOTE]\nHi: there\n>>>",
+            &[("atlas_bounds", "10,-21,0,40"), ("atlas_side", "left")]
         )]]
     );
     assert_eq!(h.view().atlas_callouts.len(), 1);
@@ -119,15 +137,33 @@ fn edit(h: &mut Harness, side: &str, text: &str) {
     });
 }
 
-// テキストを編集された吹き出しは、項目の本文が書き換えられる。変更のない編集は送られない。
+// テキストを編集された吹き出しは、項目の本文が、新しい文を`>>> [!NOTE]`の行と`>>>`の行で包み直したものに書き換えられる。中の文が変わらない編集は送られない。
 #[test]
-fn the_body_of_the_item_of_an_edited_callout_is_written() {
+fn the_body_of_the_item_of_an_edited_callout_is_the_new_text_wrapped_again() {
     let mut h = atlas_with_callout();
     edit(&mut h, "top", "Bye");
     // No change
     edit(&mut h, "top", " Hello ");
 
-    assert_eq!(batches(&h), [[written("c", "Bye")]]);
+    assert_eq!(batches(&h), [[written("c", ">>> [!NOTE]\nBye\n>>>")]]);
+}
+
+// 1行ずつ`>`を付ける形の吹き出しも、題の付いた吹き出しも、出ている文のままの編集では送られない。文を変えると、複数行の形に包み直され、題は文の一部になる。
+#[test]
+fn a_callout_written_in_another_form_is_wrapped_in_the_fence_once_its_text_changes() {
+    let mut h = atlas_with_callouts(vec![atlas_item(
+        "c",
+        1,
+        "> [!NOTE] Title\n> Hello",
+        &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "top")],
+    )]);
+    edit(&mut h, "top", "[Title] Hello");
+    edit(&mut h, "top", "[Title] Bye");
+
+    assert_eq!(
+        batches(&h),
+        [[written("c", ">>> [!NOTE]\n[Title] Bye\n>>>")]]
+    );
 }
 
 // 辺を変えられた吹き出しは、項目のプロパティが項目の操作で書き換えられる。知らない辺は上になる。
@@ -150,17 +186,16 @@ fn the_text_and_the_side_of_a_callout_edited_at_once_are_saved_in_one_batch() {
         vec![atlas_item(
             "c",
             1,
-            "Bye",
-            &[
-                ("atlas_type", "callout"),
-                ("atlas_bounds", "10,20,0,60"),
-                ("atlas_side", "bottom"),
-            ],
+            &callout_body("Bye"),
+            &[("atlas_bounds", "10,20,0,60"), ("atlas_side", "bottom")],
         )],
     );
     edit(&mut h, "bottom", "Bye");
 
-    assert_eq!(batches(&h), [[sided("c", Some("Bye"), "bottom")]]);
+    assert_eq!(
+        batches(&h),
+        [[sided("c", Some(">>> [!NOTE]\nBye\n>>>"), "bottom")]]
+    );
     assert!(upserts(&h).is_empty());
     let shown = &h.view().atlas_callouts[0];
     assert_eq!(
@@ -188,8 +223,8 @@ fn an_item_whose_last_child_was_a_deleted_callout_loses_its_side_in_the_same_bat
             atlas_item(
                 "c",
                 2,
-                "Hello",
-                &[("atlas_type", "callout"), ("atlas_bounds", "10,20,0,60")],
+                &callout_body("Hello"),
+                &[("atlas_bounds", "10,20,0,60")],
             ),
         ],
     );
@@ -205,12 +240,7 @@ fn a_callout_under_a_parent_is_counted_from_the_parent() {
         vec![],
         vec![
             parent_item("g", 1, "Tools", &[("atlas_bounds", "100,200,0,40")]),
-            atlas_item(
-                "c",
-                2,
-                "Hi",
-                &[("atlas_type", "callout"), ("atlas_bounds", "1,2,0,40")],
-            ),
+            atlas_item("c", 2, &callout_body("Hi"), &[("atlas_bounds", "1,2,0,40")]),
         ],
     );
 

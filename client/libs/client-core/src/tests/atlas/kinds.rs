@@ -245,7 +245,7 @@ fn a_parent_that_is_a_page_card_opens_its_page_and_has_its_icon() {
     );
 }
 
-// コールアウトの親は、グループのタイトルの代わりに、キャラクターとフキダシで描かれる。フキダシの文字は本文で、辺はatlas_sideである。ひとりで立つコールアウトには数えない。
+// コールアウトの親は、グループのタイトルの代わりに、キャラクターとフキダシで描かれる。フキダシの文字とEditに出す文は、アラートの中の文で、辺はatlas_sideである。ひとりで立つコールアウトには数えない。`atlas_type`がcalloutでも、本文がアラートでない親は、ふつうのグループである。
 #[test]
 fn a_parent_that_is_a_callout_is_drawn_as_its_character_and_bubble() {
     let h = atlas_of(
@@ -254,28 +254,37 @@ fn a_parent_that_is_a_callout_is_drawn_as_its_character_and_bubble() {
             atlas_item(
                 "c",
                 1,
-                "Hello",
-                &[
-                    ("atlas_type", "callout"),
-                    ("atlas_side", "right"),
-                    ("atlas_bounds", "5,5,0,40"),
-                ],
+                ">>> [!NOTE]\nHello\n>>>",
+                &[("atlas_side", "right"), ("atlas_bounds", "5,5,0,40")],
             ),
             placed_under("p", "note"),
+            atlas_item(
+                "typed",
+                1,
+                "Typed",
+                &[("atlas_type", "callout"), ("atlas_bounds", "5,5,0,40")],
+            ),
+            placed_under("q", "note"),
         ],
     );
 
     let view = h.view();
     let group = &view.atlas_links[0].groups[0];
     assert_eq!(
-        (&group.look, &group.title),
+        (&group.look, &group.title, group.body.as_str()),
         (
             &GroupLook::Callout,
             &Some(GroupTitle {
                 side: "right".into(),
                 text: "Hello".into()
-            })
+            }),
+            "Hello"
         )
+    );
+    let typed = &view.atlas_links[1].groups[0];
+    assert_eq!(
+        (&typed.look, typed.body.as_str()),
+        (&GroupLook::Text, "Typed")
     );
     assert!(view.atlas_callouts.is_empty());
 }

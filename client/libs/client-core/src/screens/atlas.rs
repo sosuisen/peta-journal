@@ -12,8 +12,9 @@
 //! A page of the directory that no card links to waits there too, among the pages not added:
 //! dropped on the canvas, it gets an item that links to it.
 //! A group is an item with items under it, at any depth, and a card is in every group above
-//! it; a callout is an item whose `atlas_type` is `callout`. A group that is a page card or a
-//! callout is drawn as one along its outline.
+//! it; a callout is an item whose body is one NOTE alert of Markdown (ADR 097), and the text
+//! inside the alert is what it says. A group that is a page card or a callout is drawn as one
+//! along its outline.
 //! The canvas edits the page with the item APIs that the outline uses, and no other. The
 //! place of a card or a callout is saved as a property of its item. A change of the outline
 //! is one batch of item operations, however many items it writes, so one operation of the
@@ -34,12 +35,13 @@ use crate::rich_text::{RichBlock, RichRun, RichText};
 use crate::screens::sidebar;
 use crate::view::{AtlasSwitch, UnplacedCard};
 use crate::BodyModel;
+use peta_atlas::callout;
 use peta_atlas::plain::{self, Kind};
 
 pub use peta_atlas::Bounds;
 use peta_atlas::{
-    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CALLOUT_TYPE, CARD_HEIGHT,
-    COLOR_KEY, MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY, TYPE_KEY,
+    link_body, side_or_default, CardColor, AUTO_WIDTH, BOUNDS_KEY, CARD_HEIGHT, COLOR_KEY,
+    MIN_CARD_HEIGHT, MIN_CARD_SCALE, MIN_CARD_WIDTH, SIDE_KEY,
 };
 
 /// The width of a card in the lists beside the canvas, which a drop from a list reads.
@@ -662,14 +664,18 @@ pub const NO_TITLE: &str = "no title";
 /// The operation that tidies `parent` when no item stays under it while the items `leaving`
 /// go: it is no parent then. It stays in the outline. It loses its side, as it has no title
 /// to lay along one; not a callout, whose side is of its own bubble. An empty body becomes
-/// [`NO_TITLE`], so the item stays on the canvas as a card. None for an item that keeps an
-/// item under it, and for one that needs neither.
+/// [`NO_TITLE`], so the item stays on the canvas as a card, and so does the text of a callout
+/// with nothing written inside it. None for an item that keeps an item under it, and for one
+/// that needs neither.
 fn emptied(model: &Model, parent: &Item, leaving: &[&Item]) -> Option<BatchOpInput> {
     let is_emptied = last_staying(model, parent, leaving).id == parent.id;
     let has_side = parent.prop_str(SIDE_KEY).is_some();
-    let is_callout = parent.prop_str(TYPE_KEY) == Some(CALLOUT_TYPE);
-    let body = parent.body.trim().is_empty().then(|| NO_TITLE.to_string());
-    let side: Vec<String> = (has_side && !is_callout)
+    let callout = callout::text(&parent.body);
+    let body = match &callout {
+        Some(text) => text.is_empty().then(|| callout::body(NO_TITLE)),
+        None => parent.body.trim().is_empty().then(|| NO_TITLE.to_string()),
+    };
+    let side: Vec<String> = (has_side && callout.is_none())
         .then(|| SIDE_KEY.to_string())
         .into_iter()
         .collect();
@@ -1211,7 +1217,8 @@ pub struct AtlasGroup {
     /// The id of the item
     pub id: String,
     pub title: Option<GroupTitle>,
-    /// The body of the item as it is written, which the Edit of the group shows
+    /// What the Edit of the group shows: the body of the item as it is written, or the text
+    /// of a callout
     pub body: String,
     pub look: GroupLook,
     /// Where the item lies, counted from the item it is right under: the `x` and `y` of its
@@ -1246,7 +1253,7 @@ fn groups(model: &Model, parents: &[&Item]) -> Vec<AtlasGroup> {
             AtlasGroup {
                 id: parent.id.clone(),
                 title: group_title(parent),
-                body: parent.body.clone(),
+                body: callout::text(&parent.body).unwrap_or_else(|| parent.body.clone()),
                 look: group_look(model, parent),
                 x: place.map_or(0.0, |b| b.x),
                 y: place.map_or(0.0, |b| b.y),
@@ -1256,7 +1263,7 @@ fn groups(model: &Model, parents: &[&Item]) -> Vec<AtlasGroup> {
 }
 
 fn group_look(model: &Model, parent: &Item) -> GroupLook {
-    if parent.prop_str(TYPE_KEY) == Some(CALLOUT_TYPE) {
+    if callout::text(&parent.body).is_some() {
         return GroupLook::Callout;
     }
     let Some(link) = plain::card_link(&parent.body) else {
@@ -1282,7 +1289,8 @@ fn link_path(model: &Model, link: plain::CardLink) -> Option<String> {
 
 /// Gives a group of the shown atlas page a title along a side of its outline. An empty title
 /// takes the title away. The title is the body of the item of the group, written as Markdown
-/// in its Edit, and the side a property of it.
+/// in its Edit, and the side a property of it. The title of a group that is a callout is the
+/// text of the callout, and is written in its fence again (ADR 097).
 pub fn set_group_title(model: &mut Model, group_id: String, side: String, title: String) -> Cmd {
     let Some(group) = entries(model)
         .into_iter()
@@ -1292,8 +1300,11 @@ pub fn set_group_title(model: &mut Model, group_id: String, side: String, title:
         return done();
     };
     let side = side_or_default(&side).to_string();
-    let title = title.trim().to_string();
-    let body = (group.body.trim() != title).then_some(title);
+    let title = title.trim();
+    let body = match callout::text(&group.body) {
+        Some(text) => (text != title).then(|| callout::body(title)),
+        None => (group.body.trim() != title).then(|| title.to_string()),
+    };
     let side = (side_of(&group) != side).then_some(side);
     change(
         model,
@@ -1302,7 +1313,7 @@ pub fn set_group_title(model: &mut Model, group_id: String, side: String, title:
 }
 
 /// A callout on the canvas of an atlas page: a character at a point, with a speech bubble on
-/// one side of it. An item whose `atlas_type` is `callout`, its text the body.
+/// one side of it. An item whose body is one NOTE alert of Markdown (ADR 097).
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Callout {
@@ -1315,6 +1326,7 @@ pub struct Callout {
     pub scale: f64,
     /// The side of the character the bubble is on, one of `peta_atlas::SIDES`
     pub side: String,
+    /// What is written inside the alert, after its title in brackets when it has one
     pub text: String,
     /// The items the callout is under, the outermost first
     pub groups: Vec<AtlasGroup>,
@@ -1325,8 +1337,9 @@ pub struct Callout {
 pub fn shown_callouts(model: &Model) -> Vec<Callout> {
     entries(model)
         .into_iter()
-        .filter(|e| e.kind == Kind::Callout && !e.is_parent && e.place.is_some())
+        .filter(|e| !e.is_parent && e.place.is_some())
         .filter_map(|e| {
+            let text = callout::text(&e.item.body)?;
             let bounds = bounds_of(e.item).filter(|b| b.height > 0.0)?;
             Some(Callout {
                 key: e.item.id.clone(),
@@ -1334,7 +1347,7 @@ pub fn shown_callouts(model: &Model) -> Vec<Callout> {
                 y: bounds.y,
                 scale: bounds.scale().max(MIN_CARD_SCALE),
                 side: side_of(e.item),
-                text: e.item.body.clone(),
+                text,
                 groups: groups(model, &e.parents),
             })
         })
@@ -1379,7 +1392,8 @@ fn scale_callout(model: &mut Model, key: String, scale: f64) -> Cmd {
 }
 
 /// Puts a new callout on the shown atlas page with the center of its character at the
-/// point: an item of level 1 at the end of the outline. An empty text puts nothing.
+/// point: an item of level 1 at the end of the outline, its body the text in the fence of a
+/// NOTE alert (ADR 097). An empty text puts nothing.
 pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String) -> Cmd {
     let text = text.trim().to_string();
     if text.is_empty() || !x.is_finite() || !y.is_finite() {
@@ -1394,18 +1408,16 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
         atlas_id,
         NEW_CARD.to_string(),
         ItemPosition::Last,
-        text,
-        &[
-            (TYPE_KEY, CALLOUT_TYPE.to_string()),
-            (BOUNDS_KEY, bounds),
-            (SIDE_KEY, side),
-        ],
+        callout::body(&text),
+        &[(BOUNDS_KEY, bounds), (SIDE_KEY, side)],
     );
     change(model, vec![callout])
 }
 
 /// Changes the text and the side of a callout of the shown atlas page. It keeps its place and
-/// its scale. An empty text takes the callout away: its item is deleted.
+/// its scale. A text that changes is written in the fence of a NOTE alert, whatever form the
+/// body had (ADR 097); the text that the callout shows already writes nothing. An empty text
+/// takes the callout away: its item is deleted.
 pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -> Cmd {
     let Some((_, callout)) = callout_item(model, &key) else {
         return done();
@@ -1415,7 +1427,7 @@ pub fn set_callout(model: &mut Model, key: String, side: String, text: String) -
         return delete(model, key);
     }
     let side = side_or_default(&side).to_string();
-    let body = (callout.text != text).then_some(text);
+    let body = (callout.text != text).then(|| callout::body(&text));
     let side = (callout.side != side).then_some(side);
     change(model, rewritten(&key, body, side).into_iter().collect())
 }
@@ -1767,13 +1779,12 @@ pub fn unplaced(model: &Model) -> Vec<UnplacedCard> {
         .filter(|e| e.place.is_none())
         .filter(|e| !back.iter().any(|card| card.item.id == e.item.id))
         .map(|e| {
-            match cards.iter().find(|card| card.item.id == e.item.id) {
-                Some(card) => waiting_card(model, card.item, card.page_id),
-                None if e.kind == Kind::Callout => {
-                    waiting_text(e.item, first_line(&e.item.body).trim().to_string())
-                }
+            let card = cards.iter().find(|card| card.item.id == e.item.id);
+            match (card, callout::text(&e.item.body)) {
+                (Some(card), _) => waiting_card(model, card.item, card.page_id),
+                (None, Some(text)) => waiting_text(e.item, first_line(&text).trim().to_string()),
                 // A parent is named as a card with its body would be
-                None => waiting_card(model, e.item, None),
+                (None, _) => waiting_card(model, e.item, None),
             }
         });
     not_added.chain(no_place).collect()

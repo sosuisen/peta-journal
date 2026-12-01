@@ -1,10 +1,10 @@
 //! Reads the outline of an atlas page that is a plain page (ADR 053): anybody may write it,
-//! in the outline or in the `.md`, so what an item is comes from its body, its place in the
-//! tree and its `atlas_type`, and not from marks the server once left on it.
+//! in the outline or in the `.md`, so what an item is comes from its body and its place in the
+//! tree, and not from marks the server once left on it.
 //!
 //! Every item is a card, and any item may be the parent of others (ADR 053). A page card is
 //! an item whose first line is one wiki link, a plain card one whose first line is anything
-//! else, and a callout an item whose `atlas_type` says so. An item with items under it is a
+//! else, and a callout an item whose body is one NOTE alert (ADR 097). An item with items under it is a
 //! parent: the screen draws a blob around them, with the text of the parent along it.
 //!
 //! The `atlas_bounds` of an item are counted from the item it is right under, and those of an
@@ -12,10 +12,9 @@
 //! takes the place of an item on the canvas from [`Entry::place`] and does no walk of its own.
 //! An item without `atlas_bounds` is not drawn, and neither is any item under it.
 
-use crate::{bounds_of, card_label, link_target, AtlasItem, Bounds};
-use crate::{CALLOUT_TYPE, TYPE_KEY};
+use crate::{bounds_of, callout, card_label, link_target, AtlasItem, Bounds};
 
-/// What an item of a plain atlas page is, by its body and its `atlas_type`.
+/// What an item of a plain atlas page is, by its body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// An item whose first line is one wiki link and nothing else, whatever follows on the
@@ -23,7 +22,7 @@ pub enum Kind {
     Card,
     /// An item whose first line is not one wiki link: its text is the card.
     Plain,
-    /// An item whose `atlas_type` is `callout`, at any level. Its body is the text.
+    /// An item whose body is one NOTE alert, at any level. [`callout::text`] is its text.
     Callout,
 }
 
@@ -55,7 +54,8 @@ impl<'a, T> Entry<'a, T> {
 }
 
 /// The items of a plain atlas page that the screen can show, in their order. An item with
-/// nothing written and nothing under it is left out: there is nothing to draw.
+/// nothing written and nothing under it is left out: there is nothing to draw. So is a
+/// callout with nothing written inside it.
 pub fn entries<'a, T: AtlasItem + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<Entry<'a, T>> {
     // The items the next one may be under, each with where it lies on the canvas
     let mut open: Vec<(&'a T, Option<Bounds>)> = Vec::new();
@@ -75,12 +75,14 @@ pub fn entries<'a, T: AtlasItem + 'a>(items: impl IntoIterator<Item = &'a T>) ->
             None => Some((0.0, 0.0)),
         };
         let place = frame.and_then(|(x, y)| Some(bounds_of(item)?.moved_by(x, y)));
+        let callout = callout::text(item.body());
+        let written = callout.as_deref().unwrap_or(item.body());
         if is_parent {
             open.push((item, place));
-        } else if item.body().trim().is_empty() {
+        } else if written.trim().is_empty() {
             continue;
         }
-        let kind = if item.prop(TYPE_KEY) == Some(CALLOUT_TYPE) {
+        let kind = if callout.is_some() {
             Kind::Callout
         } else if card_link(item.body()).is_some() {
             Kind::Card
@@ -136,9 +138,11 @@ pub fn card_link(body: &str) -> Option<CardLink<'_>> {
 }
 
 /// The title of a group item; none while its body is empty. A group whose body is the link
-/// of a card is titled as that card is named, as its brackets are no title.
+/// of a card is titled as that card is named, as its brackets are no title. A group that is
+/// a callout is titled with the text of the callout, as its fence is no title.
 pub fn group_title<T: AtlasItem>(group: &T) -> Option<String> {
-    let text = group.body().trim();
+    let callout = callout::text(group.body());
+    let text = callout.as_deref().unwrap_or(group.body()).trim();
     match card_link(text) {
         Some(link) => Some(link.shown()),
         None => (!text.is_empty()).then(|| text.to_string()),
@@ -210,32 +214,52 @@ mod tests {
         assert_eq!(read(&items)[2], ("[[d/b]]", Kind::Card, None));
     }
 
-    // atlas_typeがcalloutの項目は、どのレベルでもコールアウトである。コールアウトも親になれる。
+    // 本文がNOTEのアラート1つの項目は、どのレベルでもコールアウトである。コールアウトも親になれる。`atlas_type`は見ない：値がcalloutでも、本文がアラートでなければノーマルカードである。
     #[test]
-    fn an_item_of_the_callout_type_is_a_callout_at_any_level() {
-        let callout = [(TYPE_KEY, "callout")];
+    fn an_item_whose_body_is_one_note_alert_is_a_callout_at_any_level() {
+        let (hi, parent, deep) = (
+            callout::body("Hi"),
+            "> [!NOTE]\n> Parent",
+            callout::body("Deep"),
+        );
         let items = [
-            item(1, "Hi", &callout),
-            item(1, "Parent", &callout),
-            item(2, "Deep", &callout),
+            item(1, &hi, &[]),
+            item(1, parent, &[]),
+            item(2, &deep, &[]),
+            item(1, "Typed", &[("atlas_type", "callout")]),
         ];
 
         assert_eq!(
             read(&items),
             [
-                ("Hi", Kind::Callout, None),
-                ("Parent", Kind::Callout, None),
-                ("Deep", Kind::Callout, Some("Parent")),
+                (hi.as_str(), Kind::Callout, None),
+                (parent, Kind::Callout, None),
+                (deep.as_str(), Kind::Callout, Some(parent)),
+                ("Typed", Kind::Plain, None),
             ]
         );
     }
 
-    // 何も書かれていない項目は、読み飛ばされる。子のない空の項目と、テキストのないコールアウトである。
+    // 何も書かれていない、子のない項目は、読み飛ばされる。中の文が空のコールアウトも同じである。子を持つ空のコールアウトは、親として読まれる。
     #[test]
     fn an_item_with_nothing_written_is_left_out() {
-        let items = [item(1, " ", &[(TYPE_KEY, "callout")]), item(1, " \n ", &[])];
+        let empty = callout::body(" ");
+        let items = [
+            item(1, " ", &[]),
+            item(1, " \n ", &[]),
+            item(1, &empty, &[]),
+            item(1, "> [!NOTE]", &[]),
+            item(1, &empty, &[]),
+            item(2, "[[d/a]]", &[]),
+        ];
 
-        assert_eq!(read(&items), []);
+        assert_eq!(
+            read(&items),
+            [
+                (empty.as_str(), Kind::Callout, None),
+                ("[[d/a]]", Kind::Card, Some(empty.as_str()))
+            ]
+        );
     }
 
     // 最初の1行が1つのwiki linkだけでない項目は、ノーマルカードである。文中にリンクがあっても同じである。
@@ -288,12 +312,12 @@ mod tests {
         );
     }
 
-    // 知らないatlas_typeの項目は、種類のない項目と同じに読まれる。移行の前のgroupも同じである。
+    // `atlas_type`を持つ項目は、持たない項目と同じに読まれる。移行の前のgroupも同じである。
     #[test]
-    fn an_item_of_an_unknown_type_is_read_as_one_of_no_type() {
+    fn an_item_with_an_atlas_type_is_read_as_one_without_it() {
         let items = [
-            item(1, "G", &[(TYPE_KEY, "group")]),
-            item(2, "[[d/a]]", &[(TYPE_KEY, "other")]),
+            item(1, "G", &[("atlas_type", "group")]),
+            item(2, "[[d/a]]", &[("atlas_type", "other")]),
         ];
 
         assert_eq!(
@@ -305,14 +329,15 @@ mod tests {
     // コールアウトの下のカードは、そのコールアウトに属する。
     #[test]
     fn a_card_under_a_callout_belongs_to_it() {
+        let hi = callout::body("Hi");
         let items = [
             item(1, "G", &[]),
             item(2, "[[d/a]]", &[]),
-            item(1, "Hi", &[(TYPE_KEY, "callout")]),
+            item(1, &hi, &[]),
             item(2, "[[d/b]]", &[]),
         ];
 
-        assert_eq!(read(&items)[3], ("[[d/b]]", Kind::Card, Some("Hi")));
+        assert_eq!(read(&items)[3], ("[[d/b]]", Kind::Card, Some(hi.as_str())));
     }
 
     // グループのタイトルは本文である。本文がwiki linkだけなら、そのカードのラベルである。空ならタイトルはない。
@@ -324,6 +349,22 @@ mod tests {
         assert_eq!(title("[[d/e/page]]").as_deref(), Some("page"));
         assert_eq!(title("[[d/e/page|Shown]]").as_deref(), Some("Shown"));
         assert_eq!(title(" "), None);
+    }
+
+    // コールアウトが親のグループのタイトルは、中の文である。題の付いたアラートなら、`[題] 中の文`である。中の文が空なら、タイトルはない。
+    #[test]
+    fn the_title_of_a_group_that_is_a_callout_is_the_text_of_the_callout() {
+        let title = |body: &str| group_title(&item(1, body, &[]));
+
+        assert_eq!(
+            title(">>> [!NOTE]\none\ntwo\n>>>").as_deref(),
+            Some("one\ntwo")
+        );
+        assert_eq!(
+            title("> [!NOTE] Title\n> one").as_deref(),
+            Some("[Title] one")
+        );
+        assert_eq!(title(">>> [!NOTE]\n>>>"), None);
     }
 
     // 最初の1行が1つのwiki linkだけの項目は、2行目より後に何があってもカードである。

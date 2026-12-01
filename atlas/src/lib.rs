@@ -4,11 +4,13 @@
 //!
 //! - The crate root has what the readers share: the keys of the atlas properties, the bounds
 //!   of an item, the side of a title or a bubble, and the link of a card.
+//! - [`callout`] reads and writes the body of a callout: one NOTE alert of Markdown (ADR 097).
 //! - [`plain`] reads the outline of an atlas that is a plain page, as the clients draw it.
 //! - [`marks`] draws the icons, blobs and faces as SVG (feature `marks`).
 //! - [`scene`] writes the cards and callouts as `atlas.js` reads them (feature `marks`).
 //! - [`measure`] measures the width of a card from its label in a font (feature `measure`).
 
+pub mod callout;
 #[cfg(feature = "marks")]
 pub mod marks;
 #[cfg(feature = "measure")]
@@ -21,14 +23,10 @@ pub mod scene;
 /// was set apart from its scale, where `x` and `y` are counted from the place of the item it is
 /// right under, or from the center of the canvas at the top (ADR 053).
 pub const BOUNDS_KEY: &str = "atlas_bounds";
-/// What an item that is no card is: `callout`.
-pub const TYPE_KEY: &str = "atlas_type";
 /// The side of a group its title lies along, or the side of a callout its bubble is on.
 pub const SIDE_KEY: &str = "atlas_side";
 /// The color of a plain card: one of [`CARD_COLORS`] as `#RRGGBB`.
 pub const COLOR_KEY: &str = "atlas_color";
-
-pub const CALLOUT_TYPE: &str = "callout";
 
 /// A color a plain card can take, by the name its legend shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
