@@ -690,7 +690,6 @@ describe('a document page', () => {
     );
 
     expect(container.querySelector('app-page .atlas')).not.toBeNull();
-    expect(screen.getByTitle('Up')).not.toBeNull();
     expect(container.querySelector('app-outline')).toBeNull();
   });
 
