@@ -414,6 +414,7 @@ fn seed_system_keys(conn: &Connection) -> rusqlite::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::markdown_parser::MarkdownParser;
 
     fn count(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
@@ -788,6 +789,56 @@ mod tests {
             ),
             7
         );
+    }
+
+    /// The body the migration makes of the body of a callout
+    fn migrated(body: &str) -> String {
+        let conn = at_version_7();
+        add_item(&conn, "i1", body, &[CALLOUT]);
+        run(&conn, &IdGenerator::default()).unwrap();
+        body_of(&conn, "i1")
+    }
+
+    /// Whether Markdown reads the body as one NOTE alert and nothing else
+    fn is_one_note_alert(body: &str) -> bool {
+        use flatmarkdown_ast::{AlertType, Node};
+        let Node::Document { children } = MarkdownParser.parse(body) else {
+            return false;
+        };
+        matches!(
+            &children[..],
+            [Node::Alert {
+                alert_type: AlertType::Note,
+                ..
+            }]
+        )
+    }
+
+    // 複数行の本文と、複数の段落の本文は、クライアントが書くのと同じ形に包まれる。データベースの本文はファイルの形で、段落の間の空行は`\`だけの行である。包んだあとは、アラートの中の空行になる。クライアントが受け取る本文は、NOTEのアラート1つで、その文は元の文である。
+    #[test]
+    fn a_callout_of_many_lines_or_paragraphs_is_wrapped_as_a_client_writes_it() {
+        for (old, new) in [
+            ("one\ntwo", ">>> [!NOTE]\none\ntwo\n>>>"),
+            ("one\n\\\ntwo", ">>> [!NOTE]\none\n\ntwo\n>>>"),
+            (
+                "one\n\\\n- a\n- b\n\\\n\\\nthree",
+                ">>> [!NOTE]\none\n\n- a\n- b\n\n\nthree\n>>>",
+            ),
+            // A line of one backslash that the user wrote is a line of two in the file
+            ("one\n\\\\\ntwo", ">>> [!NOTE]\none\n\\\\\ntwo\n>>>"),
+        ] {
+            let stored = migrated(old);
+
+            assert_eq!(stored, new, "{old:?}");
+            let received = flatmarkdown::body_from_file(&stored);
+            assert_eq!(
+                peta_atlas::callout::text(&received),
+                Some(flatmarkdown::body_from_file(old)),
+                "{old:?}"
+            );
+            assert!(is_one_note_alert(&received), "{old:?}");
+            assert_eq!(flatmarkdown::body_to_file(&received), stored, "{old:?}");
+        }
     }
 
     // 版5のデータベースを開くと、数と真偽値のプロパティの値は、書き出しと同じ形の文字列としてvalueの列に移り、値の列はvalueだけになる。
