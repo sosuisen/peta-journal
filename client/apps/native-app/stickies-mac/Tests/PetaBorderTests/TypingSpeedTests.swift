@@ -48,16 +48,22 @@ final class TypingSpeedTests: XCTestCase {
     /// make: most of the time of a test goes there (#1436).
     private func longPage(body: (Int) -> String = { "Item \($0) with some text to draw" }) async throws -> LongPage {
         let start = CFAbsoluteTimeGetCurrent()
-        let maker = Shell(server: server.address, url: "/pages/long")
-        try await waitUntil("the page is made") { !maker.view.outline.rows.isEmpty }
-        guard case .page(let page?) = maker.view.screen else { throw CancellationError() }
+        let id = try await newPage("/pages/long")
         for n in 1..<Self.items {
-            try await server.post(
-                "/api/items",
-                ["pageId": page.page.id, "position": "last", "level": n % 3, "body": body(n)])
+            try await server.post("/api/items", ["pageId": id, "position": "last", "level": n % 3, "body": body(n)])
         }
         print(String(format: "SPEED the long page is made: %.2f s", CFAbsoluteTimeGetCurrent() - start))
-        return LongPage(url: "/pages/long", id: page.page.id)
+        return LongPage(url: "/pages/long", id: id)
+    }
+
+    /// Makes the page at `url` with its one empty item, as the app makes it, and gives its id.
+    /// The shell that makes it is gone when this returns. Why not kept while the items are
+    /// posted: it would read the whole page again after each of them (#1436)
+    private func newPage(_ url: String) async throws -> String {
+        let maker = Shell(server: server.address, url: url)
+        try await waitUntil("the page is made") { !maker.view.outline.rows.isEmpty }
+        guard case .page(let page?) = maker.view.screen else { throw CancellationError() }
+        return page.page.id
     }
 
     /// What the shell shows of the long page, what the server has of it, and the last lines of
