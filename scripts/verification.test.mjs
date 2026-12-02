@@ -578,6 +578,7 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
   const core = jobsFor(['client/libs/client-core/src/app.rs']);
   assert.deepEqual(core, [
     'guard',
+    'atlas-web',
     'client',
     'emacs-e2e',
     'client-web-bridge',
@@ -1202,8 +1203,6 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
 const KNOWN_INTERNAL_DEPENDENCIES = {
   // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
   'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
-  // outliner-react compiles the declarations of atlas from the folder of atlas
-  'client/apps/web-app/outliner-react/tsconfig.app.json: ../../../../atlas/web/atlas-api.d.ts (inside atlas/web)': '#1487',
 };
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
@@ -1333,8 +1332,10 @@ test('a job runs first the publish stages of the modules it uses, once, and not 
 
 // The hook and the CI pick the job that publishes what a picked job uses (#1494)
 test('the jobs that a change picks bring the jobs that publish what they use', () => {
-  assert.deepEqual(publishersOf('outliner-react'), ['client-web-bridge']);
-  assert.deepEqual(publishersOf('outliner-react-e2e'), ['client-web-bridge']);
+  assert.deepEqual(publishersOf('outliner-react'), ['atlas-web', 'client-web-bridge']);
+  assert.deepEqual(publishersOf('outliner-react-e2e'), ['atlas-web', 'client-web-bridge']);
+  assert.ok(jobsFor(['client/apps/web-app/outliner-react/src/App.tsx']).includes('atlas-web'));
+  assert.ok(!jobsFor(['client/apps/web-app/todo/src/main.tsx']).includes('atlas-web'));
   assert.ok(jobsFor(['client/apps/web-app/outliner-react/src/App.tsx']).includes('client-web-bridge'));
   assert.ok(!jobsFor(['client/apps/web-app/todo/src/main.tsx']).includes('client-web-bridge'));
   assert.deepEqual(publishersOf('outliner-android'), ['client-native-bridge-android', 'client-shell-embedded-android']);
@@ -1431,6 +1432,62 @@ test('the ci hands the dist of the web bridge to the jobs of outliner-react as a
   }
   assert.doesNotMatch(bridge, /actions\/cache/);
   assert.match(ciJob('ci'), /needs: \[[^\]]*\bclient-web-bridge\b/);
+});
+
+// atlas/web publishes the declarations of its canvas (atlas-api.d.ts, written by hand and kept
+// with atlas.ts by tsc) in its dist/, and does nothing else. outliner-react reads them only from
+// there, and stops with how to make them when they are not there (ADR 101, #1487)
+test('atlas publishes the declarations of its canvas in its dist, and outliner-react reads only that', async () => {
+  const atlas = JOBS['atlas-web'];
+  assert.equal(atlas.dir, 'atlas/web');
+  assert.deepEqual(atlas.touchedBy, []);
+  assert.deepEqual(
+    atlas.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.run]),
+    [
+      [true, undefined, undefined, undefined, `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"`],
+      [true, undefined, undefined, undefined, `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"`],
+    ],
+  );
+  // The jobs use the committed file: a change of it is a change of the API (ADR 100)
+  for (const name of ['outliner-react', 'outliner-react-e2e']) assert.ok(JOBS[name].uses.includes('atlas/web/atlas-api.d.ts'), name);
+
+  const app = 'client/apps/web-app/outliner-react';
+  assert.deepEqual(JSON.parse(read(`${app}/tsconfig.app.json`)).include, ['src']);
+  for (const file of ['.gitignore', '.prettierignore']) assert.match(read(`${app}/${file}`), /^src\/atlas$/m, file);
+  assert.match(read(`${app}/eslint.config.mjs`), /'src\/atlas'/);
+
+  const { copyAtlasApi } = await import(`../${app}/border.mjs`);
+  const dir = tempFolder('peta-atlas-api-');
+  const dist = join(dir, 'dist');
+  const src = join(dir, 'src');
+  assert.throws(
+    () => copyAtlasApi(dist, src),
+    (e) => e.message.includes(join(dist, 'atlas-api.d.ts')) && e.message.includes('node scripts/checks.mjs run atlas-web'),
+  );
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'atlas-api.d.ts'), 'api');
+  mkdirSync(join(src, 'atlas'), { recursive: true });
+  writeFileSync(join(src, 'atlas', 'old.d.ts'), 'old');
+  copyAtlasApi(dist, src);
+  assert.equal(readFileSync(join(src, 'atlas', 'atlas-api.d.ts'), 'utf8'), 'api');
+  assert.equal(existsSync(join(src, 'atlas', 'old.d.ts')), false);
+});
+
+// In the CI, the job of atlas/web hands its dist/ to the jobs of outliner-react, as an artifact of
+// the same run (ADR 101, #1487)
+test('the ci hands the dist of atlas/web to the jobs of outliner-react as an artifact', () => {
+  const atlas = ciJob('atlas-web');
+  assert.match(
+    atlas,
+    /\n {6}- uses: actions\/upload-artifact@v7\n {8}with:\n {10}name: atlas-web-dist\n {10}path: atlas\/web\/dist\n {10}if-no-files-found: error\n/,
+  );
+  assert.doesNotMatch(atlas, /actions\/cache/);
+  for (const name of ['outliner-react', 'outliner-react-e2e']) {
+    const block = ciJob(name);
+    const download = block.indexOf('      - uses: actions/download-artifact@v8\n        with:\n          name: atlas-web-dist\n          path: atlas/web/dist\n');
+    assert.ok(download > 0, name);
+    assert.ok(download < block.indexOf(`node scripts/checks.mjs run ${name}`), name);
+  }
 });
 
 // A publish stage is skipped as the steps of a job are: the hook skips one for the CI only, and
