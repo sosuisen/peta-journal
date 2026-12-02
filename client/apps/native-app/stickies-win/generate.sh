@@ -19,3 +19,6 @@ fi
 
 (cd "$rust" && cargo run -p client-native-bridge --features facet_typegen --bin codegen -- csharp "$here/generated")
 (cd "$rust/libs/client-shell-http" && boltffi pack csharp --release)
+# BoltFFI writes into the dist/ of the crate (ADR 101): the projects read generated/PetaCore
+# (the NuGet package beside it, in dist/csharp/packages, is not used)
+cp -R "$rust/libs/client-shell-http/dist/csharp/PetaCore" "$here/generated/PetaCore"

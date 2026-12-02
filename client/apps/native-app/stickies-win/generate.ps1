@@ -39,9 +39,13 @@ try {
     Push-Location (Join-Path $rust 'libs/client-shell-http')
     try {
         boltffi pack csharp --release
-        exit $LASTEXITCODE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     finally { Pop-Location }
+
+    # BoltFFI writes into the dist/ of the crate (ADR 101): the projects read generated/PetaCore
+    # (the NuGet package beside it, in dist/csharp/packages, is not used)
+    Copy-Item (Join-Path $rust 'libs/client-shell-http/dist/csharp/PetaCore') "$here/generated/PetaCore" -Recurse
 }
 finally {
     $env:RUSTUP_TOOLCHAIN = $oldToolchain

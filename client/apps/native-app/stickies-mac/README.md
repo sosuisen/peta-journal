@@ -58,7 +58,8 @@ Run it again after a change in Rust. Neither is kept in the repository.
   Swift apps share, because SwiftPM takes a package of one name from one place only.
 - `generated/PetaCore`: the core as a static library (`PetaCore.xcframework`), and the Swift
   class `PetaCore` that calls it. BoltFFI makes both, from `client/libs/client-shell-http/src/ffi.rs`
-  and `boltffi.toml` next to it.
+  and `boltffi.toml` next to it. BoltFFI writes them into
+  `client/libs/client-shell-http/dist/apple/PetaCore`, and `generate.sh` copies them here.
 
 `Sources/PetaBorder` is hand-written. It has no SwiftUI in it, so `swift test` can test it:
 

@@ -17,3 +17,6 @@ rm -rf "$here/generated" "$shared"
 # (`___chkstk_darwin`): the library for a device does not link
 (cd "$rust/libs/client-shell-embedded" &&
     IPHONEOS_DEPLOYMENT_TARGET=17.0 MACOSX_DEPLOYMENT_TARGET=14.0 boltffi pack apple --release)
+# BoltFFI writes into the dist/ of the crate (ADR 101): Package.swift reads generated/PetaCore
+mkdir -p "$here/generated"
+cp -R "$rust/libs/client-shell-embedded/dist/apple/PetaCore" "$here/generated/PetaCore"
