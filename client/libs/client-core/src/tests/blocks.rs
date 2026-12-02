@@ -492,3 +492,51 @@ fn the_history_forgets_the_items_split_off_by_an_undo_that_the_server_refused() 
     let redo = h.model.undo.pop_redo().expect("the undo is there to redo");
     assert_eq!(redo.ops.len(), 1);
 }
+
+/// The bodies that the end of the edit of a body sends, the first block first. A body that
+/// stays one block is saved as it is.
+fn sent_bodies(body: &str) -> Vec<String> {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("d", 1, "d")]);
+    typed(&mut h, "a", body);
+    finish(&mut h, "a");
+    let batch = batch_calls(&h.api).pop();
+    let Some(batch) = batch else {
+        return vec![body.to_string()];
+    };
+    (batch.into_iter())
+        .filter_map(|op| match op {
+            BatchOpInput::Update { body, .. } => body,
+            BatchOpInput::Insert { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+// 空行で分けたブロックは、打ったとおりのブロックの項目に分かれる。空の項目や、壊れた引用の項目はできない（ADR 099）。
+#[test]
+fn a_body_is_split_into_the_blocks_as_they_were_typed() {
+    let cases: [(&str, &[&str]); 4] = [
+        ("```\ncode\n```\n\n> quote", &["```\ncode\n```", "> quote"]),
+        (
+            "> quote\n\n>>>\nlong quote\n>>>",
+            &["> quote", ">>>\nlong quote\n>>>"],
+        ),
+        (
+            "para\n\n>>>\nlong quote\n>>>",
+            &["para", ">>>\nlong quote\n>>>"],
+        ),
+        ("# heading\n\n\npara", &["# heading", "para"]),
+    ];
+    for (body, blocks) in cases {
+        assert_eq!(sent_bodies(body), blocks, "{body:?}");
+    }
+}
+
+// 空行で分けた段落どうしは、1つの項目に残る。ただし、後ろの段落と組んで見出しや表ができるときは、分かれる（ADR 099）。
+#[test]
+fn paragraphs_stay_in_one_item_unless_a_backslash_line_would_change_their_form() {
+    assert_eq!(sent_bodies("one\n\ntwo"), ["one\n\ntwo"]);
+    assert_eq!(sent_bodies("one\n\n\ntwo"), ["one\n\n\ntwo"]);
+    assert_eq!(sent_bodies("one\n\n==="), ["one", "==="]);
+    assert_eq!(sent_bodies("one\n\n|---|"), ["one", "|---|"]);
+}
