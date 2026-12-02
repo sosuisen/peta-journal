@@ -86,7 +86,7 @@
 <p>APIが変わらず実装だけが変わったことによる誤り（coreの誤りを、シェルのe2eだけが見つける場合など）は、PRでは止まらず、<code>main</code>の回で見つかる。<br>
 必須の<code>ci</code>のチェックは、そのPRで選ばれたジョブが通ったことだけを示す。</p>
 
-<h2>内部の実装への依存のチェック（ADR 100、#1482）</h2>
+<h2>内部の実装への依存のチェック（ADR 100、ADR 101、#1482、#1492）</h2>
 <p>実装した（<code>scripts/internal-dependencies.mjs</code>。<code>scripts/verification.test.mjs</code>のテストが回す）。<br>
 モジュール（ビルドの定義のファイルを持つフォルダー）が、ほかのモジュールの内部の実装に依存していないかを、<code>guard</code>（<code>scripts/verification.test.mjs</code>）で確かめる。<br>
 内部の実装に依存していると、APIの差分でジョブを選べないためである。内部の実装が変われば、APIを表すファイルに差分がなくても、依存する側のビルドが変わる。</p>
@@ -95,7 +95,7 @@
     <tr><th>依存してよいもの</th><th>依存してはいけないもの（内部の実装）</th></tr>
   </thead>
   <tbody>
-    <tr><td>ほかのモジュールが公開した生成物（ライブラリ、境目のファイルなど）<br>Rustのクレートのパス依存（<code>cargo metadata</code>の依存）</td><td>ほかのモジュールのソースコード<br>ビルドの途中の生成物（<code>target/</code>の中など）<br>ほかのモジュールの内部のモジュールの生成物</td></tr>
+    <tr><td>ほかのモジュールが公開した生成物（そのモジュールの<code>dist/</code>の中。ライブラリ、境目のファイルの写しなど。ADR 101）<br>Rustのクレートのパス依存（<code>cargo metadata</code>の依存）</td><td>ほかのモジュールのフォルダーの中の、<code>dist/</code>の外のもの（ソースコード、コミットした境目のファイル）<br>ほかのモジュールの公開の段（<code>scripts/checks.mjs</code>のそのモジュールのジョブ）を、自分のビルドの手順から回すこと<br>ビルドの途中の生成物（<code>target/</code>の中など）<br>ほかのモジュールの内部のモジュールの生成物</td></tr>
   </tbody>
 </table>
 <p>2つのモジュールで共有するコードは、独立したモジュールにする。<br>
@@ -104,9 +104,9 @@
 <ul>
   <li>モジュールは、ビルドの定義のファイル（<code>Cargo.toml</code>の<code>[package]</code>、<code>package.json</code>、<code>*.csproj</code>、<code>Package.swift</code>、<code>project.yml</code>、<code>build.gradle.kts</code>）を持つフォルダーと、Emacsの<code>lisp/</code>である。ファイルは、それを含むいちばん深いモジュールに属する。どのモジュールにも入らないファイルは、自分のフォルダーに属する</li>
   <li>読む参照：Swiftの<code>.package(path:)</code>、C#の<code>ProjectReference</code>と<code>Compile Include</code>など、<code>package.json</code>の<code>file:</code>と<code>scripts</code>、<code>tsconfig</code>の<code>include</code>、Gradleのソースのフォルダー、スクリプト（<code>*.sh</code>、<code>*.ps1</code>）とソースの中の<code>../</code>で外へ出るパス（スクリプトのフォルダーを表す変数もたどる）、<code>cargo</code>の<code>-p</code>と<code>--manifest-path</code></li>
-  <li>落ちるもの：ほかのモジュールのフォルダーの中を指す参照（そこへの書き込みを含む）、<code>target/</code>の中（自分のクレートの実行ファイルを除く）、ほかのクレートを<code>-p</code>でビルドする呼び出し</li>
-  <li>よいもの：ほかのモジュールのフォルダーそのものをパッケージとして指す参照（<code>.package(path:)</code>、ビルドの定義への<code>ProjectReference</code>）、どのモジュールにも入らないファイル（<code>rust-toolchain.toml</code>など）、<code>client/tools/</code>の道具を動かす呼び出し（作るものはコミットされ、ビルドは動かさない）</li>
-  <li>見つけられないもの：環境変数や設定から読むパス、実行時に組み立てたパス（1つの文字列リテラルにないもの）、スクリプトが先に移ったフォルダーからの相対パス（スクリプトのフォルダーを表す変数だけをたどる）、読まない種類のファイルに書いた参照</li>
+  <li>落ちるもの：ほかのモジュールのフォルダーの中の、<code>dist/</code>の外を指す参照（そこへの書き込みを含む）、<code>target/</code>の中（自分のクレートの実行ファイルを除く）、ほかのクレートを<code>-p</code>でビルドする呼び出し、ビルドの手順（スクリプト、<code>package.json</code>の<code>scripts</code>、<code>build.gradle.kts</code>）の中の<code>checks.mjs run &lt;job&gt;</code>で、そのジョブの<code>dir</code>が自分のモジュールの外にあるもの（ジョブとその<code>dir</code>は、<code>scripts/checks.mjs</code>の文字列から読む）</li>
+  <li>よいもの：ほかのモジュールの<code>dist/</code>の中を指す参照（ADR 101）、ほかのモジュールのフォルダーそのものをパッケージとして指す参照（<code>.package(path:)</code>、ビルドの定義への<code>ProjectReference</code>）、どのモジュールにも入らないファイル（<code>rust-toolchain.toml</code>など）、<code>client/tools/</code>の道具を動かす呼び出し（作るものはコミットされ、ビルドは動かさない）</li>
+  <li>見つけられないもの：環境変数や設定から読むパス、実行時に組み立てたパス（1つの文字列リテラルにないもの）、スクリプトが先に移ったフォルダーからの相対パス（スクリプトのフォルダーを表す変数だけをたどる）、読まない種類のファイルに書いた参照。公開の段については、1続きに書いた<code>checks.mjs run &lt;job&gt;</code>だけを見る。公開の段のコマンドをビルドの手順に写したもの（ほかのクレートの<code>-p</code>のビルドは見つかる）、変数で渡したジョブの名前、モジュールの外のスクリプト（<code>scripts/</code>など）を通して回すものは見つけられない</li>
 </ul>
 <p>既知の違反は、<code>verification.test.mjs</code>の<code>KNOWN_INTERNAL_DEPENDENCIES</code>に、直すissueと一緒に並べる。一覧を増やすには、開発者の了解が要る。</p>
 <p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
