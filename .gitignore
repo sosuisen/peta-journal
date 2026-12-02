@@ -7,6 +7,10 @@ Dockerfile
 devcontainer.json
 .mcp.json
 
+# What a module publishes for the others to build with (ADR 101). Its publish stage in
+# scripts/checks.mjs makes it
+dist/
+
 # Personal shell settings
 .zshenv
 

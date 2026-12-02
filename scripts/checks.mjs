@@ -34,6 +34,14 @@
 // files changed: the rule that picks the jobs (`jobsFor`) leaves it out, and says so. Its steps
 // stay, to be run by hand (`run <job>`) when its module is changed. The pull request tells the
 // result, as no check shows it. A flag needs the consent of the developer and an ADR.
+//
+// A step can be a publish stage (`publish: true`, ADR 101): it writes into the `dist/` of the module
+// of its job what the other modules build with. Only it makes that `dist/`. A job names in `uses`
+// the files of other modules whose `dist/` it needs (ADR 100 decides what `uses` means; the
+// selection of the jobs by it is #1489). The jobs whose `dir` holds one of them publish for it
+// (`publishersOf`): `jobsFor` picks them too, and, anywhere but in the CI, `runJob` runs their
+// publish stages before the first step of the job that runs, each once in this process. In the
+// CI, the job that publishes hands its `dist/` to the others as an artifact of the same run.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -187,12 +195,25 @@ export const JOBS = {
       { run: 'npm run build' },
     ],
   },
+  // The bridge of the web shell publishes the core as wasm and the TypeScript types of the border
+  // in its dist/ (ADR 101). Its code is checked by the client job. No file picks it: the jobs that
+  // use it bring it (`uses`)
+  'client-web-bridge': {
+    dir: 'client/libs/client-web-bridge',
+    touchedBy: [],
+    steps: [
+      { publish: true, run: 'wasm-pack build . --target web --release --out-dir dist/wasm --out-name bridge --no-pack' },
+      { publish: true, run: 'cargo run -q -p client-web-bridge --bin web-codegen -- dist/border' },
+    ],
+  },
   // The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
-  // types need that wasm and the types of the border, which `npm run border` makes from the Rust code.
-  // The e2e tests with Playwright are in the outliner-react-e2e job.
+  // types need that wasm and the types of the border, which `npm run border` copies from the dist/
+  // of client-web-bridge. The e2e tests with Playwright are in the outliner-react-e2e job.
   'outliner-react': {
     dir: 'client/apps/web-app/outliner-react',
     touchedBy: ['client/apps/web-app/outliner-react/', ...CLIENT_RUST],
+    // The bridge has no border files committed yet (#1485): its folder stands for them
+    uses: ['client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
@@ -219,6 +240,8 @@ export const JOBS = {
   'outliner-react-e2e': {
     dir: 'client/apps/web-app/outliner-react/e2e',
     touchedBy: ['client/apps/web-app/outliner-react/', 'ext-functions/auto-template/', ...CLIENT_RUST],
+    // The build of the shell that Playwright starts reads the dist/ of the bridge
+    uses: ['client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
@@ -426,8 +449,23 @@ function touchedJobs(files) {
 // The jobs that the hook and the CI run for the changed files. A beta job is never one of them,
 // whatever files changed (ADR 092)
 export function jobsFor(files) {
-  return touchedJobs(files).filter((name) => !JOBS[name].beta);
+  const picked = touchedJobs(files).filter((name) => !JOBS[name].beta);
+  const publishers = new Set(picked.flatMap(publishersOf));
+  return Object.keys(JOBS).filter((name) => picked.includes(name) || publishers.has(name));
 }
+
+// The jobs whose publish stages (`publish: true`) make the dist/ that a job needs: those of the
+// modules that hold a file of its `uses` (ADR 101)
+export function publishersOf(name) {
+  const uses = JOBS[name].uses ?? [];
+  return Object.keys(JOBS).filter((other) => {
+    const { dir, steps } = JOBS[other];
+    return other !== name && steps.some((s) => s.publish) && uses.some((u) => u.startsWith(`${dir}/`));
+  });
+}
+
+// The publish stages that ran in this process: each runs once, however many jobs use it
+const PUBLISHED = new Set();
 
 // The beta jobs that the changed files touch, and that `jobsFor` left out. The hook and the CI
 // name them, so that nobody takes their silence for a pass
@@ -509,9 +547,9 @@ export function streamed(program, args, options, log) {
 // `screen: false` alone, and skips both
 export async function runJob(
   name,
-  { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, log = (s) => process.stdout.write(s) } = {},
+  { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
 ) {
-  const here = await runHere(name, { root, strict, screen, ciOnly, log });
+  const here = await runHere(name, { root, strict, screen, ciOnly, published, log });
   const forRemote = (s) => remote && commandOf(s.of, remote.platform) !== undefined;
   const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
   if (here.failed || !here.skipped.some(forRemote)) return result;
@@ -531,7 +569,7 @@ export async function runJob(
 }
 
 // Runs the steps of a job that this OS can run. The skipped ones keep their step in `of`
-async function runHere(name, { root, strict, screen, ciOnly, log }) {
+async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
   const job = JOBS[name];
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = { ...process.env };
@@ -559,20 +597,37 @@ async function runHere(name, { root, strict, screen, ciOnly, log }) {
       skipped.push({ step: step.run, why, of: step });
       continue;
     }
-    const cwd = join(root, step.cwd);
-    const unset = (step.needs ?? []).find((v) => !env[v]);
-    if (unset) return { failed: { step: step.run, tail: `環境変数${unset}がない` }, skipped };
-    const absent = (step.programs ?? []).find((p) => !existsSync(join(root, p)));
-    if (absent) return { failed: { step: step.run, tail: `${absent}がない` }, skipped };
-    log(`\n$ (${step.cwd}) ${step.run}\n`);
-    // The variables are put in here, not by the shell: cmd.exe on Windows does not read `$NAME`
-    const command = step.run.replace(/\$([A-Z_]+)/g, (_, v) => env[v] ?? '');
-    const { status, out } = await runCommand(command, { cwd, env: { ...env, ...step.env }, log });
-    if (status !== 0) {
-      return { failed: { step: step.run, tail: out.trimEnd().split('\n').slice(-40).join('\n') }, skipped };
+    // Before the first step that runs here, the publish stages of what the job uses (ADR 101). The
+    // CI hands their dist/ from the job that publishes it
+    if (!strict) {
+      for (const publisher of publishersOf(name).filter((p) => !published.has(p))) {
+        published.add(publisher);
+        log(`\n### ${publisher}（公開の段）\n`);
+        for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
+          const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
+          if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
+        }
+      }
     }
+    published.add(name);
+    const failed = await runStep(step, { root, env, log });
+    if (failed) return { failed, skipped };
   }
   return { failed: undefined, skipped };
+}
+
+// Runs one step. Resolves to { step, tail } when it failed, or undefined
+async function runStep(step, { root, env, log }) {
+  const cwd = join(root, step.cwd);
+  const unset = (step.needs ?? []).find((v) => !env[v]);
+  if (unset) return { step: step.run, tail: `環境変数${unset}がない` };
+  const absent = (step.programs ?? []).find((p) => !existsSync(join(root, p)));
+  if (absent) return { step: step.run, tail: `${absent}がない` };
+  log(`\n$ (${step.cwd}) ${step.run}\n`);
+  // The variables are put in here, not by the shell: cmd.exe on Windows does not read `$NAME`
+  const command = step.run.replace(/\$([A-Z_]+)/g, (_, v) => env[v] ?? '');
+  const { status, out } = await runCommand(command, { cwd, env: { ...env, ...step.env }, log });
+  return status === 0 ? undefined : { step: step.run, tail: out.trimEnd().split('\n').slice(-40).join('\n') };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

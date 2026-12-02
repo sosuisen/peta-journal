@@ -6,7 +6,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  // The wasm and the types of the border are made from the Rust code (`npm run border`)
+  // The wasm and the types of the border are copied from the dist/ of client-web-bridge (`npm run border`)
   globalIgnores([
     'dist',
     'dist-e2e',

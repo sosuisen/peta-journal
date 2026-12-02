@@ -20,8 +20,9 @@
 // The `dist/` of a module is made only by its own publish steps, the stages of its job in
 // scripts/checks.mjs (ADR 101). So the build procedure of a module (its scripts, the `scripts` of
 // package.json, build.gradle.kts) must not run `checks.mjs run <job>` for a job whose `dir` is
-// outside the module. The jobs are read from the text of scripts/checks.mjs: a key of two spaces
-// of indent, then its `dir: '...'`. The path dependencies of
+// outside the module and that has a publish stage (a step with `publish: true`). Running a job
+// without one publishes nothing. The jobs are read from the text of scripts/checks.mjs: a key of
+// two spaces of indent, then its `dir: '...'`, up to the next such key. The path dependencies of
 // Cargo are not read: Cargo takes only a library crate by them.
 //
 // The references for tests only are not read: the test projects and the e2e folders, the files of
@@ -111,7 +112,16 @@ function jobsOf(root) {
   } catch {
     return {};
   }
-  return Object.fromEntries([...text.matchAll(/^  '?([\w-]+)'?: \{[^]*?^    dir: '([^']*)'/gm)].map((m) => [m[1], m[2]]));
+  // Each job runs from its key to the next key of the same indent. Only a job with a publish stage
+  // (`publish: true`) publishes (#1494)
+  return Object.fromEntries(
+    text
+      .split(/^(?=  '?[\w-]+'?: \{)/m)
+      .map((block) => block.match(/^  '?([\w-]+)'?: \{[^]*?^    dir: '([^']*)'/m))
+      .filter(Boolean)
+      .filter((m) => /\bpublish: true\b/.test(m.input))
+      .map((m) => [m[1], m[2]]),
+  );
 }
 
 const jobRuns = (text) =>
@@ -163,7 +173,7 @@ function referencesOf(file, text) {
 function internal(ref, owner, { modules, crates, jobs }) {
   if (ref.job !== undefined) {
     const folder = jobs[ref.job];
-    return folder !== undefined && !within(owner, folder) ? `runs the job ${ref.job} of ${folder}` : undefined;
+    return folder !== undefined && !within(owner, folder) ? `runs the publish stage of the job ${ref.job} of ${folder}` : undefined;
   }
   if (ref.crate !== undefined) {
     const folder = crates[ref.crate];
