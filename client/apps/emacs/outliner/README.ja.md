@@ -11,11 +11,11 @@ PetaJournalのEmacs版フロントエンドである。次の2つからなる。
 
 ## セットアップ
 
-プログラムをビルドする。
+プログラムをビルドし、このフォルダーの`dist/bin`に公開する（ADR 101）。
 
 ```powershell
-cd peta-journal/client
-cargo build --release -p outliner-emacs
+cd peta-journal
+node scripts/checks.mjs run outliner-emacs
 ```
 
 このフォルダーの`release.ps1`も同じことをする。macOSとLinuxでは`release.sh`を使う。`debug.ps1`と`debug.sh`は開発用である。デバッグビルドを作り、今日のジャーナルを開いたEmacsを起動する。
@@ -29,7 +29,7 @@ Emacsの初期設定ファイルに、次の内容を追加する。
 
 ジャーナルサーバーを起動した状態で、`M-x peta-journal`を実行する。今日のジャーナルが開く。
 
-モードは、`exec-path`、`target/release`、`target/debug`の順にプログラムを探す。別のプログラムを使うときは、`peta-journal-shell-program`を設定する。Emacs 29.1以降が必要である。
+モードは、`peta-journal-shell-program`が設定されていればそれを使う。なければ、`exec-path`、このフォルダーの`dist/bin`の順にプログラムを探す。`target/`は探さない。Emacs 29.1以降が必要である。
 
 ### ビルドし直したとき
 
@@ -45,7 +45,7 @@ PetaJournalのバッファを`C-x k`ですべて閉じ、`M-x peta-journal`を�
 export CARGO_BUILD_BUILD_DIR='/Volumes/<ディスク>/rust-target/build/{workspace-path-hash}'
 ```
 
-プログラムは`target/release`に残るので、ディスクを外しても、モードはプログラムを見つけられる。
+公開したプログラムは`dist/bin`に残るので、ディスクを外しても、モードはプログラムを見つけられる。
 
 ### 別のサーバーを使う
 
@@ -299,7 +299,7 @@ cd peta-journal/client/apps/emacs/outliner
 emacs -Q --batch -L lisp -l lisp/test/peta-journal-test.el -f ert-run-tests-batch-and-exit
 ```
 
-E2Eテストは、実際のキー入力、本物のシェル、本物のサーバーを使う。モード、シェル、サーバーをつないだ全体という、他のテストでは動かせない部分を動かす。先に両方のプログラムをビルドする。各テストは、ポート18087でサーバーを起動する。サーバーのファイルは、すべて一時フォルダに置く（`--throwaway-dir`）。サーバーの報告するMarkdownフォルダが一時フォルダの外なら、テストは止まる（ADR-002を参照）。`PETA_E2E_SERVER`が設定されていなければ、テストはスキップされる。
+E2Eテストは、実際のキー入力、本物のシェル、本物のサーバーを使う。モード、シェル、サーバーをつないだ全体という、他のテストでは動かせない部分を動かす。先にサーバーをビルドし、シェルを公開する（`node scripts/checks.mjs run outliner-emacs`）。テストは`dist/bin`のシェルを使う。各テストは、ポート18087でサーバーを起動する。サーバーのファイルは、すべて一時フォルダに置く（`--throwaway-dir`）。サーバーの報告するMarkdownフォルダが一時フォルダの外なら、テストは止まる（ADR-002を参照）。`PETA_E2E_SERVER`が設定されていなければ、テストはスキップされる。
 
 ```powershell
 $env:PETA_E2E_SERVER = "<peta-journal>\journal\target\debug\journal-server.exe"
@@ -310,7 +310,7 @@ Windowsでは、`emacs`は本物の`emacs.exe`でなければならない。`ema
 
 ### Lispのカバレッジ
 
-`coverage.mjs`は、テストが通った`lisp/*.el`の行を数え、9割未満なら失敗する。すべてのファイルを合わせて数え、除くファイルはない。テストは、バッファのテストとE2Eテストで、1つのEmacsで回す。実際のキーで動かすコマンドと、シェルの起動は、E2Eテストだけが通るためである。そのため、E2Eテストに要るものが要る。先に両方のプログラムをビルドする。
+`coverage.mjs`は、テストが通った`lisp/*.el`の行を数え、9割未満なら失敗する。すべてのファイルを合わせて数え、除くファイルはない。テストは、バッファのテストとE2Eテストで、1つのEmacsで回す。実際のキーで動かすコマンドと、シェルの起動は、E2Eテストだけが通るためである。そのため、E2Eテストに要るものが要る。先にサーバーをビルドし、シェルを公開する。
 
 ```powershell
 $env:PETA_EMACS = "emacs"

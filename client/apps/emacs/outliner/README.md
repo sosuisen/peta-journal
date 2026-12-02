@@ -19,11 +19,11 @@ $env:PETA_WRITE_LISP = "1"; cargo test -p outliner-emacs the_committed_lisp_prot
 
 ## Setup
 
-Build the program:
+Build the program and publish it in `dist/bin` of this folder (ADR 101):
 
 ```powershell
-cd peta-journal/client
-cargo build --release -p outliner-emacs
+cd peta-journal
+node scripts/checks.mjs run outliner-emacs
 ```
 
 `release.ps1` in this folder does the same, and `release.sh` on macOS and Linux. `debug.ps1`
@@ -38,8 +38,8 @@ Add this to your Emacs init file:
 
 Then run `M-x peta-journal` while the journal server is running. It opens today's journal.
 
-The mode looks for the program on the `exec-path` first, then in `target/release` and
-`target/debug`. To use another one, set `peta-journal-shell-program`. Emacs 29.1 or newer is
+The mode uses `peta-journal-shell-program` when it is set. Otherwise it looks for the program on
+the `exec-path`, then in `dist/bin` of this folder. It never looks in `target/`. Emacs 29.1 or newer is
 needed.
 
 ### After a new build
@@ -62,7 +62,7 @@ the disk is out. Put only the intermediate files of the build on the external di
 export CARGO_BUILD_BUILD_DIR='/Volumes/<disk>/rust-target/build/{workspace-path-hash}'
 ```
 
-The program stays in `target/release`, so the mode finds it while the disk is out.
+The published program stays in `dist/bin`, so the mode finds it while the disk is out.
 
 ### Using another server
 
@@ -394,7 +394,8 @@ emacs -Q --batch -L lisp -l lisp/test/peta-journal-test.el -f ert-run-tests-batc
 ```
 
 The E2E tests press real keys and use the real shell and a real server. They run what the other
-tests cannot: the mode, the shell and the server together. Build both programs first. Each test starts its server on
+tests cannot: the mode, the shell and the server together. Build the server and publish the shell
+(`node scripts/checks.mjs run outliner-emacs`) first: the tests use the shell in `dist/bin`. Each test starts its server on
 port 18087, with all its files in a temporary folder (`--throwaway-dir`). The tests stop if the
 server reports a markdown folder outside that temporary folder (see ADR-002). They are skipped when
 `PETA_E2E_SERVER` is not set.
@@ -411,7 +412,7 @@ On Windows, `emacs` must be the real `emacs.exe`, not an `emacsclient` wrapper.
 `coverage.mjs` counts the lines of `lisp/*.el` that the tests run, and fails under 90% of them.
 It counts all the files together, and leaves no file out. The tests are those of the buffer and
 the E2E tests, in one Emacs: only the E2E tests run the commands on real keys and the start of the
-shell. So it needs what the E2E tests need. Build both programs first.
+shell. So it needs what the E2E tests need. Build the server and publish the shell first.
 
 ```powershell
 $env:PETA_EMACS = "emacs"
