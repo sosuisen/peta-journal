@@ -2332,17 +2332,16 @@ A journal then loads the older days."
 ;;;; Starting and stopping
 
 (defun peta-journal--program ()
-  "The program to run: the one set, or on the `exec-path', or in the build folder."
+  "The program to run: the one set, or on the `exec-path', or the one outliner-emacs published.
+outliner-emacs publishes it in its dist/ (ADR 101), the folder above this one."
   (or peta-journal-shell-program
       (executable-find "outliner-emacs")
-      (let* ((here (file-name-directory (locate-library "peta-journal")))
-             (target (expand-file-name "../../../../target/" here)))
+      (let ((dist (expand-file-name "../dist/bin/"
+                                    (file-name-directory (locate-library "peta-journal")))))
         (seq-find #'file-executable-p
-                  (mapcan (lambda (profile)
-                            (list (expand-file-name (concat profile "/outliner-emacs.exe") target)
-                                  (expand-file-name (concat profile "/outliner-emacs") target)))
-                          '("release" "debug"))))
-      (user-error "Cannot find outliner-emacs: build it or set `peta-journal-shell-program'")))
+                  (list (expand-file-name "outliner-emacs.exe" dist)
+                        (expand-file-name "outliner-emacs" dist))))
+      (user-error "Cannot find outliner-emacs: publish it with `node scripts/checks.mjs run outliner-emacs', or set `peta-journal-shell-program'")))
 
 (defun peta-journal--start-shell (url &optional path)
   "Start the shell of the current buffer, and open URL in it.

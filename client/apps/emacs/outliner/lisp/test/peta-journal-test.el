@@ -1466,10 +1466,37 @@ Not `vertical-motion': in a batch run it does not know about `word-wrap'."
   (let* ((peta-journal-shell-program nil)
          (load-file-name "c:/elsewhere/init.el")
          (here (file-name-directory (locate-library "peta-journal")))
-         (program (expand-file-name "../../../../target/debug/outliner-emacs" here)))
+         (program (expand-file-name "../dist/bin/outliner-emacs" here)))
     (cl-letf (((symbol-function 'executable-find) #'ignore)
               ((symbol-function 'file-executable-p) (lambda (file) (equal file program))))
       (should (equal (peta-journal--program) program)))))
+
+;; Windowsでは、公開したプログラムに.exeが付く。
+(ert-deftest peta-journal-the-program-on-windows-is-found-in-the-dist ()
+  (let* ((peta-journal-shell-program nil)
+         (here (file-name-directory (locate-library "peta-journal")))
+         (program (expand-file-name "../dist/bin/outliner-emacs.exe" here)))
+    (cl-letf (((symbol-function 'executable-find) #'ignore)
+              ((symbol-function 'file-executable-p) (lambda (file) (equal file program))))
+      (should (equal (peta-journal--program) program)))))
+
+;; 設定したプログラムと、exec-pathの上のプログラムが、dist/のものより先に選ばれる。
+(ert-deftest peta-journal-the-program-set-or-on-the-path-comes-before-the-dist ()
+  (cl-letf (((symbol-function 'file-executable-p) (lambda (_) t))
+            ((symbol-function 'executable-find) (lambda (_) "/usr/bin/outliner-emacs")))
+    (let ((peta-journal-shell-program "/set/outliner-emacs"))
+      (should (equal (peta-journal--program) "/set/outliner-emacs")))
+    (let ((peta-journal-shell-program nil))
+      (should (equal (peta-journal--program) "/usr/bin/outliner-emacs")))))
+
+;; ビルドの途中の生成物（target/）からは探さない。見つからなければ、公開の仕方を告げる（#1488）。
+(ert-deftest peta-journal-the-program-is-never-taken-from-the-target-folder ()
+  (let ((peta-journal-shell-program nil))
+    (cl-letf (((symbol-function 'executable-find) #'ignore)
+              ((symbol-function 'file-executable-p)
+               (lambda (file) (string-match-p "/target/" file))))
+      (let ((err (should-error (peta-journal--program) :type 'user-error)))
+        (should (string-match-p "checks.mjs run outliner-emacs" (cadr err)))))))
 
 ;;;; The search box
 
