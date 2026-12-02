@@ -11,9 +11,17 @@
 //   variable for the folder of the script, and the builds of another crate (`-p <crate>`,
 //   `--manifest-path`).
 // A reference is to the internal implementation when it points into the folder of another module
-// (its sources, or what is written there), or to the output of a build (`target/`). It may point
-// to the root folder of another module as a package (`.package(path:)`, `ProjectReference` to its
-// build definition), and to what is in no module (rust-toolchain.toml). The path dependencies of
+// outside its `dist/` (its sources, the border files committed there, or what is written there),
+// or to the output of a build (`target/`). It may point into the `dist/` of another module, what
+// that module publishes (ADR 101), to the root folder of another module as a package
+// (`.package(path:)`, `ProjectReference` to its build definition), and to what is in no module
+// (rust-toolchain.toml).
+//
+// The `dist/` of a module is made only by its own publish steps, the stages of its job in
+// scripts/checks.mjs (ADR 101). So the build procedure of a module (its scripts, the `scripts` of
+// package.json, build.gradle.kts) must not run `checks.mjs run <job>` for a job whose `dir` is
+// outside the module. The jobs are read from the text of scripts/checks.mjs: a key of two spaces
+// of indent, then its `dir: '...'`. The path dependencies of
 // Cargo are not read: Cargo takes only a library crate by them.
 //
 // The references for tests only are not read: the test projects and the e2e folders, the files of
@@ -23,7 +31,10 @@
 // What it cannot see: a path read from an environment variable or from a setting, a path built
 // while the program runs (from pieces that are not one string literal), a folder that a script
 // enters before a relative path (only the variables for the folder of the script are followed),
-// and a reference written in a kind of file that is not read here.
+// and a reference written in a kind of file that is not read here. Of the publish steps, it sees
+// only `checks.mjs run <job>` written in one piece: not the commands of a publish stage copied
+// into a build procedure (but for the builds of another crate), not a job named by a variable, and
+// not a run through another script outside the module (such as one in scripts/).
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -92,6 +103,20 @@ const crateBuilds = (text) => [
   ...[...text.matchAll(/--manifest-path[ =]["']?([^\s"']+)/g)].map((m) => ({ path: m[1] })),
 ];
 
+// The jobs of scripts/checks.mjs, by name, with their folders
+function jobsOf(root) {
+  let text;
+  try {
+    text = readFileSync(`${root}/scripts/checks.mjs`, 'utf8');
+  } catch {
+    return {};
+  }
+  return Object.fromEntries([...text.matchAll(/^  '?([\w-]+)'?: \{[^]*?^    dir: '([^']*)'/gm)].map((m) => [m[1], m[2]]));
+}
+
+const jobRuns = (text) =>
+  [...text.matchAll(/checks\.mjs[\s"'),]*run[\s"',]+([\w-]+)/g)].map((m) => ({ job: m[1], text: `checks.mjs run ${m[1]}` }));
+
 // A tsconfig may have comments on lines of their own and commas at the end of a list
 const jsonc = (text) => JSON.parse(text.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/,(\s*[\]}])/g, '$1'));
 
@@ -106,6 +131,7 @@ function referencesOf(file, text) {
   if (SCRIPTS.test(file)) {
     for (const p of scriptPaths(text)) add(p);
     for (const b of crateBuilds(text)) b.crate ? refs.push({ crate: b.crate, text: `-p ${b.crate}` }) : add(b.path);
+    refs.push(...jobRuns(text));
   } else if (name === 'package.json') {
     const json = JSON.parse(text);
     for (const [, spec] of Object.entries(json.dependencies ?? {})) {
@@ -115,6 +141,7 @@ function referencesOf(file, text) {
       if (FOR_TESTS.test(key) || /^(test|coverage|mutants|e2e)/.test(key)) continue;
       for (const p of tokens(script)) add(p);
       for (const b of crateBuilds(script)) b.crate ? refs.push({ crate: b.crate, text: `-p ${b.crate}` }) : add(b.path);
+      refs.push(...jobRuns(script));
     }
   } else if (/(^|\/)tsconfig[^/]*\.json$/.test(file)) {
     for (const p of jsonc(text).include ?? []) add(p);
@@ -125,6 +152,7 @@ function referencesOf(file, text) {
     for (const m of text.matchAll(/<(Compile|None|Content|EmbeddedResource)\s+Include="([^"]+)"/g)) add(m[2]);
   } else if (name === 'build.gradle.kts') {
     for (const m of text.matchAll(/(?:srcDirs?|directories\.add)\(\s*"([^"]+)"/g)) add(m[1]);
+    refs.push(...jobRuns(text));
   } else if (SOURCES.test(file)) {
     for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*\.\.[/\\](?:[^"\\\n]|\\.)*)"/g)) add(m[1]);
   }
@@ -132,7 +160,11 @@ function referencesOf(file, text) {
 }
 
 // Why a reference is to the internal implementation of another module, or undefined
-function internal(ref, owner, { modules, crates }) {
+function internal(ref, owner, { modules, crates, jobs }) {
+  if (ref.job !== undefined) {
+    const folder = jobs[ref.job];
+    return folder !== undefined && !within(owner, folder) ? `runs the job ${ref.job} of ${folder}` : undefined;
+  }
   if (ref.crate !== undefined) {
     const folder = crates[ref.crate];
     // A tool of the developer (client/tools/) makes files that are kept in the repository, such
@@ -151,6 +183,8 @@ function internal(ref, owner, { modules, crates }) {
   }
   const other = deepest(modules, ref.to);
   if (other === undefined || within(other, owner)) return undefined;
+  // What the other module publishes (ADR 101)
+  if (within(`${other}/dist`, ref.to)) return undefined;
   if (ref.kind === 'package' && (ref.to === other || BUILD_FILES.test(ref.to) && posix.dirname(ref.to) === other)) return undefined;
   return `inside ${other}`;
 }
@@ -159,7 +193,7 @@ function internal(ref, owner, { modules, crates }) {
 // `<file>: <reference> (<why>)`, in the order of the files
 export function internalDependencies(root) {
   const files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-  const found = modulesOf(root, files);
+  const found = { ...modulesOf(root, files), jobs: jobsOf(root) };
   const testModules = found.modules.filter((m) => FOR_TESTS.test(`${m}/`));
   const result = [];
   for (const file of files) {
