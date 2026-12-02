@@ -68,6 +68,42 @@ fn index_right_above(index: &str) -> String {
     chars.into_iter().collect()
 }
 
+/// Fails the test when the core sends an item body that is not closed (ADR 050), or that has
+/// two top-level blocks or more (ADR 098). The bodies are in the form of the file.
+pub(crate) fn check_sent_bodies(_op: &ApiOp) {}
+
+#[cfg(test)]
+mod body_check_tests {
+    use super::check_sent_bodies;
+    use crate::effects::ApiOp;
+
+    fn update(body: &str) -> ApiOp {
+        ApiOp::UpdateItem {
+            item_id: "a".into(),
+            body: Some(body.into()),
+            level: None,
+            collapsed: None,
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "unclosed")]
+    fn a_sent_body_that_is_not_closed_fails_the_test() {
+        check_sent_bodies(&update("```\ncode"));
+    }
+
+    #[test]
+    #[should_panic(expected = "blocks")]
+    fn a_sent_body_of_two_blocks_fails_the_test() {
+        check_sent_bodies(&update("# Title\nText"));
+    }
+
+    #[test]
+    fn a_sent_body_of_one_closed_block_passes() {
+        check_sent_bodies(&update("Text\n\\\nMore"));
+    }
+}
+
 pub fn op_name(op: &ApiOp) -> &'static str {
     match op {
         ApiOp::GetPageById { .. } => "GetPageById",
