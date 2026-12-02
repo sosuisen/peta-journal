@@ -3,7 +3,8 @@
 #   ./debug.ps1 -url /pages/notes
 #   ./debug.ps1 -Generate -server http://localhost:8087
 #
-# -Generate first makes generated/ again, which is needed once and after a change in Rust.
+# -Generate first copies generated/ again from the dist/ of the bridges, which is needed once and
+# after they are published again.
 # Everything else goes to the app. The journal server has to run already.
 param(
     [switch]$Generate,
@@ -15,6 +16,10 @@ $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 if ($Generate -or -not (Test-Path "$here/generated")) {
     & "$here/generate.ps1"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+else {
+    node "$here/border.mjs" --check
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

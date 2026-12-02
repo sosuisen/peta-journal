@@ -9,13 +9,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <!-- The projects under generated/ are made from the Rust crates by generate.ps1. -->
+  <!-- The projects under generated/ are copied by generate.ps1 from the dist/ of the bridges,
+       which their publish stages make (ADR 101). Nothing here builds the Rust crates. -->
   <ItemGroup>
     <ProjectReference Include="..\generated\csharp\PetaTypes.csproj" />
     <ProjectReference Include="..\generated\PetaCore\BoltFFI.CSharp.csproj" />
     <!-- The core itself. The project of BoltFFI only packs it into its NuGet package, so it is
-         copied from here to wherever this project is used. generate.sh makes it for the system
-         that runs it: on a Mac, for the tests of this project. -->
+         copied from here to wherever this project is used. The publish stage of
+         client-shell-http-csharp makes it for the system that runs it. -->
     <Content
       Condition="$([MSBuild]::IsOSPlatform('Windows'))"
       Include="..\generated\PetaCore\runtimes\win-x64\native\client_shell_http.dll"
