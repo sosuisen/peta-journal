@@ -14,14 +14,30 @@ data and how it draws an item. ADR 031 says how it edits and uploads.
 ## Prerequisites
 
 - The Android SDK, with `ANDROID_HOME` set. Gradle installs the platform it needs (API 37.1).
-- The Android NDK, with `ANDROID_NDK_HOME` set.
 - A JDK 21, with `JAVA_HOME` set.
-- The Rust toolchain, with the targets `aarch64-linux-android` and `x86_64-linux-android`.
-- [BoltFFI](https://boltffi.dev) 0.32.1, the command line tool:
+- Node, to copy the bridge into `generated/`.
+- The `dist/` of the Android bridge (ADR 101). The publish stage of the job
+  `client-native-bridge-android` makes it in `client/libs/client-native-bridge/dist/android`, on
+  Linux. It needs:
+  - The Android NDK, with `ANDROID_NDK_HOME` set.
+  - The Rust toolchain, with the targets `aarch64-linux-android` and `x86_64-linux-android`.
+  - [BoltFFI](https://boltffi.dev) 0.32.1, the command line tool:
+
+    ```
+    cargo install boltffi_cli --version '=0.32.1' --locked
+    ```
+
+    The version has to be the same as the `boltffi` dependency in
+    `client/libs/client-shell-embedded/Cargo.toml`.
+
+  Run it at the root of the repository, and again after a change in Rust:
 
   ```
-  cargo install boltffi_cli --version '=0.32.1' --locked
+  node scripts/checks.mjs run client-native-bridge-android
+  PETA_ANDROID_ABIS=x86_64 node scripts/checks.mjs run client-native-bridge-android   # only one kind
   ```
+
+  On Windows, make it on Linux (or WSL) and copy the folder.
 - For `connectedDebugAndroidTest`, an emulator or a device. An emulator takes some GB, so its
   AVD can be kept on another disk: set `ANDROID_AVD_HOME` to a folder there, for both the
   commands below and the emulator. `ANDROID_HOME/cmdline-tools/latest/bin` has `sdkmanager`
@@ -34,14 +50,11 @@ data and how it draws an item. ADR 031 says how it edits and uploads.
   $ANDROID_HOME/emulator/emulator -avd peta-api37 -no-snapshot &
   ```
 
-  The version has to be the same as the `boltffi` dependency in
-  `client/libs/client-shell-embedded/Cargo.toml`.
-
 ## Build and test
 
 ```
 cd peta-journal/client/apps/native-app/outliner-android
-./generate.ps1                              # makes generated/ from the Rust crates
+./generate.ps1                              # copies generated/ from the dist/ of the bridge
 ./gradlew :app:assembleDebug                # builds the app, without the sync
 ./gradlew :app:testDebugUnitTest            # runs the tests that need no device
 ./gradlew :app:connectedDebugAndroidTest    # runs the tests on a device or an emulator
@@ -74,8 +87,8 @@ node coverage.mjs report                     # adds up the counts, and fails und
 
 - Measured: the Kotlin files of `app/src/main/kotlin`.
 - Not measured, with the consent of the developer, as for `outliner-ios`:
-  - `generated/`. `generate.sh` makes it from the Rust crates, the Rust tests check it, and it
-    is not kept in the repository.
+  - `generated/`. `generate.sh` copies it from the `dist/` of the bridge, made from the Rust
+    crates. The Rust tests check it, and it is not kept in the repository.
   - `dropbox/SdkDropbox.kt` and `dropbox/DropboxSdk.kt`. They only pass each call on to the SDK
     of Dropbox, and a test of them needs a real account of Dropbox (#1088).
 - The tests on the device can run in shards, with `numShards` of the test runner of Android:
@@ -97,9 +110,11 @@ node coverage.mjs report                     # adds up the counts, and fails und
   `scripts/verification.test.mjs` guards them. The report is in
   `app/build/reports/coverage/html/index.html`.
 
-The CI runs all of this in three jobs of `scripts/checks.mjs`, on Linux. `outliner-android`
-builds the core only for the emulator (`PETA_ANDROID_ABIS=x86_64`), runs `node coverage.mjs
-build`, and hands the app, its tests and the counts of the JVM to the other jobs.
+The CI runs all of this in three jobs of `scripts/checks.mjs`, on Linux. The job
+`client-native-bridge-android` before them builds the core only for the emulator
+(`PETA_ANDROID_ABIS=x86_64`), and hands its `dist/` to `outliner-android` as an artifact of the
+run. `outliner-android` copies it into `generated/`, runs `node coverage.mjs build`, and hands
+the app, its tests and the counts of the JVM to the other jobs.
 `outliner-android-device` runs `node coverage.mjs device` in 4 shards, one job for each, each
 with an emulator on its runner. `outliner-android-coverage` runs `node coverage.mjs report` on
 what they all counted. Anywhere else, the job `outliner-android` runs the steps of the other two
@@ -108,7 +123,8 @@ after its own (`then`). The CI keeps the results of each shard and the logs as t
 
 The hook before a pull request runs only `node --test coverage.test.mjs` of this job. It leaves
 the other steps to the CI (`ciOnly: true`), and names each of them: `./generate.sh`, `./gradlew
-ktfmtCheck` and the three steps of `coverage.mjs`. The CI runs the job in about 12 minutes,
+ktfmtCheck` and the three steps of `coverage.mjs`. It also leaves to the CI the publish stage of
+`client-native-bridge-android`, and names its steps. The CI runs the job in about 12 minutes,
 faster than the machine of the developer, and the emulator is too heavy for the hook (#1342,
 ADR 086). So run `./gradlew ktfmtCheck` and `./gradlew :app:testDebugUnitTest` by hand to find a
 failure before the CI does, or all of the job with `node scripts/checks.mjs run
@@ -137,14 +153,16 @@ with `-Generate`. Everything else goes to Gradle:
 The package holds the core for both kinds of device, about 70MB each. `-Pabi=x86_64` packs
 only one, for an emulator with little room.
 
-`generate.sh` does the same as `generate.ps1`, for Git Bash. Run it again after a change in
-Rust. `generated/` is not kept in the repository:
+`generate.sh` does the same as `generate.ps1`, for Git Bash. Both only copy the `dist/android`
+of `client-native-bridge` (`node border.mjs`), and build nothing. When that `dist/` is missing,
+they stop and say how to make it. Make the `dist/` again after a change in Rust, then run them
+again. `generated/` is not kept in the repository:
 
 - `generated/kotlin`: the types that cross the border (`Event`, `ViewModel`, `Request`, ...),
   made by `facet_generate` 0.22.3, and the class `PetaCore` that calls the core, made by
   BoltFFI.
 - `generated/jniLibs`: the core as a library, for `arm64-v8a` and `x86_64`. With
-  `PETA_ANDROID_ABIS=x86_64` (or `arm64`), `generate.sh` builds only that kind, in less time.
+  `PETA_ANDROID_ABIS=x86_64` (or `arm64`), the publish stage builds only that kind, in less time.
   The app then runs only on that kind of device.
 
 The tests of the screen need a running device or emulator: the core is a native library, and

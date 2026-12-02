@@ -10,8 +10,8 @@ plugins {
 // fails when a file is not formatted. The Kotlin style keeps the indent of 4 spaces
 ktfmt { kotlinLangStyle() }
 
-// generate.ps1 writes the Kotlin of the border. It is not kept in the repository, and the next
-// generate.ps1 would undo any formatting
+// generate.ps1 copies the Kotlin of the border from the dist/ of the bridge. It is not kept in the
+// repository, and the next generate.ps1 would undo any formatting
 tasks.withType<com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask>().configureEach {
     exclude { it.file.invariantSeparatorsPath.contains("/generated/") }
 }
@@ -32,7 +32,7 @@ val dropboxFolder = (findProperty("dropboxFolder") as String?).orEmpty()
 //
 // Measured: the Kotlin files of src/main/kotlin. Not measured, with the consent of the developer
 // (2026-11-28), as for outliner-ios:
-// - generated/: generate.sh makes it from the Rust crates, the Rust tests check it, and it is not
+// - generated/: generate.sh copies it from the dist/ of the bridge, made from the Rust crates, the Rust tests check it, and it is not
 //   kept in the repository. It is not in the folder measured.
 // - dropbox/SdkDropbox.kt and dropbox/DropboxSdk.kt (coverageExcluded): they only pass each call
 //   on to the SDK of Dropbox. A test of them needs a real account of Dropbox (#1088).
@@ -76,8 +76,8 @@ android {
         buildConfigField("String", "DROPBOX_FOLDER", "\"$dropboxFolder\"")
     }
 
-    // What generate.ps1 makes from the Rust crates: the types of the border, the class that
-    // calls the core, and the core as a library
+    // What generate.ps1 copies from the dist/ of client-native-bridge-android (ADR 101): the types
+    // of the border, the class that calls the core, and the core as a library
     sourceSets["main"].kotlin.directories.add("../generated/kotlin")
     sourceSets["main"].jniLibs.directories.add("../generated/jniLibs")
 
