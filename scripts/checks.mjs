@@ -168,19 +168,32 @@ export const JOBS = {
       },
     ],
   },
-  // The E2E tests of the Emacs mode press real keys, with the real shell and a real server
+  // The shell of Emacs publishes its program in its dist/bin (ADR 101): cargo install builds it
+  // from this folder, with the .exe on Windows. The Lisp app and the E2E tests read it there
+  // (#1488). Its code is checked by the client job. No file picks it: the jobs that use it bring it
+  'outliner-emacs': {
+    dir: 'client/apps/emacs/outliner',
+    touchedBy: [],
+    steps: [
+      { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
+      { publish: true, run: 'cargo install --locked --path . --root dist' },
+    ],
+  },
+  // The E2E tests of the Emacs mode press real keys, with the real shell and a real server. The
+  // shell comes from the dist/ of outliner-emacs (#1488)
   'emacs-e2e': {
     dir: '.',
     touchedBy: [...CLIENT_RUST, EMACS_ACTION],
+    // The shell has no border files: its folder stands for them
+    uses: ['client/apps/emacs/outliner/'],
     notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
     steps: [
       { cwd: 'journal', run: 'cargo build -p journal-server' },
-      { cwd: 'client', run: 'cargo build -p outliner-emacs' },
       // The tests skip themselves when a program is missing, and the job would pass with no test run
       {
         cwd: 'client/apps/emacs/outliner',
         needs: ['PETA_EMACS'],
-        programs: [`journal/target/debug/journal-server${EXE}`, `client/target/debug/outliner-emacs${EXE}`],
+        programs: [`journal/target/debug/journal-server${EXE}`, `client/apps/emacs/outliner/dist/bin/outliner-emacs${EXE}`],
         env: { PETA_E2E_SERVER: join(ROOT, 'journal', 'target', 'debug', `journal-server${EXE}`) },
         run: `${emacs} -Q --batch -L lisp -L lisp/test -l lisp/test/peta-journal-e2e.el -f ert-run-tests-batch-and-exit`,
       },
@@ -192,7 +205,7 @@ export const JOBS = {
       {
         ciOnly: true,
         cwd: 'client/apps/emacs/outliner',
-        programs: [`journal/target/debug/journal-server${EXE}`, `client/target/debug/outliner-emacs${EXE}`],
+        programs: [`journal/target/debug/journal-server${EXE}`, `client/apps/emacs/outliner/dist/bin/outliner-emacs${EXE}`],
         env: { PETA_E2E_SERVER: join(ROOT, 'journal', 'target', 'debug', `journal-server${EXE}`) },
         run: 'node coverage.mjs',
       },

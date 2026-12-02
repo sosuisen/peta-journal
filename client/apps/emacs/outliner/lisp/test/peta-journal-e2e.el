@@ -5,7 +5,8 @@
 ;; Starts a real journal server in a temporary folder and drives the real shell with real keys.
 ;; It runs what the other tests cannot: runtime.rs, the JSON lines and the save to the server.
 ;;
-;; Build both programs first, then run from client/apps/emacs/outliner:
+;; Build the server and publish the shell (node scripts/checks.mjs run outliner-emacs) first,
+;; then run from client/apps/emacs/outliner:
 ;;   emacs -Q --batch -L lisp -l lisp/test/peta-journal-e2e.el -f ert-run-tests-batch-and-exit
 ;;
 ;; PETA_E2E_SERVER is the journal-server program.  The tests are skipped when it is missing.
@@ -37,11 +38,11 @@
     (and program (file-executable-p program) program)))
 
 (defun peta-journal-e2e--shell-program ()
-  "The shell built from this repository, or nil."
-  (let ((target (expand-file-name "../../../../../target/debug/" peta-journal-e2e--here)))
+  "The shell that outliner-emacs published in its dist/, or nil."
+  (let ((dist (expand-file-name "../../dist/bin/" peta-journal-e2e--here)))
     (seq-find #'file-executable-p
-              (list (expand-file-name "outliner-emacs.exe" target)
-                    (expand-file-name "outliner-emacs" target)))))
+              (list (expand-file-name "outliner-emacs.exe" dist)
+                    (expand-file-name "outliner-emacs" dist)))))
 
 (defun peta-journal-e2e--wait-for (what predicate)
   "Handle output until PREDICATE holds.  Fails with WHAT after 15 seconds."

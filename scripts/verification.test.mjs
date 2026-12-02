@@ -580,6 +580,7 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
     'guard',
     'atlas-web',
     'client',
+    'outliner-emacs',
     'emacs-e2e',
     'client-web-bridge',
     'outliner-react',
@@ -758,7 +759,6 @@ test('the hook keeps the format, the lint and the tests of the rust jobs, and th
   assert.equal(kept('client').length, JOBS.client.steps.length - 1);
   assert.deepEqual(kept('emacs-e2e'), [
     'cargo build -p journal-server',
-    'cargo build -p outliner-emacs',
     '"$PETA_EMACS" -Q --batch -L lisp -L lisp/test -l lisp/test/peta-journal-e2e.el -f ert-run-tests-batch-and-exit',
   ]);
   assert.deepEqual(kept('atlas'), JOBS.atlas.steps.map((s) => s.run));
@@ -1035,7 +1035,7 @@ test('the client job and the emacs-e2e job install emacs 31 with one action befo
   }
   // A change of the action runs the jobs that use it
   for (const file of ['.github/actions/emacs/action.yml', '.github/actions/emacs/install.sh']) {
-    assert.deepEqual(jobsFor([file]), ['guard', 'client', 'emacs-e2e'], file);
+    assert.deepEqual(jobsFor([file]), ['guard', 'client', 'outliner-emacs', 'emacs-e2e'], file);
   }
   // The action tries the store, then the cache, then checks the version, and none of these steps
   // has a condition
@@ -1200,10 +1200,7 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
 // publishes. scripts/internal-dependencies.mjs tells what it reads, and what it cannot see.
 // The list only gets shorter: a new line needs the consent of the developer, and an issue that
 // removes it. Fix the reference instead.
-const KNOWN_INTERNAL_DEPENDENCIES = {
-  // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
-  'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
-};
+const KNOWN_INTERNAL_DEPENDENCIES = {};
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
   assert.deepEqual(internalDependencies(ROOT), Object.keys(KNOWN_INTERNAL_DEPENDENCIES));
@@ -1375,7 +1372,7 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   // outliner-ios is beta: nothing picks it, nor the job that publishes for it alone
   assert.ok(!jobsFor(['client/libs/client-core/src/app.rs']).includes('client-shell-embedded-apple'));
   for (const name of Object.keys(JOBS)) {
-    if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-win', 'stickies-mac', 'outliner-ios'].includes(name)) {
+    if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-win', 'stickies-mac', 'outliner-ios', 'emacs-e2e'].includes(name)) {
       assert.deepEqual(publishersOf(name), [], name);
     }
   }
@@ -1523,6 +1520,53 @@ test('the ci hands the dist of atlas/web to the jobs of outliner-react as an art
     assert.ok(download > 0, name);
     assert.ok(download < block.indexOf(`node scripts/checks.mjs run ${name}`), name);
   }
+});
+
+// outliner-emacs publishes its program in its dist/ with cargo install, from its own folder. The
+// Lisp app and the E2E tests read it only there, never from target/ (ADR 101, #1488)
+test('outliner-emacs publishes its program in its dist, and the emacs app and its e2e tests read only that', () => {
+  const shell = JOBS['outliner-emacs'];
+  assert.equal(shell.dir, 'client/apps/emacs/outliner');
+  assert.deepEqual(shell.touchedBy, []);
+  assert.deepEqual(
+    shell.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.run]),
+    [
+      [true, undefined, undefined, undefined, `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"`],
+      [true, undefined, undefined, undefined, 'cargo install --locked --path . --root dist'],
+    ],
+  );
+  const e2e = JOBS['emacs-e2e'];
+  assert.deepEqual(e2e.uses, ['client/apps/emacs/outliner/']);
+  assert.deepEqual(publishersOf('emacs-e2e'), ['outliner-emacs']);
+  assert.ok(jobsFor(['client/apps/emacs/outliner/lisp/peta-journal.el']).includes('outliner-emacs'));
+  assert.ok(!e2e.steps.some((s) => /outliner-emacs/.test(s.run)), 'no build of the shell in emacs-e2e');
+  const EXE = process.platform === 'win32' ? '.exe' : '';
+  for (const step of e2e.steps.filter((s) => s.programs)) {
+    assert.ok(step.programs.includes(`client/apps/emacs/outliner/dist/bin/outliner-emacs${EXE}`));
+    assert.ok(!step.programs.some((p) => p.startsWith('client/target/')));
+  }
+  const dir = 'client/apps/emacs/outliner';
+  for (const file of ['lisp/peta-journal.el', 'lisp/test/peta-journal-e2e.el', 'release.sh', 'release.ps1']) {
+    assert.doesNotMatch(read(`${dir}/${file}`), /target/, file);
+  }
+  assert.match(read(`${dir}/lisp/test/peta-journal-e2e.el`), /"\.\.\/\.\.\/dist\/bin\/"/);
+  for (const file of ['release.sh', 'release.ps1']) assert.match(read(`${dir}/${file}`), /checks\.mjs['"]? run outliner-emacs/, file);
+});
+
+// In the CI, the job of outliner-emacs hands its dist/ to the emacs-e2e job, as an artifact of the
+// same run. An artifact loses the mode of a file, so the job makes the program executable again
+test('the ci hands the dist of outliner-emacs to the emacs-e2e job as an artifact', () => {
+  const shell = ciJob('outliner-emacs');
+  assert.match(
+    shell,
+    /\n {6}- uses: actions\/upload-artifact@v7\n {8}with:\n {10}name: outliner-emacs-dist\n {10}path: client\/apps\/emacs\/outliner\/dist\n {10}if-no-files-found: error\n/,
+  );
+  assert.doesNotMatch(shell, /actions\/cache/);
+  const block = ciJob('emacs-e2e');
+  const download = block.indexOf('      - uses: actions/download-artifact@v8\n        with:\n          name: outliner-emacs-dist\n          path: client/apps/emacs/outliner/dist\n');
+  const chmod = block.indexOf('      - run: chmod +x client/apps/emacs/outliner/dist/bin/outliner-emacs\n');
+  const run = block.indexOf('node scripts/checks.mjs run emacs-e2e');
+  assert.ok(download > 0 && download < chmod && chmod < run);
 });
 
 // A publish stage is skipped as the steps of a job are: the hook skips one for the CI only, and
