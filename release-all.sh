@@ -8,12 +8,14 @@
 # The order:
 #   1. git pull --ff-only
 #   2. PetaStickies ends on a Mac. Then the journal server ends.
-#   3. The release builds: the web frontend, the journal server, the Emacs shell, todo and,
+#   3. The bridges publish their dist/ (ADR 101): the web bridge and, on a Mac, the Swift
+#      bridges.
+#   4. The release builds: the web frontend, the journal server, the Emacs shell, todo and,
 #      on a Mac, PetaStickies.
-#   4. todo is copied to apps/todo/ of the config folder, where the journal server serves it
+#   5. todo is copied to apps/todo/ of the config folder, where the journal server serves it
 #      at /apps/todo/ (ADR 073).
-#   5. The journal server starts in the background. Its log is journal/target/release/journal-server.log.
-#   6. When the server answers on port 8087, the browser opens the web frontend and todo, and
+#   6. The journal server starts in the background. Its log is journal/target/release/journal-server.log.
+#   7. When the server answers on port 8087, the browser opens the web frontend and todo, and
 #      PetaStickies starts on a Mac.
 #
 # The config folder is ~/.peta-journal, or PETAJOURNAL_CONFIG_DIR when it is set, as for the
@@ -37,7 +39,7 @@ pull=yes
 case "${1:-}" in
     --no-pull) pull=no ;;
     -h | --help)
-        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
 esac
@@ -102,6 +104,15 @@ if answers "$port"; then
     echo "Another program uses port $port. End it first." >&2
     exit 1
 fi
+
+# The apps build with what the bridges publish in their dist/ (ADR 101).
+# Why every time: the pull may have changed the Rust core under it
+bridges=client-web-bridge
+[ "$mac" = yes ] && bridges="$bridges client-native-bridge-apple client-shell-http-apple"
+for bridge in $bridges; do
+    step "Publish $bridge"
+    node "$root/scripts/checks.mjs" run "$bridge"
+done
 
 # The React shell (ADR 079)
 step 'Web frontend'
