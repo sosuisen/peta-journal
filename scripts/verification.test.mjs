@@ -20,8 +20,9 @@ const FLOOR = 90;
 
 // The beta jobs: neither the hook before a pull request nor the CI runs them, whatever files
 // changed. They are run by hand when their module is changed, and the pull request tells the
-// result. The developer decides each flag, with an ADR (ADR 092, 2026-11-28)
-const BETA = ['outliner-ios'];
+// result. The developer decides each flag, with an ADR (ADR 092, 2026-11-28). outliner-ios was the
+// only one, and lost its flag with ADR 100 (#1481): no job is beta now, but the flag still works
+const BETA = [];
 
 // The files left out of the measurement, with the consent of the developer. The reasons are in the
 // comments of each setting.
@@ -568,35 +569,26 @@ test('the CI runs every job of the list', () => {
   assert.deepEqual([...named, ...matrix].sort(), Object.keys(JOBS).sort());
 });
 
-// betaのジョブは、outliner-iosだけである。フラグを足すには、開発者の了解とADRが要る（ADR 092）。
-test('only outliner-ios is beta', () => {
+// betaのジョブは、今はない。outliner-iosのフラグは、ADR 100で外した（#1481）。フラグを足すには、開発者の了解とADRが要る（ADR 092）。
+test('no job is beta', () => {
   const beta = Object.keys(JOBS).filter((name) => JOBS[name].beta !== undefined);
   assert.deepEqual(beta, BETA);
   for (const name of beta) assert.equal(JOBS[name].beta, true, name);
 });
 
-// betaのジョブは、どのファイルが変わっても選ばれない。フックもCIも、この決まりでジョブを選ぶ。ほかのジョブは、今までどおり選ばれる（ADR 092）。
-test('a beta job is never picked, whatever files changed, and the other jobs are picked as before', () => {
-  // The bridge of the Apple shells: it picks outliner-ios by its uses (ADR 100), but the flag
-  // leaves it out, with the job that publishes for it alone
-  const bridge = jobsFor(['client/libs/client-shell-embedded/src/lib.rs']);
-  assert.deepEqual(bridge, ['guard', 'client', 'client-native-bridge-android', 'client-shell-embedded-android', 'outliner-android']);
-  assert.deepEqual(betaLeftOut(['client/libs/client-shell-embedded/src/lib.rs']), BETA);
-  // The module itself, the package it shares, and a file that changes every job
+// outliner-iosは、ほかのジョブと同じく、modules、uses、依存で選ばれる。選ばれれば、コアを出すジョブも一緒に回る（ADR 100、#1481）。
+test('outliner-ios is picked like any other job, with the jobs that publish for it', () => {
+  const bridge = 'client/libs/client-shell-embedded/src/lib.rs';
+  const expected = ['guard', 'client', 'client-native-bridge-apple', 'client-shell-embedded-apple', 'outliner-ios', 'client-native-bridge-android', 'client-shell-embedded-android', 'outliner-android'];
+  assert.deepEqual(jobsFor([bridge]), Object.keys(JOBS).filter((name) => expected.includes(name)));
+  assert.equal(jobsFor([bridge]).length, expected.length);
   const own = 'client/apps/native-app/outliner-ios/Sources/Shell/Shell.swift';
-  for (const file of [own, 'client/apps/native-app/swift-shared/Package.swift', 'scripts/checks.mjs']) {
-    assert.deepEqual(
-      jobsFor([file]).filter((name) => BETA.includes(name)),
-      [],
-      file,
-    );
-    assert.deepEqual(betaLeftOut([file]), BETA, file);
+  for (const file of [bridge, own, 'client/apps/native-app/swift-shared/Package.swift', 'scripts/checks.mjs']) {
+    const picked = jobsFor([file]);
+    for (const name of ['outliner-ios', 'client-native-bridge-apple', 'client-shell-embedded-apple']) assert.ok(picked.includes(name), `${file}: ${name}`);
+    assert.deepEqual(betaLeftOut([file]), [], file);
   }
-  // swift-shared is still checked, by the job of stickies-mac
-  assert.ok(jobsFor(['client/apps/native-app/swift-shared/Package.swift']).includes('stickies-mac'));
-  // A file that touches no beta job leaves none out
-  assert.deepEqual(betaLeftOut(['client/apps/web-app/todo/src/main.tsx']), []);
-  assert.deepEqual(betaLeftOut(['docs/plans.md']), []);
+  assert.ok(!jobsFor(['client/apps/web-app/todo/src/main.tsx']).includes('outliner-ios'));
 });
 
 // betaのジョブの定義と段は残り、手で回せる（ADR 092）。
@@ -614,12 +606,14 @@ test('a beta job keeps its steps, and runs by hand', async () => {
 
 // ジョブを選ぶコマンドは、betaのために外したジョブを、1行で知らせる。黙って外すと、通ったと取られるためである。
 // 知らせは標準エラーに出す。CIのplanは、標準出力をジョブの一覧として読む（ADR 092）。
-test('the jobs command tells in one line on stderr which jobs it left out as beta', () => {
+// 今はbetaのジョブがないので、何も知らせない（#1481）。
+test('the jobs command tells in one line on stderr which jobs it left out as beta, and nothing when none is', () => {
   const jobs = (...files) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'checks.mjs'), 'jobs', ...files], { encoding: 'utf8' });
   const core = jobs('client/libs/client-shell-embedded/src/lib.rs');
   assert.equal(core.status, 0);
   assert.deepEqual(core.stdout.trim().split('\n'), jobsFor(['client/libs/client-shell-embedded/src/lib.rs']));
-  assert.match(core.stderr, /^left out as beta \(ADR 092\): outliner-ios\b[^\n]*\n$/);
+  assert.deepEqual(BETA, []);
+  assert.equal(core.stderr, '');
   assert.equal(jobs('client/apps/web-app/todo/src/main.tsx').stderr, '');
 });
 
@@ -960,9 +954,9 @@ test('the plan job picks the jobs as the hook does, and the ci job waits for eve
 });
 
 // 手で起こすときは、OSごとに回すかを選べる。既定はすべてのOSを回す（開発者が決めた。publicのリポジトリでは、macOSも無料である）。
-// ほかのジョブは、planが選んだときだけ回る。guardは毎回回る。ios_onlyのときは、outliner-iosだけが回る。
-// outliner-iosはbetaなので、PRでもpushでも回らず、手で起こしたios_onlyのときにだけ回る（ADR 092）。
-test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios only by hand with ios_only, and the guard every time', () => {
+// ほかのジョブは、planが選んだときだけ回る。guardは毎回回る。ios_onlyのときは、outliner-iosと、そのためにdist/を出すジョブだけが回る。
+// outliner-iosは、ほかのジョブと同じくplanが選んだときにも回る（#1481）。betaのジョブがあれば、手で起こしたios_onlyのときにだけ回る（ADR 092）。
+test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios also by hand with ios_only, and the guard every time', () => {
   const ci = read('.github/workflows/ci.yml');
   const INPUT = { linux: 'linux', win32: 'windows', darwin: 'macos' };
   const defaults = Object.fromEntries(
@@ -988,13 +982,12 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
     }
     const input = INPUT[{ ubuntu: 'linux', windows: 'win32', macos: 'darwin' }[block.match(/runs-on: (\w+)-/)[1]]];
     const picked = name === 'rust' ? `needs.plan.outputs.rust != '[]'` : `contains(fromJSON(needs.plan.outputs.jobs), '${PARTS[name] ? parent(name) : name}')`;
-    // A job that publishes for outliner-ios runs with it, by hand with ios_only, and also when the
-    // plan picks it for a job that is not beta (ADR 101)
-    const beta = `github.event_name == 'workflow_dispatch' && inputs.ios_only`;
-    const usedBy = (b) => Object.keys(JOBS).some((job) => !!JOBS[job].beta === b && publishersOf(job).includes(name));
+    // outliner-ios and the jobs that publish for it run when the plan picks them, and by hand with
+    // ios_only (ADR 101, #1481). No job is beta, which would run only with ios_only (ADR 092)
+    assert.deepEqual(BETA, []);
+    const iosOnly = `github.event_name == 'workflow_dispatch' && inputs.ios_only`;
     const normal = `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
-    const expected =
-      name === 'outliner-ios' || (usedBy(true) && !usedBy(false)) ? beta : usedBy(true) ? `(${normal}) || (${beta})` : normal;
+    const expected = name === 'outliner-ios' || publishersOf('outliner-ios').includes(name) ? `(${normal}) || (${iosOnly})` : normal;
     assert.equal(cond, expected, name);
     // A job that needs the dist/ of another module waits for the job that publishes it (ADR 101)
     const publishers = JOBS[name] ? publishersOf(name) : [];
@@ -1509,8 +1502,10 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   for (const publisher of publishersOf('stickies-win')) {
     assert.ok(jobsFor(['client/apps/native-app/stickies-win/PetaBorder/Shell.cs']).includes(publisher), publisher);
   }
-  // outliner-ios is beta: nothing picks it, nor the job that publishes for it alone
-  assert.ok(!jobsFor(['client/libs/client-core/src/app.rs']).includes('client-shell-embedded-apple'));
+  // outliner-ios is no longer beta (#1481): a change of the core brings it with its publishers
+  for (const publisher of publishersOf('outliner-ios')) {
+    assert.ok(jobsFor(['client/libs/client-core/src/app.rs']).includes(publisher), publisher);
+  }
   for (const name of Object.keys(JOBS)) {
     if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-win', 'stickies-mac', 'outliner-ios', 'emacs-e2e'].includes(name)) {
       assert.deepEqual(publishersOf(name), [], name);
