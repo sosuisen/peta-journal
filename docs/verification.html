@@ -112,10 +112,9 @@
 <p>既知の違反は、<code>verification.test.mjs</code>の<code>KNOWN_INTERNAL_DEPENDENCIES</code>に、直すissueと一緒に並べる。一覧を増やすには、開発者の了解が要る。</p>
 <p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
 <ul>
-  <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている（#1487）</li>
   <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している（#1488）</li>
 </ul>
-<p>シェルの生成のスクリプトは、どれもブリッジの<code>dist/</code>を読むだけになり、ブリッジのクレートのソースコードからは作らない（#1485）。stickies-winは、<code>client-native-bridge</code>と<code>client-shell-http</code>の<code>dist/csharp</code>を読むだけになった（#1497）。stickies-macとoutliner-iosは、<code>client-native-bridge</code>と、<code>client-shell-http</code>または<code>client-shell-embedded</code>の<code>dist/apple</code>を読むだけになった（#1496）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</p>
+<p>シェルの生成のスクリプトは、どれもブリッジの<code>dist/</code>を読むだけになり、ブリッジのクレートのソースコードからは作らない（#1485）。stickies-winは、<code>client-native-bridge</code>と<code>client-shell-http</code>の<code>dist/csharp</code>を読むだけになった（#1497）。stickies-macとoutliner-iosは、<code>client-native-bridge</code>と、<code>client-shell-http</code>または<code>client-shell-embedded</code>の<code>dist/apple</code>を読むだけになった（#1496）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。atlasの<code>atlas-api.d.ts</code>も、<code>atlas/web</code>の<code>dist/</code>から読むだけになった（#1487）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</p>
 
 <h2>モジュールごとの道具</h2>
 <p class="legend"><span class="swatch ok" style="margin-left:0"></span>問題なし<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証<span class="swatch na"></span>対象外</p>
@@ -351,10 +350,13 @@ CIは、続きのジョブを、元のジョブのあとに、それぞれのジ
     <tr><td><code>dist/</code>がないとき</td><td>シェルのビルドは止まり、<code>dist/</code>の場所と、<code>node scripts/checks.mjs run &lt;公開するジョブ&gt;</code>で作れることを示す</td></tr>
   </tbody>
 </table>
-<p>2026-12-02の時点で、公開するのは<code>client-web-bridge</code>、<code>client-native-bridge-android</code>、<code>client-shell-embedded-android</code>、<code>client-native-bridge-apple</code>、<code>client-shell-http-apple</code>、<code>client-shell-embedded-apple</code>、<code>client-native-bridge-csharp</code>、<code>client-shell-http-csharp</code>である。<br>
+<p>2026-12-02の時点で、公開するのは<code>atlas-web</code>、<code>client-web-bridge</code>、<code>client-native-bridge-android</code>、<code>client-shell-embedded-android</code>、<code>client-native-bridge-apple</code>、<code>client-shell-http-apple</code>、<code>client-shell-embedded-apple</code>、<code>client-native-bridge-csharp</code>、<code>client-shell-http-csharp</code>である。<br>
 <code>client-web-bridge</code>は、wasm（<code>dist/wasm</code>、<code>wasm-pack</code>）と、TypeScriptの境目のファイル（<code>dist/border</code>、<code>web-codegen</code>）を出す。<br>
 使うのは<code>outliner-react</code>と<code>outliner-react-e2e</code>で、<code>npm run border</code>（<code>border.mjs</code>）が<code>dist/</code>から<code>src/wasm</code>と<code>src/border</code>に写す。<br>
 Webの境目のファイルは、まだブリッジのフォルダーにコミットしていない（#1485）。そのため、<code>uses</code>には、ブリッジのフォルダー（<code>client/libs/client-web-bridge/</code>）を書き、公開の段は境目のファイルを<code>web-codegen</code>で<code>dist/</code>に直接書く。</p>
+<p><code>atlas-web</code>（<code>atlas/web</code>）は、atlasのキャンバスの宣言（<code>atlas-api.d.ts</code>）を<code>dist/</code>に写す（#1487）。宣言は手で書いてコミットし、atlasのジョブのビルド（<code>tsc</code>）が<code>atlas.ts</code>と合っているかを確かめる。どのOSでも同じに回るよう、Nodeで写す。<br>
+使うのは<code>outliner-react</code>と<code>outliner-react-e2e</code>で、<code>uses</code>にコミットした<code>atlas/web/atlas-api.d.ts</code>を書く。<code>border.mjs</code>が<code>dist/</code>から<code>src/atlas</code>に写し、<code>tsconfig.app.json</code>は<code>src</code>だけを含む。CIでは、<code>atlas-web</code>のジョブがアーティファクト（<code>atlas-web-dist</code>）を置き、2つのジョブが受け取る。<br>
+Viteが<code>atlas/web</code>から<code>atlas.js</code>と<code>pixi.min.js</code>を取り込むのは、内部の実装を見つけるチェックが見ない（実行時に組み立てたパス）ので、#1487の範囲に含めない。</p>
 <p>Androidのために、2つのジョブがLinuxで公開する（#1495）。どちらも自分のモジュールの<code>dist/</code>にだけ書く。<br>
 <code>client-native-bridge-android</code>（<code>client-native-bridge</code>）は、<code>dist/android/kotlin</code>にKotlinの境目のファイル（<code>codegen</code>）を出す。<br>
 <code>client-shell-embedded-android</code>（<code>client-shell-embedded</code>）は、<code>pack-android.sh</code>（<code>boltffi pack android</code>）で、<code>dist/android</code>にコアを呼ぶクラス（<code>kotlin</code>）とAndroidの種類ごとのライブラリ（<code>jniLibs</code>）を出す。出す先は、<code>boltffi.toml</code>の<code>output</code>である。<br>
