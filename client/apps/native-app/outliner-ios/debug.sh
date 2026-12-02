@@ -3,7 +3,7 @@
 #
 #   ./debug.sh                   the app in the simulator "iPhone 18 Pro"
 #   ./debug.sh --device <name>   another simulator, as `xcrun simctl list devices` names it
-#   ./debug.sh --generate        makes generated/ again first, after a change in Rust
+#   ./debug.sh --generate        copies generated/ again first, from the dist/ of the bridges (README.md)
 #   ./debug.sh --test            runs the tests of the screen in the simulator, and starts no app
 #
 # The App key of Dropbox and the folder in Dropbox come from Dropbox.xcconfig (see README.md).
@@ -35,8 +35,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if [ "$generate" = yes ] || [ ! -d generated ] || [ ! -d ../swift-shared/generated ]; then
+if [ "$generate" = yes ] || [ ! -d generated ]; then
     ./generate.sh
+else
+    node border.mjs --check
 fi
 # The project asks for the file, also when the app is built without the sync
 [ -f Dropbox.xcconfig ] || : >Dropbox.xcconfig
