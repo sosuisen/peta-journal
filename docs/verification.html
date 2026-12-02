@@ -112,7 +112,7 @@
 <p>既知の違反は、<code>verification.test.mjs</code>の<code>KNOWN_INTERNAL_DEPENDENCIES</code>に、直すissueと一緒に並べる。一覧を増やすには、開発者の了解が要る。</p>
 <p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
 <ul>
-  <li>stickies-win、stickies-mac、outliner-iosの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている（#1485）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、まだAppleのシェルのフォルダーに書き込んでいる（#1485）</li>
+  <li>stickies-win、stickies-mac、outliner-iosの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている（#1485）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</li>
   <li>stickies-macとoutliner-iosの生成のスクリプトが、swift-sharedのフォルダー（<code>swift-shared/generated/</code>）に書き込み、そこから読んでいる（#1486）</li>
   <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている（#1487）</li>
   <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している（#1488）</li>
