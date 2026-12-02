@@ -10,7 +10,7 @@ import vite from './vite.config.ts';
  * removed or given a test of the behaviour that needs them. A test only to reach a line is not
  * written.
  *
- * The wasm and the types of the border are made from the Rust code (`npm run border`), and
+ * The wasm and the types of the border are copied from the dist/ of client-web-bridge (`npm run border`), and
  * are left out, as is the code of the tests in src/test. Stryker skips them too; see
  * stryker.config.mjs.
  *

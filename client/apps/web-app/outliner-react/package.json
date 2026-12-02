@@ -8,9 +8,7 @@
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
-    "wasm": "wasm-pack build ../../../libs/client-web-bridge --target web --release --out-dir ../../apps/web-app/outliner-react/src/wasm --out-name bridge --no-pack",
-    "types": "cargo run -q -p client-web-bridge --bin web-codegen -- src/border",
-    "border": "npm run wasm && npm run types",
+    "border": "node border.mjs",
     "predev": "npm run border",
     "dev": "vite",
     "prebuild": "npm run border",
