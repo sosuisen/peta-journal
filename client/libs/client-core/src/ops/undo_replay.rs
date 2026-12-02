@@ -66,20 +66,17 @@ pub enum Direction {
     Redo,
 }
 
-/// Undoes or redoes the most recent entry, then makes sure the page keeps one item. An undo
-/// pressed while the answer of an operation is on its way waits for that answer: the
-/// operation is recorded for undo only when its answer is there, and the undo is meant for it.
+/// Undoes or redoes the most recent entry, then makes sure the page keeps one item. An undo or
+/// a redo pressed while the answer of an operation is on its way waits for that answer, and
+/// runs after it in the order pressed: the operation is recorded for undo only when its answer
+/// is there, and the undo is meant for it. The history holds the items that a replay split off
+/// by their names until the server gives their ids, which a redo of them needs.
 pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
     if model.undo.is_pending() {
         return done();
     }
-    if dir == Direction::Undo && answer_awaited(model) {
-        model.held_undos += 1;
-        return done();
-    }
-    // The history holds the items that a replay split off by their names until the server
-    // gives their ids: a redo of them would send names the server does not know
-    if !model.undo_syncs.awaited.is_empty() {
+    if answer_awaited(model) {
+        model.held_replays.push_back(dir);
         return done();
     }
     let entry = match dir {
@@ -140,13 +137,14 @@ fn answer_awaited(model: &Model) -> bool {
     model.move_in_progress || model.task_cycles_awaited > 0 || !model.undo_syncs.awaited.is_empty()
 }
 
-/// Runs the undos that waited for an answer, once no answer is awaited any longer.
-pub fn replay_held_undos(model: &mut Model) -> Cmd {
+/// Runs the undos and redos that waited for an answer, in their order, once no answer is
+/// awaited any longer. One that waits for an answer again holds back the ones after it.
+pub fn replay_held(model: &mut Model) -> Cmd {
     if answer_awaited(model) {
         return done();
     }
-    let held = std::mem::take(&mut model.held_undos);
-    Command::all((0..held).map(|_| perform(model, Direction::Undo)))
+    let held = std::mem::take(&mut model.held_replays);
+    Command::all(held.into_iter().map(|dir| perform(model, dir)))
 }
 
 /// Applies one recorded operation to the state, in the undo or the redo direction.
@@ -476,7 +474,7 @@ pub fn show_synced(
     }
     let ids: Vec<String> = items.into_iter().map(|item| item.id).collect();
     let reread = read_again_if_out_of_place(model, &ids);
-    let undos = replay_held_undos(model);
+    let undos = replay_held(model);
     Command::all([show_empty_item(model, created), reread, undos])
 }
 

@@ -1171,8 +1171,9 @@ pub struct Model {
     /// Moves run one after another; see `ops::moves`.
     pub move_in_progress: bool,
     pub move_queue: VecDeque<(String, MoveDirection)>,
-    /// The undos pressed while an answer was on its way; see `ops::undo_replay::perform`.
-    pub held_undos: u32,
+    /// The undos and redos pressed while an answer was on its way, in their order; see
+    /// `ops::undo_replay::perform`.
+    pub held_replays: VecDeque<ops::undo_replay::Direction>,
     /// The task cycles whose answers are on their way.
     pub task_cycles_awaited: u32,
     pub screen: Screen,
@@ -1227,7 +1228,7 @@ impl Default for Model {
             calls: Arc::default(),
             move_in_progress: false,
             move_queue: VecDeque::new(),
-            held_undos: 0,
+            held_replays: VecDeque::new(),
             task_cycles_awaited: 0,
             screen: Screen::None,
             current_page: None,

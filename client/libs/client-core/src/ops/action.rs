@@ -7,7 +7,7 @@ use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, Stashed};
 use crate::ops::edit::{auto_save_again, focus_editor, save_target_id, take_unsaved};
 use crate::ops::file_reload::reload_shown_page;
-use crate::ops::undo_replay::replay_held_undos;
+use crate::ops::undo_replay::replay_held;
 use crux_core::Command;
 
 /// Cycles the task state: normal → task → running → done → normal. One request: the server
@@ -37,7 +37,7 @@ pub fn cycle_task(model: &mut Model, item_id: &str) -> Cmd {
 /// it are dropped: the change they were to undo did not happen.
 pub fn task_cycle_failed(model: &mut Model) -> Cmd {
     model.task_cycles_awaited = model.task_cycles_awaited.saturating_sub(1);
-    model.held_undos = 0;
+    model.held_replays.clear();
     done()
 }
 
@@ -46,7 +46,7 @@ pub fn task_cycle_failed(model: &mut Model) -> Cmd {
 pub fn show_task_cycled(model: &mut Model, item_id: &str, target_id: &str, updated: Item) -> Cmd {
     model.task_cycles_awaited = model.task_cycles_awaited.saturating_sub(1);
     record_task_cycle(model, item_id, target_id, updated);
-    replay_held_undos(model)
+    replay_held(model)
 }
 
 fn record_task_cycle(model: &mut Model, item_id: &str, target_id: &str, updated: Item) {
