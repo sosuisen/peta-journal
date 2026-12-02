@@ -64,20 +64,13 @@
 </ul>
 
 <h2>PRで回すジョブの選び方（ADR 100）</h2>
-<p>2026-12-02に決めた。まだ適用していない。下の「前提」に合わない所を直してから適用する（#1482、#1481）。<br>
+<p>2026-12-02に決めた。まだ適用していない。下の「内部の実装への依存のチェック」で見つかる所を直してから適用する（#1482、#1481）。<br>
 それまでは、今までどおり、ジョブごとの<code>touchedBy</code>と<code>notTouchedBy</code>で選ぶ。</p>
 <h3>ゴールデンルール</h3>
 <p>あるモジュールが実行時に依存しているAPIに変更があったとき、そのモジュールのテストの失敗は、PRを止める。<br>
 モジュール自身のファイルに変更があったときも、そのモジュールのテストの失敗は、PRを止める。</p>
 <p>PRでは、このルールがPRを止めるジョブだけを回す。<br>
 関係のないジョブを回すと、ときどき落ちるテストでPRが止まるためである（直近100回のCIで、シェルのジョブが17回、変更と関係なく落ちた）。</p>
-<h3>前提：内部の実装への依存がない</h3>
-<ul>
-  <li>モジュール（ビルドの定義のファイルを持つフォルダー）の実行時の依存は、ほかのモジュールのAPIへの依存だけである。</li>
-  <li>ほかのモジュールのソースコード、ビルドの途中の生成物（<code>target/</code>の中など）、ほかのモジュールの内部のモジュールの生成物には、依存しない。<br>ほかのモジュールが公開した生成物（ライブラリ、境目のファイル）には、依存してよい。</li>
-  <li>共有するコードは、独立したモジュールにする。</li>
-  <li>テストのための依存は、対象にしない。ただし、シェルのe2eのテストにとって、journal-serverのREST APIは実行時の依存と同じに扱う。</li>
-</ul>
 <h3>決まり</h3>
 <table>
   <thead>
@@ -85,13 +78,37 @@
   </thead>
   <tbody>
     <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
-    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、これに置き換える。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない</td></tr>
+    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、これに置き換える。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない。<br>シェルのe2eのテストを回すジョブは、<code>uses</code>にjournal-serverのREST APIを書く</td></tr>
     <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す。落ちてもPRは止めず、issueを自動で作る</td></tr>
-    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。その参照が、内部の実装を指していないこと。<code>uses</code>に書いたものが実在すること。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
+    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。<code>uses</code>に書いたものが実在すること。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
   </tbody>
 </table>
 <p>APIが変わらず実装だけが変わったことによる誤り（coreの誤りを、シェルのe2eだけが見つける場合など）は、PRでは止まらず、<code>main</code>の回で見つかる。<br>
 必須の<code>ci</code>のチェックは、そのPRで選ばれたジョブが通ったことだけを示す。</p>
+
+<h2>内部の実装への依存のチェック（ADR 100、#1482）</h2>
+<p>まだ実装していない。<br>
+モジュール（ビルドの定義のファイルを持つフォルダー）が、ほかのモジュールの内部の実装に依存していないかを、<code>guard</code>（<code>scripts/verification.test.mjs</code>）で確かめる。<br>
+内部の実装に依存していると、APIの差分でジョブを選べないためである。内部の実装が変われば、APIを表すファイルに差分がなくても、依存する側のビルドが変わる。</p>
+<table>
+  <thead>
+    <tr><th>依存してよいもの</th><th>依存してはいけないもの（内部の実装）</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ほかのモジュールが公開した生成物（ライブラリ、境目のファイルなど）<br>Rustのクレートのパス依存（<code>cargo metadata</code>の依存）</td><td>ほかのモジュールのソースコード<br>ビルドの途中の生成物（<code>target/</code>の中など）<br>ほかのモジュールの内部のモジュールの生成物</td></tr>
+  </tbody>
+</table>
+<p>2つのモジュールで共有するコードは、独立したモジュールにする。<br>
+テストのための依存（<code>devDependencies</code>、<code>[dev-dependencies]</code>、テストのプロジェクトの中の参照）は、確かめない。</p>
+<p>確かめ方：ビルドの定義、スクリプト、ソースから、モジュールのフォルダーの外を指す参照を取り出し、内部の実装を指していれば落ちる。<br>
+環境変数や、実行時に組み立てたパスで読む参照は、見つけられない。</p>
+<p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
+<ul>
+  <li>stickies-win、stickies-mac、outliner-ios、outliner-android、outliner-reactの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている</li>
+  <li>stickies-macとoutliner-iosの生成のスクリプトが、swift-sharedのフォルダー（<code>swift-shared/generated/</code>）に書き込んでいる</li>
+  <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている</li>
+  <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している</li>
+</ul>
 
 <h2>モジュールごとの道具</h2>
 <p class="legend"><span class="swatch ok" style="margin-left:0"></span>問題なし<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証<span class="swatch na"></span>対象外</p>
