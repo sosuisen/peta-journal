@@ -1727,6 +1727,8 @@ test('the ci hands the dist of the apple bridges to stickies-mac and outliner-io
 // there, and stops with how to make them when they are not there (ADR 101, #1497)
 test('the csharp bridges publish in their dist, and stickies-win reads only that', async () => {
   const steps = (job) => JOBS[job].steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]);
+  // The PowerShell scripts are checked out with CRLF (.gitattributes)
+  const lf = (path) => read(path).replace(/\r\n/g, '\n');
   const PUBLISHERS = {
     'client-native-bridge-csharp': [
       'client/libs/client-native-bridge',
@@ -1753,7 +1755,7 @@ test('the csharp bridges publish in their dist, and stickies-win reads only that
     /\[targets\.csharp\]\n(?:.*\n)*?output = "dist\/csharp\/PetaCore"\npackage_output = "dist\/csharp\/packages"\n/,
   );
   // The core is packed with the x64 Rust, as the app is built for win-x64 only, on an ARM64 PC too
-  const pack = read('client/libs/client-shell-http/pack-csharp.ps1');
+  const pack = lf('client/libs/client-shell-http/pack-csharp.ps1');
   for (const part of [
     "Remove-Item 'dist/csharp' -Recurse -Force",
     "'lib/rustlib/x86_64-pc-windows-msvc/bin'",
@@ -1770,14 +1772,14 @@ test('the csharp bridges publish in their dist, and stickies-win reads only that
   assert.deepEqual(JOBS['stickies-win'].uses, ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/']);
   assert.equal(JOBS['stickies-win'].steps[0].run, 'pwsh -NoProfile -File generate.ps1');
   assert.match(read(`${app}/generate.sh`), /\nnode "\$here\/border\.mjs"\n/);
-  assert.match(read(`${app}/generate.ps1`), /\nnode \(Join-Path \$PSScriptRoot 'border\.mjs'\)\nexit \$LASTEXITCODE\n/);
+  assert.match(lf(`${app}/generate.ps1`), /\nnode \(Join-Path \$PSScriptRoot 'border\.mjs'\)\nexit \$LASTEXITCODE\n/);
   for (const file of ['generate.sh', 'generate.ps1', 'debug.ps1', 'release.ps1', 'debug.sh', 'release.sh']) {
-    assert.doesNotMatch(read(`${app}/${file}`), /cargo|boltffi|rustc|RUSTUP|libs\/client-/, file);
+    assert.doesNotMatch(lf(`${app}/${file}`), /cargo|boltffi|rustc|RUSTUP|libs\/client-/, file);
   }
   // With generated/ already there, the builds still stop with the hint when a dist/ is missing
   for (const file of ['debug.ps1', 'release.ps1']) {
     assert.ok(
-      read(`${app}/${file}`).includes(
+      lf(`${app}/${file}`).includes(
         `if ($Generate -or -not (Test-Path "$here/generated")) {\n    & "$here/generate.ps1"\n    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n}\nelse {\n    node "$here/border.mjs" --check\n    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n}\n`,
       ),
       file,
