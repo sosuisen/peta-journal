@@ -1215,9 +1215,6 @@ const KNOWN_INTERNAL_DEPENDENCIES = {
   'client/apps/native-app/stickies-win/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
   // outliner-react compiles the declarations of atlas from the folder of atlas
   'client/apps/web-app/outliner-react/tsconfig.app.json: ../../../../atlas/web/atlas-api.d.ts (inside atlas/web)': '#1487',
-  // BoltFFI writes the core for the Apple shells into their folders
-  'client/libs/client-shell-embedded/boltffi.toml: ../../apps/native-app/outliner-ios/generated/PetaCore (writes into client/apps/native-app/outliner-ios)': '#1485',
-  'client/libs/client-shell-http/boltffi.toml: ../../apps/native-app/stickies-mac/generated/PetaCore (writes into client/apps/native-app/stickies-mac)': '#1485',
 };
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
@@ -1565,12 +1562,15 @@ test('a publish stage runs in the folder of its own job', () => {
 test('the check of internal dependencies finds a boltffi.toml that writes into another module', () => {
   const dir = gitRepo('peta-internal-boltffi-', {
     'libs/core/Cargo.toml': '[package]\nname = "core"\n',
-    'libs/core/boltffi.toml': '[targets.android]\noutput = "dist/android"\n\n[targets.apple]\noutput = "../../app/generated"\n\n[targets.wasm]\noutput = "../bridge/dist/wasm"\n',
+    'libs/core/boltffi.toml':
+      '[targets.android]\noutput = "dist/android"\n\n[targets.apple]\noutput = "../../app/generated"\n\n[targets.wasm]\noutput = "../bridge/dist/wasm"\n\n[targets.csharp]\noutput = "dist/csharp/Core"\npackage_output = "../../loose/packages"\n',
     'libs/bridge/Cargo.toml': '[package]\nname = "bridge"\n',
     'app/package.json': '{}',
   });
   assert.deepEqual(internalDependencies(dir), [
     'libs/core/boltffi.toml: ../../app/generated (writes into app)',
     'libs/core/boltffi.toml: ../bridge/dist/wasm (writes into libs/bridge)',
+    // A folder in no module is outside the crate too
+    'libs/core/boltffi.toml: ../../loose/packages (writes outside libs/core)',
   ]);
 });

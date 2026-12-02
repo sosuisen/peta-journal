@@ -6,8 +6,8 @@
 // From each module, what points outside its folder is taken out of:
 // - the build definitions: `.package(path:)` of Swift, `ProjectReference` and `Compile Include`
 //   of C#, `file:` dependencies and `scripts` of package.json, `include` of tsconfig, the source
-//   folders of Gradle, the `output` of boltffi.toml (a write: never into another module, not even
-//   into its dist/, which only that module makes);
+//   folders of Gradle, each `*output` of boltffi.toml (a write: never outside the crate, not even
+//   into the dist/ of another module, which only that module makes);
 // - the scripts (*.sh, *.ps1) and the sources: the paths that leave the folder through `../` or a
 //   variable for the folder of the script, and the builds of another crate (`-p <crate>`,
 //   `--manifest-path`).
@@ -166,7 +166,7 @@ function referencesOf(file, text) {
     refs.push(...jobRuns(text));
   } else if (name === 'boltffi.toml') {
     // Where BoltFFI writes: into another module, even into its dist/, which only that module makes
-    for (const m of text.matchAll(/^\s*output\s*=\s*"([^"]+)"/gm)) add(m[1], 'write');
+    for (const m of text.matchAll(/^\s*\w*output\s*=\s*"([^"]+)"/gm)) add(m[1], 'write');
   } else if (SOURCES.test(file)) {
     for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*\.\.[/\\](?:[^"\\\n]|\\.)*)"/g)) add(m[1]);
   }
@@ -189,7 +189,8 @@ function internal(ref, owner, { modules, crates, jobs }) {
   if (within(owner, ref.to)) return undefined;
   if (ref.kind === 'write') {
     const into = deepest(modules, ref.to);
-    return into === undefined || within(into, owner) ? undefined : `writes into ${into}`;
+    if (into === undefined) return `writes outside ${owner}`;
+    return within(into, owner) ? undefined : `writes into ${into}`;
   }
   const parts = ref.to.split('/');
   const target = parts.indexOf('target');
