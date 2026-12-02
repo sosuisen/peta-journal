@@ -1628,12 +1628,20 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
     for (const file of ['generate.sh', 'debug.sh', 'release.sh']) {
       assert.doesNotMatch(read(`${native}/${app}/${file}`), /cargo|boltffi|swift-shared|libs\/client-/, `${app}/${file}`);
     }
+    // With generated/ already there, the builds still stop with the hint when a dist/ is missing
+    for (const file of ['debug.sh', 'release.sh']) {
+      assert.match(
+        read(`${native}/${app}/${file}`),
+        /\nif \[ "\$generate" = yes \] \|\| \[ ! -d generated \]; then\n {4}\.\/generate\.sh\nelse\n {4}node border\.mjs --check\nfi\n/,
+        `${app}/${file}`,
+      );
+    }
     const pkg = read(`${native}/${app}/Package.swift`);
     assert.ok(pkg.includes(`.package(path: "${types}")`), app);
     assert.ok(pkg.includes('.package(path: "generated/PetaCore")'), app);
     assert.doesNotMatch(pkg, /swift-shared\/generated/, app);
 
-    const { DIST, copyBorder } = await import(`../${native}/${app}/border.mjs`);
+    const { DIST, checkBorder, copyBorder } = await import(`../${native}/${app}/border.mjs`);
     assert.equal(DIST.types, join(ROOT, 'client/libs/client-native-bridge/dist/apple'), app);
     assert.equal(DIST.core, join(ROOT, `client/libs/${core}/dist/apple`), app);
     const dir = tempFolder('peta-apple-border-');
@@ -1644,7 +1652,9 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
       (e) => e.message.includes(join(dist.types, 'swift', 'PetaTypes')) && e.message.includes('node scripts/checks.mjs run client-native-bridge-apple'),
       app,
     );
+    assert.throws(() => checkBorder(dist), /client-native-bridge-apple/, app);
     mkdirSync(join(dist.types, 'swift', 'PetaTypes'), { recursive: true });
+    assert.throws(() => checkBorder(dist), new RegExp(`${core}-apple`), app);
     assert.throws(
       () => copyBorder(dist, generated),
       (e) => e.message.includes(join(dist.core, 'PetaCore')) && e.message.includes(`node scripts/checks.mjs run ${core}-apple`),
@@ -1652,6 +1662,9 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
     );
     mkdirSync(join(dist.core, 'PetaCore', 'Sources'), { recursive: true });
     writeFileSync(join(dist.core, 'PetaCore', 'Package.swift'), 'core');
+    // The check copies nothing
+    checkBorder(dist);
+    assert.equal(existsSync(generated), false, app);
     mkdirSync(join(generated, 'PetaCore'), { recursive: true });
     writeFileSync(join(generated, 'PetaCore', 'Old.swift'), 'old');
     copyBorder(dist, generated);
