@@ -997,6 +997,57 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
   }
 });
 
+// CIのclientとemacs-e2eのジョブは、同じアクションでEmacsを入れ、31であることを確かめてから、検証を回す。
+// まずストアから入れ、ストアが10秒で答えないか、120秒で入れ終わらないか、途中で落ちたときは、キャッシュのsnapから入れる。
+// キャッシュは、mainだけが週に1回取って置く。ストアもキャッシュもなければ、ジョブは失敗する。Emacsなしで通ることはない（#1471、#1476）。
+test('the client job and the emacs-e2e job install emacs 31 with one action before their checks, and fail without it', () => {
+  const USE = 'uses: ./.github/actions/emacs\n';
+  const rust = ciJob('rust');
+  const e2e = ciJob('emacs-e2e');
+  const before = (block, step, check) => {
+    assert.ok(block.indexOf(step) >= 0 && block.indexOf(step) < block.indexOf(check), check);
+  };
+  before(rust, `\n      - if: matrix.workspace == 'client'\n        ${USE}`, 'node scripts/checks.mjs run ${{ matrix.workspace }}');
+  before(e2e, `\n      - ${USE}`, 'node scripts/checks.mjs run emacs-e2e');
+  for (const block of [rust, e2e]) {
+    assert.match(block, /\n {10}PETA_EMACS: emacs\n/);
+    assert.doesNotMatch(block, /continue-on-error/);
+  }
+  // A change of the action runs the jobs that use it
+  for (const file of ['.github/actions/emacs/action.yml', '.github/actions/emacs/install.sh']) {
+    assert.deepEqual(jobsFor([file]), ['guard', 'client', 'emacs-e2e'], file);
+  }
+  // The action tries the store, then the cache, then checks the version, and none of these steps
+  // has a condition
+  const action = read('.github/actions/emacs/action.yml');
+  assert.doesNotMatch(action, /continue-on-error/);
+  const steps = action.split('\n  steps:\n')[1].split(/\n(?= {4}- )/);
+  const store = steps.findIndex((step) => step.includes('run: bash "$GITHUB_ACTION_PATH/install.sh" store\n'));
+  const install = steps.findIndex((step) => step.includes('run: bash "$GITHUB_ACTION_PATH/install.sh" cache\n'));
+  const check = steps.findIndex((step) =>
+    step.includes(`run: emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'`),
+  );
+  assert.ok(store >= 0 && install > store && check > install);
+  for (const i of [store, install, check]) assert.doesNotMatch(steps[i], /^ {4}(- | {2})if:/m, steps[i]);
+  // The cache is read only when the store did not give Emacs, and only main saves it, once a week
+  const restore = steps.find((step) => step.includes('id: restore'));
+  assert.match(restore, /\n {6}if: steps\.store\.outputs\.installed != 'true'\n/);
+  assert.match(steps[install], /\n {8}REFRESH: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}\n/);
+  const save = steps.find((step) => step.includes('uses: actions/cache/save@'));
+  assert.match(save, /^ {4}- if: steps\.install\.outputs\.fresh == 'true'\n/);
+  // The script stops at an error. The store has 10 seconds to answer and 120 seconds to install
+  // emacs, and a change that ran out of time is aborted. The files install the emacs snap, and the
+  // step fails when neither the store nor a cache gives it
+  const script = read('.github/actions/emacs/install.sh');
+  assert.match(script, /\nset -euo pipefail\n/);
+  assert.match(script, /\n {2}if ! timeout 10 bash -c 'until snap info emacs > \/dev\/null; do sleep 1; done'; then\n/);
+  assert.match(script, /\n {2}if timeout 120 snap watch "\$change"; then return 0; fi\n/);
+  assert.match(script, /\n {2}sudo snap abort "\$change" \|\| true\n/);
+  assert.match(script, /\n {6}sudo snap install "\$1\/\$name\.snap" --classic\n/);
+  assert.match(script, /\n {4}if \[ "\$STORE" = true \]; then\n/);
+  assert.match(script, /\n {4}else\n {6}echo "::error [^\n]*"\n {6}exit 1\n {4}fi\n/);
+});
+
 // The block of a job in ci.yml
 function ciJob(name) {
   return read('.github/workflows/ci.yml')

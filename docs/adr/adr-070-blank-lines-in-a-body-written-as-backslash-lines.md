@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended by ADR 074)
+Accepted (amended by ADR 074, ADR 099)
 
 ## Context
 

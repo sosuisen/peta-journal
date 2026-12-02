@@ -53,14 +53,61 @@
 
 <h1>検証の仕組み</h1>
 <p>この文書は、peta-journalのコードを、何で、どこで確かめるかをまとめる。</p>
-<p class="date">更新日：2026-11-29</p>
+<p class="date">更新日：2026-12-02</p>
 
 <h2>方針</h2>
 <ul>
   <li>検証は手元でもCIでも同じ道具で回す。<br>CIでは整形せず、未整形のファイルがあれば失敗させる。</li>
-  <li>CIでは、ミューテーションテストだけは回さない。PRの前に、手元で回す。</li>
+  <li>CIでは、ミューテーションテストは回さない。PRの前に、手元で回す。<br>betaのモジュールのジョブも、CIでは回さない（下の「betaのモジュール」）。</li>
   <li>守らせたい決まりは、ビルドかテストを失敗させる形にする。<br>人間がレビューで見るのは、道具で守らせられない部分だけである。</li>
   <li>個々の検証ツールの方針は、verificationスキルを参照。</li>
+</ul>
+
+<h2>PRで回すジョブの選び方（ADR 100）</h2>
+<p>2026-12-02に決めた。まだ適用していない。下の「内部の実装への依存のチェック」で見つかる所を直してから適用する（#1482、#1481）。<br>
+それまでは、今までどおり、ジョブごとの<code>touchedBy</code>と<code>notTouchedBy</code>で選ぶ。</p>
+<h3>ゴールデンルール</h3>
+<p>あるモジュールが実行時に依存しているAPIに変更があったとき、そのモジュールのテストの失敗は、PRを止める。<br>
+モジュール自身のファイルに変更があったときも、そのモジュールのテストの失敗は、PRを止める。</p>
+<p>PRでは、このルールがPRを止めるジョブだけを回す。<br>
+関係のないジョブを回すと、ときどき落ちるテストでPRが止まるためである（直近100回のCIで、シェルのジョブが17回、変更と関係なく落ちた）。</p>
+<h3>決まり</h3>
+<table>
+  <thead>
+    <tr><th>決まり</th><th>中身</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
+    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、これに置き換える。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない。<br>シェルのe2eのテストを回すジョブは、<code>uses</code>にjournal-serverのREST APIを書く</td></tr>
+    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す。落ちてもPRは止めず、issueを自動で作る</td></tr>
+    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。<code>uses</code>に書いたものが実在すること。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
+  </tbody>
+</table>
+<p>APIが変わらず実装だけが変わったことによる誤り（coreの誤りを、シェルのe2eだけが見つける場合など）は、PRでは止まらず、<code>main</code>の回で見つかる。<br>
+必須の<code>ci</code>のチェックは、そのPRで選ばれたジョブが通ったことだけを示す。</p>
+
+<h2>内部の実装への依存のチェック（ADR 100、#1482）</h2>
+<p>まだ実装していない。<br>
+モジュール（ビルドの定義のファイルを持つフォルダー）が、ほかのモジュールの内部の実装に依存していないかを、<code>guard</code>（<code>scripts/verification.test.mjs</code>）で確かめる。<br>
+内部の実装に依存していると、APIの差分でジョブを選べないためである。内部の実装が変われば、APIを表すファイルに差分がなくても、依存する側のビルドが変わる。</p>
+<table>
+  <thead>
+    <tr><th>依存してよいもの</th><th>依存してはいけないもの（内部の実装）</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ほかのモジュールが公開した生成物（ライブラリ、境目のファイルなど）<br>Rustのクレートのパス依存（<code>cargo metadata</code>の依存）</td><td>ほかのモジュールのソースコード<br>ビルドの途中の生成物（<code>target/</code>の中など）<br>ほかのモジュールの内部のモジュールの生成物</td></tr>
+  </tbody>
+</table>
+<p>2つのモジュールで共有するコードは、独立したモジュールにする。<br>
+テストのための依存（<code>devDependencies</code>、<code>[dev-dependencies]</code>、テストのプロジェクトの中の参照）は、確かめない。</p>
+<p>確かめ方：ビルドの定義、スクリプト、ソースから、モジュールのフォルダーの外を指す参照を取り出し、内部の実装を指していれば落ちる。<br>
+環境変数や、実行時に組み立てたパスで読む参照は、見つけられない。</p>
+<p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
+<ul>
+  <li>stickies-win、stickies-mac、outliner-ios、outliner-android、outliner-reactの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている</li>
+  <li>stickies-macとoutliner-iosの生成のスクリプトが、swift-sharedのフォルダー（<code>swift-shared/generated/</code>）に書き込んでいる</li>
+  <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている</li>
+  <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している</li>
 </ul>
 
 <h2>モジュールごとの道具</h2>
@@ -70,27 +117,36 @@
     <tr><th>モジュール</th><th>整形</th><th>型</th><th>lint</th><th>shell-check</th><th>テスト</th><th>カバレッジ</th><th>ミューテーション</th><th>CI</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>journal</code>（Rust）</td><td class="ok">rustfmt</td><td class="ok">rustc</td><td class="ok">clippy</td><td class="ok">S1<span class="note"><code>journal-server</code>の<code>presentation/</code>。<code>client</code>の<code>cargo test</code>が回す</span></td><td class="ok"><code>cargo test</code></td><td class="ok"><code>cargo cov</code></td><td class="ok">cargo-mutants（<code>scripts/mutants-parallel.py</code>）</td><td class="ok">あり</td></tr>
-    <tr><td><code>client</code>（Rust）</td><td class="ok">rustfmt</td><td class="ok">rustc</td><td class="ok">clippy</td><td class="ok">窓口<span class="note">ブリッジ（<code>client-web-bridge</code>、<code>client-native-bridge</code>、<code>client-shell-embedded</code>、<code>client-shell-http</code>、<code>client-stickies</code>）と<code>outliner-emacs</code>は、窓口の<code>client-core-api</code>を通してだけコアを使う。cargo-denyと、窓口の<code>lib.rs</code>を読むテストが守らせる（ADR 095）</span></td><td class="ok"><code>cargo test</code></td><td class="ok"><code>cargo cov</code></td><td class="ok">cargo-mutants</td><td class="ok">あり</td></tr>
+    <tr><td><code>journal</code>（Rust）</td><td class="ok">rustfmt</td><td class="ok">rustc</td><td class="ok">clippy</td><td class="ok">S1<span class="note"><code>journal-server</code>の<code>presentation/</code>。<code>client</code>の<code>cargo test</code>が回す</span></td><td class="ok"><code>cargo test</code></td><td class="ok"><code>cargo cov</code></td><td class="ok">cargo-mutants（<code>journal/scripts/mutants-parallel.py</code>）</td><td class="ok">あり</td></tr>
+    <tr><td><code>client</code>（Rust）</td><td class="ok">rustfmt</td><td class="ok">rustc</td><td class="ok">clippy</td><td class="ok">窓口<span class="note">ブリッジ（<code>client-web-bridge</code>、<code>client-native-bridge</code>、<code>client-shell-embedded</code>、<code>client-shell-http</code>、<code>client-stickies</code>）と<code>outliner-emacs</code>は、窓口の<code>client-core-api</code>を通してだけコアを使う。cargo-denyと、窓口の<code>lib.rs</code>を読むテストが守らせる（ADR 095）。<code>outliner-emacs</code>をブリッジに含めたのは、ADR 096である</span></td><td class="ok"><code>cargo test</code></td><td class="ok"><code>cargo cov</code></td><td class="ok">cargo-mutants</td><td class="ok">あり</td></tr>
     <tr><td><code>atlas</code>（Rust）</td><td class="ok">rustfmt</td><td class="ok">rustc</td><td class="ok">clippy</td><td class="na">対象外</td><td class="ok"><code>cargo test</code></td><td class="ok"><code>cargo cov</code></td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
+    <tr><td><code>atlas</code>のWeb（TypeScript）</td><td class="missing">なし</td><td class="ok"><code>tsc</code>（<code>npm run build</code>）<span class="note"><code>atlas.ts</code>から<code>atlas.js</code>を作り、コミットした<code>atlas.js</code>と違えば落ちる（<code>git diff --exit-code</code>、#1355）</span></td><td class="missing">なし</td><td class="na">対象外</td><td class="ok"><code>node --test web/*.test.mjs</code>、<code>outliner-react-e2e</code>のe2e</td><td class="ok"><code>atlas-coverage.mjs</code><span class="note"><code>outliner-react-e2e</code>のe2eのテストがChromiumで数えた行で、9割を見る（#1310）</span></td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
     <tr><td><code>outliner-emacs</code>（Elisp）</td><td class="ok">elisp-formatter</td><td class="ok">Rustの部分はrustc<span class="note">Elispは静的な型を持たない</span></td><td class="missing">なし</td><td class="ok">S2</td><td class="ok">ERT、E2E</td><td class="ok">Rustの部分は<code>client</code>の<code>cargo cov</code>。Elispの部分はundercover.el（<code>coverage.mjs</code>、ERTとE2Eを合わせて測る）</td><td>Rustの部分は<code>client</code>のcargo-mutants<span class="note">Elispの部分は試さない</span></td><td class="ok">あり</td></tr>
-    <tr><td><code>outliner-react</code>（TypeScript）</td><td class="ok">prettier</td><td class="ok"><code>tsc -b</code></td><td class="ok">eslint</td><td class="ok">S2</td><td class="ok">vitest、Playwright（e2e。<code>outliner-react-e2e</code>のジョブ）</td><td class="ok">Vitest（<code>npm run coverage</code>）</td><td class="ok">Stryker（<code>npm run mutants</code>）</td><td class="ok">あり</td></tr>
+    <tr><td><code>outliner-react</code>（TypeScript）</td><td class="ok">prettier</td><td class="ok"><code>tsc -b</code></td><td class="ok">eslint</td><td class="ok">S2<span class="note"><code>client</code>のジョブのほかに、<code>outliner-react</code>のジョブも、S2と共通のテストの検査を回す（<code>cargo run -q -p shell-check -- s2 outliner-react</code>と<code>common outliner-react</code>）。Web版だけの変更では<code>client</code>のジョブが選ばれないためである（#1365、#1371）</span></td><td class="ok">vitest、Playwright（e2e。<code>outliner-react-e2e</code>のジョブ）</td><td class="ok">Vitest（<code>npm run coverage</code>）</td><td class="ok">Stryker（<code>npm run mutants</code>）</td><td class="ok">あり</td></tr>
     <tr><td><code>todo</code>（TypeScript）</td><td class="ok">prettier</td><td class="ok"><code>tsc -b</code>（<code>npm run build</code>）</td><td class="ok">eslint</td><td class="na">対象外</td><td class="ok">vitest</td><td class="ok">Vitest（<code>npm run coverage</code>）</td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
     <tr><td><code>stickies-win</code>（C#）</td><td class="ok">CSharpier</td><td class="ok">C#のコンパイラ</td><td class="ok">.NETのアナライザー（<code>latest-recommended</code>）</td><td class="ok">S2</td><td class="ok"><code>PetaBorder.Tests</code>、<code>PetaScreens.Tests</code>（画面）</td><td class="ok">coverlet.console（<code>dotnet build -t:Coverage</code>）</td><td class="ok">Stryker.NET（<code>mutation.ps1</code>）</td><td class="ok">あり</td></tr>
     <tr><td><code>memoview-win</code>（C#）</td><td class="ok">CSharpier</td><td class="ok">C#のコンパイラ</td><td class="ok">.NETのアナライザー（<code>latest-recommended</code>）</td><td class="na">対象外</td><td class="ok"><code>memoview-tests</code></td><td class="na">対象外<span class="note">WebViewのためのサンプルなので、今は9割の対象にしない。開発を進めるとき（#812）は、始める前に対象に足す。テストに入れたファイルだけは、今も測っている（<code>dotnet build -t:Coverage</code>）</span></td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
-    <tr><td><code>stickies-mac</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest</td><td class="ok"><code>coverage.sh</code><span class="note">測らないのは<code>App/</code>（エントリーポイント）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="ok">あり</td></tr>
-    <tr><td><code>outliner-ios</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest（パッケージ、<code>AppTests</code>、<code>UITests</code>（画面））</td><td class="ok"><code>coverage.sh</code></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="na">回さない<span class="note">beta（ADR 092）。フックもCIも回さない。変えたときに、ジョブを手で回す</span></td></tr>
+    <tr><td><code>stickies-mac</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest</td><td class="ok"><code>coverage.sh</code><span class="note">測らないのは<code>App/</code>（エントリーポイント）、<code>generated/</code>（Rustのコードから作る）、<code>../swift-shared</code>（別のパッケージ）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="ok">あり</td></tr>
+    <tr><td><code>outliner-ios</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest（パッケージ、<code>AppTests</code>、<code>UITests</code>（画面））</td><td class="ok"><code>coverage.sh</code><span class="note"><code>App/</code>と<code>Sources/</code>を測る。測らないのは、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.swift</code>、<code>DropboxSdk.swift</code>。#1088）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="na">回さない<span class="note">beta（ADR 092）。フックもCIも回さない。変えたときに、ジョブを手で回す</span></td></tr>
+    <tr><td><code>swift-shared</code>（Swift）</td><td class="ok">swift-format<span class="note">Appleの2つのシェルと一緒に検査する（<code>swift-format.sh --check</code>）</span></td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="na">対象外<span class="note">パッケージで、シェルではない。<code>stickies-mac</code>と<code>outliner-ios</code>の共通のテストは、ここにある</span></td><td class="ok">XCTest（<code>swift test</code>）</td><td class="missing">測らない<span class="note"><code>stickies-mac</code>と<code>outliner-ios</code>の<code>coverage.sh</code>は、どちらも測らない</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh swift-shared</code>）</td><td class="ok">あり<span class="note"><code>stickies-mac</code>のジョブが回す</span></td></tr>
     <tr><td><code>outliner-android</code>（Kotlin）</td><td class="ok">ktfmt</td><td class="ok">Kotlinのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">JUnit、画面のテスト（エミュレーター）<span class="note">CIでは、画面のテストを4つのシャードに分け、シャードごとのジョブで同時に回す。どのテストも、どれかのシャードで1回ずつ回る。画面のテストが落ちたら、落ちたテストだけを、そのシャードで1回だけ回し直し、通れば通す。回し直したテストは、ログとCIの警告に出る</span></td><td class="ok">JaCoCo（<code>coverage.mjs</code>）<span class="note">JVMのテストと、すべてのシャードの数をまとめて、モジュール全体の行で9割を見る。測らないのは<code>generated/</code>と、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.kt</code>、<code>DropboxSdk.kt</code>。#1088）</span></td><td class="ok">PIT（<code>gradlew :app:pitestDebug</code>）</td><td class="ok">あり</td></tr>
   </tbody>
 </table>
 
+<p>モジュールのほかに、<code>guard</code>のジョブがある。<br>
+<code>scripts/</code>のテスト（<code>node --test "scripts/*.test.mjs"</code>）を回す。<code>scripts/verification.test.mjs</code>は、検証の設定そのもの（9割の基準、測らないファイル、CIとフックのジョブ、印）を見張る。<br>
+どのファイルが変わっても選ばれ、CIでは毎回回る。</p>
+
 <p>設定の置き場所は次のとおりである。</p>
 <ul>
-  <li>Rustのカバレッジ：<code>journal/.cargo/config.toml</code>と<code>client/.cargo/config.toml</code>の<code>cov</code>。<br>測らないファイルと、その理由もここに書く。</li>
+  <li>Rustのカバレッジ：<code>journal/.cargo/config.toml</code>、<code>client/.cargo/config.toml</code>、<code>atlas/.cargo/config.toml</code>の<code>cov</code>。<br>測らないファイルと、その理由もここに書く。</li>
   <li>Rustのミューテーション：<code>journal/.cargo/mutants.toml</code>と<code>client/.cargo/mutants.toml</code>。</li>
   <li>Swiftの整形：<code>client/apps/native-app/.swift-format</code>（macOSとiOSで共有する）。</li>
   <li>Kotlinの整形、カバレッジ、PIT：<code>client/apps/native-app/outliner-android/app/build.gradle.kts</code>。<br>カバレッジで測る範囲と、測らないファイルも、ここに書く。</li>
   <li><code>outliner-react</code>のカバレッジとStryker：<code>vitest.config.ts</code>と<code>stryker.config.mjs</code>。</li>
+  <li><code>todo</code>のカバレッジ：<code>client/apps/web-app/todo/vitest.config.ts</code>。</li>
+  <li>C#のカバレッジ：テストのプロジェクトの<code>Coverage</code>ターゲット（<code>stickies-win/PetaBorder.Tests/PetaBorder.Tests.csproj</code>、<code>memoview-win/memoview-tests/MemoView.Tests.csproj</code>）。<br>測る範囲と、測らないファイルも、ここに書く。</li>
+  <li><code>atlas.js</code>のカバレッジ：<code>client/apps/web-app/outliner-react/e2e/atlas-coverage.mjs</code>。</li>
   <li><code>stickies-mac</code>のカバレッジ：<code>client/apps/native-app/stickies-mac/coverage.sh</code>。<br>測らないファイルと、その理由もここに書く。</li>
   <li><code>outliner-ios</code>のカバレッジ：<code>client/apps/native-app/outliner-ios/coverage.sh</code>。<br>測らないファイルと、その理由もここに書く。</li>
   <li><code>outliner-emacs</code>のElispのカバレッジ：<code>client/apps/emacs/outliner/coverage.mjs</code>と<code>lisp/test/peta-journal-coverage.el</code>。<br>道具（undercover.el）の版もここに書く。測らないファイルはない。</li>
@@ -116,11 +172,15 @@
     <tr><th>型</th><th>扱う場所</th><th>状態</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>Effect</code>（コアの効果、6種類）</td><td>Rustのシェル（<code>client-web-bridge</code>、<code>client-native-bridge</code>、<code>outliner-emacs</code>）</td><td class="ok">網羅的な<code>match</code></td></tr>
+    <tr><td><code>Effect</code>（コアの効果、8種類：<code>Render</code>、<code>Api</code>、<code>Timer</code>、<code>Sse</code>、<code>Ui</code>、<code>Navigate</code>、<code>Close</code>、<code>Notice</code>）</td><td>Rustのシェル（<code>client-web-bridge</code>、<code>client-native-bridge</code>、<code>outliner-emacs</code>）</td><td class="ok">網羅的な<code>match</code></td></tr>
     <tr><td><code>UiOp</code>（画面の操作、14種類）</td><td>Rustのシェル（Webの<code>lanes.rs</code>の<code>lane_of</code>、Emacs版の<code>shell.rs</code>の<code>on_ui_op</code>）</td><td class="ok">網羅的な<code>match</code></td></tr>
+    <tr><td><code>UiOp</code></td><td>Webのブリッジの<code>by_window</code>（<code>client-web-bridge/src/bridge/mod.rs</code>）</td><td class="missing">まだ（#1472）<span class="note"><code>LocalNow</code>と<code>CopyMarkdown</code>のほかを、<code>_ =&gt; {}</code>でまとめて受けている</span></td></tr>
     <tr><td><code>UiOp</code></td><td>4つのネイティブアプリ（<code>client-native-bridge</code>は、ほとんどを種類を見ずにアプリへ渡す）</td><td class="ok">すべての種類に分岐がある（#1312）<span class="note">Swiftは<code>default:</code>のない<code>switch</code>、Kotlinは<code>else -&gt;</code>のない<code>when</code>、C#は<code>closed record</code>と<code>switch</code>式。何もしない種類にも、名前と理由がある</span></td></tr>
     <tr><td><code>ShellEffect</code>（ネイティブへ渡る効果）</td><td>4つのネイティブアプリ</td><td class="ok">網羅的（C#は#1312で<code>closed record</code>と<code>switch</code>式にした）</td></tr>
     <tr><td><code>RichBlock</code>、<code>RichLink</code>、<code>RowChange</code>、<code>HeadingChange</code>、<code>PageChange</code>、<code>SearchChange</code>、<code>Panel</code></td><td><code>stickies-win</code>（C#）</td><td class="ok"><code>closed record</code>と<code>switch</code>式、CS8509はエラー（ADR 041、ADR 042）</td></tr>
+    <tr><td><code>ShownPart</code>（手で書いた型）</td><td><code>stickies-win</code>（C#、<code>PetaBorder/ShownText.cs</code>）</td><td class="ok"><code>closed record</code>と<code>switch</code>式</td></tr>
+    <tr><td><code>Change&lt;TItem&gt;</code>（手で書いた型）</td><td><code>stickies-win</code>（C#、<code>PetaBorder/ListChanges.cs</code>）</td><td class="missing">まだ（#1472）<span class="note"><code>closed record</code>でなく<code>abstract record</code>で、<code>switch</code>文で分けている</span></td></tr>
+    <tr><td>CS8509</td><td><code>stickies-win</code>のミューテーションテスト（<code>mutation.ps1</code>）</td><td class="missing">まだ（#1472）<span class="note"><code>PetaMutation</code>のときは、<code>Directory.Build.props</code>がCS8509をエラーから外す。Stryker.NETのRoslynと、変異の入れ方のためである</span></td></tr>
   </tbody>
 </table>
 
@@ -171,6 +231,41 @@ D系統は、どのシェルも回さなければならない共通のテスト�
 <code>client</code>のジョブは<code>journal/</code>の変更でも選ばれるので、どの境界を変えても、<code>client</code>の<code>cargo test</code>がS1を回す。<br>
 それを、<code>scripts/verification.test.mjs</code>が確かめる。</p>
 
+<h3>境界の値のバイト表現（D2、ADR 090）</h3>
+<p>型の形が合っていても、エンコードの細部で食い違うことがある。<br>
+列挙型のタグ、<code>Option</code>のあり・なし、整数の幅、マップの順序である。<br>
+D2は、これをゴールデンファイルのテストで確かめる。</p>
+<table>
+  <thead>
+    <tr><th>確かめること</th><th>やり方</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ゴールデンファイルがある</td><td>コアが作った例を、<code>client/tools/shell-check/common/</code>にコミットする。Webの境界はJSON（<code>border-web.json</code>）、ネイティブの境界はbincodeのバイト列を16進の文字列で書く（<code>border-native.json</code>）</td><td class="ok">ある</td></tr>
+    <tr><td>読んで書き戻すと、元と一致する</td><td>各シェルが、生成された型で例を読み、書き直し、元と比べる。<br>4つのネイティブのシェルは、バイト列そのものを比べる。<br>Webのシェルは、読んだJSONの値どうしを<code>toEqual</code>で比べる。小数は、先にそろえてから比べる。そのため、キーの順序と数の書き方の違いは、Webでは見えない。<br>Emacsは、Rustが送るすべての種類の行を、Lispが誤りなく読む。書き戻しはしない</td><td class="ok">回る（6つのシェルすべて）<span class="note"><code>stickies-mac</code>と<code>outliner-ios</code>は、<code>swift-shared</code>の同じテストを使う</span></td></tr>
+    <tr><td>例が古くなっていない</td><td>境界のクレートのテストが例を作り直し、コミットしたファイルと比べる。Webは<code>client-web-bridge</code>、ネイティブは<code>client-native-bridge</code>（<code>facet_typegen</code>を付けた<code>tests/border_examples.rs</code>）、Emacsは<code>outliner-emacs</code>のテストである。比べる関数は、<code>client-core</code>の<code>changes/examples.rs</code>の<code>is_current</code>である。型を変えて例を作り直していなければ、落ちる</td><td class="ok">回る</td></tr>
+    <tr><td>例を飛ばしていない</td><td>上の「共通のテストのテスト」の3段</td><td class="ok">回る</td></tr>
+  </tbody>
+</table>
+<p>例の値は、手で書かない。<br>
+<code>client-core</code>の<code>changes/samples.rs</code>が、各言語の型を作る生成器と同じ型の記述（facet_generateのレジストリ）から作る。<br>
+新しい型や変種を足すと、例にも入る。</p>
+<p class="legend"><span class="swatch ok" style="margin-left:0"></span>例に入っている<span class="swatch" style="margin-left:16px"></span>まだ入っていない</p>
+<table>
+  <thead>
+    <tr><th>食い違いやすい所</th><th>例の値</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>列挙型のタグ</td><td>中のすべての列挙型の、すべての変種。入っていない変種があれば、テストが落ちる（<code>uncovered</code>）</td><td class="ok">入っている</td></tr>
+    <tr><td><code>Option</code>（<code>Changes</code>）</td><td>値のある例と、任意の値がなくリストが空の例（<code>empty</code>）</td><td class="ok">入っている</td></tr>
+    <tr><td><code>Option</code>（<code>Event</code>）</td><td>値のある例だけ。<code>Event</code>は列挙型なので、<code>empty</code>の例を作らない。<code>Event</code>の欄の<code>None</code>と空のリストは、試していない</td><td class="missing">まだ（#1469）</td></tr>
+    <tr><td>整数と小数の幅</td><td>決まった値を順に使う。<code>u64</code>は最大、2<sup>53</sup>+1（JavaScriptの数が正確に持てない値）、0、1。<code>i64</code>は最小、-1、最大。<code>u32</code>は最大と0、<code>i32</code>は最小と7、<code>u8</code>は最大と0。<code>f64</code>は0.1、-2.5、最大、5e-324。<code>f32</code>は0.5、-1.25、最大、1e-7<span class="note">Emacsの例（<code>border-emacs.json</code>）は、<code>small_samples</code>で作り、数はすべて1である。Lispは行が指す所をすぐ変えるので、端の数はどのバッファにもない。端の値は、Emacsには当てはまらない</span></td><td class="ok">入っている</td></tr>
+    <tr><td>文字列</td><td>ASCIIの外の文字、結合文字（NFCでない形）、UTF-16の16ビットを超える絵文字、JSONがエスケープする文字、空の文字列</td><td class="ok">入っている</td></tr>
+    <tr><td>マップの順序</td><td>マップは、要素を1つだけ持つ。要素が2つ以上のときの順序は、確かめていない<span class="note">要素を足しても、Webのシェルは値どうしを比べるので、今のままでは順序の違いに気づかない</span></td><td class="missing">まだ（#1469）</td></tr>
+    <tr><td>リストの長さ</td><td>列挙型のリストは、変種ごとに1つずつ持つ。ほかのリストは、要素を1つだけ持つ</td><td class="missing">まだ（#1469）</td></tr>
+    <tr><td>長い値、値の組み合わせ</td><td>値は、決まった組を順に使う。長い文字列や、乱数で作った値の組み合わせ（proptest）は、入っていない</td><td class="missing">まだ（#1469）</td></tr>
+  </tbody>
+</table>
+
 <h2>手元だけで回すもの</h2>
 <p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブである。</p>
 
@@ -187,7 +282,9 @@ betaのジョブは、PRの前のフックでも、CIでも回さない。どの
   </tbody>
 </table>
 <p><code>swift-shared</code>は、<code>stickies-mac</code>のジョブが今までどおり検証する。<br>
-上のshell-checkの表の「6つのシェルすべて」のうち、<code>outliner-ios</code>の分（S2を除く）は、ジョブを手で回したときにだけ回る。S2は、<code>client</code>の<code>cargo test</code>がソースを読むので、今までどおり回る。<br>
+<code>outliner-ios</code>の共通のテスト（D1、D2）は、<code>stickies-mac</code>と同じ<code>swift-shared</code>のテストなので、<code>stickies-mac</code>のジョブの<code>swift test</code>で、今までどおり回る。<br>
+S2と、共通のテストの検査（上の1段め）も、<code>client</code>の<code>cargo test</code>がソースを読むので、今までどおり回る。<br>
+ジョブを手で回したときにだけ回るのは、<code>outliner-ios</code>自身のビルドと、<code>coverage.sh</code>（アプリ、画面のテストを含む）である。<br>
 フラグを足すには、開発者の了解とADRが要る。フラグのあるジョブの一覧は、<code>scripts/verification.test.mjs</code>が見張る。</p>
 
 <h2>PRの前のフックが飛ばす段</h2>
@@ -210,6 +307,9 @@ CIが飛ばす段はない。フックだけが回す段の印（<code>hookOnly<
 フックに残るのは、整形の検査、clippy、単体テスト、Emacsのe2eのテスト、<code>guard</code>である。<code>atlas</code>、<code>todo</code>、<code>outliner-react</code>、<code>memoview-win</code>は、カバレッジの段も今までどおりフックが回す。<br>
 e2eの失敗と、9割の基準を割ったことには、PRを作ったあとのCIで気づく。先に確かめたいときは、<code>node scripts/checks.mjs run &lt;job&gt;</code>を手で回す。手で回すと、印のある段もすべて回る。<br>
 どの段も飛ばしたジョブについて、フックは通ったと言わない。「この機械では段を1つも回していません」と1行で知らせる。</p>
+<p>フックは、印のある段のほかに、ほかのOSの段（<code>os</code>）も飛ばす。開発者のMacも使わない。<br>
+手でジョブを回すと（<code>node scripts/checks.mjs run &lt;job&gt;</code>）、macOSの段は、開発者のMacがあればそこで回る（<code>scripts/mac.mjs</code>）。CIでは、ほかのOSの段があればジョブが落ちる。</p>
+<p>フックは、検証の前に、<code>docs/plans.md</code>をギアの行だけに戻し、1行でコミットして、ブランチの上流へpushする（#1361）。</p>
 <p>どの段にどの印が付くかは、<code>scripts/verification.test.mjs</code>が見張る。印を足すには、開発者の了解が要る。</p>
 
 <h2>CIで分けて回すジョブ</h2>
@@ -229,6 +329,27 @@ CIは、続きのジョブを、元のジョブのあとに、それぞれのジ
 <p>手元では、<code>node scripts/checks.mjs run outliner-android</code>が、1台のエミュレーターですべてを回す。<code>PETA_ANDROID_EMULATORS=2</code>を付けると、2台のエミュレーターで2つのシャードを同時に回す。<br>
 シャードのジョブが飛ばされると、続くジョブも飛ばされる。飛ばされたジョブは、<code>ci</code>のチェックでは通ったことになる。<br>
 シャードの数、アーティファクトの受け渡し、続きのジョブの待ち方は、<code>scripts/verification.test.mjs</code>が見張る。</p>
+
+<h2>CIのEmacs</h2>
+<p>CIの<code>client</code>と<code>emacs-e2e</code>のジョブは、同じアクション（<code>.github/actions/emacs</code>）で、snapのEmacsを入れる。<br>
+aptのEmacsは30で、字下げが31と違う。<code>purcell/setup-emacs</code>のEmacsは、Xと画像を持たない。そのため、snapを使う。<br>
+ふだんは、snapのストアから入れる（11〜27秒）。<br>
+snapのストアは、つながらないことがある（2026-12-01には約30分、すべての回が落ちた。#1471）。そのため、<code>snap download</code>で取ったsnapのファイル（<code>emacs</code>、その基になる<code>core26</code>のようなsnap、<code>snapd</code>）を、CIのキャッシュに置き、ストアが入れられないときだけ、<code>snap ack</code>と<code>snap install</code>で入れる。<br>
+キャッシュから入れると、snapdのsnapを入れる所で、snapdの再起動を待つ時間がかかる（約2分。#1476）。<code>snapd</code>のsnapを除くと、ランナーのdebのsnapdがストアから<code>snapd</code>のsnapを取ろうとし、ストアがなければ落ちる（<code>cannot install system snap "snapd"</code>）。そのため、<code>snapd</code>もキャッシュに置く。</p>
+<table>
+  <thead>
+    <tr><th>場合</th><th>Emacsの入れ方</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ストアが10秒以内に答え、120秒以内に入れ終わる</td><td>ストアから入れる。PRの回は、キャッシュを読まない</td></tr>
+    <tr><td>ストアが10秒で答えない、入れる途中で落ちる、または120秒で入れ終わらない</td><td>途中の変更を<code>snap abort</code>で戻し、キャッシュ（今週のものがなければ前の週のもの）のファイルから入れ、警告を出す</td></tr>
+    <tr><td>キャッシュもストアもない</td><td>ジョブが失敗する。Emacsなしでテストを飛ばして通ることはない</td></tr>
+  </tbody>
+</table>
+<p>キャッシュは、<code>main</code>の回だけが新しくする。ストアから入れたあと、今週のキャッシュがなければ、snapのファイルを取り（5分まで、30秒の間をあけて試し直す）、今週のキャッシュとして置く。ほかのブランチもそれを読む。PRはキャッシュを置かない。snapは約550MBあり、リポジトリのキャッシュはすでに10GBを超えているためである。</p>
+<p>どの場合も、入れたあとで、Emacsが31であることを確かめる。snapは新しいメジャーの版へ自分で移るためである。31でなければ、ジョブが失敗する。<br>
+2つのジョブがこのアクションでEmacsを入れ、31であることを確かめてから検証を回すこと、ストアとキャッシュの段と確かめる段に条件がないこと、ストアの時間の上限、キャッシュを読む回と置く回、キャッシュもストアもないと失敗することは、<code>scripts/verification.test.mjs</code>が見張る。<br>
+アクションのファイルを変えると、<code>client</code>と<code>emacs-e2e</code>のジョブが回る（<code>scripts/checks.mjs</code>の<code>EMACS_ACTION</code>）。</p>
 
 </body>
 </html>
