@@ -63,6 +63,36 @@
   <li>個々の検証ツールの方針は、verificationスキルを参照。</li>
 </ul>
 
+<h2>PRで回すジョブの選び方（ADR 100）</h2>
+<p>2026-12-02に決めた。まだ適用していない。下の「前提」に合わない所を直してから適用する（#1482、#1481）。<br>
+それまでは、今までどおり、ジョブごとの<code>touchedBy</code>と<code>notTouchedBy</code>で選ぶ。</p>
+<h3>ゴールデンルール</h3>
+<p>あるモジュールが実行時に依存しているAPIに変更があったとき、そのモジュールのテストの失敗は、PRを止める。<br>
+モジュール自身のファイルに変更があったときも、そのモジュールのテストの失敗は、PRを止める。</p>
+<p>PRでは、このルールがPRを止めるジョブだけを回す。<br>
+関係のないジョブを回すと、ときどき落ちるテストでPRが止まるためである（直近100回のCIで、シェルのジョブが17回、変更と関係なく落ちた）。</p>
+<h3>前提：内部の実装への依存がない</h3>
+<ul>
+  <li>モジュール（ビルドの定義のファイルを持つフォルダー）の実行時の依存は、ほかのモジュールのAPIへの依存だけである。</li>
+  <li>ほかのモジュールのソースコード、ビルドの途中の生成物（<code>target/</code>の中など）、ほかのモジュールの内部のモジュールの生成物には、依存しない。<br>ほかのモジュールが公開した生成物（ライブラリ、境目のファイル）には、依存してよい。</li>
+  <li>共有するコードは、独立したモジュールにする。</li>
+  <li>テストのための依存は、対象にしない。ただし、シェルのe2eのテストにとって、journal-serverのREST APIは実行時の依存と同じに扱う。</li>
+</ul>
+<h3>決まり</h3>
+<table>
+  <thead>
+    <tr><th>決まり</th><th>中身</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
+    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、これに置き換える。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない</td></tr>
+    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す。落ちてもPRは止めず、issueを自動で作る</td></tr>
+    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。その参照が、内部の実装を指していないこと。<code>uses</code>に書いたものが実在すること。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
+  </tbody>
+</table>
+<p>APIが変わらず実装だけが変わったことによる誤り（coreの誤りを、シェルのe2eだけが見つける場合など）は、PRでは止まらず、<code>main</code>の回で見つかる。<br>
+必須の<code>ci</code>のチェックは、そのPRで選ばれたジョブが通ったことだけを示す。</p>
+
 <h2>モジュールごとの道具</h2>
 <p class="legend"><span class="swatch ok" style="margin-left:0"></span>問題なし<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証<span class="swatch na"></span>対象外</p>
 <table class="modules">
