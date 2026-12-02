@@ -8,8 +8,7 @@
 # The order:
 #   1. git pull --ff-only
 #   2. PetaStickies ends on a Mac. Then the journal server ends.
-#   3. The bridges publish their dist/ (ADR 101): the web bridge and, on a Mac, the Swift
-#      bridges.
+#   3. The modules that the apps use publish their dist/ (ADR 101), such as the bridges.
 #   4. The release builds: the web frontend, the journal server, the Emacs shell, todo and,
 #      on a Mac, PetaStickies.
 #   5. todo is copied to apps/todo/ of the config folder, where the journal server serves it
@@ -39,7 +38,7 @@ pull=yes
 case "${1:-}" in
     --no-pull) pull=no ;;
     -h | --help)
-        sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
 esac
@@ -105,14 +104,15 @@ if answers "$port"; then
     exit 1
 fi
 
-# The apps build with what the bridges publish in their dist/ (ADR 101).
+# The apps build with what other modules publish in their dist/ (ADR 101). checks.mjs finds those
+# modules from the `uses` of the jobs of the apps built below. Why not a list of the modules here:
+# it fell behind when a job began to use one more (#1509).
 # Why every time: the pull may have changed the Rust core under it
-bridges=client-web-bridge
-[ "$mac" = yes ] && bridges="$bridges client-native-bridge-apple client-shell-http-apple"
-for bridge in $bridges; do
-    step "Publish $bridge"
-    node "$root/scripts/checks.mjs" run "$bridge"
-done
+publish_for="outliner-react journal outliner-emacs todo"
+[ "$mac" = yes ] && publish_for="$publish_for stickies-mac"
+step Publish
+# shellcheck disable=SC2086 # one word for each job
+node "$root/scripts/checks.mjs" publish $publish_for
 
 # The React shell (ADR 079)
 step 'Web frontend'
