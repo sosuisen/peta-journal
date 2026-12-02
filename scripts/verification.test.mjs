@@ -584,6 +584,8 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
     'outliner-react',
     'outliner-react-e2e',
     'stickies-win',
+    'client-native-bridge-apple',
+    'client-shell-http-apple',
     'stickies-mac',
     'client-native-bridge-android',
     'client-shell-embedded-android',
@@ -997,10 +999,13 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
     }
     const input = INPUT[{ ubuntu: 'linux', windows: 'win32', macos: 'darwin' }[block.match(/runs-on: (\w+)-/)[1]]];
     const picked = name === 'rust' ? `needs.plan.outputs.rust != '[]'` : `contains(fromJSON(needs.plan.outputs.jobs), '${PARTS[name] ? parent(name) : name}')`;
+    // A job that publishes for outliner-ios runs with it, by hand with ios_only, and also when the
+    // plan picks it for a job that is not beta (ADR 101)
+    const beta = `github.event_name == 'workflow_dispatch' && inputs.ios_only`;
+    const usedBy = (b) => Object.keys(JOBS).some((job) => !!JOBS[job].beta === b && publishersOf(job).includes(name));
+    const normal = `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
     const expected =
-      name === 'outliner-ios'
-        ? `github.event_name == 'workflow_dispatch' && inputs.ios_only`
-        : `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
+      name === 'outliner-ios' || (usedBy(true) && !usedBy(false)) ? beta : usedBy(true) ? `(${normal}) || (${beta})` : normal;
     assert.equal(cond, expected, name);
     // A job that needs the dist/ of another module waits for the job that publishes it (ADR 101)
     const publishers = JOBS[name] ? publishersOf(name) : [];
@@ -1195,20 +1200,7 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
 const KNOWN_INTERNAL_DEPENDENCIES = {
   // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
   'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
-  // The generate scripts build the bridges from their sources
-  // outliner-ios and stickies-mac write the types of the border into swift-shared, and read them there
-  'client/apps/native-app/outliner-ios/Package.swift: ../swift-shared/generated/swift/PetaTypes (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/outliner-ios/debug.sh: ../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/outliner-ios/generate.sh: ../swift-shared/generated/swift (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/outliner-ios/generate.sh: @HERE@/../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/outliner-ios/generate.sh: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
-  'client/apps/native-app/outliner-ios/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
-  'client/apps/native-app/stickies-mac/Package.swift: ../swift-shared/generated/swift/PetaTypes (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/stickies-mac/debug.sh: ../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/stickies-mac/generate.sh: ../swift-shared/generated/swift (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/stickies-mac/generate.sh: @HERE@/../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
-  'client/apps/native-app/stickies-mac/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
-  'client/apps/native-app/stickies-mac/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  // The generate scripts of stickies-win build the bridges from their sources
   'client/apps/native-app/stickies-win/generate.ps1: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
   'client/apps/native-app/stickies-win/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
   'client/apps/native-app/stickies-win/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
@@ -1352,8 +1344,19 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   for (const publisher of publishersOf('outliner-android')) {
     assert.ok(jobsFor(['client/apps/native-app/outliner-android/app/src/main/AndroidManifest.xml']).includes(publisher), publisher);
   }
+  // Each Apple shell brings the Swift border of client-native-bridge and its own core, and no
+  // Android bridge: a publish job names the folder of the dist/ it makes (`publishes`)
+  assert.deepEqual(publishersOf('stickies-mac'), ['client-native-bridge-apple', 'client-shell-http-apple']);
+  assert.deepEqual(publishersOf('outliner-ios'), ['client-native-bridge-apple', 'client-shell-embedded-apple']);
+  for (const publisher of publishersOf('stickies-mac')) {
+    assert.ok(jobsFor(['client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift']).includes(publisher), publisher);
+  }
+  // outliner-ios is beta: nothing picks it, nor the job that publishes for it alone
+  assert.ok(!jobsFor(['client/libs/client-core/src/app.rs']).includes('client-shell-embedded-apple'));
   for (const name of Object.keys(JOBS)) {
-    if (!name.startsWith('outliner-react') && name !== 'outliner-android') assert.deepEqual(publishersOf(name), [], name);
+    if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-mac', 'outliner-ios'].includes(name)) {
+      assert.deepEqual(publishersOf(name), [], name);
+    }
   }
 });
 
@@ -1573,4 +1576,132 @@ test('the check of internal dependencies finds a boltffi.toml that writes into a
     // A folder in no module is outside the crate too
     'libs/core/boltffi.toml: ../../loose/packages (writes outside libs/core)',
   ]);
+});
+
+// The Apple bridges publish in their own dist/apple, on macOS: client-native-bridge the Swift types
+// of the border (PetaTypes), client-shell-http and client-shell-embedded the core as an xcframework
+// with the Swift that calls it (PetaCore). stickies-mac, outliner-ios and swift-shared read them
+// only from there, nothing writes into swift-shared, and the shells stop with how to make them
+// when they are not there (ADR 101, #1496, #1486)
+test('the apple bridges publish in their dist, and stickies-mac, outliner-ios and swift-shared read only that', async () => {
+  const steps = (job) => JOBS[job].steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]);
+  const PUBLISHERS = {
+    'client-native-bridge-apple': [
+      'client/libs/client-native-bridge',
+      'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- swift dist/apple',
+    ],
+    'client-shell-http-apple': ['client/libs/client-shell-http', 'boltffi pack apple --release'],
+    'client-shell-embedded-apple': ['client/libs/client-shell-embedded', './pack-apple.sh'],
+  };
+  for (const [job, [dir, run]] of Object.entries(PUBLISHERS)) {
+    assert.equal(JOBS[job].dir, dir, job);
+    assert.equal(JOBS[job].publishes, 'dist/apple', job);
+    assert.deepEqual(JOBS[job].touchedBy, [], job);
+    // The hook on a Mac runs them, as it ran generate.sh, which built the same before
+    assert.deepEqual(
+      steps(job),
+      [
+        [true, 'darwin', undefined, undefined, undefined, 'rm -rf dist/apple'],
+        [true, 'darwin', undefined, undefined, undefined, run],
+      ],
+      job,
+    );
+  }
+  for (const job of ['client-native-bridge-android', 'client-shell-embedded-android']) assert.equal(JOBS[job].publishes, 'dist/android', job);
+  for (const crate of ['client-shell-http', 'client-shell-embedded']) {
+    assert.match(read(`client/libs/${crate}/boltffi.toml`), /\[targets\.apple\]\n(?:#.*\n)*output = "dist\/apple\/PetaCore"\n/, crate);
+  }
+  assert.match(
+    read('client/libs/client-shell-embedded/pack-apple.sh'),
+    /\nIPHONEOS_DEPLOYMENT_TARGET=17\.0 MACOSX_DEPLOYMENT_TARGET=14\.0 boltffi pack apple --release\n/,
+  );
+
+  const native = 'client/apps/native-app';
+  const types = '../../../libs/client-native-bridge/dist/apple/swift/PetaTypes';
+  for (const [app, core] of [
+    ['stickies-mac', 'client-shell-http'],
+    ['outliner-ios', 'client-shell-embedded'],
+  ]) {
+    assert.deepEqual(JOBS[app].uses, ['client/libs/client-native-bridge/dist/apple/', `client/libs/${core}/dist/apple/`], app);
+    assert.equal(JOBS[app].steps[0].run, './generate.sh', app);
+    assert.match(read(`${native}/${app}/generate.sh`), /\nnode "\$here\/border\.mjs"\n/, app);
+    for (const file of ['generate.sh', 'debug.sh', 'release.sh']) {
+      assert.doesNotMatch(read(`${native}/${app}/${file}`), /cargo|boltffi|swift-shared|libs\/client-/, `${app}/${file}`);
+    }
+    const pkg = read(`${native}/${app}/Package.swift`);
+    assert.ok(pkg.includes(`.package(path: "${types}")`), app);
+    assert.ok(pkg.includes('.package(path: "generated/PetaCore")'), app);
+    assert.doesNotMatch(pkg, /swift-shared\/generated/, app);
+
+    const { DIST, copyBorder } = await import(`../${native}/${app}/border.mjs`);
+    assert.equal(DIST.types, join(ROOT, 'client/libs/client-native-bridge/dist/apple'), app);
+    assert.equal(DIST.core, join(ROOT, `client/libs/${core}/dist/apple`), app);
+    const dir = tempFolder('peta-apple-border-');
+    const dist = { types: join(dir, 'bridge'), core: join(dir, 'core') };
+    const generated = join(dir, 'generated');
+    assert.throws(
+      () => copyBorder(dist, generated),
+      (e) => e.message.includes(join(dist.types, 'swift', 'PetaTypes')) && e.message.includes('node scripts/checks.mjs run client-native-bridge-apple'),
+      app,
+    );
+    mkdirSync(join(dist.types, 'swift', 'PetaTypes'), { recursive: true });
+    assert.throws(
+      () => copyBorder(dist, generated),
+      (e) => e.message.includes(join(dist.core, 'PetaCore')) && e.message.includes(`node scripts/checks.mjs run ${core}-apple`),
+      app,
+    );
+    mkdirSync(join(dist.core, 'PetaCore', 'Sources'), { recursive: true });
+    writeFileSync(join(dist.core, 'PetaCore', 'Package.swift'), 'core');
+    mkdirSync(join(generated, 'PetaCore'), { recursive: true });
+    writeFileSync(join(generated, 'PetaCore', 'Old.swift'), 'old');
+    copyBorder(dist, generated);
+    assert.equal(readFileSync(join(generated, 'PetaCore', 'Package.swift'), 'utf8'), 'core');
+    assert.equal(existsSync(join(generated, 'PetaCore', 'Old.swift')), false);
+    // The types are read where they are published: SwiftPM takes a package of one name from one place
+    assert.equal(existsSync(join(generated, 'swift')), false);
+  }
+
+  // swift-shared builds on its own, with the types from the dist/ of the bridge
+  const shared = read(`${native}/swift-shared/Package.swift`);
+  assert.ok(shared.includes(`.package(path: "${types}")`));
+  assert.doesNotMatch(shared, /generated/);
+  assert.equal(existsSync(join(ROOT, native, 'swift-shared', '.gitignore')) && /generated/.test(read(`${native}/swift-shared/.gitignore`)), false);
+});
+
+// In the CI, the Apple bridges publish on macOS and hand their dist/ to the jobs of the shells as
+// artifacts of the same run: stickies-mac in the pull requests, outliner-ios when it runs by hand
+// with ios_only. The shells build no bridge (ADR 101, #1496)
+test('the ci hands the dist of the apple bridges to stickies-mac and outliner-ios as artifacts', () => {
+  const DIRS = {
+    'client-native-bridge-apple': 'client/libs/client-native-bridge',
+    'client-shell-http-apple': 'client/libs/client-shell-http',
+    'client-shell-embedded-apple': 'client/libs/client-shell-embedded',
+  };
+  for (const [job, dir] of Object.entries(DIRS)) {
+    const block = ciJob(job);
+    assert.match(block, /\n {4}runs-on: macos-latest\n/, job);
+    assert.match(block, new RegExp(`\\n {6}- run: node scripts/checks\\.mjs run ${job}\\n`), job);
+    assert.ok(
+      block.includes(`      - uses: actions/upload-artifact@v7\n        with:\n          name: ${job}-dist\n          path: ${dir}/dist\n          if-no-files-found: error\n`),
+      job,
+    );
+    assert.match(ciJob('ci'), new RegExp(`needs: \\[[^\\]]*\\b${job}\\b`), job);
+  }
+  assert.doesNotMatch(ciJob('client-native-bridge-apple'), /boltffi/);
+  for (const job of ['client-shell-http-apple', 'client-shell-embedded-apple']) {
+    assert.match(ciJob(job), /cargo install boltffi_cli --version =0\.32\.1/, job);
+  }
+  assert.match(ciJob('client-shell-embedded-apple'), /\n {6}- run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim\n/);
+  for (const [app, jobs] of [
+    ['stickies-mac', ['client-native-bridge-apple', 'client-shell-http-apple']],
+    ['outliner-ios', ['client-native-bridge-apple', 'client-shell-embedded-apple']],
+  ]) {
+    const block = ciJob(app);
+    for (const job of jobs) {
+      const download = block.indexOf(`      - uses: actions/download-artifact@v8\n        with:\n          name: ${job}-dist\n          path: ${DIRS[job]}/dist\n`);
+      assert.ok(download > 0, `${app}: ${job}`);
+      assert.ok(download < block.indexOf(`node scripts/checks.mjs run ${app}`), `${app}: ${job}`);
+    }
+    assert.doesNotMatch(block, /boltffi|aarch64-apple-ios/, app);
+  }
 });
