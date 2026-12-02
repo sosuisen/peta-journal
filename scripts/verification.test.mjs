@@ -997,6 +997,43 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
   }
 });
 
+// CIのclientとemacs-e2eのジョブは、同じアクションでEmacsを入れ、31であることを確かめてから、検証を回す。
+// snapのストアが答えないときは、キャッシュのsnapから入れる。ストアもキャッシュもなければ、ジョブは失敗する。Emacsなしで通ることはない（#1471）。
+test('the client job and the emacs-e2e job install emacs 31 with one action before their checks, and fail without it', () => {
+  const USE = 'uses: ./.github/actions/emacs\n';
+  const rust = ciJob('rust');
+  const e2e = ciJob('emacs-e2e');
+  const before = (block, step, check) => {
+    assert.ok(block.indexOf(step) >= 0 && block.indexOf(step) < block.indexOf(check), check);
+  };
+  before(rust, `\n      - if: matrix.workspace == 'client'\n        ${USE}`, 'node scripts/checks.mjs run ${{ matrix.workspace }}');
+  before(e2e, `\n      - ${USE}`, 'node scripts/checks.mjs run emacs-e2e');
+  for (const block of [rust, e2e]) {
+    assert.match(block, /\n {10}PETA_EMACS: emacs\n/);
+    assert.doesNotMatch(block, /continue-on-error/);
+  }
+  // A change of the action runs the jobs that use it
+  for (const file of ['.github/actions/emacs/action.yml', '.github/actions/emacs/install.sh']) {
+    assert.deepEqual(jobsFor([file]), ['guard', 'client', 'emacs-e2e'], file);
+  }
+  // The action installs, then checks the version, and neither step has a condition
+  const action = read('.github/actions/emacs/action.yml');
+  assert.doesNotMatch(action, /continue-on-error/);
+  const steps = action.split('\n  steps:\n')[1].split(/\n(?= {4}- )/);
+  const install = steps.findIndex((step) => step.includes('run: bash "$GITHUB_ACTION_PATH/install.sh"'));
+  const check = steps.findIndex((step) =>
+    step.includes(`run: emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'`),
+  );
+  assert.ok(install >= 0 && check > install);
+  for (const i of [install, check]) assert.doesNotMatch(steps[i], /^ {4}(- | {2})if:/m, steps[i]);
+  // The script stops at an error, installs the emacs snap, and fails when neither the store nor a
+  // cache gives it
+  const script = read('.github/actions/emacs/install.sh');
+  assert.match(script, /\nset -euo pipefail\n/);
+  assert.match(script, /\n {6}sudo snap install "\$1\/\$name\.snap" --classic\n/);
+  assert.match(script, /\nelse\n {2}echo "::error [^\n]*"\n {2}exit 1\nfi\n$/);
+});
+
 // The block of a job in ci.yml
 function ciJob(name) {
   return read('.github/workflows/ci.yml')
