@@ -391,9 +391,9 @@ fn undoing_and_redoing_a_split_again_and_again_makes_no_item_twice() {
     assert!(!batches[1..].iter().any(|batch| inserts(batch)));
 }
 
-// 分けたあと、トランスクルージョンのルートに打った記録は1つ目のブロックを持つ。ほかの項目の記録の、2つ以上のブロックの本文には触れない。
+// トランスクルージョンのルートに打って分けた記録は、打つ前の本文と1つ目のブロックを持つ。ほかの項目の記録の、2つ以上のブロックの本文には触れない。
 #[test]
-fn a_split_keeps_the_first_block_in_the_typing_of_its_item_only() {
+fn a_split_takes_in_the_typing_of_its_item_only() {
     let mut h = transclusion_harness();
     let other = item("x", 1, "para\n- other");
     h.model.undo.begin("delete-selection", None);
@@ -402,15 +402,17 @@ fn a_split_keeps_the_first_block_in_the_typing_of_its_item_only() {
     typed(&mut h, "root", "para\n- item");
     finish(&mut h, "root");
 
-    assert_eq!(h.model.undo.pop_undo().unwrap().label, "blocks");
-    let typing = h.model.undo.pop_undo().unwrap();
-    let bodies: Vec<&str> = (typing.ops.iter())
+    let split = h.model.undo.pop_undo().unwrap();
+    assert_eq!(split.label, "blocks");
+    let bodies: Vec<(&str, &str)> = (split.ops.iter())
         .filter_map(|op| match op {
-            crate::outline::UndoOp::Update { after, .. } => Some(after.body.as_str()),
+            crate::outline::UndoOp::Update { before, after } => {
+                Some((before.body.as_str(), after.body.as_str()))
+            }
             _ => None,
         })
         .collect();
-    assert!(!bodies.is_empty() && bodies.iter().all(|body| *body == "para"));
+    assert_eq!(bodies, [("src", "para")]);
     let deleted = h.model.undo.pop_undo().unwrap();
     assert_eq!(
         deleted.ops,

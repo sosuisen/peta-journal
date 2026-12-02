@@ -189,6 +189,26 @@ impl UndoStacks {
         self.push_capped(entry, true);
     }
 
+    /// Takes the entries of typing at the top of the undo stack that changed an item whose id
+    /// `is_typed` holds, and gives the item as it was before the first of them and after the
+    /// last. None when no such entry is at the top.
+    pub fn take_typing(&mut self, is_typed: impl Fn(&str) -> bool) -> Option<(Item, Item)> {
+        let mut typed: Option<(Item, Item)> = None;
+        while let Some(top) = self.undo_stack.last() {
+            let [UndoOp::Update { before, after }] = top.ops.as_slice() else {
+                break;
+            };
+            if top.label != "body" || !is_typed(&after.id) {
+                break;
+            }
+            let after = typed.take().map_or(after.clone(), |(_, last)| last);
+            typed = Some((before.clone(), after));
+            self.undo_stack.pop();
+            self.revision += 1;
+        }
+        typed
+    }
+
     /// Calls `f` on every item that the recorded entries hold, in both stacks.
     pub fn for_each_item(&mut self, mut f: impl FnMut(&mut Item)) {
         let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());

@@ -298,9 +298,8 @@ impl BlockSplit {
 }
 
 /// Shows what the server wrote for a split of a body: the item keeps the first block, and
-/// the new items go below it. The split is one undo entry, which takes the new items back.
-/// It holds no update of the item: an undo that put the whole body back would have to split
-/// it again before it sends it.
+/// the new items go below it. The split and the typing of the item are one undo entry: one
+/// undo takes the new items back and gives the item the body it had before the typing.
 ///
 /// New items that a transclusion shows are on the page of its source, whose order this page
 /// does not hold: the page that shows them is read again.
@@ -326,7 +325,14 @@ pub fn show_split(
             }
         }
     });
+    // One undo takes back the split with the typing of the item: the item gets back the body
+    // it had before
+    let is_typed = |id: &str| id == item_id || written.iter().any(|item| item.id == id);
+    let typing = model.undo.take_typing(is_typed);
     model.undo.begin("blocks", None);
+    if let Some((before, after)) = &typing {
+        model.undo.push_update(before, after);
+    }
     for new in &made {
         model.undo.push_create(new);
     }
