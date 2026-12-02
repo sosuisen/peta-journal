@@ -1247,3 +1247,54 @@ test('the check of internal dependencies finds sources, writes, builds and outpu
     'el/main.el: ../target/release/lib (the output of a build)',
   ]);
 });
+
+const gitRepo = (prefix, files) => {
+  const dir = tempFolder(prefix);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(dir, dirname(path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  return dir;
+};
+
+// What another module publishes is its dist/ (ADR 101): a module may read it, and nothing else in
+// the folder of the other module
+test('the check of internal dependencies leaves the dist/ of another module, and finds what is outside it', () => {
+  const dir = gitRepo('peta-internal-dist-', {
+    'bridge/Cargo.toml': '[package]\nname = "bridge"\n',
+    'bridge/generated/Types.cs': '',
+    'app/Package.swift': '.package(path: "../bridge/dist/swift/Types"),\n.package(path: "../bridge/generated/Types"),\n',
+    'app/generate.sh':
+      'here=$(cd "$(dirname "$0")" && pwd)\ncp -r "$here/../bridge/dist/lib" out\ncp "$here/../bridge/distant/x" out\ncp "$here/../bridge/target/dist/x" out\ncp "$here/../bridge/src/dist/x" out\n',
+  });
+  assert.deepEqual(internalDependencies(dir), [
+    'app/Package.swift: ../bridge/generated/Types (inside bridge)',
+    'app/generate.sh: @HERE@/../bridge/distant/x (inside bridge)',
+    'app/generate.sh: @HERE@/../bridge/target/dist/x (the output of a build)',
+    'app/generate.sh: @HERE@/../bridge/src/dist/x (inside bridge)',
+  ]);
+});
+
+// The publish steps of a module are stages of its job in scripts/checks.mjs (ADR 101): the build
+// of another module must not run them
+test('the check of internal dependencies finds a build that runs the job of another module', () => {
+  const dir = gitRepo('peta-internal-publish-', {
+    'scripts/checks.mjs':
+      "export const JOBS = {\n  guard: {\n    dir: '.',\n  },\n  bridge: {\n    dir: 'libs/bridge',\n  },\n  'my-app': {\n    dir: 'app',\n  },\n};\n",
+    'libs/bridge/Cargo.toml': '[package]\nname = "bridge"\n',
+    'app/package.json': JSON.stringify({
+      scripts: { build: 'node ../scripts/checks.mjs run bridge && vite build', self: 'node ../scripts/checks.mjs run my-app' },
+    }),
+    'app/build.gradle.kts': 'tasks.register<Exec>("bridge") { commandLine("node", "../scripts/checks.mjs", "run", "bridge") }\n',
+    'app/generate.ps1': 'node (Join-Path $PSScriptRoot ../scripts/checks.mjs) run bridge\n',
+    'app/debug.sh': 'node scripts/checks.mjs run guard\n',
+  });
+  assert.deepEqual(internalDependencies(dir), [
+    'app/build.gradle.kts: checks.mjs run bridge (runs the job bridge of libs/bridge)',
+    'app/debug.sh: checks.mjs run guard (runs the job guard of .)',
+    'app/generate.ps1: checks.mjs run bridge (runs the job bridge of libs/bridge)',
+    'app/package.json: checks.mjs run bridge (runs the job bridge of libs/bridge)',
+  ]);
+});
