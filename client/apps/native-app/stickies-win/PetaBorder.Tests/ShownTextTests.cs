@@ -52,8 +52,12 @@ public sealed class ShownTextTests
         ("html_block", "<details>\nHTMLBLOCK\n</details>", "HTMLBLOCK"),
     ];
 
-    /// <summary>The row of an item with this body, as the journal server gives it back.</summary>
-    private static Row RowWithBody(string body, JournalServer server)
+    /// <summary>
+    /// The rows of the items that this body becomes, as the journal server gives them back: a
+    /// body of two top-level blocks or more is split into an item for each block when its edit
+    /// ends (ADR 098). <paramref name="last"/> is the body of the last block.
+    /// </summary>
+    private static List<Row> RowsWithBody(string body, string last, JournalServer server)
     {
         var main = new MainThread();
         using var shell = new Shell(
@@ -69,20 +73,34 @@ public sealed class ShownTextTests
         shell.StartEditing(first);
         shell.Typed(body, first);
         shell.FinishEditing(first);
-        main.WaitUntil("the edit is over", () =>
-            !shell.View.Outline.Rows[0].IsEditing && shell.View.Outline.Rows[0].Item.Body == body
+        // The server writes all the items of the split in one batch
+        main.WaitUntil("the edit is over and the body is split", () =>
+            !shell.View.Outline.Rows[0].IsEditing
+            && shell.View.Outline.Rows.Any(row => row.Item.Body == last)
         );
-        return shell.View.Outline.Rows[0];
+        return [.. shell.View.Outline.Rows];
     }
 
-    // ASTのどの種類の中身も、表示するテキストに入っている。
+    /// <summary>
+    /// What a row shows: the box of a task item that is not started, drawn before its text,
+    /// and the text. A task list that begins an item makes the item a task, whose first task
+    /// item the box shows (ADR 098: each block of a body is an item of its own).
+    /// </summary>
+    private static string Shown(Row row) =>
+        (row.Task == TaskState.NotStarted ? "☐ " : "") + ShownText.Of(row.BodyModel).Text;
+
+    // ASTのどの種類の中身も、表示するテキストに入っている。本文はブロックごとの項目に分かれるので、すべての項目の表示を合わせて見る。
     [Fact]
     public void What_is_in_every_kind_of_node_is_in_the_shown_text()
     {
         using var server = new JournalServer(18112);
-        var row = RowWithBody(string.Join("\n\n", EveryKind.Select(kind => kind.Markdown)), server);
+        var rows = RowsWithBody(
+            string.Join("\n\n", EveryKind.Select(kind => kind.Markdown)),
+            EveryKind[^1].Markdown,
+            server
+        );
 
-        var shown = ShownText.Of(row.BodyModel).Text;
+        var shown = string.Join("\n", rows.Select(Shown));
 
         foreach (var (kind, _, seen) in EveryKind)
             Assert.True(

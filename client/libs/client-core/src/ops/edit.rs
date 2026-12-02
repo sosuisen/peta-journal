@@ -9,7 +9,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::Item;
-use crate::ops::draft;
+use crate::ops::{blocks, draft};
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
@@ -100,8 +100,13 @@ fn save_what_was_typed(model: &mut Model) -> Vec<Cmd> {
         saves.push(cancel_save(model, &target));
         // The server refuses a body with a block that is not closed (ADR 050)
         let body = flatmarkdown::close_blocks(&body);
+        let split = (model.cloned_item(&target)).and_then(|item| blocks::plan(model, &item, &body));
         saves.push(run(move |api| async move {
-            if let Err(e) = api.update_body(&target, &body).await {
+            let saved = match split {
+                Some(split) => split.send(&api).await,
+                None => api.update_body(&target, &body).await.map(|_| ()),
+            };
+            if let Err(e) = saved {
                 log_error(format!("Failed to save item: {e}"));
             }
         }));
@@ -133,14 +138,17 @@ fn close_once_no_call_waits(model: &Model) -> Cmd {
 /// is saved when a later edit took the place of the wait `timer_id`, or the body was saved
 /// another way.
 ///
-/// Nor is a body saved that ends inside a block that is not closed (ADR 050). The item stays
-/// dirty, and the body is closed and saved when the edit ends.
+/// Nor is a body saved that ends inside a block that is not closed (ADR 050), or that has two
+/// top-level blocks or more (ADR 098). The item stays dirty, and the body is closed, or split
+/// into items, and saved when the edit ends.
 pub fn auto_save(model: &mut Model, target: String, timer_id: u64) -> Cmd {
     let pending = match model.edits.pending_saves.get(&target) {
         Some(p) if p.timer_id == timer_id => model.edits.pending_saves.remove(&target).unwrap(),
         _ => return done(),
     };
-    if flatmarkdown::has_unclosed_block(&pending.body) {
+    if flatmarkdown::has_unclosed_block(&pending.body)
+        || crate::file_body::has_two_blocks_or_more(&pending.body)
+    {
         return done();
     }
     run(move |api| async move {
@@ -291,6 +299,20 @@ async fn save_shown_body(api: &Api<Event>, item: &Item, body: &str) -> ApiResult
     Ok(updated)
 }
 
+/// Saves the text left in the shown item as its edit ends: split into items when it has two
+/// top-level blocks or more (ADR 098), else as the body of the item.
+async fn save_left_text(
+    api: &Api<Event>,
+    item: &Item,
+    body: &str,
+    split: Option<blocks::BlockSplit>,
+) -> ApiResult<()> {
+    match split {
+        Some(split) => split.send(api).await,
+        None => save_shown_body(api, item, body).await.map(|_| ()),
+    }
+}
+
 /// The server saved the source of a transclusion root: the root takes the types that the
 /// server found in it.
 pub fn show_root_parsed(model: &mut Model, root_id: &str, source: Item) -> Cmd {
@@ -305,6 +327,8 @@ pub fn show_root_parsed(model: &mut Model, root_id: &str, source: Item) -> Cmd {
 pub struct DirtyEdit {
     item: Item,
     body: String,
+    /// The split of a body of two blocks or more into items (ADR 098).
+    split: Option<blocks::BlockSplit>,
 }
 
 /// Takes the typed text of an item for a save right away, with the command that drops its
@@ -314,9 +338,11 @@ pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
         return None;
     }
     let discard = discard_pending_edit(model, item);
+    let body = left_text(model, item);
     let edit = DirtyEdit {
         item: item.clone(),
-        body: left_text(model, item),
+        split: blocks::plan(model, item, &body),
+        body,
     };
     Some((edit, discard))
 }
@@ -325,7 +351,8 @@ impl DirtyEdit {
     /// Saves the typed text and closes the editor of the item. The editor stays open when
     /// the save fails.
     pub async fn save(self, api: &Api<Event>) {
-        if save_shown_body(api, &self.item, &self.body).await.is_ok() {
+        let saved = save_left_text(api, &self.item, &self.body, self.split).await;
+        if saved.is_ok() {
             close_editor(api, self.item.id);
         }
     }
@@ -413,8 +440,9 @@ fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
 /// Saves the shown item and closes its editor, whether or not the save went through.
 fn save_and_close(model: &Model, item: Item) -> Cmd {
     let body = left_text(model, &item);
+    let split = blocks::plan(model, &item, &body);
     run(move |api| async move {
-        if let Err(e) = save_shown_body(&api, &item, &body).await {
+        if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
         }
         close_editor(&api, item.id);

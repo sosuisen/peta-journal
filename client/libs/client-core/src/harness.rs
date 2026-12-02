@@ -317,6 +317,7 @@ impl FakeApi {
             }
             ApiOp::ApplyBatch { ops } => {
                 let mut written: Vec<Item> = Vec::new();
+                let mut names = BTreeMap::new();
                 for op in ops {
                     let item = match op {
                         BatchOpInput::Update {
@@ -357,6 +358,7 @@ impl FakeApi {
                             item
                         }
                         BatchOpInput::Insert {
+                            name,
                             page_id,
                             level,
                             body,
@@ -366,6 +368,9 @@ impl FakeApi {
                             self.created += 1;
                             let mut item =
                                 plain_item(&format!("inserted{}", self.created), *level, body);
+                            if let Some(name) = name {
+                                names.insert(name.clone(), item.id.clone());
+                            }
                             item.page_id = page_id.clone();
                             item.idx = format!("created{}", self.created);
                             item
@@ -391,7 +396,7 @@ impl FakeApi {
                 ApiOutput::Batched(Box::new(Batched {
                     items: written,
                     created: Vec::new(),
-                    names: Default::default(),
+                    names,
                 }))
             }
             ApiOp::CycleTask { item_id } => {

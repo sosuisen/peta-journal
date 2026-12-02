@@ -293,6 +293,11 @@ pub enum Event {
         recreated: Vec<String>,
         /// The empty items the server made on the pages the batch left without an item.
         created: Vec<Item>,
+        /// The ids that the server gave the new items, by their names in the batch.
+        names: std::collections::BTreeMap<String, String>,
+        /// The names of the new items that the replay split off bodies of two blocks or
+        /// more, which the undo history holds as their ids until this answer (ADR 098).
+        split_off: Vec<String>,
     },
     /// The server split an item for an Enter: what it wrote goes on screen and into the undo
     /// history, and the new item is edited.
@@ -464,6 +469,21 @@ pub enum Event {
     BodySaved {
         sent: String,
         item: Box<Item>,
+    },
+    /// The server wrote the batch that split the body of two blocks or more of the shown item
+    /// `item_id` into items, as its edit ended (ADR 098).
+    BlocksSplit {
+        item_id: String,
+        /// The first block, which the item written keeps, as it was sent.
+        sent: String,
+        /// The item written with the first block, the source of a transclusion root, as the
+        /// server answered it.
+        written: Vec<Item>,
+        /// The items the later blocks became, in their order.
+        made: Vec<Item>,
+        /// The item the first of them goes after here. None when a transclusion shows them:
+        /// the page that shows it is read again.
+        after: Option<String>,
     },
     /// The server saved the source of the transclusion root `root_id`.
     RootParsed {
@@ -1151,8 +1171,9 @@ pub struct Model {
     /// Moves run one after another; see `ops::moves`.
     pub move_in_progress: bool,
     pub move_queue: VecDeque<(String, MoveDirection)>,
-    /// The undos pressed while an answer was on its way; see `ops::undo_replay::perform`.
-    pub held_undos: u32,
+    /// The undos and redos pressed while an answer was on its way, in their order; see
+    /// `ops::undo_replay::perform`.
+    pub held_replays: VecDeque<ops::undo_replay::Direction>,
     /// The task cycles whose answers are on their way.
     pub task_cycles_awaited: u32,
     pub screen: Screen,
@@ -1207,7 +1228,7 @@ impl Default for Model {
             calls: Arc::default(),
             move_in_progress: false,
             move_queue: VecDeque::new(),
-            held_undos: 0,
+            held_replays: VecDeque::new(),
             task_cycles_awaited: 0,
             screen: Screen::None,
             current_page: None,
@@ -1438,7 +1459,12 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             reparsed,
             recreated,
             created,
-        } => ops::undo_replay::show_synced(model, sync, items, reparsed, recreated, created),
+            names,
+            split_off,
+        } => {
+            ops::undo_replay::show_split_off(model, &items, names, split_off);
+            ops::undo_replay::show_synced(model, sync, items, reparsed, recreated, created)
+        }
         PasteImage {
             item_id,
             file,
@@ -1494,6 +1520,13 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         BodyShown { item_id, body } => ops::edit::show_body(model, &item_id, body),
         BodySaved { sent, item } => ops::edit::show_saved_body(model, &sent, &item),
         RootParsed { root_id, source } => ops::edit::show_root_parsed(model, &root_id, *source),
+        BlocksSplit {
+            item_id,
+            sent,
+            written,
+            made,
+            after,
+        } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
         HandoverEnded => ops::edit::end_handover(model),
         EditorSwitched {
             from_id,

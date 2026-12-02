@@ -238,6 +238,19 @@ The server is a real one, with its files in a temporary folder."
     (peta-journal-e2e--keys "C-x C-s")
     (peta-journal-e2e--wait-saved '("ab" "cd"))))
 
+;; C-jは、項目を分けずに改行を入れる。編集を終えると、2つのブロックになった本文はブロックごとの項目に分かれる（ADR 098）。
+(ert-deftest peta-journal-e2e-a-body-of-two-blocks-is-split-when-the-edit-ends ()
+  (peta-journal-e2e--with-app
+    (peta-journal-e2e--type "para")
+    (peta-journal-e2e--keys "C-j")
+    (peta-journal-e2e--type "- item")
+    (should (equal (peta-journal-e2e--shown) "• para\n- item\n"))
+    (peta-journal-e2e--keys "C-x C-s")
+    (peta-journal-e2e--wait-saved '("para" "- item"))
+    (peta-journal-e2e--wait-for
+     "the items split off on screen"
+     (lambda () (equal (peta-journal-e2e--shown) "• para\n• • item\n")))))
+
 ;; 動いているシェルが止まると、警告が出る。
 (ert-deftest peta-journal-e2e-a-stopped-shell-is-reported ()
   (peta-journal-e2e--with-app

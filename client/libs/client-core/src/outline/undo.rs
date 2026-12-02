@@ -189,6 +189,79 @@ impl UndoStacks {
         self.push_capped(entry, true);
     }
 
+    /// Takes the entries of typing at the top of the undo stack that changed an item whose id
+    /// `is_typed` holds, and gives the item as it was before the first of them and after the
+    /// last. None when no such entry is at the top. The entry that takes them in moves the
+    /// revision on when it is committed.
+    pub fn take_typing(&mut self, is_typed: impl Fn(&str) -> bool) -> Option<(Item, Item)> {
+        let mut typed: Option<(Item, Item)> = None;
+        while let Some(top) = self.undo_stack.last() {
+            let [UndoOp::Update { before, after }] = top.ops.as_slice() else {
+                break;
+            };
+            if top.label != "body" || !is_typed(&after.id) {
+                break;
+            }
+            let after = typed.take().map_or(after.clone(), |(_, last)| last);
+            typed = Some((before.clone(), after));
+            self.undo_stack.pop();
+        }
+        typed
+    }
+
+    /// Calls `f` on every item that the recorded entries hold, in both stacks.
+    pub fn for_each_item(&mut self, mut f: impl FnMut(&mut Item)) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for op in entries.flat_map(|entry| entry.ops.iter_mut()) {
+            match op {
+                UndoOp::Update { before, after } => {
+                    f(before);
+                    f(after);
+                }
+                UndoOp::Create { item } | UndoOp::Delete { item } => f(item),
+            }
+        }
+    }
+
+    /// Points the entries of both stacks at the item `new` instead of the item `old_id`, as
+    /// the server gave the item a new id (ADR 098): the item that an entry makes or deletes
+    /// becomes `new`, and the updates and the cursors of the item take its id.
+    pub fn repoint(&mut self, old_id: &str, new: &Item) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for entry in entries {
+            for op in &mut entry.ops {
+                match op {
+                    UndoOp::Update { before, after } => {
+                        for item in [before, after].into_iter().filter(|i| i.id == old_id) {
+                            item.id = new.id.clone();
+                        }
+                    }
+                    UndoOp::Create { item } | UndoOp::Delete { item } if item.id == old_id => {
+                        *item = new.clone();
+                    }
+                    UndoOp::Create { .. } | UndoOp::Delete { .. } => {}
+                }
+            }
+            let cursors = [&mut entry.cursor_before, &mut entry.cursor_after];
+            for cursor in cursors.into_iter().flatten() {
+                if cursor.item_id == old_id {
+                    cursor.item_id = new.id.clone();
+                }
+            }
+        }
+    }
+
+    /// Takes the making and the deleting of the item `id` out of the entries of both stacks:
+    /// the server did not make it.
+    pub fn forget(&mut self, id: &str) {
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        for entry in entries {
+            entry.ops.retain(|op| {
+                !matches!(op, UndoOp::Create { item } | UndoOp::Delete { item } if item.id == id)
+            });
+        }
+    }
+
     pub fn clear(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
@@ -213,6 +286,76 @@ impl UndoStacks {
 mod tests {
     use super::*;
     use crate::testing::plain_item;
+
+    // 付け替えは、その項目の作成を新しい項目に替え、その項目の更新とカーソルのidを付け替える。ほかの項目には触れない。
+    #[test]
+    fn a_repoint_puts_the_new_item_in_place_of_the_old_id_only() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", Some(CursorState::new("$n", 1)));
+        undo.push_create(&plain_item("$n", 1, "new"));
+        undo.push_create(&plain_item("c", 1, "c"));
+        undo.push_update(&plain_item("$n", 1, "a"), &plain_item("b", 1, "b"));
+        undo.commit(Some(CursorState::new("c", 2)), 0);
+        let new = plain_item("n", 2, "made");
+        let mut updated = plain_item("$n", 1, "a");
+        updated.id = "n".into();
+
+        undo.repoint("$n", &new);
+
+        let entry = undo.pop_undo().unwrap();
+        assert_eq!(
+            entry.ops,
+            [
+                UndoOp::Create { item: new },
+                UndoOp::Create {
+                    item: plain_item("c", 1, "c")
+                },
+                UndoOp::Update {
+                    before: updated,
+                    after: plain_item("b", 1, "b"),
+                },
+            ]
+        );
+        assert_eq!(entry.cursor_before, Some(CursorState::new("n", 1)));
+        assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
+    }
+
+    // 取り込むのは、上に積まれた、打った項目の本文の記録だけである。ほかの項目の記録と、本文でない記録で止まる。
+    #[test]
+    fn taking_the_typing_stops_at_an_entry_of_another_item_or_kind() {
+        let mut undo = UndoStacks::default();
+        let a = |body: &str| plain_item("a", 1, body);
+        undo.record_update("move", &a(""), &a(""), 0);
+        undo.record_update("body", &plain_item("b", 1, ""), &plain_item("b", 1, "b"), 0);
+        undo.record_update("body", &a(""), &a("x"), 1000);
+        undo.record_update("body", &a("x"), &a("xy"), 2000);
+
+        assert_eq!(undo.take_typing(|id| id == "a"), Some((a(""), a("xy"))));
+        assert_eq!(undo.take_typing(|id| id == "a"), None);
+        assert_eq!(undo.pop_undo().unwrap().label, "body");
+        assert_eq!(undo.take_typing(|id| id == "a"), None);
+        assert_eq!(undo.pop_undo().unwrap().label, "move");
+    }
+
+    // 忘れるのは、その項目の作成と削除だけである。
+    #[test]
+    fn forgetting_an_item_keeps_the_ops_of_the_others() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", None);
+        undo.push_delete(&plain_item("b", 1, "b"));
+        undo.push_delete(&plain_item("$n", 1, "new"));
+        undo.commit(None, 0);
+
+        undo.forget("$n");
+
+        let ops = undo.pop_undo().unwrap().ops;
+        assert_eq!(
+            ops,
+            [UndoOp::Delete {
+                item: plain_item("b", 1, "b")
+            }]
+        );
+    }
 
     // 同じ項目への本文編集が短い間隔で続くと、一つの undo エントリにまとめられる。
     #[test]

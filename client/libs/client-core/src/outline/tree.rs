@@ -70,6 +70,24 @@ pub fn has_sibling_below(items: &[ItemRef], item_id: &str) -> bool {
     false
 }
 
+/// Where the items that one item is split into go (ADR 098), as the id of the item the first
+/// of them goes after and their level. They never take the children of the item. With no
+/// children, they go right below it at its level; below an open parent, first among its
+/// children; below a collapsed parent, after its last descendant at its level, as they would
+/// be hidden among the children. `items` holds the items of the page of the item in their
+/// order. None when the item is not among them.
+///
+/// It is the place of the item that Enter splits off (`journal-core`'s `split.rs`).
+pub fn place_of_split_off_items(items: &[ItemRef], item_id: &str) -> Option<(String, i32)> {
+    let subtree = get_subtree(items, item_id);
+    let (item, last) = (subtree.first()?, subtree.last()?);
+    Some(match subtree.len() > 1 {
+        false => (item.id.clone(), item.level),
+        true if item.collapsed => (last.id.clone(), item.level),
+        true => (item.id.clone(), item.level + 1),
+    })
+}
+
 /// The position right before an item: after the item above it, or first.
 pub fn position_before(items: &[ItemRef], item_id: &str) -> ItemPosition {
     match index_of(items, item_id) {

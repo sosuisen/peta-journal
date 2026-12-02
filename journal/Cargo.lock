@@ -955,9 +955,9 @@ dependencies = [
 
 [[package]]
 name = "flatmarkdown"
-version = "0.10.1"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f81d0e499b5fd5ec241b907011fdffefe574fb61451e214ae2913365e805883"
+checksum = "0c1da30049cf604ddbde2833ea75c0a7d34832290087e81ef5c3b3289c8912cd"
 dependencies = [
  "comrak",
  "flatmarkdown-ast",
@@ -966,9 +966,9 @@ dependencies = [
 
 [[package]]
 name = "flatmarkdown-ast"
-version = "0.10.1"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "429e60d315ac881e99c353b1522e3ad9865c3c38ab5df71976278177886b99bf"
+checksum = "f3b67260d6d7da7585cdc8970a6cc89fd51c7e5db83e299b51373269dc8a0a16"
 dependencies = [
  "serde",
  "serde_json",
@@ -976,9 +976,9 @@ dependencies = [
 
 [[package]]
 name = "flatmarkdown-ast2html"
-version = "0.10.1"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c3d1d61e04b49ffe3f7b87757429113837546085e0e3124fbe3a9619d80a51f"
+checksum = "47e3de3b0d453bec623c13979bf8833bd9da5f903796e3235fbc103cf265792d"
 dependencies = [
  "flatmarkdown-ast",
  "regex-lite",

@@ -2,6 +2,7 @@
 
 // 今日を書き始める
 mod blank_lines;
+mod blocks;
 mod changes;
 mod collapse;
 mod edit;

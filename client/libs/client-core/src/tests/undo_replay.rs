@@ -131,6 +131,8 @@ fn a_late_answer_to_an_undo_does_not_show_its_parse_over_the_redone_text() {
         reparsed: vec!["a".into()],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert!(h.model.state.get_item_by_id("a").unwrap().types.is_empty());
@@ -159,6 +161,8 @@ fn a_late_answer_is_still_shown_for_an_item_no_later_sync_wrote() {
         reparsed: vec!["b".into()],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert_eq!(
@@ -185,6 +189,8 @@ fn a_late_answer_to_an_undo_does_not_put_the_item_back_at_the_old_level() {
         reparsed: vec![],
         recreated: vec![],
         created: Vec::new(),
+        names: Default::default(),
+        split_off: Vec::new(),
     });
 
     assert_eq!(h.outline(), ["a:1=", "b:2="]);
@@ -1000,6 +1006,27 @@ fn an_undo_pressed_before_the_answer_of_a_move_undoes_that_move_when_the_answer_
     assert_eq!(h.items_ids(), ["a", "b"]);
     assert_eq!(moved_ids(&h), [["a".to_string()]]);
     assert_eq!(h.bodies(), ["a=", "b=b2"]);
+}
+
+// 移動の答えが届く前のCtrl+ZとCtrl+Yは、答えが届いてから押した順に行う。移動は戻されてから、やり直される。
+#[test]
+fn an_undo_and_a_redo_pressed_before_the_answer_of_a_move_run_in_their_order_after_it() {
+    let mut h = harness_after_an_edit_of_b();
+    h.hold("MoveItems");
+    h.api
+        .answer_next("MoveItems", Ok(ApiOutput::Items(vec![at("a", "c", 1)])));
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::Undo);
+    h.send(Event::Redo);
+    assert!(batch_calls(&h.api).is_empty());
+
+    h.release_held();
+    assert_eq!(batch_calls(&h.api).len(), 2);
+    assert_eq!(h.items_ids(), ["b", "a"]);
+    assert_eq!(h.bodies(), ["b=b2", "a="]);
 }
 
 // タスクの切り替えの答えが届く前のCtrl+Zは、答えが届いてから、その切り替えを戻す。前の操作は戻さない。

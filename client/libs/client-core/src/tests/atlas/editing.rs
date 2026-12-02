@@ -62,7 +62,9 @@ fn an_edit_that_changes_nothing_or_empties_a_card_or_names_no_card_sends_nothing
 const MARKDOWN_OF_TWO_BLOCKS: [&str; 2] = ["para\n- item", "# heading\npara"];
 
 /// Markdown of one block in the form of the file: two paragraphs are one, as the blank line
-/// between them is written as a line of one backslash (ADR 070)
+/// between them is written as a line of one backslash (ADR 070, ADR 099). The blank lines in a
+/// list or a code block stay, and a footnote definition is no block of its own, so the blank
+/// line before it stays too (ADR 099)
 const MARKDOWN_OF_ONE_BLOCK: [&str; 4] = [
     "para one\n\npara two",
     "- one\n\n- two",
@@ -100,7 +102,7 @@ fn an_edit_of_one_block_is_saved() {
             "para one\n\\\npara two",
             "- one\n\n- two",
             "```\ncode\n\nmore\n```",
-            "para[^1]\n\\\n[^1]: note",
+            "para[^1]\n\n[^1]: note",
         ]
         .map(|body| (vec![vec![written("p", body)]], vec![]))
     );
