@@ -122,6 +122,17 @@ export const JOBS = {
       { run: 'node --test "web/*.test.mjs"' },
     ],
   },
+  // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
+  // with atlas.ts by the build of the atlas job) in its dist/ (ADR 101). outliner-react reads them
+  // there. Node copies them, the same on every OS. No file picks it: the jobs that use it bring it
+  'atlas-web': {
+    dir: 'atlas/web',
+    touchedBy: [],
+    steps: [
+      { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
+      { publish: true, run: `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"` },
+    ],
+  },
   client: {
     dir: 'client',
     touchedBy: [...CLIENT_RUST, EMACS_ACTION],
@@ -210,12 +221,14 @@ export const JOBS = {
   },
   // The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
   // types need that wasm and the types of the border, which `npm run border` copies from the dist/
-  // of client-web-bridge. The e2e tests with Playwright are in the outliner-react-e2e job.
+  // of client-web-bridge, with the declarations of the canvas of the atlas from the dist/ of
+  // atlas/web. The e2e tests with Playwright are in the outliner-react-e2e job.
   'outliner-react': {
     dir: 'client/apps/web-app/outliner-react',
     touchedBy: ['client/apps/web-app/outliner-react/', ...CLIENT_RUST],
-    // The bridge has no border files committed yet (#1485): its folder stands for them
-    uses: ['client/libs/client-web-bridge/'],
+    // The bridge has no border files committed yet (#1485): its folder stands for them. The
+    // declarations of the canvas of the atlas come from the dist/ of atlas/web (#1487)
+    uses: ['atlas/web/atlas-api.d.ts', 'client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
@@ -242,8 +255,8 @@ export const JOBS = {
   'outliner-react-e2e': {
     dir: 'client/apps/web-app/outliner-react/e2e',
     touchedBy: ['client/apps/web-app/outliner-react/', 'ext-functions/auto-template/', ...CLIENT_RUST],
-    // The build of the shell that Playwright starts reads the dist/ of the bridge
-    uses: ['client/libs/client-web-bridge/'],
+    // The build of the shell that Playwright starts reads the dist/ of the bridge and of atlas/web
+    uses: ['atlas/web/atlas-api.d.ts', 'client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
