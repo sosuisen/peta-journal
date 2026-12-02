@@ -32,8 +32,9 @@ val dropboxFolder = (findProperty("dropboxFolder") as String?).orEmpty()
 //
 // Measured: the Kotlin files of src/main/kotlin. Not measured, with the consent of the developer
 // (2026-11-28), as for outliner-ios:
-// - generated/: generate.sh copies it from the dist/ of the bridge, made from the Rust crates, the Rust tests check it, and it is not
-//   kept in the repository. It is not in the folder measured.
+// - generated/: generate.sh copies it from the dist/ of the bridges, made from the Rust crates.
+//   The Rust tests check it, and it is not kept in the repository. It is not in the folder
+//   measured.
 // - dropbox/SdkDropbox.kt and dropbox/DropboxSdk.kt (coverageExcluded): they only pass each call
 //   on to the SDK of Dropbox. A test of them needs a real account of Dropbox (#1088).
 //
@@ -76,7 +77,7 @@ android {
         buildConfigField("String", "DROPBOX_FOLDER", "\"$dropboxFolder\"")
     }
 
-    // What generate.ps1 copies from the dist/ of client-native-bridge-android (ADR 101): the types
+    // What generate.ps1 copies from the dist/ of the two bridges (ADR 101): the types
     // of the border, the class that calls the core, and the core as a library
     sourceSets["main"].kotlin.directories.add("../generated/kotlin")
     sourceSets["main"].jniLibs.directories.add("../generated/jniLibs")

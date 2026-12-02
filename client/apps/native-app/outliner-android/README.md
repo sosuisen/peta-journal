@@ -15,10 +15,12 @@ data and how it draws an item. ADR 031 says how it edits and uploads.
 
 - The Android SDK, with `ANDROID_HOME` set. Gradle installs the platform it needs (API 37.1).
 - A JDK 21, with `JAVA_HOME` set.
-- Node, to copy the bridge into `generated/`.
-- The `dist/` of the Android bridge (ADR 101). The publish stage of the job
-  `client-native-bridge-android` makes it in `client/libs/client-native-bridge/dist/android`, on
-  Linux. It needs:
+- Node, to copy the bridges into `generated/`.
+- The `dist/` of the two bridges (ADR 101), made on Linux by the publish stages of two jobs:
+  `client-native-bridge-android` writes the Kotlin of the border into
+  `client/libs/client-native-bridge/dist/android`, and `client-shell-embedded-android` writes the
+  class that calls the core and the core as a library into
+  `client/libs/client-shell-embedded/dist/android`. They need:
   - The Android NDK, with `ANDROID_NDK_HOME` set.
   - The Rust toolchain, with the targets `aarch64-linux-android` and `x86_64-linux-android`.
   - [BoltFFI](https://boltffi.dev) 0.32.1, the command line tool:
@@ -30,11 +32,12 @@ data and how it draws an item. ADR 031 says how it edits and uploads.
     The version has to be the same as the `boltffi` dependency in
     `client/libs/client-shell-embedded/Cargo.toml`.
 
-  Run it at the root of the repository, and again after a change in Rust:
+  Run them at the root of the repository, and again after a change in Rust:
 
   ```
   node scripts/checks.mjs run client-native-bridge-android
-  PETA_ANDROID_ABIS=x86_64 node scripts/checks.mjs run client-native-bridge-android   # only one kind
+  node scripts/checks.mjs run client-shell-embedded-android
+  PETA_ANDROID_ABIS=x86_64 node scripts/checks.mjs run client-shell-embedded-android   # only one kind
   ```
 
   On Windows, make it on Linux (or WSL) and copy the folder.
@@ -110,10 +113,11 @@ node coverage.mjs report                     # adds up the counts, and fails und
   `scripts/verification.test.mjs` guards them. The report is in
   `app/build/reports/coverage/html/index.html`.
 
-The CI runs all of this in three jobs of `scripts/checks.mjs`, on Linux. The job
-`client-native-bridge-android` before them builds the core only for the emulator
-(`PETA_ANDROID_ABIS=x86_64`), and hands its `dist/` to `outliner-android` as an artifact of the
-run. `outliner-android` copies it into `generated/`, runs `node coverage.mjs build`, and hands
+The CI runs all of this in three jobs of `scripts/checks.mjs`, on Linux. Before them, the
+job `client-native-bridge-android` makes the Kotlin of the border, and the job
+`client-shell-embedded-android` builds the core only for the emulator (`PETA_ANDROID_ABIS=x86_64`).
+Each hands its `dist/` to `outliner-android` as an artifact of the run. `outliner-android` copies
+them into `generated/`, runs `node coverage.mjs build`, and hands
 the app, its tests and the counts of the JVM to the other jobs.
 `outliner-android-device` runs `node coverage.mjs device` in 4 shards, one job for each, each
 with an emulator on its runner. `outliner-android-coverage` runs `node coverage.mjs report` on
@@ -123,8 +127,8 @@ after its own (`then`). The CI keeps the results of each shard and the logs as t
 
 The hook before a pull request runs only `node --test coverage.test.mjs` of this job. It leaves
 the other steps to the CI (`ciOnly: true`), and names each of them: `./generate.sh`, `./gradlew
-ktfmtCheck` and the three steps of `coverage.mjs`. It also leaves to the CI the publish stage of
-`client-native-bridge-android`, and names its steps. The CI runs the job in about 12 minutes,
+ktfmtCheck` and the three steps of `coverage.mjs`. It also leaves to the CI the publish stages of
+`client-native-bridge-android` and `client-shell-embedded-android`, and names their steps. The CI runs the job in about 12 minutes,
 faster than the machine of the developer, and the emulator is too heavy for the hook (#1342,
 ADR 086). So run `./gradlew ktfmtCheck` and `./gradlew :app:testDebugUnitTest` by hand to find a
 failure before the CI does, or all of the job with `node scripts/checks.mjs run
@@ -154,7 +158,7 @@ The package holds the core for both kinds of device, about 70MB each. `-Pabi=x86
 only one, for an emulator with little room.
 
 `generate.sh` does the same as `generate.ps1`, for Git Bash. Both only copy the `dist/android`
-of `client-native-bridge` (`node border.mjs`), and build nothing. When that `dist/` is missing,
+of `client-native-bridge` and of `client-shell-embedded` (`node border.mjs`), and build nothing. When that `dist/` is missing,
 they stop and say how to make it. Make the `dist/` again after a change in Rust, then run them
 again. `generated/` is not kept in the repository:
 
