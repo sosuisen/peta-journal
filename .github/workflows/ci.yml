@@ -105,6 +105,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # The jobs command, which the tests run, reads the path dependencies of the crates with cargo
+      # metadata. Installed once here: the tests that run at once would install it at once
+      - run: rustup toolchain install
       - run: node scripts/checks.mjs run guard
 
   rust:
