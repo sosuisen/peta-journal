@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, runJob } from './checks.mjs';
+import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, publishersOf, runJob } from './checks.mjs';
 import { internalDependencies } from './internal-dependencies.mjs';
 import { tempFolder } from './temp-folder.mjs';
 
@@ -580,6 +580,7 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
     'guard',
     'client',
     'emacs-e2e',
+    'client-web-bridge',
     'outliner-react',
     'outliner-react-e2e',
     'stickies-win',
@@ -792,7 +793,7 @@ test('the hook runs only the test of coverage.mjs for outliner-android, and the 
 
 // 段に書けるのは、段を回す側が読む値だけである。読まれない印（消した`hookOnly`など）の付いた段は、印が効かないまま、どこでも回る（#1342）。
 test('a step has only the values that the runner reads', () => {
-  const known = ['run', 'os', 'cwd', 'needs', 'programs', 'env', 'screen', 'ciOnly'];
+  const known = ['run', 'os', 'cwd', 'needs', 'programs', 'env', 'screen', 'ciOnly', 'publish'];
   for (const [job, { steps }] of Object.entries(JOBS)) {
     for (const step of steps) {
       assert.deepEqual(
@@ -994,7 +995,10 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
         ? `github.event_name == 'workflow_dispatch' && inputs.ios_only`
         : `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
     assert.equal(cond, expected, name);
-    assert.match(block, PARTS[name] ? new RegExp(`\\n {4}needs: \\[${PARTS[name].join(', ')}\\]\\n`) : /\n {4}needs: plan\n/, name);
+    // A job that needs the dist/ of another module waits for the job that publishes it (ADR 101)
+    const publishers = JOBS[name] ? publishersOf(name) : [];
+    const before = PARTS[name] ?? (publishers.length > 0 ? ['plan', ...publishers] : undefined);
+    assert.match(block, before ? new RegExp(`\\n {4}needs: \\[${before.join(', ')}\\]\\n`) : /\n {4}needs: plan\n/, name);
   }
 });
 
@@ -1206,8 +1210,6 @@ const KNOWN_INTERNAL_DEPENDENCIES = {
   'client/apps/native-app/stickies-win/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
   'client/apps/native-app/stickies-win/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
   'client/apps/native-app/stickies-win/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
-  'client/apps/web-app/outliner-react/package.json: ../../../libs/client-web-bridge (inside client/libs/client-web-bridge)': '#1485',
-  'client/apps/web-app/outliner-react/package.json: -p client-web-bridge (builds client/libs/client-web-bridge from its sources)': '#1485',
   // outliner-react compiles the declarations of atlas from the folder of atlas
   'client/apps/web-app/outliner-react/tsconfig.app.json: ../../../../atlas/web/atlas-api.d.ts (inside atlas/web)': '#1487',
 };
@@ -1282,19 +1284,136 @@ test('the check of internal dependencies leaves the dist/ of another module, and
 test('the check of internal dependencies finds a build that runs the job of another module', () => {
   const dir = gitRepo('peta-internal-publish-', {
     'scripts/checks.mjs':
-      "export const JOBS = {\n  guard: {\n    dir: '.',\n  },\n  bridge: {\n    dir: 'libs/bridge',\n  },\n  'my-app': {\n    dir: 'app',\n  },\n};\n",
+      "export const JOBS = {\n  guard: {\n    dir: '.',\n    steps: [{ run: 'x' }],\n  },\n  bridge: {\n    dir: 'libs/bridge',\n    steps: [\n      { run: 'cargo test' },\n      { publish: true, run: 'cargo build' },\n    ],\n  },\n  lint: {\n    dir: 'libs/lint',\n    steps: [{ run: 'cargo clippy' }],\n  },\n  'my-app': {\n    dir: 'app',\n    steps: [{ publish: true, run: 'y' }],\n  },\n};\n",
     'libs/bridge/Cargo.toml': '[package]\nname = "bridge"\n',
     'app/package.json': JSON.stringify({
       scripts: { build: 'node ../scripts/checks.mjs run bridge && vite build', self: 'node ../scripts/checks.mjs run my-app' },
     }),
     'app/build.gradle.kts': 'tasks.register<Exec>("bridge") { commandLine("node", "../scripts/checks.mjs", "run", "bridge") }\n',
     'app/generate.ps1': 'node (Join-Path $PSScriptRoot ../scripts/checks.mjs) run bridge\n',
-    'app/debug.sh': 'node scripts/checks.mjs run guard\n',
+    // Jobs without a publish stage: running them publishes nothing (#1494)
+    'app/debug.sh': 'node scripts/checks.mjs run guard\nnode scripts/checks.mjs run lint\n',
   });
   assert.deepEqual(internalDependencies(dir), [
-    'app/build.gradle.kts: checks.mjs run bridge (runs the job bridge of libs/bridge)',
-    'app/debug.sh: checks.mjs run guard (runs the job guard of .)',
-    'app/generate.ps1: checks.mjs run bridge (runs the job bridge of libs/bridge)',
-    'app/package.json: checks.mjs run bridge (runs the job bridge of libs/bridge)',
+    'app/build.gradle.kts: checks.mjs run bridge (runs the publish stage of the job bridge of libs/bridge)',
+    'app/generate.ps1: checks.mjs run bridge (runs the publish stage of the job bridge of libs/bridge)',
+    'app/package.json: checks.mjs run bridge (runs the publish stage of the job bridge of libs/bridge)',
   ]);
+});
+
+// A publish stage (`publish: true`) writes into the dist/ of its module (ADR 101). The job of a
+// shell names in `uses` the files of the module whose dist/ it needs. Run anywhere but in the CI,
+// the job runs first the publish stages of those modules, and only those steps of them, each
+// once in the run of many jobs. In the CI, the dist/ comes from the job that publishes it (#1494)
+test('a job runs first the publish stages of the modules it uses, once, and not in the ci', async () => {
+  const dir = tempFolder('peta-publish-');
+  const out = join(dir, 'out.txt');
+  const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
+  JOBS['test-bridge'] = { dir: 'scripts', touchedBy: [], steps: [{ run: write('test') }, { publish: true, run: write('publish') }] };
+  JOBS['test-shell'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
+  JOBS['test-left'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ ciOnly: true, run: write('left') }] };
+  const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
+  try {
+    assert.deepEqual(publishersOf('test-shell'), ['test-bridge']);
+    assert.deepEqual(publishersOf('test-bridge'), []);
+    const published = new Set();
+    const quiet = { log: () => {}, published };
+    assert.equal((await runJob('test-shell', quiet)).failed, undefined);
+    assert.equal((await runJob('test-shell', quiet)).failed, undefined);
+    assert.equal(written(), 'publish shell shell ');
+    // The hook skips every step of the job: nothing is published for it
+    writeFileSync(out, '');
+    assert.equal((await runJob('test-left', { log: () => {}, published: new Set(), screen: false })).failed, undefined);
+    assert.equal(written(), '');
+    // The CI
+    assert.equal((await runJob('test-shell', { log: () => {}, published: new Set(), strict: true })).failed, undefined);
+    assert.equal(written(), 'shell ');
+    // A publish stage that fails fails the job
+    JOBS['test-bridge'].steps[1].run = 'node -e "process.exit(3)"';
+    const failed = await runJob('test-shell', { log: () => {}, published: new Set() });
+    assert.equal(failed.failed?.step, 'test-bridge: node -e "process.exit(3)"');
+  } finally {
+    delete JOBS['test-bridge'];
+    delete JOBS['test-shell'];
+    delete JOBS['test-left'];
+  }
+});
+
+// The hook and the CI pick the job that publishes what a picked job uses (#1494)
+test('the jobs that a change picks bring the jobs that publish what they use', () => {
+  assert.deepEqual(publishersOf('outliner-react'), ['client-web-bridge']);
+  assert.deepEqual(publishersOf('outliner-react-e2e'), ['client-web-bridge']);
+  assert.ok(jobsFor(['client/apps/web-app/outliner-react/src/App.tsx']).includes('client-web-bridge'));
+  assert.ok(!jobsFor(['client/apps/web-app/todo/src/main.tsx']).includes('client-web-bridge'));
+  for (const name of Object.keys(JOBS)) {
+    if (!name.startsWith('outliner-react')) assert.deepEqual(publishersOf(name), [], name);
+  }
+});
+
+// client-web-bridge publishes the wasm and the TypeScript types of the border in its dist/, and
+// does nothing else. outliner-react reads them only from there, and stops with how to make them
+// when they are not there (ADR 101, #1494)
+test('the web bridge publishes in its dist, and outliner-react reads only that', async () => {
+  const bridge = JOBS['client-web-bridge'];
+  assert.equal(bridge.dir, 'client/libs/client-web-bridge');
+  assert.deepEqual(bridge.touchedBy, []);
+  assert.deepEqual(
+    bridge.steps.map((s) => [s.publish, s.cwd, s.run]),
+    [
+      [true, undefined, 'wasm-pack build . --target web --release --out-dir dist/wasm --out-name bridge --no-pack'],
+      [true, undefined, 'cargo run -q -p client-web-bridge --bin web-codegen -- dist/border'],
+    ],
+  );
+  const steps = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.publish).map((s) => `${job}: ${s.run}`));
+  assert.deepEqual(steps, bridge.steps.map((s) => `client-web-bridge: ${s.run}`));
+
+  const { scripts } = JSON.parse(read('client/apps/web-app/outliner-react/package.json'));
+  assert.equal(scripts.border, 'node border.mjs');
+  assert.equal(scripts.prebuild, 'npm run border');
+  assert.equal(scripts.predev, 'npm run border');
+  assert.equal(scripts.wasm, undefined);
+  assert.equal(scripts.types, undefined);
+  for (const script of Object.values(scripts)) assert.doesNotMatch(script, /wasm-pack|cargo|client-web-bridge/);
+  assert.match(read('.gitignore'), /^dist\/$/m);
+
+  const { copyBorder } = await import('../client/apps/web-app/outliner-react/border.mjs');
+  const dir = tempFolder('peta-border-');
+  const dist = join(dir, 'dist');
+  const src = join(dir, 'src');
+  assert.throws(
+    () => copyBorder(dist, src),
+    (e) => e.message.includes(dist) && e.message.includes('node scripts/checks.mjs run client-web-bridge'),
+  );
+  mkdirSync(join(dist, 'wasm'), { recursive: true });
+  mkdirSync(join(dist, 'border', 'serde'), { recursive: true });
+  writeFileSync(join(dist, 'wasm', 'bridge.js'), 'wasm');
+  writeFileSync(join(dist, 'border', 'serde', 'json.ts'), 'json');
+  mkdirSync(join(src, 'wasm'), { recursive: true });
+  writeFileSync(join(src, 'wasm', 'old.js'), 'old');
+  copyBorder(dist, src);
+  assert.equal(readFileSync(join(src, 'wasm', 'bridge.js'), 'utf8'), 'wasm');
+  assert.equal(readFileSync(join(src, 'border', 'serde', 'json.ts'), 'utf8'), 'json');
+  assert.equal(existsSync(join(src, 'wasm', 'old.js')), false);
+});
+
+// In the CI, the job of the bridge hands its dist/ to the jobs of the shell, as an artifact of the
+// same run, never from a cache (ADR 101, #1494)
+test('the ci hands the dist of the web bridge to the jobs of outliner-react as an artifact', () => {
+  const bridge = ciJob('client-web-bridge');
+  assert.match(bridge, /\n {6}- uses: taiki-e\/install-action@v2\n {8}with:\n {10}tool: wasm-pack@[\d.]+\n/);
+  assert.match(
+    bridge,
+    /\n {6}- uses: actions\/upload-artifact@v7\n {8}with:\n {10}name: client-web-bridge-dist\n {10}path: client\/libs\/client-web-bridge\/dist\n {10}if-no-files-found: error\n/,
+  );
+  for (const name of ['outliner-react', 'outliner-react-e2e']) {
+    const block = ciJob(name);
+    const download = block.indexOf(
+      '      - uses: actions/download-artifact@v8\n        with:\n          name: client-web-bridge-dist\n          path: client/libs/client-web-bridge/dist\n',
+    );
+    assert.ok(download > 0, name);
+    assert.ok(download < block.indexOf(`node scripts/checks.mjs run ${name}`), name);
+    assert.doesNotMatch(block, /wasm-pack|actions\/cache/, name);
+  }
+  assert.doesNotMatch(bridge, /actions\/cache/);
+  assert.match(ciJob('ci'), /needs: \[[^\]]*\bclient-web-bridge\b/);
 });
