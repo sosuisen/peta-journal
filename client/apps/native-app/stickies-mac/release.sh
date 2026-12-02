@@ -4,7 +4,7 @@
 #   ./release.sh                        builds only
 #   ./release.sh --run                  also starts it: the stickies of the run before, of the server at http://localhost:8087
 #   ./release.sh --run -url /pages/notes    a page; -url /today is today's journal
-#   ./release.sh --generate ...         makes generated/ again first, after a change in Rust
+#   ./release.sh --generate ...         copies generated/ again first, from the dist/ of the bridges (README.md)
 #
 # --run ends a running app first: `open` would only bring it to the front, with its old build
 # and its old arguments. What follows the options goes to the app. The journal server has to
@@ -30,6 +30,8 @@ done
 
 if [ "$generate" = yes ] || [ ! -d generated ]; then
     ./generate.sh
+else
+    node border.mjs --check
 fi
 xcodegen generate --quiet
 # Only what went wrong is shown: the whole log of xcodebuild is thousands of lines

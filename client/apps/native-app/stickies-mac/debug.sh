@@ -5,7 +5,7 @@
 #   ./debug.sh                        the stickies of the run before, of the server at http://localhost:8087
 #   ./debug.sh -url /pages/notes      a page; -url /today is today's journal
 #   ./debug.sh -server http://localhost:8087 -url /pages/notes
-#   ./debug.sh --generate ...         makes generated/ again first, after a change in Rust
+#   ./debug.sh --generate ...         copies generated/ again first, from the dist/ of the bridges (README.md)
 #
 # The journal server has to run already.
 set -eu
@@ -25,8 +25,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if [ "$generate" = yes ] || [ ! -d generated ] || [ ! -d ../swift-shared/generated ]; then
+if [ "$generate" = yes ] || [ ! -d generated ]; then
     ./generate.sh
+else
+    node border.mjs --check
 fi
 xcodegen generate --quiet
 # Only what went wrong is shown: the whole log of xcodebuild is thousands of lines
