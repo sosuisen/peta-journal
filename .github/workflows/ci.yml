@@ -154,9 +154,33 @@ jobs:
           PETA_EMACS: emacs
           ELISP_FORMATTER: ${{ github.workspace }}/elisp-formatter/elisp-formatter.el
 
-  # The E2E tests of the Emacs mode press real keys, with the real shell and a real server
-  emacs-e2e:
+  # The shell of Emacs publishes its program in its dist/ (ADR 101), and hands it to the emacs-e2e
+  # job as an artifact of this run. It is made on each run, never taken from a cache. The plan
+  # picks it with the job that uses it
+  outliner-emacs:
+    name: client/apps/emacs/outliner
     needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-emacs') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+      - run: node scripts/checks.mjs run outliner-emacs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: outliner-emacs-dist
+          path: client/apps/emacs/outliner/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The E2E tests of the Emacs mode press real keys, with the real shell and a real server. The
+  # shell is the one that outliner-emacs published in this run
+  emacs-e2e:
+    needs: [plan, outliner-emacs]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'emacs-e2e') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -171,6 +195,12 @@ jobs:
             client
       # The same Emacs as the client job. See there and the action why it is the snap
       - uses: ./.github/actions/emacs
+      - uses: actions/download-artifact@v8
+        with:
+          name: outliner-emacs-dist
+          path: client/apps/emacs/outliner/dist
+      # An artifact does not keep the mode of a file
+      - run: chmod +x client/apps/emacs/outliner/dist/bin/outliner-emacs
       - run: node scripts/checks.mjs run emacs-e2e
         env:
           PETA_EMACS: emacs
@@ -823,7 +853,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
