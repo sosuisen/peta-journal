@@ -2,7 +2,7 @@
 # shell (ADR 030) and the iOS shell (ADR 034).
 #
 # For Android, run `./pack-android.sh` in this folder (`boltffi pack android --release`). It needs
-# the Android NDK: set ANDROID_NDK_HOME. For iOS, run `boltffi pack apple --release`.
+# the Android NDK: set ANDROID_NDK_HOME. For iOS, run `./pack-apple.sh` on a Mac.
 
 [package]
 name = "client-shell-embedded"
@@ -12,7 +12,8 @@ crate = "client_shell_embedded"
 # itself. The slice for the Mac is for the tests of the shell that need no screen: `swift test`
 # runs them with no simulator.
 [targets.apple]
-# The dist/ of this crate (ADR 101). outliner-ios/generate.sh copies it into its generated/
+# The dist/ of this crate (ADR 101): the job client-shell-embedded-apple of scripts/checks.mjs
+# publishes the core there for the iOS shell (./pack-apple.sh)
 output = "dist/apple/PetaCore"
 include_macos = true
 ios_architectures = ["arm64"]

@@ -39,9 +39,10 @@
 // of its job what the other modules build with. Only it makes that `dist/`. A job names in `uses`
 // the files of other modules whose `dist/` it needs (ADR 100 decides what `uses` means; the
 // selection of the jobs by it is #1489). The jobs whose `dir` holds one of them publish for it
-// (`publishersOf`): `jobsFor` picks them too, and, anywhere but in the CI, `runJob` runs their
-// publish stages before the first step of the job that runs, each once in this process. The hook
-// skips a publish stage as it skips a step (`ciOnly`, `screen`, another OS), and names it. In the
+// (`publishersOf`). A job that publishes for one platform names in `publishes` the folder it
+// writes (`dist/apple`, `dist/android`): only a file in that folder brings it. `jobsFor` picks
+// them too, and, anywhere but in the CI, `runJob` runs their publish stages before the first step
+// of the job that runs, each once in this process. The hook skips a publish stage as it skips a step (`ciOnly`, `screen`, another OS), and names it. In the
 // CI, the job that publishes hands its `dist/` to the others as an artifact of the same run.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -319,11 +320,40 @@ export const JOBS = {
       { os: 'win32', run: 'dotnet build PetaStickies -nologo -v:q' },
     ],
   },
+  // The bridge of the Apple shells publishes the Swift types of the border (PetaTypes) in its
+  // dist/apple (ADR 101). stickies-mac, outliner-ios and swift-shared read them there. The step
+  // needs no Mac, but only the Apple shells use it, and the hook on a Mac runs it as it ran
+  // generate.sh, which made the same before (#1496). No file picks it: the jobs that use it bring it
+  'client-native-bridge-apple': {
+    dir: 'client/libs/client-native-bridge',
+    publishes: 'dist/apple',
+    touchedBy: [],
+    steps: [
+      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      {
+        publish: true,
+        os: 'darwin',
+        run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- swift dist/apple',
+      },
+    ],
+  },
+  // The core of stickies-mac: BoltFFI packs it as an xcframework for the Mac, with the Swift that
+  // calls it (PetaCore), into its dist/apple (ADR 101). No file picks it: the jobs that use it bring it
+  'client-shell-http-apple': {
+    dir: 'client/libs/client-shell-http',
+    publishes: 'dist/apple',
+    touchedBy: [],
+    steps: [
+      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      { publish: true, os: 'darwin', run: 'boltffi pack apple --release' },
+    ],
+  },
   // The sticky notes on macOS, in SwiftUI. Everything here needs Xcode, so every step is for macOS:
   // elsewhere the hook skips them and says so. The tests that put the views in windows run here too
   'stickies-mac': {
     dir: 'client/apps/native-app/stickies-mac',
     touchedBy: ['client/apps/native-app/stickies-mac/', 'client/apps/native-app/swift-shared/', ...CLIENT_RUST],
+    uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-http/dist/apple/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -333,8 +363,8 @@ export const JOBS = {
       'client/apps/native-app/stickies-win/',
     ],
     steps: [
-      // generated/ and ../swift-shared/generated/: the core as a library and the types of the
-      // border, from the Rust code
+      // generated/: the core as a library, copied from the dist/ of client-shell-http. The types of
+      // the border are read from the dist/ of client-native-bridge
       { os: 'darwin', run: './generate.sh' },
       // swift-format checks the Swift of both Apple shells and of swift-shared at once
       { os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
@@ -349,6 +379,18 @@ export const JOBS = {
   // The outliner on iOS, in SwiftUI. Everything here needs Xcode and the simulator of an iPhone, so
   // every step is for macOS. The tests of the packages, of the app and of the screen all run in the
   // simulator, in the coverage step.
+  // The core with the journal inside, for iOS: BoltFFI packs it as an xcframework for a device,
+  // the simulator and the Mac, with the Swift that calls it (PetaCore), into its dist/apple (ADR
+  // 101). Only the beta job outliner-ios uses it, so nothing picks it
+  'client-shell-embedded-apple': {
+    dir: 'client/libs/client-shell-embedded',
+    publishes: 'dist/apple',
+    touchedBy: [],
+    steps: [
+      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      { publish: true, os: 'darwin', run: './pack-apple.sh' },
+    ],
+  },
   // Beta (ADR 092): the app cannot be published and the developer does not use it daily, and this
   // job is the heaviest, with tests of the screen that fail now and then. So the hook and the CI
   // do not run it, and a change elsewhere may break it unseen. Run it by hand when you change
@@ -357,6 +399,7 @@ export const JOBS = {
     beta: true,
     dir: 'client/apps/native-app/outliner-ios',
     touchedBy: ['client/apps/native-app/outliner-ios/', 'client/apps/native-app/swift-shared/', ...CLIENT_RUST],
+    uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-embedded/dist/apple/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -366,8 +409,9 @@ export const JOBS = {
       'client/apps/native-app/stickies-win/',
     ],
     steps: [
-      // generated/ and ../swift-shared/generated/: the core as a library for the phone, the
-      // simulator and the Mac, and the types of the border, from the Rust code
+      // generated/: the core as a library for the phone, the simulator and the Mac, copied from
+      // the dist/ of client-shell-embedded. The types of the border are read from the dist/ of
+      // client-native-bridge
       { os: 'darwin', run: './generate.sh' },
       // swift-format checks the Swift of both Apple shells and of swift-shared at once
       { os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
@@ -390,6 +434,7 @@ export const JOBS = {
   // that use it bring it (`uses`)
   'client-native-bridge-android': {
     dir: 'client/libs/client-native-bridge',
+    publishes: 'dist/android',
     touchedBy: [],
     steps: [
       { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
@@ -408,6 +453,7 @@ export const JOBS = {
   // it (`uses`)
   'client-shell-embedded-android': {
     dir: 'client/libs/client-shell-embedded',
+    publishes: 'dist/android',
     touchedBy: [],
     steps: [
       { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
@@ -420,8 +466,7 @@ export const JOBS = {
     // them all in one more job (#1333)
     then: ['outliner-android-device', 'outliner-android-coverage'],
     touchedBy: ['client/apps/native-app/outliner-android/', ...CLIENT_RUST],
-    // The bridges have no border files committed yet (#1485): their folders stand for them
-    uses: ['client/libs/client-native-bridge/', 'client/libs/client-shell-embedded/'],
+    uses: ['client/libs/client-native-bridge/dist/android/', 'client/libs/client-shell-embedded/dist/android/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -488,12 +533,14 @@ export function jobsFor(files) {
 }
 
 // The jobs whose publish stages (`publish: true`) make the dist/ that a job needs: those of the
-// modules that hold a file of its `uses` (ADR 101)
+// modules that hold a file of its `uses` (ADR 101). A module with a publish job for each platform
+// names in `publishes` the folder that each writes: only a file in that folder brings the job
 export function publishersOf(name) {
   const uses = JOBS[name].uses ?? [];
   return Object.keys(JOBS).filter((other) => {
-    const { dir, steps } = JOBS[other];
-    return other !== name && steps.some((s) => s.publish) && uses.some((u) => u.startsWith(`${dir}/`));
+    const { dir, publishes, steps } = JOBS[other];
+    const folder = publishes === undefined ? `${dir}/` : `${dir}/${publishes}/`;
+    return other !== name && steps.some((s) => s.publish) && uses.some((u) => u.startsWith(folder));
   });
 }
 
