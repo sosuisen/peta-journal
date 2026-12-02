@@ -1008,6 +1008,27 @@ fn an_undo_pressed_before_the_answer_of_a_move_undoes_that_move_when_the_answer_
     assert_eq!(h.bodies(), ["a=", "b=b2"]);
 }
 
+// 移動の答えが届く前のCtrl+ZとCtrl+Yは、答えが届いてから押した順に行う。移動は戻されてから、やり直される。
+#[test]
+fn an_undo_and_a_redo_pressed_before_the_answer_of_a_move_run_in_their_order_after_it() {
+    let mut h = harness_after_an_edit_of_b();
+    h.hold("MoveItems");
+    h.api
+        .answer_next("MoveItems", Ok(ApiOutput::Items(vec![at("a", "c", 1)])));
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::Undo);
+    h.send(Event::Redo);
+    assert!(batch_calls(&h.api).is_empty());
+
+    h.release_held();
+    assert_eq!(batch_calls(&h.api).len(), 2);
+    assert_eq!(h.items_ids(), ["b", "a"]);
+    assert_eq!(h.bodies(), ["b=b2", "a="]);
+}
+
 // タスクの切り替えの答えが届く前のCtrl+Zは、答えが届いてから、その切り替えを戻す。前の操作は戻さない。
 #[test]
 fn an_undo_pressed_before_the_answer_of_a_task_cycle_undoes_that_cycle_when_the_answer_is_there() {
