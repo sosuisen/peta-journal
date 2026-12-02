@@ -35,10 +35,21 @@
 // stay, to be run by hand (`run <job>`) when its module is changed. The pull request tells the
 // result, as no check shows it. A flag needs the consent of the developer and an ADR.
 //
+// Each job names the folders of the modules that it checks (`modules`) and the files or folders of
+// the APIs of other modules that they use at runtime (`uses`), by hand (ADR 100 (2)). The crates
+// that its Rust modules depend on through a path come from `cargo metadata`, and are not written.
+// On a pull request, the hook and the CI pick a job when a changed file is in one of its modules
+// (the deepest module that holds the file), in its `uses`, in such a crate, or in what every job
+// depends on (`EVERY_JOB`) (ADR 100 (3), `selects`). A job with no module is picked by no file: a
+// job that only publishes is brought by the jobs that use it. On a push to main, the CI picks every
+// job. scripts/verification.test.mjs checks that every module is in a job, that every reference
+// from a module to outside its folder picks its job, and that every path of `uses` exists (ADR 100
+// (4)).
+//
 // A step can be a publish stage (`publish: true`, ADR 101): it writes into the `dist/` of the module
 // of its job what the other modules build with. Only it makes that `dist/`. A job names in `uses`
-// the files of other modules whose `dist/` it needs (ADR 100 decides what `uses` means; the
-// selection of the jobs by it is #1489). The jobs whose `dir` holds one of them publish for it
+// the files of other modules whose `dist/` it needs. A file in the `dist/` of a module is not
+// committed: for picking the job, it stands for the whole module. The jobs whose `dir` holds one of them publish for it
 // (`publishersOf`). A job that publishes for one platform names in `publishes` the folder it
 // writes (`dist/apple`, `dist/android`, `dist/csharp`): only a file in that folder brings it. `jobsFor` picks
 // them too, and, anywhere but in the CI, `runJob` runs their publish stages before the first step
@@ -56,14 +67,42 @@ export const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
 const EXE = process.platform === 'win32' ? '.exe' : '';
 
-// Rust workspaces, by the workspaces they use through path dependencies
-const JOURNAL = ['journal/'];
-const ATLAS = ['atlas/', ...JOURNAL];
-const CLIENT_RUST = ['client/', ...ATLAS];
-// The action that installs Emacs in the CI, for the jobs that use it (#1471)
-const EMACS_ACTION = '.github/actions/emacs/';
-// Files that change every job
-const ALL = ['rust-toolchain.toml', '.github/workflows/ci.yml', 'scripts/checks.mjs'];
+// What every job depends on (ADR 100 (3)): a change to one of them picks every job. A folder ends
+// with a slash
+export const EVERY_JOB = [
+  '.github/workflows/ci.yml',
+  '.github/actions/',
+  '.claude/hooks/verify-before-pr.mjs',
+  'scripts/checks.mjs',
+  'rust-toolchain.toml',
+];
+// The REST API of journal-server, for the jobs whose tests talk to a real server (ADR 100 (2)):
+// the server, and the crate of the types of its requests and answers
+const REST_API = ['journal/journal-server/', 'journal/journal-api-types/'];
+// The examples of the common tests (ADR 089), that the test of each shell reads. A test reads them,
+// so ADR 100 does not ask for them in `uses`; they stay, as they picked the shells before #1489
+const COMMON_TESTS = 'client/tools/shell-check/common/';
+// The modules of the Rust workspace of the client: the crates, with the Lisp of the Emacs app,
+// whose tests the client job runs. `client` holds the files of the workspace itself (Cargo.lock,
+// deny.toml, .cargo/) and the assets
+const CLIENT_MODULES = [
+  'client',
+  'client/apps/emacs/outliner',
+  'client/apps/emacs/outliner/lisp',
+  'client/libs/client-api-embedded',
+  'client/libs/client-api-http',
+  'client/libs/client-cloud-sync',
+  'client/libs/client-core',
+  'client/libs/client-core-api',
+  'client/libs/client-native-bridge',
+  'client/libs/client-page-links',
+  'client/libs/client-shell-embedded',
+  'client/libs/client-shell-http',
+  'client/libs/client-stickies',
+  'client/libs/client-web-bridge',
+  'client/tools/app-icon',
+  'client/tools/shell-check',
+];
 
 // The coverage of the aarch64 Rust of Windows does not work: llvm-profdata takes no .profraw that
 // it writes ("malformed instrumentation profile data: symbol name is empty", Rust 1.100.0, even for
@@ -92,15 +131,27 @@ const emacs = '"$PETA_EMACS"';
 
 export const JOBS = {
   // The settings of the checks themselves: the coverage floors, the files left out, the jobs of the
-  // CI and the hook (scripts/verification.test.mjs). Any file can change them, and the run is short
+  // CI and the hook (scripts/verification.test.mjs). Any file can change them, and the run is short:
+  // its module `.` holds every file, so any change but one under docs/ picks it (ADR 100 (4))
   guard: {
     dir: '.',
-    touchedBy: [''],
+    modules: ['.'],
     steps: [{ run: 'node --test "scripts/*.test.mjs"' }],
   },
   journal: {
     dir: 'journal',
-    touchedBy: JOURNAL,
+    // `journal` holds the files of the workspace itself (Cargo.lock, .cargo/, bench/, scripts/)
+    modules: [
+      'journal',
+      'journal/hmtid',
+      'journal/journal-api-types',
+      'journal/journal-core',
+      'journal/journal-names',
+      'journal/journal-server',
+      'journal/page-names',
+      'journal/page-urls',
+      'journal/property-names',
+    ],
     steps: [
       ...rust('--workspace', COVERAGE_IN_CI),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
@@ -109,7 +160,10 @@ export const JOBS = {
   },
   atlas: {
     dir: 'atlas',
-    touchedBy: ATLAS,
+    // The atlas job builds and tests atlas/web too
+    modules: ['atlas', 'atlas/web'],
+    // The crate measures the text with this font, built into it (src/measure.rs)
+    uses: ['client/assets/NotoSansJP-Regular.ttf'],
     steps: [
       ...rust('--all-features'),
       // atlas.js is built from atlas.ts by tsc and committed (#1355). The build fails on a type
@@ -127,7 +181,7 @@ export const JOBS = {
   // and pixi.min.js) in its dist/ (ADR 101). outliner-react reads them there (#1487, #1504). Node copies them, the same on every OS. No file picks it: the jobs that use it bring it
   'atlas-web': {
     dir: 'atlas/web',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
       { publish: true, run: `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"` },
@@ -137,9 +191,11 @@ export const JOBS = {
   },
   client: {
     dir: 'client',
-    touchedBy: [...CLIENT_RUST, EMACS_ACTION],
-    // The web apps have jobs of their own
-    notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
+    modules: CLIENT_MODULES,
+    // Not for the runtime, but kept (ADR 100 leaves the tests out of `uses`, #1489): the tests of
+    // shell-check (`cargo test --workspace`) read the sources of the native shells (S2, the common
+    // tests) and of journal-server (S1). The web shell runs them in its own job (#1365)
+    uses: ['client/apps/native-app/', 'journal/journal-server/'],
     steps: [
       ...rust('--workspace', COVERAGE_IN_CI),
       // The bridges reach client-core only through client-core-api: deny.toml lets no other crate
@@ -173,7 +229,7 @@ export const JOBS = {
   // (#1488). Its code is checked by the client job. No file picks it: the jobs that use it bring it
   'outliner-emacs': {
     dir: 'client/apps/emacs/outliner',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
       { publish: true, run: 'cargo install --locked --path . --root dist' },
@@ -183,10 +239,9 @@ export const JOBS = {
   // shell comes from the dist/ of outliner-emacs (#1488)
   'emacs-e2e': {
     dir: '.',
-    touchedBy: [...CLIENT_RUST, EMACS_ACTION],
-    // The shell has no border files: its folder stands for them
-    uses: ['client/apps/emacs/outliner/'],
-    notTouchedBy: ['client/apps/web-app/', 'client/apps/webview-app/'],
+    modules: ['client/apps/emacs/outliner/lisp'],
+    // The shell has no border files: its folder stands for them. The tests talk to a real server
+    uses: ['client/apps/emacs/outliner/', ...REST_API],
     steps: [
       { cwd: 'journal', run: 'cargo build -p journal-server' },
       // The tests skip themselves when a program is missing, and the job would pass with no test run
@@ -213,7 +268,7 @@ export const JOBS = {
   },
   todo: {
     dir: 'client/apps/web-app/todo',
-    touchedBy: ['client/apps/web-app/todo/'],
+    modules: ['client/apps/web-app/todo'],
     steps: [
       { run: 'npm ci' },
       { run: 'npm run format:check' },
@@ -228,7 +283,7 @@ export const JOBS = {
   // use it bring it (`uses`)
   'client-web-bridge': {
     dir: 'client/libs/client-web-bridge',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, run: 'wasm-pack build . --target web --release --out-dir dist/wasm --out-name bridge --no-pack' },
       { publish: true, run: 'cargo run -q -p client-web-bridge --bin web-codegen -- dist/border' },
@@ -240,12 +295,19 @@ export const JOBS = {
   // atlas/web. The e2e tests with Playwright are in the outliner-react-e2e job.
   'outliner-react': {
     dir: 'client/apps/web-app/outliner-react',
-    touchedBy: ['client/apps/web-app/outliner-react/', ...CLIENT_RUST],
+    // prettier checks the files of the e2e tests too
+    modules: ['client/apps/web-app/outliner-react', 'client/apps/web-app/outliner-react/e2e'],
     // The bridge has no border files committed yet (#1485): its folder stands for them. The
     // declarations and the scripts of the canvas of the atlas come from the dist/ of atlas/web
-    // (#1487, #1504)
-    uses: ['atlas/web/atlas-api.d.ts', 'atlas/web/atlas.js', 'atlas/web/pixi.min.js', 'client/libs/client-web-bridge/'],
-    notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
+    // (#1487, #1504). shell-check, which the first steps run, and the examples of the common tests
+    // are kept too, as they picked this job before #1489
+    uses: [
+      'atlas/web/atlas-api.d.ts',
+      'atlas/web/atlas.js',
+      'atlas/web/pixi.min.js',
+      'client/libs/client-web-bridge/',
+      'client/tools/shell-check/',
+    ],
     steps: [
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
       // a change to this shell alone does not pick the client job (#1365)
@@ -270,10 +332,18 @@ export const JOBS = {
   // #1343). Run it by hand before the CI does with: node scripts/checks.mjs run outliner-react-e2e
   'outliner-react-e2e': {
     dir: 'client/apps/web-app/outliner-react/e2e',
-    touchedBy: ['client/apps/web-app/outliner-react/', 'ext-functions/auto-template/', ...CLIENT_RUST],
-    // The build of the shell that Playwright starts reads the dist/ of the bridge and of atlas/web
-    uses: ['atlas/web/atlas-api.d.ts', 'atlas/web/atlas.js', 'atlas/web/pixi.min.js', 'client/libs/client-web-bridge/'],
-    notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
+    // The tests build and run the shell
+    modules: ['client/apps/web-app/outliner-react/e2e', 'client/apps/web-app/outliner-react'],
+    // The build of the shell that Playwright starts reads the dist/ of the bridge and of atlas/web.
+    // The tests talk to a real server, with the template extension copied into it
+    uses: [
+      'atlas/web/atlas-api.d.ts',
+      'atlas/web/atlas.js',
+      'atlas/web/pixi.min.js',
+      'client/libs/client-web-bridge/',
+      'ext-functions/auto-template/',
+      ...REST_API,
+    ],
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
       // to come up. A first build of the server alone can take longer
@@ -290,7 +360,12 @@ export const JOBS = {
   },
   'memoview-win': {
     dir: 'client/apps/webview-app/memoview-win',
-    touchedBy: ['client/apps/webview-app/memoview-win/'],
+    // `memoview-win` holds the files of both projects (Directory.Build.props, dotnet-tools.json)
+    modules: [
+      'client/apps/webview-app/memoview-win',
+      'client/apps/webview-app/memoview-win/memoview',
+      'client/apps/webview-app/memoview-win/memoview-tests',
+    ],
     steps: [
       // CSharpier is a local tool of memoview-win (dotnet-tools.json)
       { run: 'dotnet tool restore' },
@@ -316,7 +391,7 @@ export const JOBS = {
   'client-native-bridge-csharp': {
     dir: 'client/libs/client-native-bridge',
     publishes: 'dist/csharp',
-    touchedBy: [],
+    modules: [],
     steps: [
       {
         publish: true,
@@ -336,7 +411,7 @@ export const JOBS = {
   'client-shell-http-csharp': {
     dir: 'client/libs/client-shell-http',
     publishes: 'dist/csharp',
-    touchedBy: [],
+    modules: [],
     steps: [{ publish: true, os: 'win32', run: 'pwsh -NoProfile -File pack-csharp.ps1' }],
   },
   // The sticky notes on Windows. PetaBorder, the C# side of the border, is tested without WinUI.
@@ -346,16 +421,20 @@ export const JOBS = {
   // only.
   'stickies-win': {
     dir: 'client/apps/native-app/stickies-win',
-    touchedBy: ['client/apps/native-app/stickies-win/', ...CLIENT_RUST],
-    uses: ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/'],
-    notTouchedBy: [
-      'client/apps/web-app/',
-      'client/apps/webview-app/',
-      'client/apps/emacs/',
-      'client/apps/native-app/outliner-android/',
-      'client/apps/native-app/outliner-ios/',
-      'client/apps/native-app/stickies-mac/',
-      'client/apps/native-app/swift-shared/',
+    modules: [
+      'client/apps/native-app/stickies-win',
+      'client/apps/native-app/stickies-win/PetaBorder',
+      'client/apps/native-app/stickies-win/PetaBorder.Tests',
+      'client/apps/native-app/stickies-win/PetaScreens',
+      'client/apps/native-app/stickies-win/PetaScreens.Tests',
+      'client/apps/native-app/stickies-win/PetaStickies',
+    ],
+    // Some tests of PetaBorder talk to a real server
+    uses: [
+      'client/libs/client-native-bridge/dist/csharp/',
+      'client/libs/client-shell-http/dist/csharp/',
+      COMMON_TESTS,
+      ...REST_API,
     ],
     steps: [
       // generated/: the C# types of the border and the core as a library, copied from the dist/
@@ -389,7 +468,7 @@ export const JOBS = {
   'client-native-bridge-apple': {
     dir: 'client/libs/client-native-bridge',
     publishes: 'dist/apple',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
       {
@@ -404,7 +483,7 @@ export const JOBS = {
   'client-shell-http-apple': {
     dir: 'client/libs/client-shell-http',
     publishes: 'dist/apple',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
       { publish: true, os: 'darwin', run: 'boltffi pack apple --release' },
@@ -414,15 +493,14 @@ export const JOBS = {
   // elsewhere the hook skips them and says so. The tests that put the views in windows run here too
   'stickies-mac': {
     dir: 'client/apps/native-app/stickies-mac',
-    touchedBy: ['client/apps/native-app/stickies-mac/', 'client/apps/native-app/swift-shared/', ...CLIENT_RUST],
-    uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-http/dist/apple/'],
-    notTouchedBy: [
-      'client/apps/web-app/',
-      'client/apps/webview-app/',
-      'client/apps/emacs/',
-      'client/apps/native-app/outliner-android/',
-      'client/apps/native-app/outliner-ios/',
-      'client/apps/native-app/stickies-win/',
+    // `native-app` holds swift-format.sh, which checks the Swift of both Apple shells
+    modules: ['client/apps/native-app', 'client/apps/native-app/stickies-mac', 'client/apps/native-app/swift-shared'],
+    // coverage.sh builds journal-server: most of the tests talk to it
+    uses: [
+      'client/libs/client-native-bridge/dist/apple/',
+      'client/libs/client-shell-http/dist/apple/',
+      COMMON_TESTS,
+      ...REST_API,
     ],
     steps: [
       // generated/: the core as a library, copied from the dist/ of client-shell-http. The types of
@@ -447,7 +525,7 @@ export const JOBS = {
   'client-shell-embedded-apple': {
     dir: 'client/libs/client-shell-embedded',
     publishes: 'dist/apple',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
       { publish: true, os: 'darwin', run: './pack-apple.sh' },
@@ -460,16 +538,8 @@ export const JOBS = {
   'outliner-ios': {
     beta: true,
     dir: 'client/apps/native-app/outliner-ios',
-    touchedBy: ['client/apps/native-app/outliner-ios/', 'client/apps/native-app/swift-shared/', ...CLIENT_RUST],
-    uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-embedded/dist/apple/'],
-    notTouchedBy: [
-      'client/apps/web-app/',
-      'client/apps/webview-app/',
-      'client/apps/emacs/',
-      'client/apps/native-app/outliner-android/',
-      'client/apps/native-app/stickies-mac/',
-      'client/apps/native-app/stickies-win/',
-    ],
+    modules: ['client/apps/native-app', 'client/apps/native-app/outliner-ios', 'client/apps/native-app/swift-shared'],
+    uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-embedded/dist/apple/', COMMON_TESTS],
     steps: [
       // generated/: the core as a library for the phone, the simulator and the Mac, copied from
       // the dist/ of client-shell-embedded. The types of the border are read from the dist/ of
@@ -497,7 +567,7 @@ export const JOBS = {
   'client-native-bridge-android': {
     dir: 'client/libs/client-native-bridge',
     publishes: 'dist/android',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
       {
@@ -516,7 +586,7 @@ export const JOBS = {
   'client-shell-embedded-android': {
     dir: 'client/libs/client-shell-embedded',
     publishes: 'dist/android',
-    touchedBy: [],
+    modules: [],
     steps: [
       { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
       { publish: true, os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './pack-android.sh' },
@@ -527,16 +597,11 @@ export const JOBS = {
     // The CI runs the tests on the device in shards, a job for each, and adds up the coverage of
     // them all in one more job (#1333)
     then: ['outliner-android-device', 'outliner-android-coverage'],
-    touchedBy: ['client/apps/native-app/outliner-android/', ...CLIENT_RUST],
-    uses: ['client/libs/client-native-bridge/dist/android/', 'client/libs/client-shell-embedded/dist/android/'],
-    notTouchedBy: [
-      'client/apps/web-app/',
-      'client/apps/webview-app/',
-      'client/apps/emacs/',
-      'client/apps/native-app/outliner-ios/',
-      'client/apps/native-app/stickies-mac/',
-      'client/apps/native-app/stickies-win/',
-      'client/apps/native-app/swift-shared/',
+    modules: ['client/apps/native-app/outliner-android', 'client/apps/native-app/outliner-android/app'],
+    uses: [
+      'client/libs/client-native-bridge/dist/android/',
+      'client/libs/client-shell-embedded/dist/android/',
+      COMMON_TESTS,
     ],
     steps: [
       // generated/: the Kotlin of the border and the core as a library for each kind of device,
@@ -571,19 +636,105 @@ export const JOBS = {
 // The jobs that go on with the checks of another (`then`): only that job picks them
 const PARTS = new Set(Object.values(JOBS).flatMap((job) => job.then ?? []));
 
+// Whether a path is the folder or the file `at`, or in it. `.` holds every path
+const within = (path, at) => {
+  const folder = at.replace(/\/$/, '');
+  return folder === '.' || path === folder || path.startsWith(`${folder}/`);
+};
+
+// The module of a path: the deepest folder of the `modules` of the jobs that holds it (ADR 100). A
+// path in none of them, such as README.md, is in no module. `.` of the guard is no module here
+export function moduleOf(path) {
+  const folders = new Set(Object.values(JOBS).flatMap((job) => job.modules ?? []));
+  folders.delete('.');
+  return [...folders].filter((folder) => within(path, folder)).sort((a, b) => b.length - a.length)[0];
+}
+
+// The folder of each Rust crate of the modules of the jobs, with the folders of the crates that it
+// depends on through a path, and their own, from `cargo metadata` (ADR 100 (2)). Every kind of
+// dependency counts, [dev-dependencies] too: a test of a crate breaks when one of them changes,
+// and the selection before #1489 picked the job for them. Read once in this process
+let crateFolders;
+function pathDependencies() {
+  if (crateFolders) return crateFolders;
+  const direct = {};
+  const folders = [...new Set(Object.values(JOBS).flatMap((job) => job.modules ?? []))].filter((m) => existsSync(join(ROOT, m, 'Cargo.toml')));
+  const relative = (path) => path.slice(ROOT.length + 1).replaceAll('\\', '/');
+  for (const folder of folders) {
+    if (direct[folder]) continue;
+    const metadata = JSON.parse(
+      execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--manifest-path', join(ROOT, folder, 'Cargo.toml')], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    );
+    for (const pkg of metadata.packages) {
+      const at = relative(resolve(pkg.manifest_path, '..'));
+      direct[at] = pkg.dependencies.filter((d) => d.path).map((d) => relative(resolve(d.path)));
+    }
+  }
+  crateFolders = {};
+  for (const folder of Object.keys(direct)) {
+    const seen = new Set();
+    const walk = (f) => {
+      for (const d of direct[f] ?? []) {
+        if (!seen.has(d)) {
+          seen.add(d);
+          walk(d);
+        }
+      }
+    };
+    walk(folder);
+    crateFolders[folder] = [...seen];
+  }
+  return crateFolders;
+}
+
+// The bridges whose border files are not committed yet (ADR 100 (1), #1485): a job that uses one is
+// picked also by a change to a crate that the bridge depends on through a path (`selects`)
+const UNCOMMITTED_BORDERS = [
+  'client/libs/client-native-bridge',
+  'client/libs/client-shell-embedded',
+  'client/libs/client-shell-http',
+  'client/libs/client-web-bridge',
+];
+
+// What a job depends on, by the folders of the crates that its Rust modules depend on through a path
+function cratesOf(name) {
+  const deps = pathDependencies();
+  return [...new Set((JOBS[name].modules ?? []).flatMap((m) => deps[m] ?? []))];
+}
+
+// Whether a change to the file picks the job on a pull request (ADR 100 (3)): the file is what every
+// job depends on, or in a module of the job, or in its `uses`, or in a crate that its crates depend
+// on through a path. A file in the dist/ of a module is not committed, and the border files of most
+// bridges are not committed yet (#1485): such a file of `uses` stands for its whole module
+export function selects(name, file) {
+  const { modules = [], uses = [] } = JOBS[name];
+  if (EVERY_JOB.some((g) => within(file, g))) return true;
+  if (modules.includes('.')) return true;
+  const module = moduleOf(file);
+  if (module !== undefined && modules.includes(module)) return true;
+  for (const use of uses) {
+    const dist = use.match(/^(.*?)\/dist(\/|$)/);
+    if (dist ? module === dist[1] : within(file, use)) return true;
+    // Until the border files of the bridge are committed and compared (ADR 100 (1)), nothing shows
+    // that a change to a crate it depends on left its API as it was: such a change picks the job
+    // too. The border of the Emacs shell (peta-journal-protocol.el) is committed and compared
+    const bridge = dist ? dist[1] : use.replace(/\/$/, '');
+    if (UNCOMMITTED_BORDERS.includes(bridge) && module !== undefined && (pathDependencies()[bridge] ?? []).includes(module)) return true;
+  }
+  return module !== undefined && cratesOf(name).some((crate) => module === crate);
+}
+
 // The jobs that the changed files touch. Every kind of file counts, Markdown too: a test can read
 // a Markdown file as its data, and the name of a file does not tell which ones it reads. Only the
 // files under docs/ touch no job, as the developer decided: no check reads them.
 const NO_JOB = 'docs/';
 function touchedJobs(files) {
   const checked = files.filter((f) => !f.startsWith(NO_JOB));
-  return Object.keys(JOBS).filter((name) => {
-    if (PARTS.has(name)) return false;
-    const { touchedBy, notTouchedBy = [] } = JOBS[name];
-    return checked.some(
-      (f) => ALL.includes(f) || (touchedBy.some((p) => f.startsWith(p)) && !notTouchedBy.some((p) => f.startsWith(p))),
-    );
-  });
+  return Object.keys(JOBS).filter((name) => !PARTS.has(name) && checked.some((f) => selects(name, f)));
 }
 
 // The jobs that the hook and the CI run for the changed files. A beta job is never one of them,

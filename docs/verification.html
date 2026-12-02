@@ -64,8 +64,8 @@
 </ul>
 
 <h2>PRで回すジョブの選び方（ADR 100）</h2>
-<p>2026-12-02に決めた。まだ適用していない。下の「内部の実装への依存のチェック」で見つかる所を直してから適用する（#1482、#1481）。<br>
-それまでは、今までどおり、ジョブごとの<code>touchedBy</code>と<code>notTouchedBy</code>で選ぶ。</p>
+<p>2026-12-02に決めた。#1489で適用した。フックとCIのplanは、<code>node scripts/checks.mjs jobs</code>で、この決まりのとおりにジョブを選ぶ。<br>
+ジョブごとの<code>modules</code>と<code>uses</code>の正本は<code>scripts/checks.mjs</code>だけである。ここには書き写さない。</p>
 <h3>ゴールデンルール</h3>
 <p>あるモジュールが実行時に依存しているAPIに変更があったとき、そのモジュールのテストの失敗は、PRを止める。<br>
 モジュール自身のファイルに変更があったときも、そのモジュールのテストの失敗は、PRを止める。</p>
@@ -77,10 +77,10 @@
     <tr><th>決まり</th><th>中身</th></tr>
   </thead>
   <tbody>
-    <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
-    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、これに置き換える。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない。<br>シェルのe2eのテストを回すジョブは、<code>uses</code>にjournal-serverのREST APIを書く</td></tr>
-    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す。落ちてもPRは止めず、issueを自動で作る</td></tr>
-    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。<code>uses</code>に書いたものが実在すること。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
+    <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>境目のファイルをコミットし、生成し直して比べているのは、今はEmacsの<code>peta-journal-protocol.el</code>だけである。ほかのブリッジ（<code>client-native-bridge</code>のSwift、Kotlin、C#の型、<code>client-web-bridge</code>のTypeScriptの型とwasmの呼び出し、<code>client-shell-http</code>と<code>client-shell-embedded</code>のBoltFFIの呼び出し）は、まだコミットしていない。それまでは、<code>uses</code>に書いたブリッジの<code>dist/</code>（コミットしない）かブリッジのフォルダーが、そのブリッジのモジュール全体を表す。ブリッジのファイルが変われば、それを使うシェルのジョブが選ばれる（選びすぎるが、見逃さない）。<br>また、境目のファイルをコミットして比べるまでは、APIが変わっていないことを示すものがないので、ブリッジが<code>cargo metadata</code>のパス依存で依存するクレート（client-coreなど）が変わったときも、そのブリッジを<code>uses</code>に書いたシェルのジョブと、その公開のジョブを選ぶ（<code>scripts/checks.mjs</code>の<code>UNCOMMITTED_BORDERS</code>）。Emacsの境目のファイルはコミットして比べているので、この扱いはしない<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
+    <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、もうない。<br>ファイルは、それを含むいちばん深い<code>modules</code>のフォルダーに属する。<code>client</code>や<code>journal</code>のように、ワークスペースそのもののファイル（<code>Cargo.lock</code>など）を持つフォルダーも、モジュールとして書く。<code>guard</code>の<code>modules</code>は<code>.</code>で、<code>docs/</code>の下のほかのどのファイルでも選ばれる。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない。<code>[dev-dependencies]</code>も含める（テストが依存先の変更で落ちるため。#1489の実装で、選ぶ範囲を狭めないために含めた）。<br>シェルのe2eのテストと、本物のjournal-serverと話すテストを回すジョブ（emacs-e2e、outliner-react-e2e、stickies-win、stickies-mac）は、<code>uses</code>にjournal-serverのREST API（<code>journal/journal-server/</code>と<code>journal/journal-api-types/</code>）を書く。<br>テストが読むだけのもの（shell-checkが読むシェルのソース、共通のテストの例）は、ADR 100では<code>uses</code>に要らないが、#1489の前に選ばれていたジョブを選び続けるために、<code>uses</code>に残した</td></tr>
+    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す（betaのジョブは除く）。<code>main</code>の回は、どれも新しいプッシュで取り消されない（<code>concurrency</code>のグループが回ごとに違う）。落ちてもPRは止めない。<code>issues</code>のジョブが、落ちたジョブごとにissueを作り、sosuisenに割り当てる（<code>scripts/main-failures.mjs</code>）。同じジョブの開いたissue（タイトル「CI on main: the job &lt;ジョブ&gt; failed」）があれば、作らない。issueを書く権限は、このジョブだけが持つ</td></tr>
+    <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。<code>uses</code>に書いたものが実在すること（<code>dist/</code>の中は、そのモジュールが実在し、公開するジョブがあること）。<br>外を指す参照は、<code>scripts/internal-dependencies.mjs</code>の<code>outsideReferences</code>で取り出し、指す先が変わったときに、参照するモジュールのジョブが選ばれるかで確かめる。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
   </tbody>
 </table>
 <p>APIが変わらず実装だけが変わったことによる誤り（coreの誤りを、シェルのe2eだけが見つける場合など）は、PRでは止まらず、<code>main</code>の回で見つかる。<br>
