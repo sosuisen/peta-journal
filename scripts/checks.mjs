@@ -33,7 +33,8 @@
 // A job can be beta (`beta: true`, ADR 092). Neither the hook nor the CI runs a beta job, whatever
 // files changed: the rule that picks the jobs (`jobsFor`) leaves it out, and says so. Its steps
 // stay, to be run by hand (`run <job>`) when its module is changed. The pull request tells the
-// result, as no check shows it. A flag needs the consent of the developer and an ADR.
+// result, as no check shows it. A flag needs the consent of the developer and an ADR. No job is
+// beta now: outliner-ios lost its flag with ADR 100 (#1481).
 //
 // Each job names the folders of the modules that it checks (`modules`) and the files or folders of
 // the APIs of other modules that they use at runtime (`uses`), by hand (ADR 100 (2)). The crates
@@ -521,7 +522,7 @@ export const JOBS = {
   // simulator, in the coverage step.
   // The core with the journal inside, for iOS: BoltFFI packs it as an xcframework for a device,
   // the simulator and the Mac, with the Swift that calls it (PetaCore), into its dist/apple (ADR
-  // 101). Only the beta job outliner-ios uses it, so nothing picks it
+  // 101). Only outliner-ios uses it, and brings it
   'client-shell-embedded-apple': {
     dir: 'client/libs/client-shell-embedded',
     publishes: 'dist/apple',
@@ -531,12 +532,9 @@ export const JOBS = {
       { publish: true, os: 'darwin', run: './pack-apple.sh' },
     ],
   },
-  // Beta (ADR 092): the app cannot be published and the developer does not use it daily, and this
-  // job is the heaviest, with tests of the screen that fail now and then. So the hook and the CI
-  // do not run it, and a change elsewhere may break it unseen. Run it by hand when you change
-  // the module (`node scripts/checks.mjs run outliner-ios`), and tell the result in the pull request
+  // It was beta (ADR 092) until ADR 100 made a job stop a pull request only when what it depends
+  // on changes, and every job run on main (#1481)
   'outliner-ios': {
-    beta: true,
     dir: 'client/apps/native-app/outliner-ios',
     modules: ['client/apps/native-app', 'client/apps/native-app/outliner-ios', 'client/apps/native-app/swift-shared'],
     uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-embedded/dist/apple/', COMMON_TESTS],

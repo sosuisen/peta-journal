@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (amended by ADR 100: `outliner-ios` has no `beta` flag since #1481, and no job has one)
 
 ## Context
 

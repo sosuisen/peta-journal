@@ -9,7 +9,7 @@ name: CI
 # on macOS. A larger runner would cost: none of the jobs uses one.
 #
 # A beta job (`beta: true` in scripts/checks.mjs, ADR 092) is the exception: the plan never picks
-# it, and names it in its log. outliner-ios is beta. Its job here runs only by hand, with ios_only.
+# it, and names it in its log. No job is beta now: outliner-ios lost its flag with ADR 100 (#1481).
 #
 # On a pull request, the plan job picks the jobs that the changed files touch, with the same rule
 # as the hook (`node scripts/checks.mjs jobs`, ADR 100 (3)): a job whose modules, uses or crates
@@ -26,9 +26,9 @@ name: CI
 # guard job runs every time. For only the Windows jobs:
 # `gh workflow run CI --ref <branch> -f linux=false -f macos=false`
 #
-# ios_only runs the guard and the outliner-ios job, and no other job, whatever the inputs of the
-# OS say: `gh workflow run CI --ref <branch> -f ios_only=true`. It is the one way to run that beta
-# job in the CI, for a change of outliner-ios made without a Mac that can run the simulator.
+# ios_only runs the guard, the outliner-ios job and the jobs that publish for it, and no other job,
+# whatever the inputs of the OS say: `gh workflow run CI --ref <branch> -f ios_only=true`. It runs
+# outliner-ios alone, for a change of it made without a Mac that can run the simulator.
 on:
   workflow_dispatch:
     inputs:
@@ -45,7 +45,7 @@ on:
         type: boolean
         default: true
       ios_only:
-        description: Run only the outliner-ios job on macOS, and the guard
+        description: Run only the outliner-ios job and the jobs it needs on macOS, and the guard
         type: boolean
         default: false
   pull_request:
@@ -455,8 +455,8 @@ jobs:
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
   # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made
-  # on each run, never taken from a cache. The plan picks it with stickies-mac; with ios_only, it
-  # runs for outliner-ios
+  # on each run, never taken from a cache. The plan picks it with either; with ios_only, it runs
+  # for outliner-ios
   client-native-bridge-apple:
     name: client/libs/client-native-bridge (apple)
     needs: plan
@@ -546,12 +546,12 @@ jobs:
 
   # The core with the journal inside publishes, for iOS, the Swift that calls it and the core as an
   # xcframework for a device, the simulator and the Mac in its dist/ (ADR 101), and hands it to the
-  # job of outliner-ios as an artifact of this run. Only that beta job uses it, so it runs only with
-  # ios_only. It is made on each run, never taken from a cache
+  # job of outliner-ios as an artifact of this run. The plan picks it with outliner-ios; with
+  # ios_only, it runs for outliner-ios. It is made on each run, never taken from a cache
   client-shell-embedded-apple:
     name: client/libs/client-shell-embedded (apple)
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && inputs.ios_only
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'client-shell-embedded-apple') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -586,14 +586,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Beta (ADR 092): no pull request and no push runs this job, and the plan does not pick it. It
-  # runs only when the CI is started by hand with ios_only. Skipped, it counts as passed for ci.
+  # The plan picks it like any other job (it was beta until #1481), and it runs by hand with
+  # ios_only. Skipped, it counts as passed for ci.
   # generate.sh copies the core from the dist/ of client-shell-embedded, and the types of the
   # border are read from the dist/ of client-native-bridge, handed by their jobs
   outliner-ios:
     name: client/apps/native-app/outliner-ios
     needs: [plan, client-native-bridge-apple, client-shell-embedded-apple]
-    if: github.event_name == 'workflow_dispatch' && inputs.ios_only
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'outliner-ios') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

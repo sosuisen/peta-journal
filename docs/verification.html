@@ -58,7 +58,7 @@
 <h2>方針</h2>
 <ul>
   <li>検証は手元でもCIでも同じ道具で回す。<br>CIでは整形せず、未整形のファイルがあれば失敗させる。</li>
-  <li>CIでは、ミューテーションテストは回さない。PRの前に、手元で回す。<br>betaのモジュールのジョブも、CIでは回さない（下の「betaのモジュール」）。</li>
+  <li>CIでは、ミューテーションテストは回さない。PRの前に、手元で回す。<br>betaのモジュールのジョブも、CIでは回さない（下の「betaのモジュール」。今はない）。</li>
   <li>守らせたい決まりは、ビルドかテストを失敗させる形にする。<br>人間がレビューで見るのは、道具で守らせられない部分だけである。</li>
   <li>個々の検証ツールの方針は、verificationスキルを参照。</li>
 </ul>
@@ -79,7 +79,7 @@
   <tbody>
     <tr><td>APIをファイルで表す</td><td>PRのコミットと、元の<code>main</code>のコミットとの間で、APIを表すファイルに差分があれば、APIが変わったとみなす。<br>ブリッジのAPIは、境目のファイルで表す。境目のファイルはブリッジのフォルダーにコミットし、ブリッジのジョブが生成し直して同じかを確かめる（Linuxだけ）。ブリッジのライブラリは、APIに含めない。<br>境目のファイルをコミットし、生成し直して比べているのは、今はEmacsの<code>peta-journal-protocol.el</code>だけである。ほかのブリッジ（<code>client-native-bridge</code>のSwift、Kotlin、C#の型、<code>client-web-bridge</code>のTypeScriptの型とwasmの呼び出し、<code>client-shell-http</code>と<code>client-shell-embedded</code>のBoltFFIの呼び出し）は、まだコミットしていない。それまでは、<code>uses</code>に書いたブリッジの<code>dist/</code>（コミットしない）かブリッジのフォルダーが、そのブリッジのモジュール全体を表す。ブリッジのファイルが変われば、それを使うシェルのジョブが選ばれる（選びすぎるが、見逃さない）。<br>また、境目のファイルをコミットして比べるまでは、APIが変わっていないことを示すものがないので、ブリッジが<code>cargo metadata</code>のパス依存で依存するクレート（client-coreなど）が変わったときも、そのブリッジを<code>uses</code>に書いたシェルのジョブと、その公開のジョブを選ぶ（<code>scripts/checks.mjs</code>の<code>UNCOMMITTED_BORDERS</code>）。Emacsの境目のファイルはコミットして比べているので、この扱いはしない<br>RustのクレートのAPIとjournal-serverのREST APIは、公開する側のモジュールのファイル全体で表す</td></tr>
     <tr><td>開発者が依存を書く</td><td><code>scripts/checks.mjs</code>に、ジョブごとに<code>modules</code>（確かめるモジュール）と<code>uses</code>（実行時に依存するAPI）を書く。<code>touchedBy</code>と<code>notTouchedBy</code>は、もうない。<br>ファイルは、それを含むいちばん深い<code>modules</code>のフォルダーに属する。<code>client</code>や<code>journal</code>のように、ワークスペースそのもののファイル（<code>Cargo.lock</code>など）を持つフォルダーも、モジュールとして書く。<code>guard</code>の<code>modules</code>は<code>.</code>で、<code>docs/</code>の下のほかのどのファイルでも選ばれる。<br>Rustのクレートどうしの依存は、<code>cargo metadata</code>で導き、書かない。<code>[dev-dependencies]</code>も含める（テストが依存先の変更で落ちるため。#1489の実装で、選ぶ範囲を狭めないために含めた）。<br>シェルのe2eのテストと、本物のjournal-serverと話すテストを回すジョブ（emacs-e2e、outliner-react-e2e、stickies-win、stickies-mac）は、<code>uses</code>にjournal-serverのREST API（<code>journal/journal-server/</code>と<code>journal/journal-api-types/</code>）を書く。<br>テストが読むだけのもの（shell-checkが読むシェルのソース、共通のテストの例）は、ADR 100では<code>uses</code>に要らないが、#1489の前に選ばれていたジョブを選び続けるために、<code>uses</code>に残した</td></tr>
-    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す（betaのジョブは除く）。<code>main</code>の回は、どれも新しいプッシュで取り消されない（<code>concurrency</code>のグループが回ごとに違う）。落ちてもPRは止めない。<code>issues</code>のジョブが、落ちたジョブごとにissueを作り、sosuisenに割り当てる（<code>scripts/main-failures.mjs</code>）。同じジョブの開いたissue（タイトル「CI on main: the job &lt;ジョブ&gt; failed」）があれば、作らない。issueを書く権限は、このジョブだけが持つ</td></tr>
+    <tr><td>PRと<code>main</code>での回し方</td><td>PRでは、<code>modules</code>、<code>uses</code>、<code>cargo metadata</code>の依存、すべてのジョブが依存するもの（<code>ci.yml</code>、<code>.github/actions/</code>、PRの前のフック、<code>scripts/checks.mjs</code>、<code>rust-toolchain.toml</code>）のどれかが変わったジョブだけを回し、その失敗でPRを止める。<br><code>main</code>へのプッシュでは、すべてのジョブを回す（betaのジョブは除く。今はない）。<code>main</code>の回は、どれも新しいプッシュで取り消されない（<code>concurrency</code>のグループが回ごとに違う）。落ちてもPRは止めない。<code>issues</code>のジョブが、落ちたジョブごとにissueを作り、sosuisenに割り当てる（<code>scripts/main-failures.mjs</code>）。同じジョブの開いたissue（タイトル「CI on main: the job &lt;ジョブ&gt; failed」）があれば、作らない。issueを書く権限は、このジョブだけが持つ</td></tr>
     <tr><td>機械で確かめる</td><td><code>guard</code>（<code>scripts/verification.test.mjs</code>）で、次を確かめる。すべてのモジュールが1つ以上のジョブの<code>modules</code>に入っていること。モジュールの外を指す実行時の参照が、<code>uses</code>か<code>cargo metadata</code>の依存に入っていること。<code>uses</code>に書いたものが実在すること（<code>dist/</code>の中は、そのモジュールが実在し、公開するジョブがあること）。<br>外を指す参照は、<code>scripts/internal-dependencies.mjs</code>の<code>outsideReferences</code>で取り出し、指す先が変わったときに、参照するモジュールのジョブが選ばれるかで確かめる。<br>環境変数や、実行時に組み立てたパスで読む参照は、見つけられない</td></tr>
   </tbody>
 </table>
@@ -130,7 +130,7 @@
     <tr><td><code>stickies-win</code>（C#）</td><td class="ok">CSharpier</td><td class="ok">C#のコンパイラ</td><td class="ok">.NETのアナライザー（<code>latest-recommended</code>）</td><td class="ok">S2</td><td class="ok"><code>PetaBorder.Tests</code>、<code>PetaScreens.Tests</code>（画面）</td><td class="ok">coverlet.console（<code>dotnet build -t:Coverage</code>）</td><td class="ok">Stryker.NET（<code>mutation.ps1</code>）</td><td class="ok">あり</td></tr>
     <tr><td><code>memoview-win</code>（C#）</td><td class="ok">CSharpier</td><td class="ok">C#のコンパイラ</td><td class="ok">.NETのアナライザー（<code>latest-recommended</code>）</td><td class="na">対象外</td><td class="ok"><code>memoview-tests</code></td><td class="na">対象外<span class="note">WebViewのためのサンプルなので、今は9割の対象にしない。開発を進めるとき（#812）は、始める前に対象に足す。テストに入れたファイルだけは、今も測っている（<code>dotnet build -t:Coverage</code>）</span></td><td class="missing">設定なし</td><td class="ok">あり</td></tr>
     <tr><td><code>stickies-mac</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest</td><td class="ok"><code>coverage.sh</code><span class="note">測らないのは<code>App/</code>（エントリーポイント）、<code>generated/</code>（ブリッジの<code>dist/</code>から写す）、<code>../swift-shared</code>（別のパッケージ）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="ok">あり</td></tr>
-    <tr><td><code>outliner-ios</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest（パッケージ、<code>AppTests</code>、<code>UITests</code>（画面））</td><td class="ok"><code>coverage.sh</code><span class="note"><code>App/</code>と<code>Sources/</code>を測る。測らないのは、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.swift</code>、<code>DropboxSdk.swift</code>。#1088）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="na">回さない<span class="note">beta（ADR 092）。フックもCIも回さない。変えたときに、ジョブを手で回す</span></td></tr>
+    <tr><td><code>outliner-ios</code>（Swift）</td><td class="ok">swift-format</td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">XCTest（パッケージ、<code>AppTests</code>、<code>UITests</code>（画面））</td><td class="ok"><code>coverage.sh</code><span class="note"><code>App/</code>と<code>Sources/</code>を測る。測らないのは、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.swift</code>、<code>DropboxSdk.swift</code>。#1088）</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh</code>）</td><td class="ok">あり<span class="note">ほかのジョブと同じく、<code>modules</code>、<code>uses</code>、依存で選び、<code>main</code>へのプッシュでは毎回回す。betaだったが、ADR 100でフラグを外した（#1481）。<code>ios_only</code>で、このジョブだけを手で回せる</span></td></tr>
     <tr><td><code>swift-shared</code>（Swift）</td><td class="ok">swift-format<span class="note">Appleの2つのシェルと一緒に検査する（<code>swift-format.sh --check</code>）</span></td><td class="ok">Swiftのコンパイラ</td><td class="missing">設定なし</td><td class="na">対象外<span class="note">パッケージで、シェルではない。<code>stickies-mac</code>と<code>outliner-ios</code>の共通のテストは、ここにある</span></td><td class="ok">XCTest（<code>swift test</code>）</td><td class="missing">測らない<span class="note"><code>stickies-mac</code>と<code>outliner-ios</code>の<code>coverage.sh</code>は、どちらも測らない</span></td><td class="ok">swift-mutation-testing（<code>mutation-test.sh swift-shared</code>）</td><td class="ok">あり<span class="note"><code>stickies-mac</code>のジョブが回す</span></td></tr>
     <tr><td><code>outliner-android</code>（Kotlin）</td><td class="ok">ktfmt</td><td class="ok">Kotlinのコンパイラ</td><td class="missing">設定なし</td><td class="ok">S2</td><td class="ok">JUnit、画面のテスト（エミュレーター）<span class="note">CIでは、画面のテストを4つのシャードに分け、シャードごとのジョブで同時に回す。どのテストも、どれかのシャードで1回ずつ回る。画面のテストが落ちたら、落ちたテストだけを、そのシャードで1回だけ回し直し、通れば通す。回し直したテストは、ログとCIの警告に出る</span></td><td class="ok">JaCoCo（<code>coverage.mjs</code>）<span class="note">JVMのテストと、すべてのシャードの数をまとめて、モジュール全体の行で9割を見る。測らないのは<code>generated/</code>と、Dropboxを呼ぶだけの2つのファイル（<code>SdkDropbox.kt</code>、<code>DropboxSdk.kt</code>。#1088）</span></td><td class="ok">PIT（<code>gradlew :app:pitestDebug</code>）</td><td class="ok">あり</td></tr>
   </tbody>
@@ -223,7 +223,7 @@ D系統は、どのシェルも回さなければならない共通のテスト�
   <tbody>
     <tr><td>1</td><td>各シェルに、共通のテストのファイルがあり、例のファイルを読んでいる</td><td>shell-checkの<code>cargo test</code>（<code>tests/repository.rs</code>）</td><td class="ok">回る</td></tr>
     <tr><td>2</td><td>各シェルのテストが、例をすべて回した</td><td>各シェルのテスト</td><td class="ok">回る（6つのシェルすべて）</td></tr>
-    <tr><td>3</td><td>各シェルのジョブ（<code>scripts/checks.mjs</code>）が、共通のテストを含むテストの段を持つ</td><td><code>scripts/verification.test.mjs</code>（<code>guard</code>）</td><td class="ok">回る（<code>COMMON_TESTS_STEP</code>）<span class="note">betaのジョブは、段を持つが、例が変わっても回らない（ADR 092）</span></td></tr>
+    <tr><td>3</td><td>各シェルのジョブ（<code>scripts/checks.mjs</code>）が、共通のテストを含むテストの段を持つ</td><td><code>scripts/verification.test.mjs</code>（<code>guard</code>）</td><td class="ok">回る（<code>COMMON_TESTS_STEP</code>）<span class="note">betaのジョブがあれば、段を持つが、例が変わっても回らない（ADR 092）。今はない</span></td></tr>
   </tbody>
 </table>
 <p>テストが落ちうることは、各シェルのPRの前のミューテーションテストで確かめる。</p>
@@ -270,24 +270,14 @@ D2は、これをゴールデンファイルのテストで確かめる。</p>
 </table>
 
 <h2>手元だけで回すもの</h2>
-<p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブである。</p>
+<p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブ（今はない）である。</p>
 
 <h2>betaのモジュール（ADR 092）</h2>
 <p><code>scripts/checks.mjs</code>のジョブの定義に<code>beta: true</code>と書いたモジュールである。<br>
 betaのジョブは、PRの前のフックでも、CIでも回さない。どのファイルが変わっても、ジョブを選ぶ決まり（<code>node scripts/checks.mjs jobs</code>）が選ばない。<br>
 外したジョブは、フックとCIの<code>plan</code>が1行で知らせる。知らせが出ても、そのジョブは通ったことにならない。</p>
-<table>
-  <thead>
-    <tr><th>betaのジョブ</th><th>なくなるもの</th><th>残るもの</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><code>outliner-ios</code></td><td>継続的なリグレッションテスト。ほかのモジュールの変更（コアの境界の型、<code>swift-shared</code>など）で壊れても、フックもCIも気づかない。コンパイルできなくなることもある。壊れたことは、次に手を加えるときに見つかる</td><td>ジョブの定義と段。<code>outliner-ios</code>に手を加えるときは、<code>node scripts/checks.mjs run outliner-ios</code>を手で回し、結果をPRの本文に書く。必須の<code>ci</code>のチェックは、それを保証しない。<br>CIでは、手で起こした<code>ios_only</code>のときにだけ回る</td></tr>
-  </tbody>
-</table>
-<p><code>swift-shared</code>は、<code>stickies-mac</code>のジョブが今までどおり検証する。<br>
-<code>outliner-ios</code>の共通のテスト（D1、D2）は、<code>stickies-mac</code>と同じ<code>swift-shared</code>のテストなので、<code>stickies-mac</code>のジョブの<code>swift test</code>で、今までどおり回る。<br>
-S2と、共通のテストの検査（上の1段め）も、<code>client</code>の<code>cargo test</code>がソースを読むので、今までどおり回る。<br>
-ジョブを手で回したときにだけ回るのは、<code>outliner-ios</code>自身のビルドと、<code>coverage.sh</code>（アプリ、画面のテストを含む）である。<br>
+<p>今は、betaのジョブはない。仕組みは残し、<code>scripts/verification.test.mjs</code>が、一覧が空であることを見張る。<br>
+<code>outliner-ios</code>は、ADR 092でbetaにしたが、ADR 100でPRを止めるのがそのジョブの依存するものが変わったときだけになり、<code>main</code>の失敗はissueになるので、フラグを外した（#1481）。今は、ほかのジョブと同じく、フックとCIが回す。<br>
 フラグを足すには、開発者の了解とADRが要る。フラグのあるジョブの一覧は、<code>scripts/verification.test.mjs</code>が見張る。</p>
 
 <h2>PRの前のフックが飛ばす段</h2>
@@ -368,7 +358,7 @@ NDKが要り、種類ごとに数分かかるので、公開の段は<code>ciOnl
 使うのは<code>stickies-mac</code>（<code>client-native-bridge</code>と<code>client-shell-http</code>）と<code>outliner-ios</code>（<code>client-native-bridge</code>と<code>client-shell-embedded</code>）で、<code>uses</code>に2つのブリッジの<code>dist/apple/</code>を書く。<code>generate.sh</code>（<code>border.mjs</code>）が、コアを<code>dist/apple/PetaCore</code>から<code>generated/PetaCore</code>に写す。<code>debug.sh</code>と<code>release.sh</code>は、<code>generated/</code>があるときも<code>node border.mjs --check</code>で<code>dist/</code>を確かめ、ないときは止まる。<br>
 Swiftの境目の型は写さない。<code>stickies-mac</code>、<code>outliner-ios</code>、<code>swift-shared</code>の<code>Package.swift</code>は、どれも<code>client-native-bridge</code>の<code>dist/apple/swift/PetaTypes</code>を直接読む。SwiftPMは、1つの名前のパッケージを1つの場所からしか取らないためである。<code>swift-shared</code>のフォルダーには、もう何も書かない（#1486）。<br>
 Appleの公開の段は、<code>ciOnly</code>ではない。前の<code>generate.sh</code>が同じものをソースから作っていて、Macのフックはそれを回していたためである。Linuxのフックは、ほかのOSの段として飛ばし、示す。<br>
-CIでは、ジョブごとにアーティファクト（<code>client-native-bridge-apple-dist</code>、<code>client-shell-http-apple-dist</code>、<code>client-shell-embedded-apple-dist</code>）を置く。<code>stickies-mac</code>は1つ目と2つ目を、<code>outliner-ios</code>は1つ目と3つ目を受け取る。<code>outliner-ios</code>はbetaなので、<code>client-shell-embedded-apple</code>も、手で起こした<code>ios_only</code>のときにだけ回る。<code>client-native-bridge-apple</code>は、planが<code>stickies-mac</code>のために選んだときと、<code>ios_only</code>のときに回る。<br>
+CIでは、ジョブごとにアーティファクト（<code>client-native-bridge-apple-dist</code>、<code>client-shell-http-apple-dist</code>、<code>client-shell-embedded-apple-dist</code>）を置く。<code>stickies-mac</code>は1つ目と2つ目を、<code>outliner-ios</code>は1つ目と3つ目を受け取る。<code>client-native-bridge-apple</code>と<code>client-shell-embedded-apple</code>は、planがそれを使うシェルのために選んだときと、手で起こした<code>ios_only</code>のときに回る。<code>ios_only</code>は、guardと、<code>outliner-ios</code>と、そのために<code>dist/</code>を出すジョブだけを回す。<br>
 </p>
 <p>Windowsのために、2つのジョブがWindowsで公開する（#1497）。どれも自分のモジュールの<code>dist/csharp</code>にだけ書く。<br>
 <code>client-native-bridge-csharp</code>（<code>client-native-bridge</code>）は、<code>dist/csharp/csharp</code>にC#の境目の型（<code>codegen</code>、<code>PetaTypes.csproj</code>）を出す。cmd.exeには<code>rm -rf</code>がないので、前の<code>dist/csharp</code>はPowerShellで消す。<br>
