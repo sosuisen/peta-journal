@@ -9,8 +9,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, publishersOf, runJob } from './checks.mjs';
-import { internalDependencies } from './internal-dependencies.mjs';
+import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishersOf, runJob, selects } from './checks.mjs';
+import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
+import { failedJobs, issueTitle, openIssues } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -529,9 +530,11 @@ test('the coverage script of atlas.js fails under the floor and leaves nothing o
   assert.doesNotMatch(read('atlas/web/atlas.js'), /(v8|c8|istanbul) ignore/);
   // Nor its source, atlas.ts, whose comments the build keeps (#1355)
   assert.doesNotMatch(read('atlas/web/atlas.ts'), /(v8|c8|istanbul) ignore/);
-  // A change of atlas.js or of atlas.ts is measured
+  // A change of atlas.js is measured. atlas.ts is not in the uses of the e2e tests (ADR 100): a
+  // change of it alone fails the atlas job, which builds atlas.js and compares it with the
+  // committed one, so that atlas.js changes with it
   assert.ok(jobsFor(['atlas/web/atlas.js']).includes('outliner-react-e2e'));
-  assert.ok(jobsFor(['atlas/web/atlas.ts']).includes('outliner-react-e2e'));
+  assert.ok(jobsFor(['atlas/web/atlas.ts']).includes('atlas'));
 });
 
 // atlas.jsは、atlas.tsからtscで作り、コミットする。atlasのジョブは、作り直して、型の誤りと、コミットされたatlas.jsとの違いで失敗する。Nodeのテストは、作り直したatlas.jsで回る（#1355）。
@@ -574,28 +577,11 @@ test('only outliner-ios is beta', () => {
 
 // betaのジョブは、どのファイルが変わっても選ばれない。フックもCIも、この決まりでジョブを選ぶ。ほかのジョブは、今までどおり選ばれる（ADR 092）。
 test('a beta job is never picked, whatever files changed, and the other jobs are picked as before', () => {
-  // The core of the client: it picked outliner-ios before the flag
-  const core = jobsFor(['client/libs/client-core/src/app.rs']);
-  assert.deepEqual(core, [
-    'guard',
-    'atlas-web',
-    'client',
-    'outliner-emacs',
-    'emacs-e2e',
-    'client-web-bridge',
-    'outliner-react',
-    'outliner-react-e2e',
-    'client-native-bridge-csharp',
-    'client-shell-http-csharp',
-    'stickies-win',
-    'client-native-bridge-apple',
-    'client-shell-http-apple',
-    'stickies-mac',
-    'client-native-bridge-android',
-    'client-shell-embedded-android',
-    'outliner-android',
-  ]);
-  assert.deepEqual(betaLeftOut(['client/libs/client-core/src/app.rs']), BETA);
+  // The bridge of the Apple shells: it picks outliner-ios by its uses (ADR 100), but the flag
+  // leaves it out, with the job that publishes for it alone
+  const bridge = jobsFor(['client/libs/client-shell-embedded/src/lib.rs']);
+  assert.deepEqual(bridge, ['guard', 'client', 'client-native-bridge-android', 'client-shell-embedded-android', 'outliner-android']);
+  assert.deepEqual(betaLeftOut(['client/libs/client-shell-embedded/src/lib.rs']), BETA);
   // The module itself, the package it shares, and a file that changes every job
   const own = 'client/apps/native-app/outliner-ios/Sources/Shell/Shell.swift';
   for (const file of [own, 'client/apps/native-app/swift-shared/Package.swift', 'scripts/checks.mjs']) {
@@ -616,7 +602,7 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
 // betaのジョブの定義と段は残り、手で回せる（ADR 092）。
 test('a beta job keeps its steps, and runs by hand', async () => {
   for (const name of BETA) assert.ok(JOBS[name].steps.length > 0, name);
-  JOBS['test-beta'] = { dir: '.', beta: true, touchedBy: ['test-beta/'], steps: [{ run: 'node -e "process.exit(3)"' }] };
+  JOBS['test-beta'] = { dir: '.', beta: true, modules: ['test-beta'], steps: [{ run: 'node -e "process.exit(3)"' }] };
   try {
     assert.deepEqual(jobsFor(['test-beta/a.txt']), ['guard']);
     assert.deepEqual(betaLeftOut(['test-beta/a.txt']), ['test-beta']);
@@ -630,9 +616,9 @@ test('a beta job keeps its steps, and runs by hand', async () => {
 // 知らせは標準エラーに出す。CIのplanは、標準出力をジョブの一覧として読む（ADR 092）。
 test('the jobs command tells in one line on stderr which jobs it left out as beta', () => {
   const jobs = (...files) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'checks.mjs'), 'jobs', ...files], { encoding: 'utf8' });
-  const core = jobs('client/libs/client-core/src/app.rs');
+  const core = jobs('client/libs/client-shell-embedded/src/lib.rs');
   assert.equal(core.status, 0);
-  assert.deepEqual(core.stdout.trim().split('\n'), jobsFor(['client/libs/client-core/src/app.rs']));
+  assert.deepEqual(core.stdout.trim().split('\n'), jobsFor(['client/libs/client-shell-embedded/src/lib.rs']));
   assert.match(core.stderr, /^left out as beta \(ADR 092\): outliner-ios\b[^\n]*\n$/);
   assert.equal(jobs('client/apps/web-app/todo/src/main.tsx').stderr, '');
 });
@@ -658,8 +644,8 @@ test('a markdown file touches the jobs of its folder, except under docs', () => 
 test('only a step for another os is skipped on a developer machine', async () => {
   const other = process.platform === 'win32' ? 'darwin' : 'win32';
   const quiet = { log: () => {} };
-  JOBS['test-other-os'] = { dir: '.', touchedBy: [], steps: [{ os: other, run: 'never' }] };
-  JOBS['test-no-variable'] = { dir: '.', touchedBy: [], steps: [{ needs: ['PETA_NO_SUCH_VARIABLE'], run: 'never' }] };
+  JOBS['test-other-os'] = { dir: '.', modules: [], steps: [{ os: other, run: 'never' }] };
+  JOBS['test-no-variable'] = { dir: '.', modules: [], steps: [{ needs: ['PETA_NO_SUCH_VARIABLE'], run: 'never' }] };
   try {
     const skipped = await runJob('test-other-os', quiet);
     assert.equal(skipped.failed, undefined);
@@ -675,7 +661,7 @@ test('only a step for another os is skipped on a developer machine', async () =>
 // 画面に触れる段は、screen: falseのとき（フック）だけ飛ばす。手で回したときとCIでは回す（ADR 086）。
 test('a step on the screen is skipped only when the screen is not to be touched', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-screen'] = { dir: '.', touchedBy: [], steps: [{ screen: true, run: 'node -e "process.exit(3)"' }] };
+  JOBS['test-screen'] = { dir: '.', modules: [], steps: [{ screen: true, run: 'node -e "process.exit(3)"' }] };
   try {
     const hook = await runJob('test-screen', { ...quiet, screen: false });
     assert.equal(hook.failed, undefined);
@@ -699,7 +685,7 @@ test('only the coverage step of stickies-win touches the screen', () => {
 // CIだけが回す段は、screen: falseのとき（フック）だけ飛ばす。手で回したときとCIでは回す（開発者が決めた、2026-11-28）。
 test('a step for the ci only is skipped only by the hook', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-ci-only'] = { dir: '.', touchedBy: [], steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
+  JOBS['test-ci-only'] = { dir: '.', modules: [], steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
   try {
     const hook = await runJob('test-ci-only', { ...quiet, screen: false });
     assert.equal(hook.failed, undefined);
@@ -770,7 +756,7 @@ test('the hook keeps the format, the lint and the tests of the rust jobs, and th
 
 // CIに任せた段の知らせは、どの段にも当てはまる文である。重いからとは限らず、CIのほうが速いからでもある（#1343）。
 test('the notice of a step left to the ci tells that the ci runs it, whatever the reason', async () => {
-  JOBS['test-ci-only'] = { dir: '.', touchedBy: [], steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
+  JOBS['test-ci-only'] = { dir: '.', modules: [], steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
   try {
     const hook = await runJob('test-ci-only', { log: () => {}, screen: false });
     assert.deepEqual(
@@ -822,7 +808,7 @@ test('the output of a step reaches the log while the step runs', async () => {
   const dir = tempFolder('peta-stream-');
   const script = join(dir, 'slow.mjs');
   writeFileSync(script, "console.log('first'); setTimeout(() => console.log('second'), 1500);\n");
-  JOBS['test-slow'] = { dir: '.', touchedBy: [], steps: [{ run: `node "${script}"` }] };
+  JOBS['test-slow'] = { dir: '.', modules: [], steps: [{ run: `node "${script}"` }] };
   try {
     let firstAt;
     const result = await runJob('test-slow', {
@@ -847,7 +833,7 @@ test('the log of the hook is named by the commit at HEAD, in the common folder o
 
 // 落ちた段は、その出力の終わりを添えて知らせる。
 test('a failed step tells the end of its output', async () => {
-  JOBS['test-fails'] = { dir: '.', touchedBy: [], steps: [{ run: 'node -e "console.log(41); process.exit(3)"' }] };
+  JOBS['test-fails'] = { dir: '.', modules: [], steps: [{ run: 'node -e "console.log(41); process.exit(3)"' }] };
   try {
     const { failed } = await runJob('test-fails', { log: () => {} });
     assert.match(failed.tail, /41/);
@@ -867,7 +853,7 @@ test('a step for another os runs with its job on a machine of that os', async ()
   const quiet = { log: () => {} };
   JOBS['test-two-oses'] = {
     dir: '.',
-    touchedBy: [],
+    modules: [],
     steps: [
       { os: 'far', run: 'far only' },
       { os: 'nowhere', run: 'nowhere only' },
@@ -891,7 +877,7 @@ test('a step for another os runs with its job on a machine of that os', async ()
 // ほかのOSの機械で段が落ちたら、ジョブも落ちる。
 test('a step that fails on the machine of another os fails the job', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-far'] = { dir: '.', touchedBy: [], steps: [{ os: 'far', run: 'far only' }] };
+  JOBS['test-far'] = { dir: '.', modules: [], steps: [{ os: 'far', run: 'far only' }] };
   try {
     const { remote } = otherMachine('far', { failed: { step: 'far only', tail: 'broken' }, skipped: [] });
     const { failed } = await runJob('test-far', { ...quiet, remote });
@@ -905,7 +891,7 @@ test('a step that fails on the machine of another os fails the job', async () =>
 // ほかのOSの機械につながらなければ、機械がないときと同じく飛ばし、そのわけを添える。
 test('a step for another os is skipped with the reason when its machine cannot be reached', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-far'] = { dir: '.', touchedBy: [], steps: [{ os: 'far', run: 'far only' }] };
+  JOBS['test-far'] = { dir: '.', modules: [], steps: [{ os: 'far', run: 'far only' }] };
   try {
     const { remote } = otherMachine('far', { unreachable: 'away' });
     const result = await runJob('test-far', { ...quiet, remote });
@@ -920,7 +906,7 @@ test('a step for another os is skipped with the reason when its machine cannot b
 // ほかのOSの機械は、その機械で回せる段がないジョブでは使わない。
 test('a job with no step for the other machine does not use it', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-nowhere'] = { dir: '.', touchedBy: [], steps: [{ os: 'nowhere', run: 'nowhere only' }] };
+  JOBS['test-nowhere'] = { dir: '.', modules: [], steps: [{ os: 'nowhere', run: 'nowhere only' }] };
   try {
     const { ran, remote } = otherMachine('far', { failed: undefined, skipped: [] });
     assert.equal((await runJob('test-nowhere', { ...quiet, remote })).skipped.length, 1);
@@ -966,7 +952,7 @@ test('the plan job picks the jobs as the hook does, and the ci job waits for eve
     .match(/\n {2}ci:\n {4}if: always\(\)\n {4}needs: \[([^\]]+)\]/)[1]
     .split(',')
     .map((s) => s.trim());
-  assert.deepEqual(needs.sort(), ids.filter((id) => id !== 'ci').sort());
+  assert.deepEqual(needs.sort(), ids.filter((id) => id !== 'ci' && id !== 'issues').sort());
   assert.match(
     ci,
     /\n {6}- if: contains\(needs\.\*\.result, 'failure'\) \|\| contains\(needs\.\*\.result, 'cancelled'\)\n {8}run: exit 1\n/,
@@ -983,7 +969,7 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
     [...ci.matchAll(/\n {6}(\w+):\n {8}description: [^\n]*\n {8}type: boolean\n {8}default: (true|false)(?=\n)/g)].map((m) => [m[1], m[2]]),
   );
   assert.deepEqual(defaults, { linux: 'true', windows: 'true', macos: 'true', ios_only: 'false' });
-  const UNPICKED = { plan: undefined, guard: undefined, ci: 'always()' };
+  const UNPICKED = { plan: undefined, guard: undefined, ci: 'always()', issues: "always() && github.event_name == 'push' && github.ref == 'refs/heads/main'" };
   // A job that goes on with the checks of another (`then`) waits for it, and for the parts before
   // it. It runs when that job is picked, and is skipped when that job is (#1333)
   const PARTS = {
@@ -1033,9 +1019,9 @@ test('the client job and the emacs-e2e job install emacs 31 with one action befo
     assert.match(block, /\n {10}PETA_EMACS: emacs\n/);
     assert.doesNotMatch(block, /continue-on-error/);
   }
-  // A change of the action runs the jobs that use it
+  // A change of the action runs the jobs that use it, as every job depends on .github/actions/ (ADR 100 (3))
   for (const file of ['.github/actions/emacs/action.yml', '.github/actions/emacs/install.sh']) {
-    assert.deepEqual(jobsFor([file]), ['guard', 'client', 'outliner-emacs', 'emacs-e2e'], file);
+    for (const job of ['client', 'outliner-emacs', 'emacs-e2e']) assert.ok(jobsFor([file]).includes(job), `${file}: ${job}`);
   }
   // The action tries the store, then the cache, then checks the version, and none of these steps
   // has a condition
@@ -1111,7 +1097,7 @@ test('the shards use what the build job built, and the coverage job adds up the 
 // 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。
 test('the steps of the jobs that go on with a job run after its own, here and in the hook, but not in the ci, and nothing picks them alone', async () => {
   const quiet = { log: () => {} };
-  JOBS['test-first'] = { dir: '.', touchedBy: [], then: ['test-then'], steps: [{ run: 'node -e "process.exit(0)"' }] };
+  JOBS['test-first'] = { dir: '.', modules: [], then: ['test-then'], steps: [{ run: 'node -e "process.exit(0)"' }] };
   JOBS['test-then'] = { dir: '.', steps: [{ ciOnly: true, run: 'node -e "process.exit(3)"' }] };
   try {
     assert.equal((await runJob('test-first', quiet)).failed?.step, 'node -e "process.exit(3)"');
@@ -1201,6 +1187,153 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
 // The list only gets shorter: a new line needs the consent of the developer, and an issue that
 // removes it. Fix the reference instead.
 const KNOWN_INTERNAL_DEPENDENCIES = {};
+
+// The jobs that a change picks on a pull request, and the jobs that are not parts (`then`) nor beta
+const PICKABLE = () => Object.keys(JOBS).filter((name) => !JOBS[name].beta && !Object.values(JOBS).some((j) => j.then?.includes(name)));
+
+// ジョブは、確かめるモジュール（modules）と、実行時に依存するAPI（uses）を書く。touchedByとnotTouchedByは、もうない（ADR 100の(2)）。
+test('each job names its modules and its uses, and none has touchedBy or notTouchedBy', () => {
+  for (const [name, job] of Object.entries(JOBS)) {
+    assert.equal(job.touchedBy, undefined, name);
+    assert.equal(job.notTouchedBy, undefined, name);
+    if (PICKABLE().includes(name) || job.beta) assert.ok(Array.isArray(job.modules), `${name} has no modules`);
+    for (const path of [...(job.modules ?? []), ...(job.uses ?? [])]) assert.ok(!path.startsWith('/') && !path.includes('\\'), `${name}: ${path}`);
+  }
+});
+
+// すべてのモジュールが、1つ以上のジョブのmodulesに入っている（ADR 100の(4)の1）。
+test('every module is in the modules of a job', () => {
+  const files = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const listed = new Set(Object.values(JOBS).flatMap((job) => job.modules ?? []));
+  const missing = modulesOf(ROOT, files).modules.filter((module) => !listed.has(module));
+  assert.deepEqual(missing, []);
+});
+
+// usesに書いたものは、すべて実在する。dist/の中は、コミットしないので、そのモジュールのフォルダーが実在し、そこに公開するジョブがあればよい（ADR 100の(4)の4、ADR 101）。
+test('every path in uses and modules exists', () => {
+  for (const [name, job] of Object.entries(JOBS)) {
+    for (const path of job.modules ?? []) assert.ok(existsSync(join(ROOT, path)), `${name}: module ${path}`);
+    for (const path of job.uses ?? []) {
+      const dist = path.match(/^(.*?)\/dist(\/|$)/);
+      if (dist) {
+        assert.ok(existsSync(join(ROOT, dist[1])), `${name}: uses ${path}`);
+        assert.ok(publishersOf(name).some((p) => JOBS[p].dir === dist[1]), `${name}: nothing publishes ${path}`);
+      } else {
+        assert.ok(existsSync(join(ROOT, path)), `${name}: uses ${path}`);
+      }
+    }
+  }
+});
+
+// モジュールのフォルダーの外を指す実行時の参照は、それを持つモジュールのジョブを選ぶ：usesか、cargo metadataの依存か、そのジョブのmodulesに入っている（ADR 100の(4)の2）。
+test('each runtime reference outside a module picks every job of that module when what it points to changes', () => {
+  const missed = [];
+  for (const { file, to, text } of outsideReferences(ROOT)) {
+    // What is in no module of a job, such as rust-toolchain.toml, changes every job or none
+    if (moduleOf(to) === undefined) continue;
+    // A folder that holds modules, such as the workspace that a script enters to run a tool of
+    // the developer, is no one module. A build there names its crate, which the check of internal
+    // dependencies reads
+    if (Object.values(JOBS).some((job) => (job.modules ?? []).some((m) => m.startsWith(`${to}/`)))) continue;
+    const owner = moduleOf(file);
+    for (const name of PICKABLE()) {
+      if (!JOBS[name].modules.includes(owner) || name === 'guard') continue;
+      // The dist/ of a module is made by the job that publishes it, which the uses bring (ADR 101)
+      const published = publishersOf(name).some((p) => to === `${JOBS[p].dir}/dist` || to.startsWith(`${JOBS[p].dir}/dist/`));
+      if (!selects(name, to) && !published) missed.push(`${name}: ${file}: ${text}`);
+    }
+  }
+  assert.deepEqual(missed, []);
+});
+
+// PRでは、変わったファイルが、modules、uses、cargo metadataの依存のクレート、すべてのジョブが依存するもの、のどれかに入るジョブだけを選ぶ（ADR 100の(3)）。
+test('a pull request picks a job by its modules, its uses, its crates and what every job depends on', () => {
+  // What every job depends on
+  for (const file of ['.github/workflows/ci.yml', '.github/actions/emacs/action.yml', '.claude/hooks/verify-before-pr.mjs', 'scripts/checks.mjs', 'rust-toolchain.toml']) {
+    assert.deepEqual(jobsFor([file]).filter((n) => PICKABLE().includes(n)).sort(), PICKABLE().sort(), file);
+  }
+  // The core: the crates that depend on it through a path, and no shell
+  const core = jobsFor(['client/libs/client-core/src/app.rs']);
+  assert.deepEqual(core, ['guard', 'client']);
+  // The server: its workspace, the crates that depend on it, and the jobs that talk to its REST API
+  const server = jobsFor(['journal/journal-server/src/main.rs']);
+  for (const job of ['journal', 'client', 'emacs-e2e', 'outliner-react-e2e', 'stickies-win', 'stickies-mac']) assert.ok(server.includes(job), job);
+  // journal-core: the crates that depend on it, and not the shells
+  const journalCore = jobsFor(['journal/journal-core/src/lib.rs']);
+  assert.deepEqual(journalCore, ['guard', 'journal', 'client']);
+  // atlas: the crates that depend on it
+  assert.deepEqual(jobsFor(['atlas/src/lib.rs']), ['guard', 'journal', 'atlas', 'client']);
+  // A bridge: the shells that use it, with the jobs that publish for them
+  const bridge = jobsFor(['client/libs/client-native-bridge/src/lib.rs']);
+  for (const job of ['client', 'stickies-win', 'stickies-mac', 'outliner-android', 'client-native-bridge-csharp', 'client-native-bridge-apple', 'client-native-bridge-android']) {
+    assert.ok(bridge.includes(job), job);
+  }
+  assert.ok(!bridge.includes('outliner-react'));
+  assert.ok(jobsFor(['client/libs/client-web-bridge/src/lib.rs']).includes('outliner-react'));
+  // A shell: its own jobs, and the client job, whose shell-check reads its sources
+  assert.deepEqual(jobsFor(['client/apps/native-app/stickies-win/PetaBorder/Shell.cs']), [
+    'guard',
+    'client',
+    'client-native-bridge-csharp',
+    'client-shell-http-csharp',
+    'stickies-win',
+  ]);
+  assert.deepEqual(jobsFor(['client/apps/web-app/todo/src/main.tsx']), ['guard', 'todo']);
+  // Only docs
+  assert.deepEqual(jobsFor(['docs/plans.md']), []);
+  // A file in no module picks only the guard
+  assert.deepEqual(jobsFor(['README.md']), ['guard']);
+});
+
+// mainへのプッシュでは、すべてのジョブを回す。betaのジョブだけは回さない（ADR 100の(3)、ADR 092）。
+test('a push to main runs every job but the beta ones', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const plan = ciJob('plan');
+  assert.match(plan, /if \[ "\$EVENT" = pull_request \] && git cat-file -e "\$BASE\^\{commit\}" 2>\/dev\/null; then/);
+  assert.match(plan, /git ls-files > "\$RUNNER_TEMP\/files"/);
+  const files = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  assert.deepEqual(jobsFor(files).sort(), PICKABLE().flatMap((n) => [n, ...publishersOf(n)]).filter((n, i, a) => a.indexOf(n) === i).sort());
+  assert.ok(ci.includes('cargo metadata') || read('scripts/checks.mjs').includes('cargo metadata'));
+});
+
+// mainのどの回も、新しいプッシュで取り消されず、最後まで回る。PRの回は、同じPRの新しいプッシュで取り消す（ADR 100のConsequences）。
+test('every run on main finishes, and a new push to a pull request cancels its run before', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const block = ci.match(/\nconcurrency:\n((?: {2}[^\n]*\n)+)/)[1];
+  assert.match(block, /^ {2}group: ci-\$\{\{ github\.event\.pull_request\.number \|\| \(github\.ref == 'refs\/heads\/main' && github\.run_id\) \|\| github\.ref \}\}$/m);
+  assert.match(block, /^ {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
+});
+
+// mainへのプッシュで落ちたジョブについて、issueを自動で作る。同じタイトルの開いたissueがあれば作らない。issueを書けるのは、このジョブだけである（ADR 100の(3)）。
+test('a failed job on main opens an issue, once, with the right to write issues in that job alone', () => {
+  const ci = read('.github/workflows/ci.yml');
+  assert.match(ci.split('\njobs:\n')[0], /\npermissions:\n {2}contents: read\n/);
+  const block = ciJob('issues');
+  assert.match(block, /\n {4}if: always\(\) && github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n/);
+  assert.match(block, /\n {4}permissions:\n {6}issues: write\n/);
+  assert.match(block, /node scripts\/main-failures\.mjs/);
+  assert.equal([...ci.matchAll(/issues: write/g)].length, 1);
+  // The ci job does not wait for it: nothing stops on it
+  const needs = ci.match(/\n {2}ci:\n {4}if: always\(\)\n {4}needs: \[([^\]]+)\]/)[1];
+  assert.ok(!needs.split(',').map((s) => s.trim()).includes('issues'));
+});
+
+test('the issues of main are named by the job, and an open one is not made again', () => {
+  const failed = failedJobs({ plan: { result: 'success' }, rust: { result: 'failure' }, 'stickies-win': { result: 'failure' }, todo: { result: 'skipped' }, guard: { result: 'cancelled' } });
+  assert.deepEqual(failed, ['rust', 'stickies-win', 'guard']);
+  assert.equal(issueTitle('stickies-win'), 'CI on main: the job stickies-win failed');
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args);
+    if (args[1] === 'list') return JSON.stringify([{ title: issueTitle('rust') }]);
+    return '';
+  };
+  openIssues(['rust', 'stickies-win'], { gh, runUrl: 'https://example.invalid/run/1', sha: 'abc' });
+  const created = calls.filter((a) => a[1] === 'create');
+  assert.equal(created.length, 1);
+  assert.ok(created[0].includes(issueTitle('stickies-win')));
+  assert.deepEqual(created[0].slice(created[0].indexOf('--assignee'), created[0].indexOf('--assignee') + 2), ['--assignee', 'sosuisen']);
+});
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
   assert.deepEqual(internalDependencies(ROOT), Object.keys(KNOWN_INTERNAL_DEPENDENCIES));
@@ -1315,9 +1448,9 @@ test('a job runs first the publish stages of the modules it uses, once, and not 
   const dir = tempFolder('peta-publish-');
   const out = join(dir, 'out.txt');
   const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
-  JOBS['test-bridge'] = { dir: 'scripts', touchedBy: [], steps: [{ run: write('test') }, { publish: true, run: write('publish') }] };
-  JOBS['test-shell'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
-  JOBS['test-left'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ ciOnly: true, run: write('left') }] };
+  JOBS['test-bridge'] = { dir: 'scripts', modules: [], steps: [{ run: write('test') }, { publish: true, run: write('publish') }] };
+  JOBS['test-shell'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
+  JOBS['test-left'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs'], steps: [{ ciOnly: true, run: write('left') }] };
   const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
   try {
     assert.deepEqual(publishersOf('test-shell'), ['test-bridge']);
@@ -1384,7 +1517,7 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
 test('the web bridge publishes in its dist, and outliner-react reads only that', async () => {
   const bridge = JOBS['client-web-bridge'];
   assert.equal(bridge.dir, 'client/libs/client-web-bridge');
-  assert.deepEqual(bridge.touchedBy, []);
+  assert.deepEqual(bridge.modules, []);
   assert.deepEqual(
     bridge.steps.map((s) => [s.publish, s.cwd, s.run]),
     [
@@ -1457,7 +1590,7 @@ const ATLAS_FILES = ['atlas-api.d.ts', 'atlas.js', 'pixi.min.js'];
 test('atlas publishes the declarations and the scripts of its canvas in its dist, and outliner-react reads only that', async () => {
   const atlas = JOBS['atlas-web'];
   assert.equal(atlas.dir, 'atlas/web');
-  assert.deepEqual(atlas.touchedBy, []);
+  assert.deepEqual(atlas.modules, []);
   assert.deepEqual(
     atlas.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.run]),
     [
@@ -1527,7 +1660,7 @@ test('the ci hands the dist of atlas/web to the jobs of outliner-react as an art
 test('outliner-emacs publishes its program in its dist, and the emacs app and its e2e tests read only that', () => {
   const shell = JOBS['outliner-emacs'];
   assert.equal(shell.dir, 'client/apps/emacs/outliner');
-  assert.deepEqual(shell.touchedBy, []);
+  assert.deepEqual(shell.modules, []);
   assert.deepEqual(
     shell.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.run]),
     [
@@ -1536,7 +1669,8 @@ test('outliner-emacs publishes its program in its dist, and the emacs app and it
     ],
   );
   const e2e = JOBS['emacs-e2e'];
-  assert.deepEqual(e2e.uses, ['client/apps/emacs/outliner/']);
+  // The shell, and the REST API of the server that the tests talk to
+  assert.deepEqual(e2e.uses, ['client/apps/emacs/outliner/', 'journal/journal-server/', 'journal/journal-api-types/']);
   assert.deepEqual(publishersOf('emacs-e2e'), ['outliner-emacs']);
   assert.ok(jobsFor(['client/apps/emacs/outliner/lisp/peta-journal.el']).includes('outliner-emacs'));
   assert.ok(!e2e.steps.some((s) => /outliner-emacs/.test(s.run)), 'no build of the shell in emacs-e2e');
@@ -1575,8 +1709,8 @@ test('the hook skips a publish stage for the ci only, and names it', async () =>
   const dir = tempFolder('peta-publish-skip-');
   const out = join(dir, 'out.txt');
   const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
-  JOBS['test-bridge'] = { dir: 'scripts', touchedBy: [], steps: [{ publish: true, ciOnly: true, run: write('publish') }] };
-  JOBS['test-shell'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
+  JOBS['test-bridge'] = { dir: 'scripts', modules: [], steps: [{ publish: true, ciOnly: true, run: write('publish') }] };
+  JOBS['test-shell'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
   const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
   try {
     const hook = await runJob('test-shell', { log: () => {}, published: new Set(), screen: false });
@@ -1598,7 +1732,7 @@ test('the hook skips a publish stage for the ci only, and names it', async () =>
 test('the android bridge publishes in its dist, and outliner-android reads only that', async () => {
   const bridge = JOBS['client-native-bridge-android'];
   assert.equal(bridge.dir, 'client/libs/client-native-bridge');
-  assert.deepEqual(bridge.touchedBy, []);
+  assert.deepEqual(bridge.modules, []);
   assert.deepEqual(
     bridge.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]),
     [
@@ -1609,7 +1743,7 @@ test('the android bridge publishes in its dist, and outliner-android reads only 
   // The core and the class that calls it are published by client-shell-embedded, in its own dist/
   const embedded = JOBS['client-shell-embedded-android'];
   assert.equal(embedded.dir, 'client/libs/client-shell-embedded');
-  assert.deepEqual(embedded.touchedBy, []);
+  assert.deepEqual(embedded.modules, []);
   assert.deepEqual(
     embedded.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]),
     [
@@ -1734,7 +1868,7 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
   for (const [job, [dir, run]] of Object.entries(PUBLISHERS)) {
     assert.equal(JOBS[job].dir, dir, job);
     assert.equal(JOBS[job].publishes, 'dist/apple', job);
-    assert.deepEqual(JOBS[job].touchedBy, [], job);
+    assert.deepEqual(JOBS[job].modules, [], job);
     // The hook on a Mac runs them, as it ran generate.sh, which built the same before
     assert.deepEqual(
       steps(job),
@@ -1760,7 +1894,11 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
     ['stickies-mac', 'client-shell-http'],
     ['outliner-ios', 'client-shell-embedded'],
   ]) {
-    assert.deepEqual(JOBS[app].uses, ['client/libs/client-native-bridge/dist/apple/', `client/libs/${core}/dist/apple/`], app);
+    assert.deepEqual(
+      JOBS[app].uses.filter((u) => u.startsWith('client/libs/')),
+      ['client/libs/client-native-bridge/dist/apple/', `client/libs/${core}/dist/apple/`],
+      app,
+    );
     assert.equal(JOBS[app].steps[0].run, './generate.sh', app);
     assert.match(read(`${native}/${app}/generate.sh`), /\nnode "\$here\/border\.mjs"\n/, app);
     for (const file of ['generate.sh', 'debug.sh', 'release.sh']) {
@@ -1878,7 +2016,7 @@ test('the csharp bridges publish in their dist, and stickies-win reads only that
   for (const [job, [dir, runs]] of Object.entries(PUBLISHERS)) {
     assert.equal(JOBS[job].dir, dir, job);
     assert.equal(JOBS[job].publishes, 'dist/csharp', job);
-    assert.deepEqual(JOBS[job].touchedBy, [], job);
+    assert.deepEqual(JOBS[job].modules, [], job);
     // The hook on Windows runs them, as it ran generate.ps1, which built the same before
     assert.deepEqual(
       steps(job),
@@ -1905,7 +2043,10 @@ test('the csharp bridges publish in their dist, and stickies-win reads only that
   assert.ok(pack.indexOf('RUSTUP_TOOLCHAIN') < pack.indexOf('boltffi pack'));
 
   const app = 'client/apps/native-app/stickies-win';
-  assert.deepEqual(JOBS['stickies-win'].uses, ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/']);
+  assert.deepEqual(
+    JOBS['stickies-win'].uses.filter((u) => u.startsWith('client/libs/')),
+    ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/'],
+  );
   assert.equal(JOBS['stickies-win'].steps[0].run, 'pwsh -NoProfile -File generate.ps1');
   assert.match(read(`${app}/generate.sh`), /\nnode "\$here\/border\.mjs"\n/);
   assert.match(lf(`${app}/generate.ps1`), /\nnode \(Join-Path \$PSScriptRoot 'border\.mjs'\)\nexit \$LASTEXITCODE\n/);

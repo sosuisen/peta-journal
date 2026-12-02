@@ -220,13 +220,11 @@ function internal(ref, owner, { modules, crates, jobs }) {
   return `inside ${other}`;
 }
 
-// Each reference to the internal implementation of another module, as
-// `<file>: <reference> (<why>)`, in the order of the files
-export function internalDependencies(root) {
+// Each file whose references are read, with its module, its text and its references
+function* referencesIn(root) {
   const files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
   const found = { ...modulesOf(root, files), jobs: jobsOf(root) };
   const testModules = found.modules.filter((m) => FOR_TESTS.test(`${m}/`));
-  const result = [];
   for (const file of files) {
     if (!(SCRIPTS.test(file) || SOURCES.test(file) || BUILD_FILES.test(file) || /(^|\/)(tsconfig[^/]*\.json|boltffi\.toml)$/.test(file))) continue;
     if (FOR_TESTS.test(file) || testModules.some((m) => within(m, file))) continue;
@@ -238,10 +236,35 @@ export function internalDependencies(root) {
     } catch {
       continue;
     }
-    for (const ref of referencesOf(file, text)) {
+    yield { file, owner, found, refs: referencesOf(file, text) };
+  }
+}
+
+// Each reference to the internal implementation of another module, as
+// `<file>: <reference> (<why>)`, in the order of the files
+export function internalDependencies(root) {
+  const result = [];
+  for (const { file, owner, found, refs } of referencesIn(root)) {
+    for (const ref of refs) {
       const why = internal(ref, owner, found);
       const line = `${file}: ${ref.text} (${why})`;
       if (why && !result.includes(line)) result.push(line);
+    }
+  }
+  return result;
+}
+
+// Each runtime reference by a path from a module to outside its folder (ADR 100 (4) 2), as
+// { file, to, text }: `to` is the path it points to, from the root of the repository. A write
+// (boltffi.toml) is no reference to what the module uses, nor a build of a crate (`-p`), which the
+// check above finds, nor the run of a job
+export function outsideReferences(root) {
+  const result = [];
+  for (const { file, owner, refs } of referencesIn(root)) {
+    for (const ref of refs) {
+      if (ref.to === undefined || ref.kind === 'write' || within(owner, ref.to)) continue;
+      if (ref.to.startsWith('..')) continue;
+      result.push({ file, to: ref.to, text: ref.text });
     }
   }
   return result;
