@@ -3,7 +3,7 @@
 #
 #   ./release.sh                   for the simulator "iPhone 18 Pro"
 #   ./release.sh --device <name>   another simulator, as `xcrun simctl list devices` names it
-#   ./release.sh --generate        makes generated/ again first, after a change in Rust
+#   ./release.sh --generate        copies generated/ again first, from the dist/ of the bridges (README.md)
 #
 # Why not for a device: that build needs a team for signing, which is chosen in Xcode (see
 # README.md). The App key of Dropbox comes from Dropbox.xcconfig, as in debug.sh.
@@ -34,6 +34,8 @@ done
 
 if [ "$generate" = yes ] || [ ! -d generated ]; then
     ./generate.sh
+else
+    node border.mjs --check
 fi
 # The project asks for the file, also when the app is built without the sync
 [ -f Dropbox.xcconfig ] || : >Dropbox.xcconfig

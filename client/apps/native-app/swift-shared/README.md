@@ -13,12 +13,14 @@ browser may not show HEIC, and the web shells show the assets too (ADR 071). The
 HEIC from Photos and the stickers of the keyboard, the Mac app from a file copied in the Finder.
 Each app tests it through its own `PastedImage`.
 
-`generated/swift/PetaTypes` holds the types that cross the border. `generate.sh` of either app
-makes it; it is not kept in the repository. Both apps take the types from here, because SwiftPM
-takes a package of one name from one place only.
+The types that cross the border (PetaTypes) come from
+`client/libs/client-native-bridge/dist/apple/swift/PetaTypes`, which the job
+`client-native-bridge-apple` of `scripts/checks.mjs` publishes (ADR 101). Nothing writes into this
+folder. Both apps read the types from the same place, because SwiftPM takes a package of one name
+from one place only.
 
 ```sh
-../stickies-mac/generate.sh   # or ../outliner-ios/generate.sh
+(cd ../../../.. && node scripts/checks.mjs run client-native-bridge-apple)   # on a Mac
 swift test
 ../mutation-test.sh swift-shared   # the mutation tests, told of in the README of stickies-mac
 ```

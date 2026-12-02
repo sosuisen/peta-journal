@@ -269,12 +269,25 @@ that calls the core under `kotlin`) and `client/libs/client-native-bridge/dist/a
 
 The tests of the crate run on the development machine, with `cargo test -p client-shell-embedded`.
 
-The iOS shell uses the same crate (ADR 034). On a Mac, `client/apps/native-app/outliner-ios/generate.sh` writes the
-Swift types and packs the crate with `boltffi pack apple --release`, for a device, for the
-simulator and for the Mac. This needs the Rust targets `aarch64-apple-ios` and
-`aarch64-apple-ios-sim`. Add them inside the repository, so that they go to the version in
-`rust-toolchain.toml`: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-The output is `client/apps/native-app/outliner-ios/generated`.
+The iOS shell uses the same crate (ADR 034). On a Mac, the publish stages of two jobs pack the
+crate with `boltffi pack apple --release` (`pack-apple.sh`), for a device, for the simulator and
+for the Mac, into its `dist/apple`, and write the Swift types into the `dist/apple` of
+`client-native-bridge` (ADR 101):
+
+```
+cd peta-journal
+node scripts/checks.mjs run client-shell-embedded-apple
+node scripts/checks.mjs run client-native-bridge-apple
+```
+
+This needs the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`. Add them inside the
+repository, so that they go to the version in `rust-toolchain.toml`: `rustup target add
+aarch64-apple-ios aarch64-apple-ios-sim`. The output is
+`client/libs/client-shell-embedded/dist/apple/PetaCore` and
+`client/libs/client-native-bridge/dist/apple/swift/PetaTypes`.
+`client/apps/native-app/outliner-ios/generate.sh` copies the core into the `generated/` of the
+shell, and builds nothing. The SwiftUI shell takes its core from the `dist/apple` of
+`client-shell-http` in the same way (`client-shell-http-apple`).
 
 ### Emacs frontend
 

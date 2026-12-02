@@ -38,8 +38,11 @@ the app syncs, where it keeps its data, how it edits and how it uploads.
 ## Build and test
 
 ```
-cd peta-journal/client/apps/native-app/outliner-ios
-./generate.sh        # makes generated/ from the Rust crates
+cd peta-journal
+node scripts/checks.mjs run client-native-bridge-apple    # publishes the types of the border
+node scripts/checks.mjs run client-shell-embedded-apple   # publishes the core
+cd client/apps/native-app/outliner-ios
+./generate.sh        # copies the core into generated/
 swift test           # runs the tests that need no simulator, on the Mac
 ./debug.sh --test    # runs every test in a simulator, those of the screen too
 ./coverage.sh        # runs every test in a simulator, and fails under 90% of the lines covered
@@ -47,16 +50,23 @@ swift test           # runs the tests that need no simulator, on the Mac
 ./release.sh         # builds the app (the Release build) for a simulator
 ```
 
-`generate.sh` makes two Swift packages. Run it again after a change in Rust. Neither is kept in
-the repository:
+The app builds from what two bridges publish in their `dist/` (ADR 101). Their jobs in
+`scripts/checks.mjs` make them; nothing here builds Rust. Publish them again after a change in
+Rust, then run `generate.sh` again. None of it is kept in the repository:
 
-- `../swift-shared/generated/swift/PetaTypes`: the types that cross the border (`Event`,
-  `ViewModel`, `Request`, ...), made by `facet_generate` 0.22.3. They are in the package that the
-  two Swift apps share, because SwiftPM takes a package of one name from one place only.
+- `client/libs/client-native-bridge/dist/apple/swift/PetaTypes`: the types that cross the
+  border (`Event`, `ViewModel`, `Request`, ...), made by `facet_generate` 0.22.3. `Package.swift`
+  reads them there, as `../swift-shared` and stickies-mac do: SwiftPM takes a package of one name
+  from one place only.
 - `generated/PetaCore`: the class `PetaCore` that calls the core, and the core as a library
   for a device, for the simulator and for the Mac (`PetaCore.xcframework`). BoltFFI makes
-  both. The library for the Mac is there for `swift test`. BoltFFI writes them into
-  `client/libs/client-shell-embedded/dist/apple/PetaCore`, and `generate.sh` copies them here.
+  both (`client/libs/client-shell-embedded/pack-apple.sh`). The library for the Mac is there for
+  `swift test`. BoltFFI writes them into `client/libs/client-shell-embedded/dist/apple/PetaCore`,
+  and `generate.sh` (`border.mjs`) copies them here.
+
+`generate.sh` stops, and tells the command that makes it, when a `dist/` is missing. So do
+`debug.sh` and `release.sh`, also when `generated/` is already there. `node scripts/checks.mjs run
+outliner-ios` publishes both first by itself.
 
 `debug.sh` makes `PetaJournal.xcodeproj` from `project.yml` with XcodeGen. The project is not
 kept in the repository either. To run the app on a device, open the project in Xcode and
@@ -241,7 +251,9 @@ the core or of `swift-shared` may break this module unseen, and it shows when yo
 module next.
 
 When you change this module, run the job by hand, and write the result in the pull request:
-the required `ci` check does not show it.
+the required `ci` check does not show it. In the CI, `gh workflow run CI --ref <branch> -f
+ios_only=true` runs it, after the jobs `client-native-bridge-apple` and
+`client-shell-embedded-apple`, which hand it their `dist/` as artifacts.
 
 ```
 node scripts/checks.mjs run outliner-ios

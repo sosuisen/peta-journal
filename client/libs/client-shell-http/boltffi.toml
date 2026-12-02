@@ -7,7 +7,8 @@ crate = "client_shell_http"
 
 # The SwiftUI shell runs on macOS only (ADR 024), so nothing is built for iOS
 [targets.apple]
-# The dist/ of this crate (ADR 101). stickies-mac/generate.sh copies it into its generated/
+# The dist/ of this crate (ADR 101): the job client-shell-http-apple of scripts/checks.mjs
+# publishes the core there for the Mac shell
 output = "dist/apple/PetaCore"
 include_macos = true
 ios_architectures = []
