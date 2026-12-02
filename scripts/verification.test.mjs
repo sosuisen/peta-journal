@@ -1252,17 +1252,24 @@ test('a pull request picks a job by its modules, its uses, its crates and what e
   for (const file of ['.github/workflows/ci.yml', '.github/actions/emacs/action.yml', '.claude/hooks/verify-before-pr.mjs', 'scripts/checks.mjs', 'rust-toolchain.toml']) {
     assert.deepEqual(jobsFor([file]).filter((n) => PICKABLE().includes(n)).sort(), PICKABLE().sort(), file);
   }
-  // The core: the crates that depend on it through a path, and no shell
+  // The core: the crates that depend on it through a path, and, until the border files of the
+  // bridges are committed and compared (ADR 100 (1)), the shells whose bridges depend on it
   const core = jobsFor(['client/libs/client-core/src/app.rs']);
-  assert.deepEqual(core, ['guard', 'client']);
+  for (const job of ['client', 'stickies-mac', 'stickies-win', 'outliner-android', 'outliner-react', 'outliner-react-e2e']) {
+    assert.ok(core.includes(job), job);
+    for (const publisher of publishersOf(job)) assert.ok(core.includes(publisher), `${job}: ${publisher}`);
+  }
+  // The border of the Emacs shell is committed and compared: a change to the core does not pick it
+  assert.ok(!core.includes('emacs-e2e'));
   // The server: its workspace, the crates that depend on it, and the jobs that talk to its REST API
   const server = jobsFor(['journal/journal-server/src/main.rs']);
   for (const job of ['journal', 'client', 'emacs-e2e', 'outliner-react-e2e', 'stickies-win', 'stickies-mac']) assert.ok(server.includes(job), job);
-  // journal-core: the crates that depend on it, and not the shells
+  // journal-core and atlas: the crates that depend on them, and the shells whose bridges do
   const journalCore = jobsFor(['journal/journal-core/src/lib.rs']);
-  assert.deepEqual(journalCore, ['guard', 'journal', 'client']);
-  // atlas: the crates that depend on it
-  assert.deepEqual(jobsFor(['atlas/src/lib.rs']), ['guard', 'journal', 'atlas', 'client']);
+  for (const job of ['journal', 'client', 'outliner-android']) assert.ok(journalCore.includes(job), job);
+  assert.ok(!journalCore.includes('stickies-win'));
+  const atlas = jobsFor(['atlas/src/lib.rs']);
+  for (const job of ['journal', 'atlas', 'client', 'outliner-react']) assert.ok(atlas.includes(job), job);
   // A bridge: the shells that use it, with the jobs that publish for them
   const bridge = jobsFor(['client/libs/client-native-bridge/src/lib.rs']);
   for (const job of ['client', 'stickies-win', 'stickies-mac', 'outliner-android', 'client-native-bridge-csharp', 'client-native-bridge-apple', 'client-native-bridge-android']) {

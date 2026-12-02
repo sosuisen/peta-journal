@@ -691,6 +691,15 @@ function pathDependencies() {
   return crateFolders;
 }
 
+// The bridges whose border files are not committed yet (ADR 100 (1), #1485): a job that uses one is
+// picked also by a change to a crate that the bridge depends on through a path (`selects`)
+const UNCOMMITTED_BORDERS = [
+  'client/libs/client-native-bridge',
+  'client/libs/client-shell-embedded',
+  'client/libs/client-shell-http',
+  'client/libs/client-web-bridge',
+];
+
 // What a job depends on, by the folders of the crates that its Rust modules depend on through a path
 function cratesOf(name) {
   const deps = pathDependencies();
@@ -710,6 +719,11 @@ export function selects(name, file) {
   for (const use of uses) {
     const dist = use.match(/^(.*?)\/dist(\/|$)/);
     if (dist ? module === dist[1] : within(file, use)) return true;
+    // Until the border files of the bridge are committed and compared (ADR 100 (1)), nothing shows
+    // that a change to a crate it depends on left its API as it was: such a change picks the job
+    // too. The border of the Emacs shell (peta-journal-protocol.el) is committed and compared
+    const bridge = dist ? dist[1] : use.replace(/\/$/, '');
+    if (UNCOMMITTED_BORDERS.includes(bridge) && module !== undefined && (pathDependencies()[bridge] ?? []).includes(module)) return true;
   }
   return module !== undefined && cratesOf(name).some((crate) => module === crate);
 }
