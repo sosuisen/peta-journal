@@ -1,6 +1,7 @@
 // Copies the wasm of the core and the TypeScript types of the border from the dist/ of
 // client-web-bridge, what that module publishes, into src/wasm and src/border, and the
-// declarations of the canvas of the atlas from the dist/ of atlas/web into src/atlas (ADR 101).
+// declarations and the scripts of the canvas of the atlas from the dist/ of atlas/web into
+// src/atlas (ADR 101).
 // It builds nothing: the publish stages of client-web-bridge and atlas-web in scripts/checks.mjs
 // make those dist/.
 //
@@ -31,17 +32,24 @@ export function copyBorder(dist, src) {
   }
 }
 
-// Replaces src/atlas under `src` with the declarations of the canvas of the atlas in `dist`.
-// Throws, with how to make them, when they are missing
-export function copyAtlasApi(dist, src) {
-  const api = join(dist, 'atlas-api.d.ts');
-  if (!existsSync(api)) {
-    throw new Error(
-      `${api} がない。atlas/webが公開するもので、リポジトリの直下で次のコマンドで作れる:\n  node scripts/checks.mjs run atlas-web`,
-    );
+// The files of the canvas of the atlas that atlas/web publishes: its declarations, and the
+// scripts that the app loads (src/atlasScripts.ts)
+export const ATLAS_FILES = ['atlas-api.d.ts', 'atlas.js', 'pixi.min.js'];
+
+// Replaces src/atlas under `src` with the files of the canvas of the atlas in `dist`. Throws,
+// with how to make them, when one is missing
+export function copyAtlas(dist, src) {
+  for (const file of ATLAS_FILES) {
+    if (!existsSync(join(dist, file))) {
+      throw new Error(
+        `${join(dist, file)} がない。atlas/webが公開するもので、リポジトリの直下で次のコマンドで作れる:\n  node scripts/checks.mjs run atlas-web`,
+      );
+    }
   }
   rmSync(join(src, 'atlas'), { recursive: true, force: true });
-  cpSync(api, join(src, 'atlas', 'atlas-api.d.ts'));
+  for (const file of ATLAS_FILES) {
+    cpSync(join(dist, file), join(src, 'atlas', file));
+  }
 }
 
 if (
@@ -50,7 +58,7 @@ if (
 ) {
   try {
     copyBorder(DIST, join(HERE, 'src'));
-    copyAtlasApi(ATLAS_DIST, join(HERE, 'src'));
+    copyAtlas(ATLAS_DIST, join(HERE, 'src'));
   } catch (e) {
     console.error(e.message);
     process.exit(1);

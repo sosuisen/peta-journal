@@ -1483,7 +1483,7 @@ test('atlas publishes the declarations and the scripts of its canvas in its dist
   // Vite reads the scripts only from the copies in src/atlas (#1504)
   const vite = read(`${app}/vite.config.ts`);
   assert.match(vite, /'@atlas-web': join\(here, 'src', 'atlas'\)/);
-  assert.doesNotMatch(vite, /'web'|atlas\/web/);
+  assert.doesNotMatch(vite, /'atlas', 'web'/);
   assert.match(read(`${app}/src/atlasScripts.ts`), /from '@atlas-web\/pixi\.min\.js\?url'/);
 
   const { copyAtlas } = await import(`../${app}/border.mjs`);

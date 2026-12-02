@@ -1,6 +1,7 @@
 // The canvas of an atlas is the class of atlas.js, drawn by PixiJS. The scripts put their
 // classes on the window, as the Leptos shell loaded them in its index.html. Vite gives their
-// URLs, and copies them into the build.
+// URLs, and copies them into the build. `npm run border` copies them into src/atlas from what
+// atlas/web publishes in its dist/ (ADR 101, #1504).
 import pixi from '@atlas-web/pixi.min.js?url';
 import atlas from '@atlas-web/atlas.js?url';
 // Noto Sans JP at weight 400 (OFL, see NotoSansJP-OFL.txt beside it)
