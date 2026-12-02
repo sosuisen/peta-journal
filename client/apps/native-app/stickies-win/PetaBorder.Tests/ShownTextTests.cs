@@ -81,6 +81,14 @@ public sealed class ShownTextTests
         return [.. shell.View.Outline.Rows];
     }
 
+    /// <summary>
+    /// What a row shows: the box of a task item that is not started, drawn before its text,
+    /// and the text. A task list that begins an item makes the item a task, whose first task
+    /// item the box shows (ADR 098: each block of a body is an item of its own).
+    /// </summary>
+    private static string Shown(Row row) =>
+        (row.Task == TaskState.NotStarted ? "☐ " : "") + ShownText.Of(row.BodyModel).Text;
+
     // ASTのどの種類の中身も、表示するテキストに入っている。本文はブロックごとの項目に分かれるので、すべての項目の表示を合わせて見る。
     [Fact]
     public void What_is_in_every_kind_of_node_is_in_the_shown_text()
@@ -92,7 +100,7 @@ public sealed class ShownTextTests
             server
         );
 
-        var shown = string.Join("\n", rows.Select(row => ShownText.Of(row.BodyModel).Text));
+        var shown = string.Join("\n", rows.Select(Shown));
 
         foreach (var (kind, _, seen) in EveryKind)
             Assert.True(
