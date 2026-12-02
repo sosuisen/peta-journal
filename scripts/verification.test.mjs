@@ -1304,6 +1304,15 @@ test('a push to main runs every job but the beta ones', () => {
 });
 
 // mainのどの回も、新しいプッシュで取り消されず、最後まで回る。PRの回は、同じPRの新しいプッシュで取り消す（ADR 100のConsequences）。
+// The guard job installs the Rust of rust-toolchain.toml before the tests: jobsFor reads cargo
+// metadata, and the tests that run at once would otherwise install it at once, into one folder
+test('the guard job installs the rust toolchain before it runs the tests', () => {
+  const block = ciJob('guard');
+  const install = block.indexOf('- run: rustup toolchain install\n');
+  assert.ok(install >= 0, 'no rustup toolchain install in the guard job');
+  assert.ok(install < block.indexOf('node scripts/checks.mjs run guard'));
+});
+
 test('every run on main finishes, and a new push to a pull request cancels its run before', () => {
   const ci = read('.github/workflows/ci.yml');
   const block = ci.match(/\nconcurrency:\n((?: {2}[^\n]*\n)+)/)[1];
