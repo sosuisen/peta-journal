@@ -583,6 +583,8 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
     'client-web-bridge',
     'outliner-react',
     'outliner-react-e2e',
+    'client-native-bridge-csharp',
+    'client-shell-http-csharp',
     'stickies-win',
     'client-native-bridge-apple',
     'client-shell-http-apple',
@@ -1200,18 +1202,13 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
 const KNOWN_INTERNAL_DEPENDENCIES = {
   // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
   'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
-  // The generate scripts of stickies-win build the bridges from their sources
-  'client/apps/native-app/stickies-win/generate.ps1: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
-  'client/apps/native-app/stickies-win/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
-  'client/apps/native-app/stickies-win/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
-  'client/apps/native-app/stickies-win/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
   // outliner-react compiles the declarations of atlas from the folder of atlas
   'client/apps/web-app/outliner-react/tsconfig.app.json: ../../../../atlas/web/atlas-api.d.ts (inside atlas/web)': '#1487',
 };
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
   assert.deepEqual(internalDependencies(ROOT), Object.keys(KNOWN_INTERNAL_DEPENDENCIES));
-  for (const issue of Object.values(KNOWN_INTERNAL_DEPENDENCIES)) assert.match(issue, /^#14(85|86|87|88)$/);
+  for (const issue of Object.values(KNOWN_INTERNAL_DEPENDENCIES)) assert.match(issue, /^#14(86|87|88)$/);
 });
 
 // What the check finds and leaves, on a repository of its own
@@ -1351,10 +1348,15 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   for (const publisher of publishersOf('stickies-mac')) {
     assert.ok(jobsFor(['client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift']).includes(publisher), publisher);
   }
+  // stickies-win brings the C# border of client-native-bridge and the core of client-shell-http
+  assert.deepEqual(publishersOf('stickies-win'), ['client-native-bridge-csharp', 'client-shell-http-csharp']);
+  for (const publisher of publishersOf('stickies-win')) {
+    assert.ok(jobsFor(['client/apps/native-app/stickies-win/PetaBorder/Shell.cs']).includes(publisher), publisher);
+  }
   // outliner-ios is beta: nothing picks it, nor the job that publishes for it alone
   assert.ok(!jobsFor(['client/libs/client-core/src/app.rs']).includes('client-shell-embedded-apple'));
   for (const name of Object.keys(JOBS)) {
-    if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-mac', 'outliner-ios'].includes(name)) {
+    if (!['outliner-react', 'outliner-react-e2e', 'outliner-android', 'stickies-win', 'stickies-mac', 'outliner-ios'].includes(name)) {
       assert.deepEqual(publishersOf(name), [], name);
     }
   }
@@ -1717,4 +1719,135 @@ test('the ci hands the dist of the apple bridges to stickies-mac and outliner-io
     }
     assert.doesNotMatch(block, /boltffi|aarch64-apple-ios/, app);
   }
+});
+
+// The bridges of the Windows shell publish in their own dist/csharp, on Windows: client-native-bridge
+// the C# types of the border (csharp/PetaTypes.csproj), client-shell-http the core as a library
+// with the C# that calls it (PetaCore) and its NuGet package. stickies-win reads them only from
+// there, and stops with how to make them when they are not there (ADR 101, #1497)
+test('the csharp bridges publish in their dist, and stickies-win reads only that', async () => {
+  const steps = (job) => JOBS[job].steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]);
+  // The PowerShell scripts are checked out with CRLF (.gitattributes)
+  const lf = (path) => read(path).replace(/\r\n/g, '\n');
+  const PUBLISHERS = {
+    'client-native-bridge-csharp': [
+      'client/libs/client-native-bridge',
+      [
+        `pwsh -NoProfile -Command "if (Test-Path dist/csharp) { Remove-Item dist/csharp -Recurse -Force }"`,
+        'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- csharp dist/csharp',
+      ],
+    ],
+    'client-shell-http-csharp': ['client/libs/client-shell-http', ['pwsh -NoProfile -File pack-csharp.ps1']],
+  };
+  for (const [job, [dir, runs]] of Object.entries(PUBLISHERS)) {
+    assert.equal(JOBS[job].dir, dir, job);
+    assert.equal(JOBS[job].publishes, 'dist/csharp', job);
+    assert.deepEqual(JOBS[job].touchedBy, [], job);
+    // The hook on Windows runs them, as it ran generate.ps1, which built the same before
+    assert.deepEqual(
+      steps(job),
+      runs.map((run) => [true, 'win32', undefined, undefined, undefined, run]),
+      job,
+    );
+  }
+  assert.match(
+    read('client/libs/client-shell-http/boltffi.toml'),
+    /\[targets\.csharp\]\n(?:.*\n)*?output = "dist\/csharp\/PetaCore"\npackage_output = "dist\/csharp\/packages"\n/,
+  );
+  // The core is packed with the x64 Rust, as the app is built for win-x64 only, on an ARM64 PC too
+  const pack = lf('client/libs/client-shell-http/pack-csharp.ps1');
+  for (const part of [
+    "Remove-Item 'dist/csharp' -Recurse -Force",
+    "'lib/rustlib/x86_64-pc-windows-msvc/bin'",
+    '$env:RUSTUP_TOOLCHAIN = "$($Matches[1])-x86_64-pc-windows-msvc"',
+    "[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64'",
+    'boltffi pack csharp --release',
+  ]) {
+    assert.ok(pack.includes(part), part);
+  }
+  assert.ok(pack.indexOf('Remove-Item') < pack.indexOf('boltffi pack'));
+  assert.ok(pack.indexOf('RUSTUP_TOOLCHAIN') < pack.indexOf('boltffi pack'));
+
+  const app = 'client/apps/native-app/stickies-win';
+  assert.deepEqual(JOBS['stickies-win'].uses, ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/']);
+  assert.equal(JOBS['stickies-win'].steps[0].run, 'pwsh -NoProfile -File generate.ps1');
+  assert.match(read(`${app}/generate.sh`), /\nnode "\$here\/border\.mjs"\n/);
+  assert.match(lf(`${app}/generate.ps1`), /\nnode \(Join-Path \$PSScriptRoot 'border\.mjs'\)\nexit \$LASTEXITCODE\n/);
+  for (const file of ['generate.sh', 'generate.ps1', 'debug.ps1', 'release.ps1', 'debug.sh', 'release.sh']) {
+    assert.doesNotMatch(lf(`${app}/${file}`), /cargo|boltffi|rustc|RUSTUP|libs\/client-/, file);
+  }
+  // With generated/ already there, the builds still stop with the hint when a dist/ is missing
+  for (const file of ['debug.ps1', 'release.ps1']) {
+    assert.ok(
+      lf(`${app}/${file}`).includes(
+        `if ($Generate -or -not (Test-Path "$here/generated")) {\n    & "$here/generate.ps1"\n    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n}\nelse {\n    node "$here/border.mjs" --check\n    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n}\n`,
+      ),
+      file,
+    );
+  }
+  const csproj = read(`${app}/PetaBorder/PetaBorder.csproj`);
+  assert.ok(csproj.includes('<ProjectReference Include="..\\generated\\csharp\\PetaTypes.csproj" />'));
+  assert.ok(csproj.includes('<ProjectReference Include="..\\generated\\PetaCore\\BoltFFI.CSharp.csproj" />'));
+  assert.doesNotMatch(csproj, /libs/);
+
+  const { DIST, checkBorder, copyBorder } = await import(`../${app}/border.mjs`);
+  assert.equal(DIST.types, join(ROOT, 'client/libs/client-native-bridge/dist/csharp'));
+  assert.equal(DIST.core, join(ROOT, 'client/libs/client-shell-http/dist/csharp'));
+  const dir = tempFolder('peta-csharp-border-');
+  const dist = { types: join(dir, 'bridge'), core: join(dir, 'core') };
+  const generated = join(dir, 'generated');
+  assert.throws(
+    () => copyBorder(dist, generated),
+    (e) => e.message.includes(join(dist.types, 'csharp')) && e.message.includes('node scripts/checks.mjs run client-native-bridge-csharp'),
+  );
+  mkdirSync(join(dist.types, 'csharp'), { recursive: true });
+  writeFileSync(join(dist.types, 'csharp', 'PetaTypes.csproj'), 'types');
+  assert.throws(
+    () => checkBorder(dist),
+    (e) => e.message.includes(join(dist.core, 'PetaCore')) && e.message.includes('node scripts/checks.mjs run client-shell-http-csharp'),
+  );
+  mkdirSync(join(dist.core, 'PetaCore'), { recursive: true });
+  writeFileSync(join(dist.core, 'PetaCore', 'BoltFFI.CSharp.csproj'), 'core');
+  mkdirSync(join(dist.core, 'packages'), { recursive: true });
+  // The check copies nothing
+  checkBorder(dist);
+  assert.equal(existsSync(generated), false);
+  mkdirSync(join(generated, 'PetaCore'), { recursive: true });
+  writeFileSync(join(generated, 'PetaCore', 'Old.cs'), 'old');
+  copyBorder(dist, generated);
+  assert.equal(readFileSync(join(generated, 'csharp', 'PetaTypes.csproj'), 'utf8'), 'types');
+  assert.equal(readFileSync(join(generated, 'PetaCore', 'BoltFFI.CSharp.csproj'), 'utf8'), 'core');
+  assert.equal(existsSync(join(generated, 'PetaCore', 'Old.cs')), false);
+  // The NuGet package is not used
+  assert.equal(existsSync(join(generated, 'packages')), false);
+});
+
+// In the CI, the bridges of the Windows shell publish on Windows and hand their dist/ to the job of
+// stickies-win as artifacts of the same run. stickies-win builds no bridge, and memoview-win uses
+// none (ADR 101, #1497)
+test('the ci hands the dist of the csharp bridges to stickies-win as artifacts', () => {
+  const DIRS = {
+    'client-native-bridge-csharp': 'client/libs/client-native-bridge',
+    'client-shell-http-csharp': 'client/libs/client-shell-http',
+  };
+  const block = ciJob('stickies-win');
+  for (const [job, dir] of Object.entries(DIRS)) {
+    const own = ciJob(job);
+    assert.match(own, /\n {4}runs-on: windows-latest\n/, job);
+    assert.match(own, new RegExp(`\\n {6}- run: node scripts/checks\\.mjs run ${job}\\n`), job);
+    assert.ok(
+      own.includes(`      - uses: actions/upload-artifact@v7\n        with:\n          name: ${job}-dist\n          path: ${dir}/dist\n          if-no-files-found: error\n`),
+      job,
+    );
+    assert.match(ciJob('ci'), new RegExp(`needs: \\[[^\\]]*\\b${job}\\b`), job);
+    const download = block.indexOf(`      - uses: actions/download-artifact@v8\n        with:\n          name: ${job}-dist\n          path: ${dir}/dist\n`);
+    assert.ok(download > 0, job);
+    assert.ok(download < block.indexOf('node scripts/checks.mjs run stickies-win'), job);
+  }
+  assert.doesNotMatch(ciJob('client-native-bridge-csharp'), /boltffi/);
+  assert.match(ciJob('client-shell-http-csharp'), /cargo install boltffi_cli --version =0\.32\.1/);
+  assert.doesNotMatch(block, /boltffi|workspaces: \|\n {12}journal\n {12}client/);
+  assert.match(block, /\n {10}workspaces: journal\n/);
+  assert.deepEqual(JOBS['memoview-win'].uses, undefined);
+  assert.doesNotMatch(ciJob('memoview-win'), /download-artifact/);
 });

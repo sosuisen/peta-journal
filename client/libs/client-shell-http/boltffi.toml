@@ -26,11 +26,12 @@ module_name = "PetaCore"
 package_name = "PetaCore"
 layout = "ffi-only"
 
-# The WinUI shell (ADR 028). Run `boltffi pack csharp --release` in this folder;
+# The WinUI shell (ADR 028). Run `pwsh -File pack-csharp.ps1` in this folder;
 # ../../apps/native-app/stickies-win/README.md has the whole build.
 [targets.csharp]
 enabled = true
-# The dist/ of this crate (ADR 101). stickies-win/generate.ps1 copies it into its generated/
+# The dist/ of this crate (ADR 101): the job client-shell-http-csharp of scripts/checks.mjs
+# publishes the core there for the Windows shell
 output = "dist/csharp/PetaCore"
 package_output = "dist/csharp/packages"
 namespace = "PetaCore"

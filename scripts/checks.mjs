@@ -40,7 +40,7 @@
 // the files of other modules whose `dist/` it needs (ADR 100 decides what `uses` means; the
 // selection of the jobs by it is #1489). The jobs whose `dir` holds one of them publish for it
 // (`publishersOf`). A job that publishes for one platform names in `publishes` the folder it
-// writes (`dist/apple`, `dist/android`): only a file in that folder brings it. `jobsFor` picks
+// writes (`dist/apple`, `dist/android`, `dist/csharp`): only a file in that folder brings it. `jobsFor` picks
 // them too, and, anywhere but in the CI, `runJob` runs their publish stages before the first step
 // of the job that runs, each once in this process. The hook skips a publish stage as it skips a step (`ciOnly`, `screen`, another OS), and names it. In the
 // CI, the job that publishes hands its `dist/` to the others as an artifact of the same run.
@@ -279,6 +279,37 @@ export const JOBS = {
       },
     ],
   },
+  // The bridge of the Windows shell publishes the C# types of the border (csharp/PetaTypes.csproj)
+  // in its dist/csharp (ADR 101). stickies-win reads them there. Only the Windows shell uses it,
+  // and the hook on Windows runs it as it ran generate.ps1, which made the same before (#1497).
+  // cmd.exe has no `rm -rf`, so PowerShell removes the old folder. No file picks it: the jobs that
+  // use it bring it
+  'client-native-bridge-csharp': {
+    dir: 'client/libs/client-native-bridge',
+    publishes: 'dist/csharp',
+    touchedBy: [],
+    steps: [
+      {
+        publish: true,
+        os: 'win32',
+        run: 'pwsh -NoProfile -Command "if (Test-Path dist/csharp) { Remove-Item dist/csharp -Recurse -Force }"',
+      },
+      {
+        publish: true,
+        os: 'win32',
+        run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- csharp dist/csharp',
+      },
+    ],
+  },
+  // The core of stickies-win: BoltFFI packs it for win-x64, with the C# that calls it (PetaCore)
+  // and its NuGet package, into its dist/csharp (ADR 101). pack-csharp.ps1 picks the x64 Rust on
+  // an ARM64 PC. No file picks it: the jobs that use it bring it
+  'client-shell-http-csharp': {
+    dir: 'client/libs/client-shell-http',
+    publishes: 'dist/csharp',
+    touchedBy: [],
+    steps: [{ publish: true, os: 'win32', run: 'pwsh -NoProfile -File pack-csharp.ps1' }],
+  },
   // The sticky notes on Windows. PetaBorder, the C# side of the border, is tested without WinUI.
   // The tests of the windows (PetaScreens.Tests) press real keys. They run in the coverage step,
   // on the Windows runner of the CI too. Every step is for Windows. PetaBorder and its tests could
@@ -287,6 +318,7 @@ export const JOBS = {
   'stickies-win': {
     dir: 'client/apps/native-app/stickies-win',
     touchedBy: ['client/apps/native-app/stickies-win/', ...CLIENT_RUST],
+    uses: ['client/libs/client-native-bridge/dist/csharp/', 'client/libs/client-shell-http/dist/csharp/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -297,7 +329,8 @@ export const JOBS = {
       'client/apps/native-app/swift-shared/',
     ],
     steps: [
-      // generated/: the C# types of the border and the core as a library, from the Rust code
+      // generated/: the C# types of the border and the core as a library, copied from the dist/
+      // of client-native-bridge and of client-shell-http
       { os: 'win32', run: 'pwsh -NoProfile -File generate.ps1' },
       // Some tests of PetaBorder talk to a real journal server
       { os: 'win32', cwd: 'journal', run: 'cargo build -p journal-server' },

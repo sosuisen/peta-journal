@@ -1,4 +1,4 @@
-# Made by generate.ps1 from the Rust crates
+# Copied by generate.ps1 from the dist/ of the bridges
 /generated/
 # What dotnet and msbuild build
 bin/

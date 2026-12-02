@@ -312,6 +312,18 @@ CI runs its tests and measures their coverage on macOS.
 
 The shell for Windows. It is the same app as the SwiftUI shell: stickies that each show one page
 (ADR 028). `client/apps/native-app/stickies-win/README.md` describes the tools, the build of the app and the tests.
+On Windows, the publish stages of two jobs write the C# types of the border into the
+`dist/csharp` of `client-native-bridge`, and pack the core with `boltffi pack csharp --release`
+(`pack-csharp.ps1`) into the `dist/csharp` of `client-shell-http` (ADR 101):
+
+```
+cd peta-journal
+node scripts/checks.mjs run client-native-bridge-csharp
+node scripts/checks.mjs run client-shell-http-csharp
+```
+
+`client/apps/native-app/stickies-win/generate.ps1` copies both into the `generated/` of the
+shell, and builds nothing.
 The CI runs the tests of `PetaBorder` and measures their coverage. The tests of the windows do
 not run in CI: they press real keys.
 
@@ -558,7 +570,8 @@ On Windows ARM64, the checks need more, as the apps and their tests are x64:
 
 - The x64 Rust of the version in `rust-toolchain.toml`, with its `llvm-tools-preview`:
   `rustup toolchain install <version>-x86_64-pc-windows-msvc --component llvm-tools-preview`.
-  `stickies-win/generate.ps1` builds the core with it, as BoltFFI packs for x64 only. `cargo cov`
+  `client/libs/client-shell-http/pack-csharp.ps1`, the publish stage of the job
+  `client-shell-http-csharp`, builds the core with it, as BoltFFI packs for x64 only. `cargo cov`
   measures with it too: the coverage of the aarch64 Rust of Windows does not work (llvm-profdata
   takes none of its `.profraw` files, "symbol name is empty"). Both pick it by themselves, under
   emulation, unless `RUSTUP_TOOLCHAIN` is set.

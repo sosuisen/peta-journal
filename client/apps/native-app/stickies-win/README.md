@@ -16,7 +16,11 @@ the shell is made this way.
 
 - Windows 11 on x64. Only `win-x64` is built.
 - The .NET SDK 11. `dotnet build` builds the app: Visual Studio is not needed.
-- The Rust toolchain, with the target `x86_64-pc-windows-msvc`.
+- The Rust toolchain, with the target `x86_64-pc-windows-msvc`. On an ARM64 PC, the x64 Rust
+  of the version in `rust-toolchain.toml` (`<version>-x86_64-pc-windows-msvc`): the app is built
+  for `win-x64` only, and BoltFFI packs only for x86_64. `pack-csharp.ps1` picks it by itself,
+  unless `RUSTUP_TOOLCHAIN` is set already.
+- Node.js, to run `scripts/checks.mjs` and `border.mjs`.
 - [BoltFFI](https://boltffi.dev) 0.32.1, the command line tool. It makes the Rust library and
   the C# code that calls it:
 
@@ -30,17 +34,32 @@ the shell is made this way.
 ## Build and test
 
 ```
-cd peta-journal/client/apps/native-app/stickies-win
-./generate.ps1     # makes generated/ from the Rust crates
+cd peta-journal
+node scripts/checks.mjs run client-native-bridge-csharp   # the C# types of the border, in its dist/
+node scripts/checks.mjs run client-shell-http-csharp      # the core as a library, in its dist/
+cd client/apps/native-app/stickies-win
+./generate.ps1     # copies generated/ from the two dist/ folders
 dotnet test PetaBorder.Tests
 ```
 
-`generate.sh` does the same as `generate.ps1`, for Git Bash. It runs on a Mac too (see "Tests
-on a Mac" below).
+The shell builds no bridge (ADR 101). Each bridge publishes into its own `dist/csharp` with the
+publish stage of its job in `scripts/checks.mjs`, and only there:
 
-`generate.ps1` builds the Rust library optimized (`boltffi pack csharp --release`). It makes
-two C# projects under `generated/`. Run it again after a change in Rust. `generated/` is not
-kept in the repository.
+- `client-native-bridge-csharp` writes the C# types of the border
+  (`client/libs/client-native-bridge/dist/csharp/csharp`), with
+  `cargo run -p client-native-bridge --features facet_typegen --bin codegen -- csharp dist/csharp`.
+- `client-shell-http-csharp` runs `client/libs/client-shell-http/pack-csharp.ps1`, which packs the
+  Rust library optimized (`boltffi pack csharp --release`) into
+  `client/libs/client-shell-http/dist/csharp/PetaCore`, and its NuGet package into
+  `dist/csharp/packages`. On an ARM64 PC it builds with the x64 Rust (see Prerequisites).
+
+`node scripts/checks.mjs run stickies-win` runs both first, by itself. In the CI, their jobs
+hand the two `dist/` folders to the job of stickies-win as artifacts of the same run.
+
+`generate.ps1` (`node border.mjs`) copies the two C# projects from the `dist/` folders into
+`generated/`, and builds nothing. When a `dist/` is missing, it stops and tells which job makes
+it. Publish them again after a change in Rust, then run it again. `generated/` is not kept in the
+repository. `generate.sh` does the same as `generate.ps1`, for Git Bash.
 
 - `generated/csharp`: the types that cross the border, generated from the Rust types (`Event`,
   `ViewModel`, `Request`, ...), in the namespace `PetaTypes`. `facet_generate` 0.22.3 makes
@@ -49,6 +68,7 @@ kept in the repository.
   (`client_shell_http.dll`). BoltFFI makes both, from
   `client/libs/client-shell-http/src/ffi.rs` and `boltffi.toml` next to it. BoltFFI writes them
   into `client/libs/client-shell-http/dist/csharp/PetaCore`, and `generate.ps1` copies them here.
+  The NuGet package beside it is not used.
 
 `PetaBorder` is hand-written. It has no WinUI in it, so `dotnet test` can test it:
 
@@ -85,10 +105,13 @@ starts the app. What follows the options goes to the app:
 
 ```
 cd peta-journal/client/apps/native-app/stickies-win
-./release.ps1 -Run -url /pages/notes     # -Generate first makes generated/ again, after a change in Rust
+./release.ps1 -Run -url /pages/notes     # -Generate first copies generated/ again from the dist/ folders
 ./debug.ps1 -url /pages/notes
 ./release.sh -Run -url /pages/notes      # the same in Git Bash, with the same options; also debug.sh
 ```
+
+Without `-Generate`, when `generated/` is there already, both still check that the `dist/`
+folders are there (`node border.mjs --check`), and stop with the hint when one is missing.
 
 By hand, the steps are:
 
@@ -333,11 +356,18 @@ never touched.
 ### Tests on a Mac
 
 `PetaBorder` and its tests have no WinUI in them, so they run on a Mac too. `PetaScreens` and
-the app do not. On a Mac, `generate.sh` makes the core for the Mac
-(`libclient_shell_http.dylib`): `boltffi.toml` makes it for the system that runs it.
+the app do not. The publish stages run on Windows only, so on a Mac the two `dist/` folders are
+made by hand, with the same commands as the stages. `boltffi.toml` makes the core for the system
+that runs it: for the Mac, `libclient_shell_http.dylib`.
 
 ```
-cd peta-journal/client/apps/native-app/stickies-win
+cd peta-journal/client/libs/client-native-bridge
+rm -rf dist/csharp
+cargo run -p client-native-bridge --features facet_typegen --bin codegen -- csharp dist/csharp
+cd ../client-shell-http
+rm -rf dist/csharp
+boltffi pack csharp --release
+cd ../../apps/native-app/stickies-win
 ./generate.sh
 export PETA_E2E_SERVER="$PWD/../../../../journal/target/release/journal-server"
 dotnet test PetaBorder.Tests
