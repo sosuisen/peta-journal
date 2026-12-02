@@ -189,6 +189,27 @@ jobs:
           cache-dependency-path: client/apps/web-app/todo/package-lock.json
       - run: node scripts/checks.mjs run todo
 
+  # The canvas of the atlas publishes its declarations (atlas-api.d.ts) in its dist/ (ADR 101), and
+  # hands it to the jobs of outliner-react as an artifact of this run. It is made on each run, never
+  # taken from a cache. The plan picks it with the jobs that use it
+  atlas-web:
+    name: atlas/web
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'atlas-web') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run atlas-web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
+          if-no-files-found: error
+          retention-days: 1
+
   # The bridge of the web shell publishes the wasm of the core and the types of the border in its
   # dist/ (ADR 101), and hands it to the jobs of the shell as an artifact of this run. It is made
   # on each run, never taken from a cache. The plan picks it with the jobs that use it
@@ -217,11 +238,12 @@ jobs:
 
   # The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
   # types need that wasm and the types of the border, which `npm run border` copies from the dist/
-  # of client-web-bridge, handed by its job. The e2e tests with Playwright are in the
+  # of client-web-bridge, and the declarations of the canvas of the atlas from the dist/ of
+  # atlas/web, each handed by its job. The e2e tests with Playwright are in the
   # outliner-react-e2e job.
   outliner-react:
     name: client/apps/web-app/outliner-react
-    needs: [plan, client-web-bridge]
+    needs: [plan, atlas-web, client-web-bridge]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     steps:
@@ -235,6 +257,10 @@ jobs:
         with:
           name: client-web-bridge-dist
           path: client/libs/client-web-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -244,10 +270,10 @@ jobs:
 
   # The e2e tests of the web shell: Playwright drives the built shell in a browser without a
   # window, against a real journal server. The build of the shell reads the dist/ of
-  # client-web-bridge, handed by its job
+  # client-web-bridge and of atlas/web, each handed by its job
   outliner-react-e2e:
     name: client/apps/web-app/outliner-react/e2e
-    needs: [plan, client-web-bridge]
+    needs: [plan, atlas-web, client-web-bridge]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react-e2e') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -264,6 +290,10 @@ jobs:
         with:
           name: client-web-bridge-dist
           path: client/libs/client-web-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -793,7 +823,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
