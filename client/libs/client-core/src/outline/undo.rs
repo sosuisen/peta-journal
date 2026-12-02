@@ -191,7 +191,8 @@ impl UndoStacks {
 
     /// Takes the entries of typing at the top of the undo stack that changed an item whose id
     /// `is_typed` holds, and gives the item as it was before the first of them and after the
-    /// last. None when no such entry is at the top.
+    /// last. None when no such entry is at the top. The entry that takes them in moves the
+    /// revision on when it is committed.
     pub fn take_typing(&mut self, is_typed: impl Fn(&str) -> bool) -> Option<(Item, Item)> {
         let mut typed: Option<(Item, Item)> = None;
         while let Some(top) = self.undo_stack.last() {
@@ -204,7 +205,6 @@ impl UndoStacks {
             let after = typed.take().map_or(after.clone(), |(_, last)| last);
             typed = Some((before.clone(), after));
             self.undo_stack.pop();
-            self.revision += 1;
         }
         typed
     }
@@ -318,6 +318,23 @@ mod tests {
         );
         assert_eq!(entry.cursor_before, Some(CursorState::new("n", 1)));
         assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
+    }
+
+    // 取り込むのは、上に積まれた、打った項目の本文の記録だけである。ほかの項目の記録と、本文でない記録で止まる。
+    #[test]
+    fn taking_the_typing_stops_at_an_entry_of_another_item_or_kind() {
+        let mut undo = UndoStacks::default();
+        let a = |body: &str| plain_item("a", 1, body);
+        undo.record_update("move", &a(""), &a(""), 0);
+        undo.record_update("body", &plain_item("b", 1, ""), &plain_item("b", 1, "b"), 0);
+        undo.record_update("body", &a(""), &a("x"), 1000);
+        undo.record_update("body", &a("x"), &a("xy"), 2000);
+
+        assert_eq!(undo.take_typing(|id| id == "a"), Some((a(""), a("xy"))));
+        assert_eq!(undo.take_typing(|id| id == "a"), None);
+        assert_eq!(undo.pop_undo().unwrap().label, "body");
+        assert_eq!(undo.take_typing(|id| id == "a"), None);
+        assert_eq!(undo.pop_undo().unwrap().label, "move");
     }
 
     // 忘れるのは、その項目の作成と削除だけである。

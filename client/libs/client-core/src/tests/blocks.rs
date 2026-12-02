@@ -544,3 +544,18 @@ fn paragraphs_stay_in_one_item_unless_a_backslash_line_would_change_their_form()
     assert_eq!(sent_bodies("one\n\n==="), ["one", "==="]);
     assert_eq!(sent_bodies("one\n\n|---|"), ["one", "|---|"]);
 }
+
+// 分割の取り消しは、その前に打ったほかの項目の本文を戻さない。それは、次の取り消しで戻る。
+#[test]
+fn the_undo_of_a_split_keeps_the_typing_of_another_item() {
+    let mut h = transclusion_harness();
+    typed(&mut h, "d", "dd");
+    h.now_ms += 1000;
+    typed(&mut h, "root", "para\n- item");
+    finish(&mut h, "root");
+
+    h.send(Event::Undo);
+    assert_eq!(h.model.state.get_item_by_id("d").unwrap().body, "dd");
+    h.send(Event::Undo);
+    assert_eq!(h.model.state.get_item_by_id("d").unwrap().body, "d");
+}
