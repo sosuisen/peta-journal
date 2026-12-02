@@ -6,10 +6,11 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, runJob } from './checks.mjs';
+import { internalDependencies } from './internal-dependencies.mjs';
 import { tempFolder } from './temp-folder.mjs';
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -1172,4 +1173,77 @@ test('the tests of scripts/ make their temporary folders with temp-folder.mjs, w
   }
   // What the regular expression above reads: the one way these files import
   assert.deepEqual(imports("import { mkdtempSync, rmSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\n"), ['mkdtempSync', 'rmSync', 'tmpdir']);
+});
+
+// The references to the internal implementation of another module that are known, each with the
+// issue that removes it (ADR 100, #1482). A module may use, outside its folder, only a library
+// crate by a path dependency of Cargo, a package by its root folder, or what another module
+// publishes. scripts/internal-dependencies.mjs tells what it reads, and what it cannot see.
+// The list only gets shorter: a new line needs the consent of the developer, and an issue that
+// removes it. Fix the reference instead.
+const KNOWN_INTERNAL_DEPENDENCIES = {
+  // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
+  'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
+  // The generate scripts build the bridges from their sources
+  'client/apps/native-app/outliner-android/generate.ps1: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
+  'client/apps/native-app/outliner-android/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  'client/apps/native-app/outliner-android/generate.sh: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
+  'client/apps/native-app/outliner-android/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  // outliner-ios and stickies-mac write the types of the border into swift-shared, and read them there
+  'client/apps/native-app/outliner-ios/Package.swift: ../swift-shared/generated/swift/PetaTypes (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/outliner-ios/debug.sh: ../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/outliner-ios/generate.sh: ../swift-shared/generated/swift (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/outliner-ios/generate.sh: @HERE@/../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/outliner-ios/generate.sh: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
+  'client/apps/native-app/outliner-ios/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  'client/apps/native-app/stickies-mac/Package.swift: ../swift-shared/generated/swift/PetaTypes (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/stickies-mac/debug.sh: ../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/stickies-mac/generate.sh: ../swift-shared/generated/swift (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/stickies-mac/generate.sh: @HERE@/../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
+  'client/apps/native-app/stickies-mac/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
+  'client/apps/native-app/stickies-mac/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  'client/apps/native-app/stickies-win/generate.ps1: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
+  'client/apps/native-app/stickies-win/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  'client/apps/native-app/stickies-win/generate.sh: @HERE@/../../../libs/client-shell-http (inside client/libs/client-shell-http)': '#1485',
+  'client/apps/native-app/stickies-win/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
+  'client/apps/web-app/outliner-react/package.json: ../../../libs/client-web-bridge (inside client/libs/client-web-bridge)': '#1485',
+  'client/apps/web-app/outliner-react/package.json: -p client-web-bridge (builds client/libs/client-web-bridge from its sources)': '#1485',
+  // outliner-react compiles the declarations of atlas from the folder of atlas
+  'client/apps/web-app/outliner-react/tsconfig.app.json: ../../../../atlas/web/atlas-api.d.ts (inside atlas/web)': '#1487',
+};
+
+test('no module depends on the internal implementation of another module, but for the known ones', () => {
+  assert.deepEqual(internalDependencies(ROOT), Object.keys(KNOWN_INTERNAL_DEPENDENCIES));
+  for (const issue of Object.values(KNOWN_INTERNAL_DEPENDENCIES)) assert.match(issue, /^#14(85|86|87|88)$/);
+});
+
+// What the check finds and leaves, on a repository of its own
+test('the check of internal dependencies finds sources, writes, builds and outputs of another module, and leaves packages, tools and tests', () => {
+  const dir = tempFolder('peta-internal-');
+  const files = {
+    'lib/Cargo.toml': '[package]\nname = "lib"\n',
+    'lib/src/lib.rs': '',
+    'client/tools/icon/Cargo.toml': '[package]\nname = "icon"\n',
+    'shared/Package.swift': '',
+    'app/Package.swift': '.package(path: "../shared"),\n.package(path: "../shared/generated/Types"),\n',
+    'app/generate.sh':
+      'here=$(cd "$(dirname "$0")" && pwd)\nrust="$here/.."\n(cd "$rust" && cargo run -p lib --bin codegen)\nout="$here/../shared/out"\ncargo run -p icon\n',
+    'app/coverage.sh': 'cd ../lib/src\n',
+    'app/tests/a.swift': 'let p = "../../lib/src/lib.rs"\n',
+    'web/package.json': JSON.stringify({ scripts: { build: 'tsc', test: 'node ../lib/src' }, devDependencies: { x: 'file:../lib' } }),
+    'web/tsconfig.json': '{\n  // a comment\n  "include": ["src", "../rust-toolchain.toml",],\n}\n',
+    'el/main.el': '(expand-file-name "../target/release/lib" here)\n',
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(dir, dirname(path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  assert.deepEqual(internalDependencies(dir), [
+    'app/Package.swift: ../shared/generated/Types (inside shared)',
+    'app/generate.sh: @HERE@/../shared/out (inside shared)',
+    'app/generate.sh: -p lib (builds lib from its sources)',
+    'el/main.el: ../target/release/lib (the output of a build)',
+  ]);
 });
