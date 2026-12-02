@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (amended by ADR 100)
 
 Supersedes ADR 084.
 
