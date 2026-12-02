@@ -1,7 +1,8 @@
 name: Emacs snap experiment
 
-# Temporary: measures ways to install the emacs snap from the cache, with a store that refuses (#1476).
-# Removed before the pull request
+# Temporary: installs only core26 and emacs from the cache, with the deb snapd of the runner and
+# no snapd snap, with the store as it is, refusing, and not answering (#1476). Removed before the
+# pull request
 on:
   push:
     branches: [ci/emacs-snap-store-first]
@@ -10,35 +11,29 @@ permissions:
   contents: read
 
 jobs:
-  offline:
+  nosnapd:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        way: [one-all, separate-all]
-        rep: [1, 2, 3]
+        store: [up, refused, blackhole]
+        rep: [1, 2]
     steps:
       - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/emacs-snap
           key: emacs-snap-Linux-X64-2026-W49
       - run: |
-          echo "127.0.0.1 api.snapcraft.io" | sudo tee -a /etc/hosts
-          snap list || true
-          snap changes || true
-          cd "$RUNNER_TEMP/emacs-snap"
-          case "${{ matrix.way }}" in
-            one-all)
-              time (for n in snapd core26 emacs; do sudo snap ack $n.assert; done)
-              time timeout 300 sudo snap install --classic snapd.snap core26.snap emacs.snap ;;
-            one-nosnapd)
-              for n in core26 emacs; do sudo snap ack $n.assert; done
-              time timeout 300 sudo snap install --classic core26.snap emacs.snap ;;
-            separate-all)
-              time (for n in snapd core26 emacs; do sudo snap ack $n.assert; done)
-              time timeout 300 sudo snap install snapd.snap
-              time timeout 300 sudo snap install core26.snap
-              time timeout 300 sudo snap install --classic emacs.snap ;;
+          case "${{ matrix.store }}" in
+            refused) echo "127.0.0.1 api.snapcraft.io" | sudo tee -a /etc/hosts ;;
+            blackhole) echo "10.255.255.1 api.snapcraft.io" | sudo tee -a /etc/hosts ;;
           esac
+          snap version
+          snap list || true
+          cd "$RUNNER_TEMP/emacs-snap"
+          time (for n in core26 emacs; do sudo snap ack $n.assert; done)
+          time timeout 300 sudo snap install core26.snap
+          time timeout 300 sudo snap install --classic emacs.snap
           snap list
-          emacs --batch --eval '(message "%s" emacs-version)'
+          snap changes
+          emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'
