@@ -189,13 +189,13 @@ jobs:
           cache-dependency-path: client/apps/web-app/todo/package-lock.json
       - run: node scripts/checks.mjs run todo
 
-  # The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
-  # types need that wasm and the types of the border, which `npm run border` makes from the Rust
-  # code. The e2e tests with Playwright are in the outliner-react-e2e job.
-  outliner-react:
-    name: client/apps/web-app/outliner-react
+  # The bridge of the web shell publishes the wasm of the core and the types of the border in its
+  # dist/ (ADR 101), and hands it to the jobs of the shell as an artifact of this run. It is made
+  # on each run, never taken from a cache. The plan picks it with the jobs that use it
+  client-web-bridge:
+    name: client/libs/client-web-bridge
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'client-web-bridge') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -207,6 +207,34 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack@0.15.1
+      - run: node scripts/checks.mjs run client-web-bridge
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-web-bridge-dist
+          path: client/libs/client-web-bridge/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
+  # types need that wasm and the types of the border, which `npm run border` copies from the dist/
+  # of client-web-bridge, handed by its job. The e2e tests with Playwright are in the
+  # outliner-react-e2e job.
+  outliner-react:
+    name: client/apps/web-app/outliner-react
+    needs: [plan, client-web-bridge]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the version, components and targets in rust-toolchain.toml. shell-check is Rust
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-web-bridge-dist
+          path: client/libs/client-web-bridge/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -215,10 +243,11 @@ jobs:
       - run: node scripts/checks.mjs run outliner-react
 
   # The e2e tests of the web shell: Playwright drives the built shell in a browser without a
-  # window, against a real journal server
+  # window, against a real journal server. The build of the shell reads the dist/ of
+  # client-web-bridge, handed by its job
   outliner-react-e2e:
     name: client/apps/web-app/outliner-react/e2e
-    needs: plan
+    needs: [plan, client-web-bridge]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react-e2e') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -231,9 +260,10 @@ jobs:
           workspaces: |
             journal
             client
-      - uses: taiki-e/install-action@v2
+      - uses: actions/download-artifact@v8
         with:
-          tool: wasm-pack@0.15.1
+          name: client-web-bridge-dist
+          path: client/libs/client-web-bridge/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -543,7 +573,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, outliner-react, outliner-react-e2e, stickies-win, stickies-mac, outliner-ios, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, stickies-mac, outliner-ios, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
