@@ -12,7 +12,8 @@ crate = "client_shell_embedded"
 # itself. The slice for the Mac is for the tests of the shell that need no screen: `swift test`
 # runs them with no simulator.
 [targets.apple]
-output = "../../apps/native-app/outliner-ios/generated/PetaCore"
+# The dist/ of this crate (ADR 101). outliner-ios/generate.sh copies it into its generated/
+output = "dist/apple/PetaCore"
 include_macos = true
 ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
