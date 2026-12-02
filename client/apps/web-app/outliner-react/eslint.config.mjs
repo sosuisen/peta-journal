@@ -6,12 +6,14 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  // The wasm and the types of the border are copied from the dist/ of client-web-bridge (`npm run border`)
+  // The wasm and the types of the border are copied from the dist/ of client-web-bridge, and the
+  // declarations of the canvas of the atlas from the dist/ of atlas/web (`npm run border`)
   globalIgnores([
     'dist',
     'dist-e2e',
     'src/wasm',
     'src/border',
+    'src/atlas',
     // The E2E tests have their own package and config of Playwright
     'e2e',
     // Reports of `npm run coverage` and `npm run mutants`

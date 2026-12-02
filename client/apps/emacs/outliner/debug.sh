@@ -16,7 +16,7 @@ cargo build -p outliner-emacs
 # Emacs on Windows does not know a path of Git Bash
 if command -v cygpath >/dev/null; then here=$(cygpath -m "$here"); fi
 
-# The program is named here: the mode alone takes the release build first, when there is one
+# The program is named here: the mode alone takes the published one in dist/ first, when there is one
 exec emacs "$@" --eval "(progn
   (add-to-list 'load-path \"$here/lisp\")
   (setq peta-journal-shell-program

@@ -8,26 +8,31 @@ sends, and does the operations of the screen that the core asks for.
 
 The journal server serves `dist/` of this folder at `http://localhost:8087` by default
 (`journal/.cargo/config.toml`). It needs Node.js, and the wasm of the core and the types of the
-border, which `client-web-bridge` publishes in its `dist/` (ADR 101). This shell does not build
-them. Make them first at the root of the repository, with
+border, which `client-web-bridge` publishes in its `dist/` (ADR 101), and the declarations of the
+canvas of the atlas (`atlas-api.d.ts`) and its scripts (`atlas.js` and `pixi.min.js`), which
+`atlas/web` publishes in its `dist/` (#1487, #1504). This
+shell does not build them. Make them first at the root of the repository, with
 [wasm-pack](https://rustwasm.github.io/wasm-pack/) installed, and again after a change of the
-core or of the bridge:
+core, of the bridge or of those files of `atlas/web`:
 
 ```
 cargo install wasm-pack
 node scripts/checks.mjs run client-web-bridge   # at the root: writes client/libs/client-web-bridge/dist
+node scripts/checks.mjs run atlas-web           # at the root: writes atlas/web/dist
 ./release.ps1    # npm install, then npm run build (on macOS and Linux: release.sh)
 ```
 
-`npm run build` copies them from that `dist/` first, and stops, telling how to make them, when
-it is not there. `node scripts/checks.mjs run outliner-react` makes that `dist/` itself before
+`npm run build` copies them from those `dist/` first, and stops, telling how to make them, when
+one is not there. `node scripts/checks.mjs run outliner-react` makes those `dist/` itself before
 its checks. The server need not restart: reload the browser after the build.
 
 ## Commands
 
 ```
 npm install
-npm run border   # copies the wasm and the types of the border from the dist/ of client-web-bridge
+npm run border   # copies the wasm and the types of the border from the dist/ of client-web-bridge,
+                 # and atlas-api.d.ts, atlas.js and pixi.min.js from the dist/ of
+                 # atlas/web into src/atlas
 npm run dev      # runs `border` first, then the Vite dev server
 npm test         # the tests, in jsdom
 npm run lint
@@ -67,6 +72,8 @@ The report is in `reports/mutation/index.html`. The whole app takes about 4 minu
 These files are left out of both:
 
 - `src/wasm/` and `src/border/`: they are copied from the dist/ of `client-web-bridge`.
+  `src/atlas/` (copied from the dist/ of `atlas/web`) has only declarations and scripts in
+  JavaScript, which neither counts.
 - `src/test/` and the tests.
 - `src/layout.ts`: it measures where the browser lays out text. jsdom lays nothing out, so no
   test can check it. It is checked in a real browser. Agreed on 2026-11-23.

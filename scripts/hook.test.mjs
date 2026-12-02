@@ -279,7 +279,7 @@ test('the hook does not say that a job passed when it left every step of it to t
     'scripts/checks.mjs',
     `export * from ${checks};
 import { jobsFor as touched } from ${checks};
-export const jobsFor = () => touched(['client/libs/client-core/src/app.rs']).filter((name) => ['outliner-react-e2e', 'outliner-android'].includes(name));
+export const jobsFor = () => touched(['rust-toolchain.toml']).filter((name) => ['outliner-react-e2e', 'outliner-android'].includes(name));
 `,
   );
   write(repo.branch, 'client/apps/native-app/outliner-android/coverage.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");

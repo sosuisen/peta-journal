@@ -2,6 +2,7 @@ dist
 dist-e2e
 src/wasm
 src/border
+src/atlas
 # Reports of `npm run coverage` and `npm run mutants`
 coverage
 reports

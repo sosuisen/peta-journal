@@ -1,10 +1,10 @@
-# Builds the program (the release build) into client/target/release. The mode of Emacs finds
-# it there.
+# Publishes the program (the release build) in dist/bin of this folder, by the publish stage of
+# the outliner-emacs job (ADR 101). The mode of Emacs finds it there.
 $ErrorActionPreference = 'Stop'
 
 Push-Location $PSScriptRoot
 try {
-    cargo build --release -p outliner-emacs
+    node ../../../../scripts/checks.mjs run outliner-emacs
     exit $LASTEXITCODE
 }
 finally {

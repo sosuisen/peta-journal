@@ -9,23 +9,26 @@ name: CI
 # on macOS. A larger runner would cost: none of the jobs uses one.
 #
 # A beta job (`beta: true` in scripts/checks.mjs, ADR 092) is the exception: the plan never picks
-# it, and names it in its log. outliner-ios is beta. Its job here runs only by hand, with ios_only.
+# it, and names it in its log. No job is beta now: outliner-ios lost its flag with ADR 100 (#1481).
 #
-# The plan job picks the jobs that the changed files touch, with the same rule as the hook
-# (`node scripts/checks.mjs jobs`). The other jobs are skipped. A change only under docs/ touches
-# no job but the guard. By hand, every job is picked.
+# On a pull request, the plan job picks the jobs that the changed files touch, with the same rule
+# as the hook (`node scripts/checks.mjs jobs`, ADR 100 (3)): a job whose modules, uses or crates
+# changed, or every job when what they all depend on changed. The other jobs are skipped. A change
+# only under docs/ touches no job but the guard. On a push to main and by hand, every job is
+# picked: an error that the changed API did not show is found on main (ADR 100).
 #
 # The ci job waits for all the others, and fails if one of them failed or was cancelled. A skipped
 # job counts as passed. The protection of main asks for this one check only: a job that is
-# skipped, or added later, needs no change of the protection.
+# skipped, or added later, needs no change of the protection. On main, a failed job stops nothing:
+# the issues job opens an issue for it (scripts/main-failures.mjs).
 #
 # By hand, each OS can be left out, to wait less. The jobs of an OS left out show as skipped. The
 # guard job runs every time. For only the Windows jobs:
 # `gh workflow run CI --ref <branch> -f linux=false -f macos=false`
 #
-# ios_only runs the guard and the outliner-ios job, and no other job, whatever the inputs of the
-# OS say: `gh workflow run CI --ref <branch> -f ios_only=true`. It is the one way to run that beta
-# job in the CI, for a change of outliner-ios made without a Mac that can run the simulator.
+# ios_only runs the guard, the outliner-ios job and the jobs that publish for it, and no other job,
+# whatever the inputs of the OS say: `gh workflow run CI --ref <branch> -f ios_only=true`. It runs
+# outliner-ios alone, for a change of it made without a Mac that can run the simulator.
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +45,7 @@ on:
         type: boolean
         default: true
       ios_only:
-        description: Run only the outliner-ios job on macOS, and the guard
+        description: Run only the outliner-ios job and the jobs it needs on macOS, and the guard
         type: boolean
         default: false
   pull_request:
@@ -52,10 +55,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops the run of the commit before it. A run on main is not
-# stopped: the caches that every branch reads are saved there
+# A new push to a pull request stops the run of the commit before it. A run on main is never
+# stopped, nor left waiting and replaced by a newer one: each has a group of its own, so that
+# every job runs on every push to main (ADR 100). The caches that every branch reads are saved there
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -72,14 +76,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # Without a base to compare with (by hand, or the first push of main), every file counts
+      # The jobs command reads the path dependencies of the crates with cargo metadata
+      - run: rustup toolchain install
+      # A pull request counts the files it changed. A push to main and a run by hand count every
+      # file, and so pick every job
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           RUST: '["journal","client","atlas"]'
         run: |
-          if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/files"
           else
             git ls-files > "$RUNNER_TEMP/files"
@@ -98,6 +105,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # The jobs command, which the tests run, reads the path dependencies of the crates with cargo
+      # metadata. Installed once here: the tests that run at once would install it at once
+      - run: rustup toolchain install
       - run: node scripts/checks.mjs run guard
 
   rust:
@@ -154,9 +164,33 @@ jobs:
           PETA_EMACS: emacs
           ELISP_FORMATTER: ${{ github.workspace }}/elisp-formatter/elisp-formatter.el
 
-  # The E2E tests of the Emacs mode press real keys, with the real shell and a real server
-  emacs-e2e:
+  # The shell of Emacs publishes its program in its dist/ (ADR 101), and hands it to the emacs-e2e
+  # job as an artifact of this run. It is made on each run, never taken from a cache. The plan
+  # picks it with the job that uses it
+  outliner-emacs:
+    name: client/apps/emacs/outliner
     needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-emacs') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+      - run: node scripts/checks.mjs run outliner-emacs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: outliner-emacs-dist
+          path: client/apps/emacs/outliner/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The E2E tests of the Emacs mode press real keys, with the real shell and a real server. The
+  # shell is the one that outliner-emacs published in this run
+  emacs-e2e:
+    needs: [plan, outliner-emacs]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'emacs-e2e') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -171,6 +205,12 @@ jobs:
             client
       # The same Emacs as the client job. See there and the action why it is the snap
       - uses: ./.github/actions/emacs
+      - uses: actions/download-artifact@v8
+        with:
+          name: outliner-emacs-dist
+          path: client/apps/emacs/outliner/dist
+      # An artifact does not keep the mode of a file
+      - run: chmod +x client/apps/emacs/outliner/dist/bin/outliner-emacs
       - run: node scripts/checks.mjs run emacs-e2e
         env:
           PETA_EMACS: emacs
@@ -188,6 +228,27 @@ jobs:
           cache: npm
           cache-dependency-path: client/apps/web-app/todo/package-lock.json
       - run: node scripts/checks.mjs run todo
+
+  # The canvas of the atlas publishes its declarations and scripts in its dist/ (ADR 101), and
+  # hands it to the jobs of outliner-react as an artifact of this run. It is made on each run, never
+  # taken from a cache. The plan picks it with the jobs that use it
+  atlas-web:
+    name: atlas/web
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'atlas-web') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run atlas-web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
+          if-no-files-found: error
+          retention-days: 1
 
   # The bridge of the web shell publishes the wasm of the core and the types of the border in its
   # dist/ (ADR 101), and hands it to the jobs of the shell as an artifact of this run. It is made
@@ -217,11 +278,12 @@ jobs:
 
   # The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
   # types need that wasm and the types of the border, which `npm run border` copies from the dist/
-  # of client-web-bridge, handed by its job. The e2e tests with Playwright are in the
+  # of client-web-bridge, and the declarations of the canvas of the atlas from the dist/ of
+  # atlas/web, each handed by its job. The e2e tests with Playwright are in the
   # outliner-react-e2e job.
   outliner-react:
     name: client/apps/web-app/outliner-react
-    needs: [plan, client-web-bridge]
+    needs: [plan, atlas-web, client-web-bridge]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     steps:
@@ -235,6 +297,10 @@ jobs:
         with:
           name: client-web-bridge-dist
           path: client/libs/client-web-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -244,10 +310,10 @@ jobs:
 
   # The e2e tests of the web shell: Playwright drives the built shell in a browser without a
   # window, against a real journal server. The build of the shell reads the dist/ of
-  # client-web-bridge, handed by its job
+  # client-web-bridge and of atlas/web, each handed by its job
   outliner-react-e2e:
     name: client/apps/web-app/outliner-react/e2e
-    needs: [plan, client-web-bridge]
+    needs: [plan, atlas-web, client-web-bridge]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-react-e2e') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -264,6 +330,10 @@ jobs:
         with:
           name: client-web-bridge-dist
           path: client/libs/client-web-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: atlas-web-dist
+          path: atlas/web/dist
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -385,8 +455,8 @@ jobs:
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
   # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made
-  # on each run, never taken from a cache. The plan picks it with stickies-mac; with ios_only, it
-  # runs for outliner-ios
+  # on each run, never taken from a cache. The plan picks it with either; with ios_only, it runs
+  # for outliner-ios
   client-native-bridge-apple:
     name: client/libs/client-native-bridge (apple)
     needs: plan
@@ -476,12 +546,12 @@ jobs:
 
   # The core with the journal inside publishes, for iOS, the Swift that calls it and the core as an
   # xcframework for a device, the simulator and the Mac in its dist/ (ADR 101), and hands it to the
-  # job of outliner-ios as an artifact of this run. Only that beta job uses it, so it runs only with
-  # ios_only. It is made on each run, never taken from a cache
+  # job of outliner-ios as an artifact of this run. The plan picks it with outliner-ios; with
+  # ios_only, it runs for outliner-ios. It is made on each run, never taken from a cache
   client-shell-embedded-apple:
     name: client/libs/client-shell-embedded (apple)
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && inputs.ios_only
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'client-shell-embedded-apple') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -516,14 +586,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Beta (ADR 092): no pull request and no push runs this job, and the plan does not pick it. It
-  # runs only when the CI is started by hand with ios_only. Skipped, it counts as passed for ci.
+  # The plan picks it like any other job (it was beta until #1481), and it runs by hand with
+  # ios_only. Skipped, it counts as passed for ci.
   # generate.sh copies the core from the dist/ of client-shell-embedded, and the types of the
   # border are read from the dist/ of client-native-bridge, handed by their jobs
   outliner-ios:
     name: client/apps/native-app/outliner-ios
     needs: [plan, client-native-bridge-apple, client-shell-embedded-apple]
-    if: github.event_name == 'workflow_dispatch' && inputs.ios_only
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'outliner-ios') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -790,10 +860,31 @@ jobs:
       - uses: microsoft/setup-msbuild@v3
       - run: node scripts/checks.mjs run memoview-win
 
+  # On a push to main, an issue for each job that failed, unless one is open for it already
+  # (scripts/main-failures.mjs). Only this job may write issues. Nothing waits for it
+  issues:
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: node scripts/main-failures.mjs
+
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

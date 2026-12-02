@@ -19,7 +19,7 @@ finally {
 
 # A backslash would start an escape in the string of Emacs Lisp
 $here = $PSScriptRoot -replace '\\', '/'
-# The program is named here: the mode alone takes the release build first, when there is one.
+# The program is named here: the mode alone takes the published one in dist/ first, when there is one.
 # One line: a script that stands for `emacs` on Windows (.cmd) loses what follows a line break
 $lisp = "(progn (add-to-list 'load-path `"$here/lisp`")" +
     " (setq peta-journal-shell-program (executable-find `"$here/../../../target/debug/outliner-emacs`"))" +
