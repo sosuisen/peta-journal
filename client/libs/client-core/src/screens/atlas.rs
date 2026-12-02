@@ -217,7 +217,7 @@ fn add_card(model: &Model, target: &str, x: f64, y: f64) -> Cmd {
 }
 
 /// The operation that makes an item that links to `target` at the end of the outline, at the
-/// top, with its center at the point of the canvas. Its id is [`NEW_CARD`] until it is made.
+/// top, with its center at the point of the canvas. It is named [`NEW_CARD`] in its batch.
 /// None on a page that is no atlas.
 fn new_card(model: &Model, target: &str, x: f64, y: f64) -> Option<BatchOpInput> {
     let atlas_id = shown_atlas_page(model)?.id.clone();
@@ -230,7 +230,7 @@ fn new_card(model: &Model, target: &str, x: f64, y: f64) -> Option<BatchOpInput>
     };
     Some(new_item(
         atlas_id,
-        NEW_CARD.to_string(),
+        NEW_CARD,
         ItemPosition::Last,
         link_body(target),
         &[(BOUNDS_KEY, bounds.to_string())],
@@ -289,7 +289,7 @@ pub fn drop_card(
     };
     // The item of the page is made at the end of the outline, and joins from there
     let made = new_card(model, &format!("{}{}", page.dir_path, page.name), x, y);
-    let Some(BatchOpInput::Create { properties, .. }) = &made else {
+    let Some(BatchOpInput::Insert { properties, .. }) = &made else {
         return done();
     };
     // What the join reads of the item that is not made yet: its name and its bounds
@@ -525,15 +525,15 @@ pub fn remove_card(model: &mut Model, card_id: String) -> Cmd {
     })
 }
 
-/// The id of the card that a batch makes, until the id is made ([`change`]).
-const NEW_CARD: &str = "\u{0}card";
-/// The id of the group that a batch makes, until the id is made ([`change`]).
-const NEW_GROUP: &str = "\u{0}group";
+/// The name, valid only in its batch, of the card that a batch makes. The server gives the
+/// card its id, and reads the name as that id where a later operation of the batch writes it
+/// (ADR 098).
+const NEW_CARD: &str = "$card";
+/// The name, valid only in its batch, of the group that a batch makes, as [`NEW_CARD`].
+const NEW_GROUP: &str = "$group";
 
 /// Sends a change of the outline of the shown atlas page as one batch and shows the outline
 /// as the server has it then. A change that writes nothing sends nothing.
-/// An item that the batch makes is named [`NEW_CARD`] or [`NEW_GROUP`] in the operations. Its
-/// id is made here, so the operations that follow in the same batch can name the item.
 fn change(model: &Model, ops: Vec<BatchOpInput>) -> Cmd {
     let Some(atlas_id) = shown_atlas_page(model).map(|p| p.id.clone()) else {
         return done();
@@ -541,47 +541,7 @@ fn change(model: &Model, ops: Vec<BatchOpInput>) -> Cmd {
     if ops.is_empty() {
         return done();
     }
-    run(move |api| async move {
-        let mut ops = ops;
-        for made in [NEW_CARD, NEW_GROUP] {
-            if !ops
-                .iter_mut()
-                .any(|op| ids_in(op).any(|id| id.as_str() == made))
-            {
-                continue;
-            }
-            let (_, now_ms) = api.local_now().await;
-            // A generator of its own: the one of the model cannot be reached from here, and
-            // an id is unique by its random part
-            let id = hmtid::Generator::for_pages_and_items().generate_at(now_ms);
-            for named in ops
-                .iter_mut()
-                .flat_map(ids_in)
-                .filter(|id| id.as_str() == made)
-            {
-                *named = id.as_str().to_string();
-            }
-        }
-        send(&api, atlas_id, ops).await
-    })
-}
-
-/// The ids of items that an operation names: the item it writes, and the item it puts others
-/// behind.
-fn ids_in(op: &mut BatchOpInput) -> impl Iterator<Item = &mut String> {
-    let (ids, position): (Vec<&mut String>, Option<&mut ItemPosition>) = match op {
-        BatchOpInput::Create { id, position, .. } | BatchOpInput::Restore { id, position, .. } => {
-            (vec![id], Some(position))
-        }
-        BatchOpInput::Insert { position, .. } => (Vec::new(), Some(position)),
-        BatchOpInput::Move { ids, position, .. } => (ids.iter_mut().collect(), Some(position)),
-        BatchOpInput::Update { id, .. } | BatchOpInput::Delete { id } => (vec![id], None),
-    };
-    let behind = position.and_then(|position| match position {
-        ItemPosition::After(id) => Some(id),
-        _ => None,
-    });
-    ids.into_iter().chain(behind)
+    run(move |api| async move { send(&api, atlas_id, ops).await })
 }
 
 /// Sends the batch, reads the outline again and shows it. A card keeps the place shown for
@@ -600,16 +560,17 @@ async fn written(api: &Api<Event>, atlas_id: &str, ops: Vec<BatchOpInput>) -> Ap
     Ok(api.get_page_by_id(atlas_id).await?.items)
 }
 
-/// The operation that makes an item of level 1 on the atlas page.
+/// The operation that makes an item of level 1 on the atlas page, under the name of the batch
+/// [`NEW_CARD`] or [`NEW_GROUP`].
 fn new_item(
     atlas_id: String,
-    id: String,
+    name: &str,
     position: ItemPosition,
     body: String,
     properties: &[(&str, String)],
 ) -> BatchOpInput {
-    BatchOpInput::Create {
-        id,
+    BatchOpInput::Insert {
+        name: Some(name.to_string()),
         page_id: atlas_id,
         position,
         level: 1,
@@ -981,7 +942,7 @@ fn sibling_ops(model: &Model, pieces: &[Piece], target_id: &str) -> Vec<BatchOpI
             let page_id = &target.item.page_id;
             let mut ops = vec![new_item(
                 page_id.clone(),
-                NEW_GROUP.to_string(),
+                NEW_GROUP,
                 ItemPosition::after(&target.item.id),
                 String::new(),
                 &bounds,
@@ -1423,7 +1384,7 @@ pub fn add_callout(model: &mut Model, x: f64, y: f64, side: String, text: String
     }
     let callout = new_item(
         atlas_id,
-        NEW_CARD.to_string(),
+        NEW_CARD,
         ItemPosition::Last,
         body,
         &[(BOUNDS_KEY, bounds), (SIDE_KEY, side)],
@@ -1712,13 +1673,7 @@ pub fn add_text_card(
         .into_iter()
         .chain(color)
         .collect();
-    let card = new_item(
-        atlas_id,
-        NEW_CARD.to_string(),
-        ItemPosition::Last,
-        text,
-        &properties,
-    );
+    let card = new_item(atlas_id, NEW_CARD, ItemPosition::Last, text, &properties);
     change(model, vec![card])
 }
 

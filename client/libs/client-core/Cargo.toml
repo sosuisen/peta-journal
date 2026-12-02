@@ -16,7 +16,6 @@ serde_json = { workspace = true }
 flatmarkdown-ast = { workspace = true }
 # The core makes the AST of each body that it shows (ADR 041)
 flatmarkdown = { workspace = true }
-hmtid = { path = "../../../journal/hmtid" }
 # The names of the journals and the numbers of the weeks, as the journal has them
 journal-names = { path = "../../../journal/journal-names" }
 # The names a page may take, as the journal checks them
@@ -29,7 +28,6 @@ client-page-links = { path = "../client-page-links" }
 journal-api-types = { path = "../../../journal/journal-api-types" }
 # Makes the name of a new key from its body and type (ADR 047)
 property-names = { path = "../../../journal/property-names" }
-getrandom = { version = "0.3", features = ["wasm_js"] }
 futures = "0.3"
 percent-encoding = "2.3.2"
 # Keeps a place that the core finds itself out of the middle of an emoji (ADR 043)

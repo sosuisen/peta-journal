@@ -85,14 +85,10 @@ fn cards_dropped_on_a_card_go_under_a_new_item_in_one_batch() {
     assert_eq!(
         batches(&h),
         [[
-            made(
-                ItemPosition::after("i-two"),
-                "",
-                &[("atlas_bounds", "5,0,0,40")]
-            ),
+            made_group(ItemPosition::after("i-two"), "5,0,0,40"),
             leveled_at("i-two", 2, "-5,0,0,40"),
             leveled_at("i-one", 2, "4,0,0,40"),
-            moved(&["i-two", "i-one"], NEW),
+            moved(&["i-two", "i-one"], GROUP),
         ]]
     );
     let groups: Vec<_> = h
@@ -117,15 +113,11 @@ fn a_new_group_lies_at_the_centroid_of_its_cards_and_they_are_counted_from_it() 
     assert_eq!(
         batches(&h),
         [[
-            made(
-                ItemPosition::after("i-one"),
-                "",
-                &[("atlas_bounds", "30,50,0,40")]
-            ),
+            made_group(ItemPosition::after("i-one"), "30,50,0,40"),
             leveled_at("i-two", 2, "0,-50,0,40"),
             leveled_at("i-three", 2, "31,0,0,60"),
             leveled_at("i-one", 2, "-30,50,0,40"),
-            moved(&["i-two", "i-three", "i-one"], NEW),
+            moved(&["i-two", "i-three", "i-one"], GROUP),
         ]]
     );
 }
@@ -194,14 +186,10 @@ fn a_card_that_lies_above_the_card_it_is_dropped_on_comes_before_it_in_the_new_g
     assert_eq!(
         batches(&h),
         [[
-            made(
-                ItemPosition::after("i-one"),
-                "",
-                &[("atlas_bounds", "0,50,0,40")]
-            ),
+            made_group(ItemPosition::after("i-one"), "0,50,0,40"),
             leveled_at("i-two", 2, "0,-50,0,40"),
             leveled_at("i-one", 2, "0,50,0,40"),
-            moved(&["i-two", "i-one"], NEW),
+            moved(&["i-two", "i-one"], GROUP),
         ]]
     );
 }
@@ -264,14 +252,10 @@ fn a_card_placed_and_grouped_at_once_is_written_where_it_was_placed() {
     assert_eq!(
         batches(&h),
         [[
-            made(
-                ItemPosition::after("i-two"),
-                "",
-                &[("atlas_bounds", "7,3,0,40")]
-            ),
+            made_group(ItemPosition::after("i-two"), "7,3,0,40"),
             leveled_at("i-two", 2, "2,-3,0,40"),
             leveled_at("i-one", 2, "-2,2,0,40"),
-            moved(&["i-two", "i-one"], NEW),
+            moved(&["i-two", "i-one"], GROUP),
         ]]
     );
     assert_eq!(
@@ -375,14 +359,10 @@ fn an_item_whose_last_card_goes_to_another_group_loses_its_side_in_the_same_batc
     assert_eq!(
         sent("a/b/three", "a/b/two"),
         [
-            made(
-                ItemPosition::after("i-two"),
-                "",
-                &[("atlas_bounds", "150,0,0,40")]
-            ),
+            made_group(ItemPosition::after("i-two"), "150,0,0,40"),
             leveled_at("i-two", 2, "-50,0,0,40"),
             leveled_at("i-three", 2, "50,0,0,40"),
-            moved(&["i-two", "i-three"], NEW),
+            moved(&["i-two", "i-three"], GROUP),
             emptied("h", Some("no title"), true),
         ]
     );

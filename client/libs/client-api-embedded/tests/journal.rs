@@ -637,12 +637,24 @@ fn batch(f: &Fixture, ops: Vec<BatchOpInput>) -> Batched {
     *expect!(f.call(ApiOp::ApplyBatch { ops }), Batched)
 }
 
-/// The operation that makes an item of level 1 at the end of a page
-fn made(id: &str, page_id: &str, body: &str, props: &[(&str, &str)]) -> BatchOpInput {
-    BatchOpInput::Create {
-        id: id.into(),
+/// The operation that makes an item of level 1 at the end of a page, under the name in its
+/// batch. The server gives it its id
+fn made(name: &str, page_id: &str, body: &str, props: &[(&str, &str)]) -> BatchOpInput {
+    made_at(name, page_id, ItemPosition::Last, body, props)
+}
+
+/// The operation that makes an item of level 1 at the position, under the name in its batch
+fn made_at(
+    name: &str,
+    page_id: &str,
+    position: ItemPosition,
+    body: &str,
+    props: &[(&str, &str)],
+) -> BatchOpInput {
+    BatchOpInput::Insert {
+        name: Some(name.into()),
         page_id: page_id.into(),
-        position: ItemPosition::Last,
+        position,
         level: 1,
         body: body.into(),
         transclude_item_id: None,
@@ -673,13 +685,38 @@ fn moved(ids: &[&String], page_id: &str, after: &str) -> BatchOpInput {
     }
 }
 
-// アトラスの編集は、ふつうの項目の操作をまとめた1回の送信として通る。カードは位置とともに作られ、新しい項目の下にまとめられ、その外へ出され、消される。
+// アトラスの編集は、ふつうの項目の操作をまとめた1回の送信として通る。カードは位置とともに作られ、新しい項目の下にまとめられ、その外へ出され、消される。作る項目のidはサーバーが付け、同じ送信の続きの操作は、その項目を送信の中の名前で指す（ADR 098）。
 #[test]
 fn the_edits_of_an_atlas_go_through_as_batches_of_item_operations() {
     let f = Fixture::new();
     let atlas_id = f.doc("index_atlas", "map/").page.id;
-    let ids = client_core::app::Model::default();
-    let [one, two, group] = [0, 1, 2].map(|_| ids.new_item_id(1_634_115_600_000));
+    // A card dropped on the canvas: an item that links to a page, with its place
+    let card = made(
+        "$one",
+        &atlas_id,
+        "[[map/a]]",
+        &[("atlas_bounds", "1,2,0,40")],
+    );
+    let placed = batch(&f, vec![card]);
+    assert_eq!(
+        placed.items[0].properties.get("atlas_bounds"),
+        Some(&"1,2,0,40".into())
+    );
+    let one = placed.names["$one"].clone();
+    let two = batch(&f, vec![made("$two", &atlas_id, "[[far/zz]]", &[])]).names["$two"].clone();
+
+    // A card dropped on another: both go under a new item, in one batch. The batch names the
+    // new item by its name
+    let grouped = batch(
+        &f,
+        vec![
+            made_at("$group", &atlas_id, ItemPosition::after(&one), "", &[]),
+            leveled(&one, 2),
+            leveled(&two, 2),
+            moved(&[&one, &two], &atlas_id, "$group"),
+        ],
+    );
+    let group = grouped.names["$group"].clone();
     // The items of the atlas that this test made, each as `level:body`
     let made_here = |f: &Fixture| {
         let page = expect!(
@@ -695,40 +732,6 @@ fn the_edits_of_an_atlas_go_through_as_batches_of_item_operations() {
             .collect();
         outline(&mine)
     };
-
-    // A card dropped on the canvas: an item that links to a page, with its place
-    let card = made(
-        &one,
-        &atlas_id,
-        "[[map/a]]",
-        &[("atlas_bounds", "1,2,0,40")],
-    );
-    let placed = batch(&f, vec![card]);
-    assert_eq!(
-        placed.items[0].properties.get("atlas_bounds"),
-        Some(&"1,2,0,40".into())
-    );
-    batch(&f, vec![made(&two, &atlas_id, "[[far/zz]]", &[])]);
-
-    // A card dropped on another: both go under a new item, in one batch
-    let new_group = BatchOpInput::Create {
-        id: group.clone(),
-        page_id: atlas_id.clone(),
-        position: ItemPosition::after(&one),
-        level: 1,
-        body: String::new(),
-        transclude_item_id: None,
-        properties: Default::default(),
-    };
-    batch(
-        &f,
-        vec![
-            new_group,
-            leveled(&one, 2),
-            leveled(&two, 2),
-            moved(&[&one, &two], &atlas_id, &group),
-        ],
-    );
     assert_eq!(made_here(&f), ["1:", "2:[[map/a]]", "2:[[far/zz]]"]);
 
     // A card dragged out of its group: it goes behind the group, at the level of the group
@@ -744,8 +747,15 @@ fn the_edits_of_an_atlas_go_through_as_batches_of_item_operations() {
 fn the_title_and_the_side_of_a_group_are_written_and_the_side_dropped_in_one_batch_each() {
     let f = Fixture::new();
     let atlas_id = f.doc("index_atlas", "map/").page.id;
-    let ids = client_core::app::Model::default();
-    let [group, card] = [0, 1].map(|_| ids.new_item_id(1_634_115_600_000));
+    let made_them = batch(
+        &f,
+        vec![
+            made("$group", &atlas_id, "", &[("atlas_bounds", "1,2,0,40")]),
+            made("$card", &atlas_id, "[[map/a]]", &[]),
+            leveled("$card", 2),
+        ],
+    );
+    let [group, card] = ["$group", "$card"].map(|name| made_them.names[name].clone());
     let update = |body: Option<&str>, side: Option<&str>, dropped: &[&str]| BatchOpInput::Update {
         id: group.clone(),
         body: body.map(str::to_string),
@@ -758,14 +768,6 @@ fn the_title_and_the_side_of_a_group_are_written_and_the_side_dropped_in_one_bat
             .collect(),
         dropped_properties: dropped.iter().map(|key| key.to_string()).collect(),
     };
-    batch(
-        &f,
-        vec![
-            made(&group, &atlas_id, "", &[("atlas_bounds", "1,2,0,40")]),
-            made(&card, &atlas_id, "[[map/a]]", &[]),
-            leveled(&card, 2),
-        ],
-    );
 
     let titled = batch(&f, vec![update(Some("Tools"), Some("left"), &[])])
         .items
@@ -794,11 +796,10 @@ fn the_title_and_the_side_of_a_group_are_written_and_the_side_dropped_in_one_bat
 fn a_callout_of_an_atlas_is_made_as_a_note_alert_with_its_place_and_side() {
     let f = Fixture::new();
     let atlas_id = f.doc("index_atlas", "map/").page.id;
-    let id = client_core::app::Model::default().new_item_id(1_634_115_600_000);
     let body = ">>> [!NOTE]\nHello\nthere\n>>>";
     let props = [("atlas_bounds", "10,20,0,60"), ("atlas_side", "left")];
 
-    let callout = batch(&f, vec![made(&id, &atlas_id, body, &props)])
+    let callout = batch(&f, vec![made("$callout", &atlas_id, body, &props)])
         .items
         .remove(0);
 
