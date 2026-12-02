@@ -286,13 +286,13 @@ jobs:
           path: client/apps/web-app/outliner-react/e2e/test-results
           if-no-files-found: ignore
 
-  # The sticky notes on Windows. The tests of PetaBorder need the core as a library, made from the
-  # Rust code with BoltFFI, and a journal server. The tests of the windows run here too: they press
-  # real keys on the screen of the runner.
-  stickies-win:
-    name: client/apps/native-app/stickies-win
+  # The bridge of the Windows shell publishes the C# types of the border in its dist/ (ADR 101), and
+  # hands it to the job of stickies-win as an artifact of this run. It is made on each run, never
+  # taken from a cache
+  client-native-bridge-csharp:
+    name: client/libs/client-native-bridge (csharp)
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-win') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'client-native-bridge-csharp') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -300,9 +300,35 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            journal
-            client
+          workspaces: client
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run client-native-bridge-csharp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-native-bridge-csharp-dist
+          path: client/libs/client-native-bridge/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The core of stickies-win publishes, for win-x64, the C# that calls it and the core as a library
+  # in its dist/ (ADR 101), and hands it to the job of stickies-win as an artifact of this run. It
+  # is made on each run, never taken from a cache
+  client-shell-http-csharp:
+    name: client/libs/client-shell-http (csharp)
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'client-shell-http-csharp') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The version has to be the same as the boltffi dependency of client-shell-http.
       # Building it takes about 20 minutes, so the program is kept in the cache. The key holds
       # the version: a new version builds once, then comes from the cache
@@ -316,6 +342,41 @@ jobs:
       - if: steps.boltffi.outputs.cache-hit != 'true'
         shell: bash
         run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run client-shell-http-csharp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-shell-http-csharp-dist
+          path: client/libs/client-shell-http/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The sticky notes on Windows. generate.ps1 copies the types of the border and the core as a
+  # library from the dist/ of client-native-bridge and of client-shell-http, handed by their jobs.
+  # The tests of PetaBorder need a journal server, built here. The tests of the windows run here
+  # too: they press real keys on the screen of the runner.
+  stickies-win:
+    name: client/apps/native-app/stickies-win
+    needs: [plan, client-native-bridge-csharp, client-shell-http-csharp]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-win') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-native-bridge-csharp-dist
+          path: client/libs/client-native-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-shell-http-csharp-dist
+          path: client/libs/client-shell-http/dist
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: journal
       # The projects target .NET 11
       - uses: actions/setup-dotnet@v6
         with:
@@ -366,7 +427,7 @@ jobs:
         with:
           workspaces: client
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The same version as the stickies-win job, kept in the cache for the same reason
+      # The same version as the client-shell-http-csharp job, kept in the cache for the same reason
       - id: boltffi
         uses: actions/cache@v6
         with:
@@ -434,7 +495,7 @@ jobs:
         with:
           workspaces: client
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The same version as the stickies-win job, kept in the cache for the same reason
+      # The same version as the client-shell-http-csharp job, kept in the cache for the same reason
       - id: boltffi
         uses: actions/cache@v6
         with:
@@ -542,7 +603,7 @@ jobs:
         with:
           workspaces: client
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The same version as the stickies-win job, kept in the cache for the same reason
+      # The same version as the client-shell-http-csharp job, kept in the cache for the same reason
       - id: boltffi
         uses: actions/cache@v6
         with:
@@ -732,7 +793,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
