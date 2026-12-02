@@ -40,7 +40,8 @@
 // the files of other modules whose `dist/` it needs (ADR 100 decides what `uses` means; the
 // selection of the jobs by it is #1489). The jobs whose `dir` holds one of them publish for it
 // (`publishersOf`): `jobsFor` picks them too, and, anywhere but in the CI, `runJob` runs their
-// publish stages before the first step of the job that runs, each once in this process. In the
+// publish stages before the first step of the job that runs, each once in this process. The hook
+// skips a publish stage as it skips a step (`ciOnly`, `screen`, another OS), and names it. In the
 // CI, the job that publishes hands its `dist/` to the others as an artifact of the same run.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -383,12 +384,41 @@ export const JOBS = {
   // of the module). The hook leaves them to the CI, all but the test of coverage.mjs, and says
   // so: the CI runs the job in about 12 minutes (#1333), faster than the machine of the developer
   // (the developer decided, 2026-11-29, #1342). Run by hand, the job runs them all
+  // The bridge of the Android shell publishes the Kotlin of the border, the class that calls the
+  // core and the core as a library for each kind of device in its dist/android (ADR 101). BoltFFI
+  // packs the core from client-shell-embedded, whose boltffi.toml writes it there. It needs the
+  // Android NDK, and builds each kind for minutes, so the hook leaves it to the CI, as it left
+  // generate.sh of outliner-android (#1342). PETA_ANDROID_ABIS builds only the kinds it names. Its
+  // code is checked by the client job. No file picks it: the jobs that use it bring it (`uses`)
+  'client-native-bridge-android': {
+    dir: 'client/libs/client-native-bridge',
+    touchedBy: [],
+    steps: [
+      { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
+      {
+        publish: true,
+        os: 'linux',
+        ciOnly: true,
+        run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android',
+      },
+      {
+        publish: true,
+        os: 'linux',
+        ciOnly: true,
+        cwd: 'client/libs/client-shell-embedded',
+        needs: ['ANDROID_NDK_HOME'],
+        run: './pack-android.sh',
+      },
+    ],
+  },
   'outliner-android': {
     dir: 'client/apps/native-app/outliner-android',
     // The CI runs the tests on the device in shards, a job for each, and adds up the coverage of
     // them all in one more job (#1333)
     then: ['outliner-android-device', 'outliner-android-coverage'],
     touchedBy: ['client/apps/native-app/outliner-android/', ...CLIENT_RUST],
+    // The bridge has no border files committed yet (#1485): its folder stands for them
+    uses: ['client/libs/client-native-bridge/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -399,9 +429,9 @@ export const JOBS = {
       'client/apps/native-app/swift-shared/',
     ],
     steps: [
-      // generated/: the Kotlin types of the border and the core as a library for each kind of
-      // device, from the Rust code
-      { os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './generate.sh' },
+      // generated/: the Kotlin of the border and the core as a library for each kind of device,
+      // copied from the dist/ of client-native-bridge-android
+      { os: 'linux', ciOnly: true, run: './generate.sh' },
       { os: 'linux', ciOnly: true, run: './gradlew ktfmtCheck' },
       // How coverage.mjs reads the test runner and checks the shards. It needs no device, and
       // takes a few seconds, so the hook runs it too
@@ -550,7 +580,8 @@ export async function runJob(
   { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
 ) {
   const here = await runHere(name, { root, strict, screen, ciOnly, published, log });
-  const forRemote = (s) => remote && commandOf(s.of, remote.platform) !== undefined;
+  // A publish stage skipped here has no `of`: no other machine runs it
+  const forRemote = (s) => remote && s.of !== undefined && commandOf(s.of, remote.platform) !== undefined;
   const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
   if (here.failed || !here.skipped.some(forRemote)) return result;
   log(`\n### ${name}（${remote.platform}）\n`);
@@ -583,12 +614,9 @@ async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
     owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir })),
   );
   for (const step of steps) {
-    if (step.screen && !screen) {
-      skipped.push({ step: step.run, why: '画面に触れる', of: step });
-      continue;
-    }
-    if (step.ciOnly && !ciOnly) {
-      skipped.push({ step: step.run, why: 'CIが回すので、フックは回さない', of: step });
+    const left = leftOut(step, { screen, ciOnly });
+    if (left) {
+      skipped.push({ step: step.run, why: left, of: step });
       continue;
     }
     const why = otherOs(step);
@@ -604,6 +632,12 @@ async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
         published.add(publisher);
         log(`\n### ${publisher}（公開の段）\n`);
         for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
+          // A publish stage is skipped as a step of the job is. Its dist/ may then be missing
+          const why = leftOut(owned, { screen, ciOnly }) ?? otherOs(owned);
+          if (why) {
+            skipped.push({ step: `${publisher}: ${owned.run}`, why });
+            continue;
+          }
           const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
           if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
         }
@@ -614,6 +648,13 @@ async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
     if (failed) return { failed, skipped };
   }
   return { failed: undefined, skipped };
+}
+
+// Why the hook leaves out a step, or undefined
+function leftOut(step, { screen, ciOnly }) {
+  if (step.screen && !screen) return '画面に触れる';
+  if (step.ciOnly && !ciOnly) return 'CIが回すので、フックは回さない';
+  return undefined;
 }
 
 // Runs one step. Resolves to { step, tail } when it failed, or undefined
