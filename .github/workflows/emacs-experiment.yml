@@ -1,6 +1,6 @@
 name: Emacs snap experiment
 
-# Temporary: measures ways to install the emacs snap from the cache, with no store (#1476).
+# Temporary: measures ways to install the emacs snap from the cache, with a store that refuses (#1476).
 # Removed before the pull request
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [one-all, one-nosnapd, separate-all]
+        way: [one-all, separate-all]
         rep: [1, 2, 3]
     steps:
       - uses: actions/cache/restore@v6
@@ -23,19 +23,19 @@ jobs:
           path: ${{ runner.temp }}/emacs-snap
           key: emacs-snap-Linux-X64-2026-W49
       - run: |
-          echo "10.255.255.1 api.snapcraft.io" | sudo tee -a /etc/hosts
+          echo "127.0.0.1 api.snapcraft.io" | sudo tee -a /etc/hosts
           snap list || true
           snap changes || true
           cd "$RUNNER_TEMP/emacs-snap"
           case "${{ matrix.way }}" in
             one-all)
-              for n in snapd core26 emacs; do sudo snap ack $n.assert; done
+              time (for n in snapd core26 emacs; do sudo snap ack $n.assert; done)
               time timeout 300 sudo snap install --classic snapd.snap core26.snap emacs.snap ;;
             one-nosnapd)
               for n in core26 emacs; do sudo snap ack $n.assert; done
               time timeout 300 sudo snap install --classic core26.snap emacs.snap ;;
             separate-all)
-              for n in snapd core26 emacs; do sudo snap ack $n.assert; done
+              time (for n in snapd core26 emacs; do sudo snap ack $n.assert; done)
               time timeout 300 sudo snap install snapd.snap
               time timeout 300 sudo snap install core26.snap
               time timeout 300 sudo snap install --classic emacs.snap ;;
