@@ -395,10 +395,13 @@ jobs:
   # outliner-android-device install what it built, and run the tests of the screen at the same
   # time, each in an emulator on its runner. outliner-android-coverage adds up the counts of them
   # all. The Android SDK and the NDK come with the runner (ANDROID_HOME, ANDROID_NDK_HOME).
-  outliner-android:
-    name: client/apps/native-app/outliner-android
+  # The bridge of the Android shell publishes the Kotlin of the border and the core as a library in
+  # its dist/ (ADR 101), and hands it to the build job of the shell as an artifact of this run. It
+  # is made on each run, never taken from a cache. The plan picks it with the jobs that use it
+  client-native-bridge-android:
+    name: client/libs/client-native-bridge (android)
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-android') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'client-native-bridge-android') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -425,6 +428,34 @@ jobs:
       - if: steps.boltffi.outputs.cache-hit != 'true'
         shell: bash
         run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # x86_64: the kind of the emulator of the shards. Each kind builds for minutes
+      - run: node scripts/checks.mjs run client-native-bridge-android
+        env:
+          PETA_ANDROID_ABIS: x86_64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-native-bridge-android-dist
+          path: client/libs/client-native-bridge/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The Android shell. generate.sh copies the Kotlin of the border and the core from the dist/ of
+  # client-native-bridge-android, handed by its job
+  outliner-android:
+    name: client/apps/native-app/outliner-android
+    needs: [plan, client-native-bridge-android]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'outliner-android') && (github.event_name != 'workflow_dispatch' || inputs.linux) && !inputs.ios_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-native-bridge-android-dist
+          path: client/libs/client-native-bridge/dist
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -434,7 +465,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # x86_64: the kind of the emulator of the shards. generate.sh builds each kind for minutes
+      # x86_64: the only kind in the dist/ of the bridge. The build packs only it (coverage.mjs)
       - run: node scripts/checks.mjs run outliner-android
         env:
           PETA_ANDROID_ABIS: x86_64
@@ -573,7 +604,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, stickies-mac, outliner-ios, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, stickies-mac, outliner-ios, client-native-bridge-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
