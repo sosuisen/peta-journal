@@ -189,7 +189,7 @@ jobs:
           cache-dependency-path: client/apps/web-app/todo/package-lock.json
       - run: node scripts/checks.mjs run todo
 
-  # The canvas of the atlas publishes its declarations (atlas-api.d.ts) in its dist/ (ADR 101), and
+  # The canvas of the atlas publishes its declarations and scripts in its dist/ (ADR 101), and
   # hands it to the jobs of outliner-react as an artifact of this run. It is made on each run, never
   # taken from a cache. The plan picks it with the jobs that use it
   atlas-web:

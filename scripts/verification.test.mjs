@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, publishersOf, runJob } from './checks.mjs';
@@ -1270,6 +1270,24 @@ test('the check of internal dependencies leaves the dist/ of another module, and
   ]);
 });
 
+// A path in a source may be in any quotes, or in pieces joined by `join()` or `resolve()` from the
+// folder of the file, as a vite `resolve.alias` is (#1504)
+test('the check of internal dependencies finds paths in any quotes and in the pieces of join and resolve', () => {
+  const dir = gitRepo('peta-internal-join-', {
+    'lib/Cargo.toml': '[package]\nname = "lib"\n',
+    'app/package.json': '{}',
+    'app/vite.config.ts':
+      "export default { resolve: { alias: { '@lib': resolve(__dirname, '../lib/src'), '@pub': resolve(__dirname, '../lib/dist') } } };\n",
+    'app/border.mjs':
+      "const a = join(HERE, '..', 'lib', 'web');\nconst b = `../lib/js`;\nconst c = `../${x}/js`;\nconst d = join(HERE, 'src', 'atlas');\nconst e = join(HERE, '..', 'lib', 'dist');\n",
+  });
+  assert.deepEqual(internalDependencies(dir), [
+    'app/border.mjs: ../lib/js (inside lib)',
+    'app/border.mjs: ../lib/web (inside lib)',
+    'app/vite.config.ts: ../lib/src (inside lib)',
+  ]);
+});
+
 // The publish steps of a module are stages of its job in scripts/checks.mjs (ADR 101): the build
 // of another module must not run them
 test('the check of internal dependencies finds a build that runs the job of another module', () => {
@@ -1437,7 +1455,9 @@ test('the ci hands the dist of the web bridge to the jobs of outliner-react as a
 // atlas/web publishes the declarations of its canvas (atlas-api.d.ts, written by hand and kept
 // with atlas.ts by tsc) in its dist/, and does nothing else. outliner-react reads them only from
 // there, and stops with how to make them when they are not there (ADR 101, #1487)
-test('atlas publishes the declarations of its canvas in its dist, and outliner-react reads only that', async () => {
+const ATLAS_FILES = ['atlas-api.d.ts', 'atlas.js', 'pixi.min.js'];
+
+test('atlas publishes the declarations and the scripts of its canvas in its dist, and outliner-react reads only that', async () => {
   const atlas = JOBS['atlas-web'];
   assert.equal(atlas.dir, 'atlas/web');
   assert.deepEqual(atlas.touchedBy, []);
@@ -1446,30 +1466,45 @@ test('atlas publishes the declarations of its canvas in its dist, and outliner-r
     [
       [true, undefined, undefined, undefined, `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"`],
       [true, undefined, undefined, undefined, `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"`],
+      [true, undefined, undefined, undefined, `node -e "require('fs').cpSync('atlas.js', 'dist/atlas.js')"`],
+      [true, undefined, undefined, undefined, `node -e "require('fs').cpSync('pixi.min.js', 'dist/pixi.min.js')"`],
     ],
   );
   // The jobs use the committed file: a change of it is a change of the API (ADR 100)
-  for (const name of ['outliner-react', 'outliner-react-e2e']) assert.ok(JOBS[name].uses.includes('atlas/web/atlas-api.d.ts'), name);
+  for (const name of ['outliner-react', 'outliner-react-e2e']) {
+    for (const file of ATLAS_FILES) assert.ok(JOBS[name].uses.includes(`atlas/web/${file}`), `${name} ${file}`);
+  }
 
   const app = 'client/apps/web-app/outliner-react';
   assert.deepEqual(JSON.parse(read(`${app}/tsconfig.app.json`)).include, ['src']);
   for (const file of ['.gitignore', '.prettierignore']) assert.match(read(`${app}/${file}`), /^src\/atlas$/m, file);
   assert.match(read(`${app}/eslint.config.mjs`), /'src\/atlas'/);
 
-  const { copyAtlasApi } = await import(`../${app}/border.mjs`);
+  // Vite reads the scripts only from the copies in src/atlas (#1504)
+  const vite = read(`${app}/vite.config.ts`);
+  assert.match(vite, /'@atlas-web': join\(here, 'src', 'atlas'\)/);
+  assert.doesNotMatch(vite, /'atlas', 'web'/);
+  assert.match(read(`${app}/src/atlasScripts.ts`), /from '@atlas-web\/pixi\.min\.js\?url'/);
+
+  const { copyAtlas } = await import(`../${app}/border.mjs`);
   const dir = tempFolder('peta-atlas-api-');
   const dist = join(dir, 'dist');
   const src = join(dir, 'src');
-  assert.throws(
-    () => copyAtlasApi(dist, src),
-    (e) => e.message.includes(join(dist, 'atlas-api.d.ts')) && e.message.includes('node scripts/checks.mjs run atlas-web'),
-  );
   mkdirSync(dist, { recursive: true });
-  writeFileSync(join(dist, 'atlas-api.d.ts'), 'api');
+  for (const missing of ATLAS_FILES) {
+    for (const file of ATLAS_FILES) writeFileSync(join(dist, file), file);
+    rmSync(join(dist, missing));
+    assert.throws(
+      () => copyAtlas(dist, src),
+      (e) => e.message.includes(join(dist, missing)) && e.message.includes('node scripts/checks.mjs run atlas-web'),
+      missing,
+    );
+  }
+  for (const file of ATLAS_FILES) writeFileSync(join(dist, file), file);
   mkdirSync(join(src, 'atlas'), { recursive: true });
   writeFileSync(join(src, 'atlas', 'old.d.ts'), 'old');
-  copyAtlasApi(dist, src);
-  assert.equal(readFileSync(join(src, 'atlas', 'atlas-api.d.ts'), 'utf8'), 'api');
+  copyAtlas(dist, src);
+  for (const file of ATLAS_FILES) assert.equal(readFileSync(join(src, 'atlas', file), 'utf8'), file);
   assert.equal(existsSync(join(src, 'atlas', 'old.d.ts')), false);
 });
 

@@ -10,17 +10,20 @@ import react from '@vitejs/plugin-react';
  */
 const api = process.env.PETA_API ?? 'http://localhost:8087';
 
+/** The folder of this app. */
+const here = dirname(fileURLToPath(import.meta.url));
+
 /**
- * The root of the repository, found by the canvas of the atlas in it. It is searched for and
+ * The root of the repository, found by the fonts of the clients in it. It is searched for and
  * not written as a relative path: Stryker runs the tests in a copy of this app two folders
  * deeper.
  */
 function repositoryRoot(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  while (!existsSync(join(dir, 'atlas', 'web', 'atlas.js'))) {
+  let dir = here;
+  while (!existsSync(join(dir, 'client', 'assets'))) {
     const up = dirname(dir);
     if (up === dir) {
-      throw new Error('no atlas/web/atlas.js above this app');
+      throw new Error('no client/assets above this app');
     }
     dir = up;
   }
@@ -28,8 +31,6 @@ function repositoryRoot(): string {
 }
 
 const root = repositoryRoot();
-/** The scripts of the canvas of the atlas, and the font of its group titles. */
-const atlasWeb = join(root, 'atlas', 'web');
 /** The fonts of the clients. */
 const clientAssets = join(root, 'client', 'assets');
 /** The examples of the core that every shell runs in its tests (ADR 089). */
@@ -39,7 +40,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@atlas-web': atlasWeb,
+      // The scripts of the canvas of the atlas, copied by `npm run border` from what atlas/web
+      // publishes in its dist/ (ADR 101, #1504)
+      '@atlas-web': join(here, 'src', 'atlas'),
       '@client-assets': clientAssets,
       '@common-tests': commonTests,
     },
@@ -52,13 +55,8 @@ export default defineConfig({
     port: 5181,
     proxy: { '/api': { target: api, changeOrigin: true } },
     fs: {
-      // The app, the scripts and fonts of the atlas, and the examples of the core
-      allow: [
-        searchForWorkspaceRoot(process.cwd()),
-        atlasWeb,
-        clientAssets,
-        commonTests,
-      ],
+      // The app, the fonts, and the examples of the core
+      allow: [searchForWorkspaceRoot(process.cwd()), clientAssets, commonTests],
     },
   },
 });

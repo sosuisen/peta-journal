@@ -123,14 +123,16 @@ export const JOBS = {
     ],
   },
   // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
-  // with atlas.ts by the build of the atlas job) in its dist/ (ADR 101). outliner-react reads them
-  // there. Node copies them, the same on every OS. No file picks it: the jobs that use it bring it
+  // with atlas.ts by the build of the atlas job) and its scripts (atlas.js, built and committed,
+  // and pixi.min.js) in its dist/ (ADR 101). outliner-react reads them there (#1487, #1504). Node copies them, the same on every OS. No file picks it: the jobs that use it bring it
   'atlas-web': {
     dir: 'atlas/web',
     touchedBy: [],
     steps: [
       { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
       { publish: true, run: `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"` },
+      { publish: true, run: `node -e "require('fs').cpSync('atlas.js', 'dist/atlas.js')"` },
+      { publish: true, run: `node -e "require('fs').cpSync('pixi.min.js', 'dist/pixi.min.js')"` },
     ],
   },
   client: {
@@ -227,8 +229,9 @@ export const JOBS = {
     dir: 'client/apps/web-app/outliner-react',
     touchedBy: ['client/apps/web-app/outliner-react/', ...CLIENT_RUST],
     // The bridge has no border files committed yet (#1485): its folder stands for them. The
-    // declarations of the canvas of the atlas come from the dist/ of atlas/web (#1487)
-    uses: ['atlas/web/atlas-api.d.ts', 'client/libs/client-web-bridge/'],
+    // declarations and the scripts of the canvas of the atlas come from the dist/ of atlas/web
+    // (#1487, #1504)
+    uses: ['atlas/web/atlas-api.d.ts', 'atlas/web/atlas.js', 'atlas/web/pixi.min.js', 'client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
@@ -256,7 +259,7 @@ export const JOBS = {
     dir: 'client/apps/web-app/outliner-react/e2e',
     touchedBy: ['client/apps/web-app/outliner-react/', 'ext-functions/auto-template/', ...CLIENT_RUST],
     // The build of the shell that Playwright starts reads the dist/ of the bridge and of atlas/web
-    uses: ['atlas/web/atlas-api.d.ts', 'client/libs/client-web-bridge/'],
+    uses: ['atlas/web/atlas-api.d.ts', 'atlas/web/atlas.js', 'atlas/web/pixi.min.js', 'client/libs/client-web-bridge/'],
     notTouchedBy: ['client/apps/web-app/todo/', 'client/apps/webview-app/', 'client/apps/emacs/'],
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
