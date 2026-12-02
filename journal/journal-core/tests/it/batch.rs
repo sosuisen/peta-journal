@@ -17,12 +17,12 @@ impl Core {
     }
 
     /// Applies a batch as `batch` does, and gives the answer as the JSON a client gets
-    fn batched(&self, ops: Value) -> Value {
+    pub fn batched(&self, ops: Value) -> Value {
         answer(self.batch(ops).unwrap())
     }
 }
 
-fn is_bad_request(batch: &Result<BatchAnswer, AppError>) -> bool {
+pub fn is_bad_request(batch: &Result<BatchAnswer, AppError>) -> bool {
     matches!(batch, Err(AppError::BadRequest(_)))
 }
 

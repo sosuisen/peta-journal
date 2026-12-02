@@ -255,6 +255,7 @@ fn every_item_of_an_answer_comes_with_blank_lines() {
         ApiOutput::Batched(Box::new(Batched {
             items: vec![from_file("a")],
             created: vec![from_file("b")],
+            names: Default::default(),
         })),
         ApiOutput::DocPage(DocPage {
             page: notes(),
@@ -292,7 +293,9 @@ fn bodies_sent(op: &ApiOp) -> Vec<String> {
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
-                BatchOpInput::Create { body, .. } => Some(body.clone()),
+                BatchOpInput::Create { body, .. }
+                | BatchOpInput::Insert { body, .. }
+                | BatchOpInput::Restore { body, .. } => Some(body.clone()),
                 BatchOpInput::Update { body, .. } => body.clone(),
                 _ => None,
             })
@@ -301,7 +304,7 @@ fn bodies_sent(op: &ApiOp) -> Vec<String> {
     }
 }
 
-// サーバーへのどの要求の本文も、空行は`\`だけの行になる。作成、移動、結合、stash、undoのbatchである。
+// サーバーへのどの要求の本文も、空行は`\`だけの行になる。作成、移動、結合、stash、undoのbatch（idを持たない作成と戻す操作を含む）である。
 #[test]
 fn every_body_of_a_request_goes_with_backslash_lines() {
     let body = || "a\n\nb".to_string();
@@ -355,6 +358,24 @@ fn every_body_of_a_request_goes_with_backslash_lines() {
                     task: None,
                     properties: Default::default(),
                     dropped_properties: Vec::new(),
+                },
+                BatchOpInput::Insert {
+                    name: Some("$c".into()),
+                    page_id: "notes".into(),
+                    position: ItemPosition::Last,
+                    level: 1,
+                    body: body(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
+                },
+                BatchOpInput::Restore {
+                    id: "d".into(),
+                    page_id: "notes".into(),
+                    position: ItemPosition::Last,
+                    level: 1,
+                    body: body(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
                 },
             ],
         },

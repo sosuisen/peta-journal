@@ -417,6 +417,7 @@ fn undo_that_empties_the_page_shows_the_empty_item_the_server_made() {
         Ok(ApiOutput::Batched(Box::new(Batched {
             items: Vec::new(),
             created: vec![empty],
+            names: Default::default(),
         }))),
     );
 

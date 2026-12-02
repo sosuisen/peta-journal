@@ -328,6 +328,10 @@ pub struct Batched<I = Item> {
     pub items: Vec<I>,
     /// The empty items the server made on the pages the batch left without an item.
     pub created: Vec<I>,
+    /// The id the server gave to each name of the batch's inserts. Left out when the batch
+    /// named none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
 }
 
 /// What sending an item to the stash came to on the server.
@@ -609,7 +613,8 @@ impl<'de> Deserialize<'de> for ItemPosition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-/// One operation of a batch: 'create', 'update', 'move' or 'delete', named by `op`.
+/// One operation of a batch: 'insert', 'update', 'move', 'delete', 'restore' or 'create', named
+/// by `op`. A later operation may write the name of an insert where an item id goes.
 pub enum BatchOpInput {
     #[serde(rename_all = "camelCase")]
     Create {
@@ -655,6 +660,43 @@ pub enum BatchOpInput {
     },
     Delete {
         id: String,
+    },
+    /// Makes a new item. The server gives it its id (ADR 098)
+    #[serde(rename_all = "camelCase")]
+    Insert {
+        /// A name for the new item, valid only in this batch: '$' and then letters, digits,
+        /// '_' or '-'. A later operation of the batch may write it where an item id goes
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        page_id: String,
+        position: ItemPosition,
+        level: i32,
+        #[serde(default)]
+        body: String,
+        /// ID of the source item the item shows
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transclude_item_id: Option<String>,
+        /// The properties of the item. The tags are left out: they come from the hashtags of
+        /// the body
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        properties: std::collections::BTreeMap<String, PropertyValue>,
+    },
+    /// Makes again, with its id, an item the server deleted (ADR 098)
+    #[serde(rename_all = "camelCase")]
+    Restore {
+        id: String,
+        page_id: String,
+        position: ItemPosition,
+        level: i32,
+        #[serde(default)]
+        body: String,
+        /// ID of the source item the item shows
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transclude_item_id: Option<String>,
+        /// The properties of the item. The tags are left out: they come from the hashtags of
+        /// the body
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        properties: std::collections::BTreeMap<String, PropertyValue>,
     },
 }
 
@@ -1001,6 +1043,89 @@ mod tests {
         );
     }
 
+    // idを持たない作成と、消した項目を戻す操作は、JSONに書かれ、同じ値に読み戻される。
+    #[test]
+    fn an_insert_and_a_restore_are_written_in_json_and_read_back() {
+        let batch = BatchInput {
+            ops: vec![
+                BatchOpInput::Insert {
+                    name: Some("$new".into()),
+                    page_id: "p".into(),
+                    position: ItemPosition::after("i"),
+                    level: 2,
+                    body: "text".into(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
+                },
+                BatchOpInput::Insert {
+                    name: None,
+                    page_id: "p".into(),
+                    position: ItemPosition::after("$new"),
+                    level: 1,
+                    body: String::new(),
+                    transclude_item_id: Some("s".into()),
+                    properties: [("side".to_string(), PropertyValue::Text("left".into()))].into(),
+                },
+                BatchOpInput::Restore {
+                    id: "i".into(),
+                    page_id: "p".into(),
+                    position: ItemPosition::First,
+                    level: 1,
+                    body: "back".into(),
+                    transclude_item_id: None,
+                    properties: Default::default(),
+                },
+            ],
+        };
+
+        let written = serde_json::to_value(&batch).unwrap();
+
+        assert_eq!(
+            written,
+            json!({ "ops": [
+                { "op": "insert", "name": "$new", "pageId": "p", "position": "after:i",
+                  "level": 2, "body": "text" },
+                { "op": "insert", "pageId": "p", "position": "after:$new", "level": 1,
+                  "body": "", "transcludeItemId": "s", "properties": { "side": "left" } },
+                { "op": "restore", "id": "i", "pageId": "p", "position": "first", "level": 1,
+                  "body": "back" },
+            ] })
+        );
+        assert_eq!(
+            serde_json::from_value::<BatchInput>(written).unwrap(),
+            batch
+        );
+    }
+
+    // バッチの答えは、名前ごとに付いたidを`names`に書き、読み戻される。名前がなければ`names`は書かれない。
+    #[test]
+    fn a_batch_answer_writes_the_id_each_name_got_and_leaves_out_no_names() {
+        let named: Batched<String> = Batched {
+            items: vec!["a".into()],
+            created: Vec::new(),
+            names: [("$new".to_string(), "a".to_string())].into(),
+        };
+        let unnamed: Batched<String> = Batched {
+            names: BTreeMap::new(),
+            ..named.clone()
+        };
+
+        let written = serde_json::to_value(&named).unwrap();
+
+        assert_eq!(
+            written,
+            json!({ "items": ["a"], "created": [], "names": { "$new": "a" } })
+        );
+        assert_eq!(
+            serde_json::from_value::<Batched<String>>(written).unwrap(),
+            named
+        );
+        assert_eq!(
+            serde_json::to_value(&unnamed).unwrap(),
+            json!({ "items": ["a"], "created": [] })
+        );
+    }
+
     // 位置は、JSONでは"first"、"last"、"after:<id>"の文字列として書かれ、同じ位置に読み戻される。
     #[test]
     fn a_position_is_written_in_json_as_its_text_and_read_back() {
@@ -1244,6 +1369,7 @@ mod tests {
             Batched {
                 items: vec![item("a")],
                 created: vec![item("b")],
+                names: BTreeMap::new(),
             }
         );
 

@@ -720,7 +720,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Apply several operations on items (create, update, move, delete) in one transaction: all of them are done, or none."
+        description = "Apply several operations on items in one transaction: all of them are done, or none. The ops are 'insert' (a new item; the server gives its id), 'update', 'move', 'delete', 'restore' (an item the server deleted, made again with its id) and 'create' (an item with an id the caller gives). An insert may have a name, '$' and then letters, digits, '_' or '-', valid only in this batch: a later op may write the name where an item id goes (after:<name>, the id of an update or delete, the ids of a move). The answer has the written items in 'items', and the id each name got in 'names'."
     )]
     async fn apply_batch(
         &self,

@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::application::item_service::{BatchOp, MoveRequest, TaskState, TreeMarkdownExport};
 use crate::application::paste::PasteMode;
+use crate::domain::id_generator::IdGenerator;
 use crate::domain::model::{Item, ItemPosition};
 use crate::domain::property_key::PropertyKey;
 use crate::dto::{ItemDto, ItemFields, NarrowItem};
@@ -26,7 +27,11 @@ pub use journal_api_types::{
 // ---- inputs ----
 
 /// The operation of a batch, with its IDs and its position read.
-fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
+fn parse_batch_op(
+    input: BatchOpInput,
+    ids: &IdGenerator,
+    names: &mut BatchNames,
+) -> Result<BatchOp, AppError> {
     Ok(match input {
         BatchOpInput::Create {
             id,
@@ -39,14 +44,11 @@ fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
         } => BatchOp::Create {
             id: parse_id(&id)?,
             page_id: parse_id(&page_id)?,
-            position: parse_position(Some(position))?,
+            position: names.position(position)?,
             level,
             body,
             transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: properties
-                .into_iter()
-                .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
-                .collect::<Result<_, AppError>>()?,
+            properties: keyed_properties(properties)?,
         },
         BatchOpInput::Update {
             id,
@@ -57,7 +59,7 @@ fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
             properties,
             dropped_properties,
         } => BatchOp::Update {
-            id: parse_id(&id)?,
+            id: names.id_of(&id)?,
             body,
             level,
             collapsed,
@@ -78,12 +80,132 @@ fn parse_batch_op(input: BatchOpInput) -> Result<BatchOp, AppError> {
             page_id,
             position,
         } => BatchOp::Move {
-            ids: parse_ids(Some(&ids), "ids")?,
+            ids: ids
+                .iter()
+                .map(|id| names.id_of(id))
+                .collect::<Result<_, _>>()?,
             page_id: parse_id(&page_id)?,
-            position: parse_position(Some(position))?,
+            position: names.position(position)?,
         },
-        BatchOpInput::Delete { id } => BatchOp::Delete { id: parse_id(&id)? },
+        BatchOpInput::Delete { id } => BatchOp::Delete {
+            id: names.id_of(&id)?,
+        },
+        BatchOpInput::Insert {
+            name,
+            page_id,
+            position,
+            level,
+            body,
+            transclude_item_id,
+            properties,
+        } => {
+            let position = names.position(position)?;
+            let id = ids.generate_item_id();
+            names.give(name, &id)?;
+            BatchOp::Create {
+                id,
+                page_id: parse_id(&page_id)?,
+                position,
+                level,
+                body,
+                transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
+                properties: keyed_properties(properties)?,
+            }
+        }
+        BatchOpInput::Restore {
+            id,
+            page_id,
+            position,
+            level,
+            body,
+            transclude_item_id,
+            properties,
+        } => BatchOp::Restore {
+            id: parse_id(&id)?,
+            page_id: parse_id(&page_id)?,
+            position: names.position(position)?,
+            level,
+            body,
+            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
+            properties: keyed_properties(properties)?,
+        },
     })
+}
+
+/// What a name of a batch begins with. An HMTID never does.
+const NAME_MARK: char = '$';
+
+/// The names a batch gives the items it inserts, with the ids they got (ADR 098).
+#[derive(Default)]
+struct BatchNames(BTreeMap<String, Hmtid>);
+
+impl BatchNames {
+    /// Gives the name to the id. A name is '$' and then one or more letters, digits, '_' or
+    /// '-', so that it is never an HMTID.
+    fn give(&mut self, name: Option<String>, id: &Hmtid) -> Result<(), AppError> {
+        let Some(name) = name else {
+            return Ok(());
+        };
+        let word = name.strip_prefix(NAME_MARK).unwrap_or_default();
+        if word.is_empty()
+            || !word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(AppError::bad_request(format!(
+                "A name in a batch is '$' and then letters, digits, '_' or '-', but was '{name}'"
+            )));
+        }
+        if self.0.contains_key(&name) {
+            return Err(AppError::bad_request(format!(
+                "The name '{name}' is given twice in the batch"
+            )));
+        }
+        self.0.insert(name, id.clone());
+        Ok(())
+    }
+
+    /// The id an operation names: the id a name got, or an HMTID.
+    fn id_of(&self, text: &str) -> Result<Hmtid, AppError> {
+        if !text.starts_with(NAME_MARK) {
+            return parse_id(text);
+        }
+        self.0.get(text).cloned().ok_or_else(|| {
+            AppError::bad_request(format!(
+                "No insert before this operation in the batch has the name '{text}'"
+            ))
+        })
+    }
+
+    /// Each name with the id it got, as the answer has them.
+    fn answer(self) -> BTreeMap<String, String> {
+        self.0
+            .into_iter()
+            .map(|(name, id)| (name, id.to_string()))
+            .collect()
+    }
+
+    /// The position, with the id after `after:` read as `id_of` reads it.
+    fn position(
+        &self,
+        position: journal_api_types::ItemPosition,
+    ) -> Result<ItemPosition, AppError> {
+        Ok(match position {
+            journal_api_types::ItemPosition::First => ItemPosition::First,
+            journal_api_types::ItemPosition::Last => ItemPosition::Last,
+            journal_api_types::ItemPosition::After(id) => ItemPosition::After(self.id_of(&id)?),
+        })
+    }
+}
+
+/// The properties of an item made by a batch, with their keys read.
+fn keyed_properties(
+    properties: BTreeMap<String, PropertyValue>,
+) -> Result<Vec<(PropertyKey, Vec<String>)>, AppError> {
+    properties
+        .into_iter()
+        .map(|(key, value)| Ok((PropertyKey::parse(&key)?, values_of(value))))
+        .collect()
 }
 
 /// The values of a property of a request: one for a text, each of a list.
@@ -368,16 +490,18 @@ impl Journal {
 
     /// Applies several changes of items in one transaction.
     pub fn apply_batch(&self, input: BatchInput, by: &ChangedBy) -> Result<BatchAnswer, AppError> {
+        let mut names = BatchNames::default();
         let ops = input
             .ops
             .into_iter()
-            .map(parse_batch_op)
+            .map(|op| parse_batch_op(op, &self.services.ids, &mut names))
             .collect::<Result<Vec<_>, AppError>>()?;
         let applied = self.services.item_service.apply_batch(&ops)?;
         self.tell(&applied.page_ids, by);
         Ok(BatchAnswer {
             items: self.services.dtos.to_dtos(&applied.items)?,
             created: self.services.dtos.to_dtos(&applied.created)?,
+            names: names.answer(),
         })
     }
 
@@ -646,5 +770,45 @@ impl Journal {
             by,
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some_id() -> Hmtid {
+        Hmtid::parse("2026-12-02-00-00-00-AAAAAAA").unwrap()
+    }
+
+    // バッチの名前は、`$`のあとに、英数字、`_`、`-`が1つ以上続く。
+    #[test]
+    fn a_batch_name_is_a_dollar_and_then_letters_digits_underscores_or_hyphens() {
+        let mut names = BatchNames::default();
+
+        let given = names.give(Some("$Card_1-a".into()), &some_id());
+
+        assert!(given.is_ok(), "{given:?}");
+        assert_eq!(names.id_of("$Card_1-a").unwrap(), some_id());
+    }
+
+    // `$`で始まらない名前、`$`だけの名前、ほかの文字を含む名前は断られる。HMTIDの形の名前も、`$`で始まらないので断られる。
+    #[test]
+    fn a_batch_name_of_another_form_is_refused() {
+        for name in [
+            "card",
+            "",
+            "$",
+            "$a b",
+            "$a:b",
+            "2026-12-02-00-00-00-AAAAAAA",
+        ] {
+            let given = BatchNames::default().give(Some(name.into()), &some_id());
+
+            assert!(
+                matches!(given, Err(AppError::BadRequest(_))),
+                "{name}: {given:?}"
+            );
+        }
     }
 }

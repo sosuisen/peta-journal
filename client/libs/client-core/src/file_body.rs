@@ -24,7 +24,9 @@ pub fn op_to_file(mut op: ApiOp) -> ApiOp {
             *body = file;
         }
         ApiOp::ApplyBatch { ops } => ops.iter_mut().for_each(|op| match op {
-            BatchOpInput::Create { body, .. } => body_to_file(body),
+            BatchOpInput::Create { body, .. }
+            | BatchOpInput::Insert { body, .. }
+            | BatchOpInput::Restore { body, .. } => body_to_file(body),
             BatchOpInput::Update { body, .. } => body.iter_mut().for_each(body_to_file),
             BatchOpInput::Move { .. } | BatchOpInput::Delete { .. } => {}
         }),

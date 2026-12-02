@@ -10,6 +10,7 @@ mod atlas_sync;
 #[cfg(feature = "extensions")]
 mod auto_template;
 mod batch;
+mod batch_insert;
 mod callout_migration;
 mod changes_told;
 mod config;
