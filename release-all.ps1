@@ -7,12 +7,13 @@
 # The order:
 #   1. git pull --ff-only
 #   2. PetaStickies and MemoView end. Then the journal server ends.
-#   3. The release builds: the web frontend, the journal server, the Emacs shell, todo,
+#   3. The bridges publish their dist/ (ADR 101): the web bridge and the C# bridges.
+#   4. The release builds: the web frontend, the journal server, the Emacs shell, todo,
 #      PetaStickies and MemoView.
-#   4. todo is copied to apps/todo/ of the config folder, where the journal server serves it
+#   5. todo is copied to apps/todo/ of the config folder, where the journal server serves it
 #      at /apps/todo/ (ADR 073).
-#   5. The journal server starts in its own window, with the web frontend beside it.
-#   6. When the server answers on port 8087, the browser opens the web frontend and todo, and
+#   6. The journal server starts in its own window, with the web frontend beside it.
+#   7. When the server answers on port 8087, the browser opens the web frontend and todo, and
 #      PetaStickies starts.
 #
 # The config folder is ~/.peta-journal, or PETAJOURNAL_CONFIG_DIR when it is set, as for the
@@ -155,6 +156,12 @@ foreach ($server in @(Get-Process journal-server -ErrorAction SilentlyContinue))
     Stop-Server $server
 }
 if (Test-Port $port) { throw "Another program uses port $port. End it first." }
+
+# The apps build with what the bridges publish in their dist/ (ADR 101).
+# Why every time: the pull may have changed the Rust core under it
+foreach ($bridge in 'client-web-bridge', 'client-native-bridge-csharp', 'client-shell-http-csharp') {
+    Invoke-Step "Publish $bridge" { node "$root/scripts/checks.mjs" run $bridge }
+}
 
 # The React shell (ADR 079)
 Invoke-Step 'Web frontend' { & "$apps/web-app/outliner-react/release.ps1" }
