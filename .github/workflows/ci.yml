@@ -322,12 +322,14 @@ jobs:
           dotnet-version: 11.0.x
       - run: node scripts/checks.mjs run stickies-win
 
-  # The sticky notes on macOS. The tests need the core as a library, made from the Rust code with
-  # BoltFFI, and a journal server. Swift and swift-format come with the Xcode of the runner.
-  stickies-mac:
-    name: client/apps/native-app/stickies-mac
+  # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
+  # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made
+  # on each run, never taken from a cache. The plan picks it with stickies-mac; with ios_only, it
+  # runs for outliner-ios
+  client-native-bridge-apple:
+    name: client/libs/client-native-bridge (apple)
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-mac') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'client-native-bridge-apple') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -335,9 +337,35 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            journal
-            client
+          workspaces: client
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run client-native-bridge-apple
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-native-bridge-apple-dist
+          path: client/libs/client-native-bridge/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The core of stickies-mac publishes, for the Mac, the Swift that calls it and the core as an
+  # xcframework in its dist/ (ADR 101), and hands it to the job of stickies-mac as an artifact of
+  # this run. It is made on each run, never taken from a cache
+  client-shell-http-apple:
+    name: client/libs/client-shell-http (apple)
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'client-shell-http-apple') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The same version as the stickies-win job, kept in the cache for the same reason
       - id: boltffi
         uses: actions/cache@v6
@@ -348,15 +376,53 @@ jobs:
       - if: steps.boltffi.outputs.cache-hit != 'true'
         shell: bash
         run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run client-shell-http-apple
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-shell-http-apple-dist
+          path: client/libs/client-shell-http/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The sticky notes on macOS. generate.sh copies the core from the dist/ of client-shell-http, and
+  # the types of the border are read from the dist/ of client-native-bridge, handed by their jobs.
+  # The tests need a journal server, built here. Swift and swift-format come with the Xcode of the
+  # runner.
+  stickies-mac:
+    name: client/apps/native-app/stickies-mac
+    needs: [plan, client-native-bridge-apple, client-shell-http-apple]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-mac') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-native-bridge-apple-dist
+          path: client/libs/client-native-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-shell-http-apple-dist
+          path: client/libs/client-shell-http/dist
+      # Installs the version, components and targets in rust-toolchain.toml
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: journal
       - run: node scripts/checks.mjs run stickies-mac
 
-  # Beta (ADR 092): no pull request and no push runs this job, and the plan does not pick it. It
-  # runs only when the CI is started by hand with ios_only. Skipped, it counts as passed for ci
-  outliner-ios:
-    name: client/apps/native-app/outliner-ios
+  # The core with the journal inside publishes, for iOS, the Swift that calls it and the core as an
+  # xcframework for a device, the simulator and the Mac in its dist/ (ADR 101), and hands it to the
+  # job of outliner-ios as an artifact of this run. Only that beta job uses it, so it runs only with
+  # ios_only. It is made on each run, never taken from a cache
+  client-shell-embedded-apple:
+    name: client/libs/client-shell-embedded (apple)
     needs: plan
     if: github.event_name == 'workflow_dispatch' && inputs.ios_only
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # Installs the version, components and targets in rust-toolchain.toml
@@ -367,7 +433,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: client
-      # The same version as the stickies-mac job, kept in the cache for the same reason
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The same version as the stickies-win job, kept in the cache for the same reason
       - id: boltffi
         uses: actions/cache@v6
         with:
@@ -377,6 +444,36 @@ jobs:
       - if: steps.boltffi.outputs.cache-hit != 'true'
         shell: bash
         run: boltffi --version 2>/dev/null | grep -qF 0.32.1 || cargo install boltffi_cli --version =0.32.1 --locked --force
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/checks.mjs run client-shell-embedded-apple
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-shell-embedded-apple-dist
+          path: client/libs/client-shell-embedded/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # Beta (ADR 092): no pull request and no push runs this job, and the plan does not pick it. It
+  # runs only when the CI is started by hand with ios_only. Skipped, it counts as passed for ci.
+  # generate.sh copies the core from the dist/ of client-shell-embedded, and the types of the
+  # border are read from the dist/ of client-native-bridge, handed by their jobs
+  outliner-ios:
+    name: client/apps/native-app/outliner-ios
+    needs: [plan, client-native-bridge-apple, client-shell-embedded-apple]
+    if: github.event_name == 'workflow_dispatch' && inputs.ios_only
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-native-bridge-apple-dist
+          path: client/libs/client-native-bridge/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-shell-embedded-apple-dist
+          path: client/libs/client-shell-embedded/dist
       # Makes the Xcode project from project.yml
       - run: brew install xcodegen
       - run: node scripts/checks.mjs run outliner-ios
@@ -635,7 +732,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, stickies-mac, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, emacs-e2e, todo, client-web-bridge, outliner-react, outliner-react-e2e, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
