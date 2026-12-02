@@ -12,8 +12,8 @@
 # Left out of the measurement, with the consent of the developer (#1088):
 # - Sources/PetaDropbox/SdkDropbox.swift and Sources/PetaDropbox/DropboxSdk.swift: they only pass
 #   each call on to the SDK of Dropbox. A test of them needs a real account of Dropbox.
-# - generated/ and ../swift-shared: generate.sh makes them from the Rust crates, and the Rust tests
-#   check them. They are not in the targets below.
+# - generated/ and ../swift-shared: generate.sh copies generated/ from the dist/ of the bridge,
+#   and the Rust tests check them. They are not in the targets below.
 # - The bundles of the tests themselves.
 set -eu
 # The coverage names each file by its real path, also when a link leads to the folder

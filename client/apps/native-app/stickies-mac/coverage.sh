@@ -9,8 +9,8 @@
 #
 # Left out of the measurement, with the consent of the developer:
 # - App/: the entry point of the app (@main). `swift test` does not build it.
-# - generated/ and ../swift-shared: generate.sh makes generated/ from the Rust crates, and the Rust
-#   tests check it. swift-shared is a package of its own, shared with outliner-ios.
+# - generated/ and ../swift-shared: generate.sh copies generated/ from the dist/ of the bridge,
+#   and the Rust tests check it. swift-shared is a package of its own, shared with outliner-ios.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 floor=90

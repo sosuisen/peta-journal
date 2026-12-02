@@ -44,22 +44,33 @@ clock stay in Rust. Swift gets what changed on the screen and the requests of th
 ## Build and test
 
 ```
-cd peta-journal/client/apps/native-app/stickies-mac
-./generate.sh     # makes generated/ from the Rust crates
+cd peta-journal
+node scripts/checks.mjs run client-native-bridge-apple   # publishes the types of the border
+node scripts/checks.mjs run client-shell-http-apple      # publishes the core
+cd client/apps/native-app/stickies-mac
+./generate.sh     # copies the core into generated/
 swift test
 ```
 
-`generate.sh` builds the Rust library optimized (`boltffi pack apple --release`; without the
-flag BoltFFI makes a debug build, which is about twice as slow). It makes two Swift packages.
-Run it again after a change in Rust. Neither is kept in the repository.
+The app builds from what two bridges publish in their `dist/` (ADR 101). Their jobs in
+`scripts/checks.mjs` make them; nothing here builds Rust. Publish them again after a change in
+Rust, then run `generate.sh` again. None of it is kept in the repository.
 
-- `../swift-shared/generated/swift/PetaTypes`: the types that cross the border, generated from
-  the Rust types (`Event`, `ViewModel`, `Request`, ...). They are in the package that the two
-  Swift apps share, because SwiftPM takes a package of one name from one place only.
+- `client/libs/client-native-bridge/dist/apple/swift/PetaTypes`: the types that cross the
+  border, generated from the Rust types (`Event`, `ViewModel`, `Request`, ...). `Package.swift`
+  reads them there, as `../swift-shared` and outliner-ios do: SwiftPM takes a package of one name
+  from one place only.
 - `generated/PetaCore`: the core as a static library (`PetaCore.xcframework`), and the Swift
   class `PetaCore` that calls it. BoltFFI makes both, from `client/libs/client-shell-http/src/ffi.rs`
-  and `boltffi.toml` next to it. BoltFFI writes them into
-  `client/libs/client-shell-http/dist/apple/PetaCore`, and `generate.sh` copies them here.
+  and `boltffi.toml` next to it, optimized (`boltffi pack apple --release`; without the flag
+  BoltFFI makes a debug build, which is about twice as slow), into
+  `client/libs/client-shell-http/dist/apple/PetaCore`. `generate.sh` (`border.mjs`) copies them
+  here.
+
+`generate.sh` stops, and tells the command that makes it, when a `dist/` is missing. So do
+`debug.sh` and `release.sh`, also when `generated/` is already there. `node scripts/checks.mjs run
+stickies-mac` publishes both first by itself, on a Mac; the CI hands them from the jobs of the
+bridges as artifacts.
 
 `Sources/PetaBorder` is hand-written. It has no SwiftUI in it, so `swift test` can test it:
 
@@ -119,7 +130,8 @@ covered. It builds journal-server first, as most of the tests need it.
 Not measured, with the consent of the developer (the comment of `coverage.sh` says the same):
 
 - `App/`, the entry point of the app. `swift test` does not build it.
-- `generated/`, which `generate.sh` makes from the Rust crates. The Rust tests check it.
+- `generated/`, which `generate.sh` copies from the `dist/` of the bridge, and the types of the
+  border in the `dist/` of client-native-bridge. The Rust tests check them.
 - `../swift-shared`, a package of its own that outliner-ios shares.
 
 The CI runs it on macOS, with `generate.sh` and `swift-format.sh --check` (the `stickies-mac`
@@ -156,7 +168,7 @@ Debug build, and always starts the app. What follows the options goes to the app
 
 ```
 cd peta-journal/client/apps/native-app/stickies-mac
-./release.sh --run -url /pages/notes     # --generate first makes generated/ again, after a change in Rust
+./release.sh --run -url /pages/notes     # --generate first copies generated/ again, after the bridges publish again
 ./debug.sh -url /pages/notes
 ./release.sh --help
 ```

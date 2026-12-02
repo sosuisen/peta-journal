@@ -8,7 +8,7 @@
 #                               lint finds something
 #
 # swift-format comes with Xcode, so its version is the one of the compiler. generated/ is
-# not formatted: generate.sh makes it.
+# not formatted: generate.sh copies it from the dist/ of the bridge.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
