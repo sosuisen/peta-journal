@@ -10,7 +10,9 @@
 //   into the dist/ of another module, which only that module makes);
 // - the scripts (*.sh, *.ps1) and the sources: the paths that leave the folder through `../` or a
 //   variable for the folder of the script, and the builds of another crate (`-p <crate>`,
-//   `--manifest-path`).
+//   `--manifest-path`). In the sources, a path in any quotes (a template literal without `${`),
+//   and the string pieces of `join()` or `resolve()` after their first argument, taken from the
+//   folder of the file, such as the `resolve.alias` of a vite config (#1504).
 // A reference is to the internal implementation when it points into the folder of another module
 // outside its `dist/` (its sources, the border files committed there, or what is written there),
 // or to the output of a build (`target/`). It may point into the `dist/` of another module, what
@@ -31,7 +33,9 @@
 // for them. `[dev-dependencies]` are left out with the path dependencies of Cargo.
 //
 // What it cannot see: a path read from an environment variable or from a setting, a path built
-// while the program runs (from pieces that are not one string literal), a folder that a script
+// while the program runs (from pieces that are not one string literal, but for the string pieces
+// of `join()` and `resolve()`; nor from a folder found while it runs, such as a root searched
+// upward, or a first argument that is not the folder of the file), a folder that a script
 // enters before a relative path (only the variables for the folder of the script are followed),
 // and a reference written in a kind of file that is not read here. Of the publish steps, it sees
 // only `checks.mjs run <job>` written in one piece: not the commands of a publish stage copied
@@ -168,7 +172,15 @@ function referencesOf(file, text) {
     // Where BoltFFI writes: into another module, even into its dist/, which only that module makes
     for (const m of text.matchAll(/^\s*\w*output\s*=\s*"([^"]+)"/gm)) add(m[1], 'write');
   } else if (SOURCES.test(file)) {
-    for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*\.\.[/\\](?:[^"\\\n]|\\.)*)"/g)) add(m[1]);
+    for (const m of text.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.)*\.\.[/\\](?:(?!\1)[^\\\n]|\\.)*)\1/g)) {
+      if (!m[2].includes('${')) add(m[2]);
+    }
+    // The pieces of a path joined by `join()` or `resolve()`, from the folder of the file
+    for (const m of text.matchAll(/\b(?:join|resolve)\(\s*[\w.]+\s*((?:,\s*(?:'[^'\n]*'|"[^"\n]*")\s*)+)\)/g)) {
+      const pieces = [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((p) => p[1] ?? p[2]);
+      const path = pieces.join('/');
+      if (path.split(/[/\\]/).includes('..')) add(path);
+    }
   }
   return refs;
 }
