@@ -25,6 +25,18 @@ set -euo pipefail
 # connection partway (2026-12-01) fails the change. A change that ran out of time is aborted, and
 # snapd undoes it, so that the files of the cache can be installed after it
 from_store() {
+  # Temporary, to be reverted: the client job sees a store that does not answer, and emacs-e2e an
+  # install that runs out of time
+  if [ "$GITHUB_JOB" = rust ]; then echo "10.255.255.1 api.snapcraft.io" | sudo tee -a /etc/hosts; fi
+  if [ "$GITHUB_JOB" = emacs-e2e ]; then
+    change=$(sudo snap install emacs --classic --no-wait) || return 1
+    timeout 2 snap watch "$change" || {
+      echo "::warning title=Emacs not from the store::The install from the snap store failed or took over 120 seconds"
+      sudo snap abort "$change" || true
+      timeout 60 snap watch "$change" || true
+      return 1
+    }
+  fi
   if ! timeout 10 bash -c 'until snap info emacs > /dev/null; do sleep 1; done'; then
     echo "::warning title=No snap store::The snap store did not answer in 10 seconds"
     return 1
