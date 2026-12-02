@@ -384,12 +384,10 @@ export const JOBS = {
   // of the module). The hook leaves them to the CI, all but the test of coverage.mjs, and says
   // so: the CI runs the job in about 12 minutes (#1333), faster than the machine of the developer
   // (the developer decided, 2026-11-29, #1342). Run by hand, the job runs them all
-  // The bridge of the Android shell publishes the Kotlin of the border, the class that calls the
-  // core and the core as a library for each kind of device in its dist/android (ADR 101). BoltFFI
-  // packs the core from client-shell-embedded, whose boltffi.toml writes it there. It needs the
-  // Android NDK, and builds each kind for minutes, so the hook leaves it to the CI, as it left
-  // generate.sh of outliner-android (#1342). PETA_ANDROID_ABIS builds only the kinds it names. Its
-  // code is checked by the client job. No file picks it: the jobs that use it bring it (`uses`)
+  // The bridge of the Android shell publishes the Kotlin of the border in its dist/android (ADR
+  // 101). The hook leaves it to the CI, with the core below, as it left generate.sh of
+  // outliner-android (#1342). Its code is checked by the client job. No file picks it: the jobs
+  // that use it bring it (`uses`)
   'client-native-bridge-android': {
     dir: 'client/libs/client-native-bridge',
     touchedBy: [],
@@ -401,14 +399,19 @@ export const JOBS = {
         ciOnly: true,
         run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android',
       },
-      {
-        publish: true,
-        os: 'linux',
-        ciOnly: true,
-        cwd: 'client/libs/client-shell-embedded',
-        needs: ['ANDROID_NDK_HOME'],
-        run: './pack-android.sh',
-      },
+    ],
+  },
+  // The core with the journal inside, for Android: BoltFFI packs the class that calls it and the
+  // core as a library for each kind of device into its dist/android (ADR 101). It needs the
+  // Android NDK, and builds each kind for minutes, so the hook leaves it to the CI.
+  // PETA_ANDROID_ABIS builds only the kinds it names. No file picks it: the jobs that use it bring
+  // it (`uses`)
+  'client-shell-embedded-android': {
+    dir: 'client/libs/client-shell-embedded',
+    touchedBy: [],
+    steps: [
+      { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
+      { publish: true, os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './pack-android.sh' },
     ],
   },
   'outliner-android': {
@@ -417,8 +420,8 @@ export const JOBS = {
     // them all in one more job (#1333)
     then: ['outliner-android-device', 'outliner-android-coverage'],
     touchedBy: ['client/apps/native-app/outliner-android/', ...CLIENT_RUST],
-    // The bridge has no border files committed yet (#1485): its folder stands for them
-    uses: ['client/libs/client-native-bridge/'],
+    // The bridges have no border files committed yet (#1485): their folders stand for them
+    uses: ['client/libs/client-native-bridge/', 'client/libs/client-shell-embedded/'],
     notTouchedBy: [
       'client/apps/web-app/',
       'client/apps/webview-app/',
@@ -430,7 +433,7 @@ export const JOBS = {
     ],
     steps: [
       // generated/: the Kotlin of the border and the core as a library for each kind of device,
-      // copied from the dist/ of client-native-bridge-android
+      // copied from the dist/ of client-native-bridge and of client-shell-embedded
       { os: 'linux', ciOnly: true, run: './generate.sh' },
       { os: 'linux', ciOnly: true, run: './gradlew ktfmtCheck' },
       // How coverage.mjs reads the test runner and checks the shards. It needs no device, and

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packs the core for Android: the class that calls it, as Kotlin, and the core as a library for
-# each kind of device, into the dist/ of the Android bridge, as boltffi.toml says. The publish
-# stage of the job client-native-bridge-android in scripts/checks.mjs runs it (ADR 101). It needs
+# each kind of device, into dist/android of this crate, as boltffi.toml says. The publish stage of
+# the job client-shell-embedded-android in scripts/checks.mjs runs it (ADR 101). It needs
 # ANDROID_NDK_HOME.
 #
 # The core is built for both kinds of device, as boltffi.toml says. PETA_ANDROID_ABIS builds only

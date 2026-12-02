@@ -32,9 +32,9 @@ enabled = false
 
 [targets.android]
 enabled = true
-# The dist/ of the Android bridge (ADR 101): the job client-native-bridge-android of
-# scripts/checks.mjs publishes the core there, beside the Kotlin of the border
-output = "../client-native-bridge/dist/android"
+# The dist/ of this crate (ADR 101): the job client-shell-embedded-android of scripts/checks.mjs
+# publishes the core there for the Android shell
+output = "dist/android"
 min_sdk = 26
 architectures = ["arm64", "x86_64"]
 # For speed and not for size, as for the other native shells

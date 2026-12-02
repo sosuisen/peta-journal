@@ -247,12 +247,13 @@ asking (ADR 030). Then it writes the pages that changed in the app to the folder
 shell to upload (ADR 031). `open` shows a page that is there, and `open_or_make` also makes
 one that is not. Nothing runs at times of its own: no watcher, no scan, no export.
 
-BoltFFI packs the crate for Android, and the generator writes the Kotlin types beside it, in the
-`dist/android` of `client-native-bridge` (ADR 101). The publish stage of the job
-`client-native-bridge-android` runs both, on Linux:
+BoltFFI packs the crate for Android into its own `dist/android` (ADR 101), and the generator of
+`client-native-bridge` writes the Kotlin types into the `dist/android` of that crate. The publish
+stages of two jobs run them, on Linux:
 
 ```
 cd peta-journal
+node scripts/checks.mjs run client-shell-embedded-android
 node scripts/checks.mjs run client-native-bridge-android
 ```
 
@@ -260,9 +261,10 @@ This needs the Android NDK (`ANDROID_NDK_HOME`) and the Rust targets `aarch64-li
 `x86_64-linux-android`. Add them inside the repository, so that they go to the version in
 `rust-toolchain.toml`: `rustup target add aarch64-linux-android x86_64-linux-android`.
 `PETA_ANDROID_ABIS=x86_64` (or `arm64`) builds only that kind. The output is
-`client/libs/client-native-bridge/dist/android`: the libraries under `jniLibs`, and the Kotlin
-under `kotlin`. It is not kept in the repository.
-`client/apps/native-app/outliner-android/generate.ps1` (or `generate.sh`) copies it into the
+`client/libs/client-shell-embedded/dist/android` (the libraries under `jniLibs`, and the class
+that calls the core under `kotlin`) and `client/libs/client-native-bridge/dist/android/kotlin`
+(the types of the border). It is not kept in the repository.
+`client/apps/native-app/outliner-android/generate.ps1` (or `generate.sh`) copies both into the
 `generated/` of the shell, and builds nothing.
 
 The tests of the crate run on the development machine, with `cargo test -p client-shell-embedded`.
