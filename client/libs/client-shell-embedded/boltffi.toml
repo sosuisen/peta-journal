@@ -1,8 +1,8 @@
 # How BoltFFI packs this crate for the shells that have the journal inside the app: the Android
 # shell (ADR 030) and the iOS shell (ADR 034).
 #
-# For Android, run `boltffi pack android --release` in this folder. It needs the Android NDK:
-# set ANDROID_NDK_HOME. For iOS, run `boltffi pack apple --release`.
+# For Android, run `./pack-android.sh` in this folder (`boltffi pack android --release`). It needs
+# the Android NDK: set ANDROID_NDK_HOME. For iOS, run `boltffi pack apple --release`.
 
 [package]
 name = "client-shell-embedded"
@@ -12,7 +12,8 @@ crate = "client_shell_embedded"
 # itself. The slice for the Mac is for the tests of the shell that need no screen: `swift test`
 # runs them with no simulator.
 [targets.apple]
-output = "../../apps/native-app/outliner-ios/generated/PetaCore"
+# The dist/ of this crate (ADR 101). outliner-ios/generate.sh copies it into its generated/
+output = "dist/apple/PetaCore"
 include_macos = true
 ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
@@ -32,7 +33,9 @@ enabled = false
 
 [targets.android]
 enabled = true
-output = "../../apps/native-app/outliner-android/generated"
+# The dist/ of this crate (ADR 101): the job client-shell-embedded-android of scripts/checks.mjs
+# publishes the core there for the Android shell
+output = "dist/android"
 min_sdk = 26
 architectures = ["arm64", "x86_64"]
 # For speed and not for size, as for the other native shells

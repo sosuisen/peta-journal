@@ -47,7 +47,8 @@ kept in the repository.
   them. Crux brings an older version, whose C# does not compile (ADR 028).
 - `generated/PetaCore`: the C# class `PetaCore` that calls the core, and the core as a library
   (`client_shell_http.dll`). BoltFFI makes both, from
-  `client/libs/client-shell-http/src/ffi.rs` and `boltffi.toml` next to it.
+  `client/libs/client-shell-http/src/ffi.rs` and `boltffi.toml` next to it. BoltFFI writes them
+  into `client/libs/client-shell-http/dist/csharp/PetaCore`, and `generate.ps1` copies them here.
 
 `PetaBorder` is hand-written. It has no WinUI in it, so `dotnet test` can test it:
 

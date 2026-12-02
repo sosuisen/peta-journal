@@ -55,7 +55,8 @@ the repository:
   two Swift apps share, because SwiftPM takes a package of one name from one place only.
 - `generated/PetaCore`: the class `PetaCore` that calls the core, and the core as a library
   for a device, for the simulator and for the Mac (`PetaCore.xcframework`). BoltFFI makes
-  both. The library for the Mac is there for `swift test`.
+  both. The library for the Mac is there for `swift test`. BoltFFI writes them into
+  `client/libs/client-shell-embedded/dist/apple/PetaCore`, and `generate.sh` copies them here.
 
 `debug.sh` makes `PetaJournal.xcodeproj` from `project.yml` with XcodeGen. The project is not
 kept in the repository either. To run the app on a device, open the project in Xcode and

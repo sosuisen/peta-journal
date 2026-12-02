@@ -104,15 +104,15 @@
 <p>確かめ方：ビルドの定義、スクリプト、ソースから、モジュールのフォルダーの外を指す参照を取り出し、内部の実装を指していれば落ちる。</p>
 <ul>
   <li>モジュールは、ビルドの定義のファイル（<code>Cargo.toml</code>の<code>[package]</code>、<code>package.json</code>、<code>*.csproj</code>、<code>Package.swift</code>、<code>project.yml</code>、<code>build.gradle.kts</code>）を持つフォルダーと、Emacsの<code>lisp/</code>である。ファイルは、それを含むいちばん深いモジュールに属する。どのモジュールにも入らないファイルは、自分のフォルダーに属する</li>
-  <li>読む参照：Swiftの<code>.package(path:)</code>、C#の<code>ProjectReference</code>と<code>Compile Include</code>など、<code>package.json</code>の<code>file:</code>と<code>scripts</code>、<code>tsconfig</code>の<code>include</code>、Gradleのソースのフォルダー、スクリプト（<code>*.sh</code>、<code>*.ps1</code>）とソースの中の<code>../</code>で外へ出るパス（スクリプトのフォルダーを表す変数もたどる）、<code>cargo</code>の<code>-p</code>と<code>--manifest-path</code></li>
-  <li>落ちるもの：ほかのモジュールのフォルダーの中の、<code>dist/</code>の外を指す参照（そこへの書き込みを含む）、<code>target/</code>の中（自分のクレートの実行ファイルを除く）、ほかのクレートを<code>-p</code>でビルドする呼び出し、ビルドの手順（スクリプト、<code>package.json</code>の<code>scripts</code>、<code>build.gradle.kts</code>）の中の<code>checks.mjs run &lt;job&gt;</code>で、そのジョブの<code>dir</code>が自分のモジュールの外にあり、そのジョブが公開の段（<code>publish: true</code>の段）を持つもの（ジョブ、その<code>dir</code>、公開の段の有無は、<code>scripts/checks.mjs</code>の文字列から読む。公開の段のないジョブを回しても、何も公開しないので落ちない。#1494）</li>
+  <li>読む参照：Swiftの<code>.package(path:)</code>、C#の<code>ProjectReference</code>と<code>Compile Include</code>など、<code>package.json</code>の<code>file:</code>と<code>scripts</code>、<code>tsconfig</code>の<code>include</code>、Gradleのソースのフォルダー、<code>boltffi.toml</code>の<code>output</code>（書き込む先。#1495）、スクリプト（<code>*.sh</code>、<code>*.ps1</code>）とソースの中の<code>../</code>で外へ出るパス（スクリプトのフォルダーを表す変数もたどる）、<code>cargo</code>の<code>-p</code>と<code>--manifest-path</code></li>
+  <li>落ちるもの：ほかのモジュールのフォルダーの中の、<code>dist/</code>の外を指す参照（そこへの書き込みを含む）、<code>boltffi.toml</code>がほかのモジュールに書き込む<code>output</code>（その<code>dist/</code>の中でも落ちる。<code>dist/</code>を作るのは、そのモジュールだけだからである）、<code>target/</code>の中（自分のクレートの実行ファイルを除く）、ほかのクレートを<code>-p</code>でビルドする呼び出し、ビルドの手順（スクリプト、<code>package.json</code>の<code>scripts</code>、<code>build.gradle.kts</code>）の中の<code>checks.mjs run &lt;job&gt;</code>で、そのジョブの<code>dir</code>が自分のモジュールの外にあり、そのジョブが公開の段（<code>publish: true</code>の段）を持つもの（ジョブ、その<code>dir</code>、公開の段の有無は、<code>scripts/checks.mjs</code>の文字列から読む。公開の段のないジョブを回しても、何も公開しないので落ちない。#1494）</li>
   <li>よいもの：ほかのモジュールの<code>dist/</code>の中を指す参照（ADR 101）、ほかのモジュールのフォルダーそのものをパッケージとして指す参照（<code>.package(path:)</code>、ビルドの定義への<code>ProjectReference</code>）、どのモジュールにも入らないファイル（<code>rust-toolchain.toml</code>など）、<code>client/tools/</code>の道具を動かす呼び出し（作るものはコミットされ、ビルドは動かさない）</li>
-  <li>見つけられないもの：環境変数や設定から読むパス、実行時に組み立てたパス（1つの文字列リテラルにないもの）、スクリプトが先に移ったフォルダーからの相対パス（スクリプトのフォルダーを表す変数だけをたどる）、読まない種類のファイルに書いた参照。公開の段については、1続きに書いた<code>checks.mjs run &lt;job&gt;</code>だけを見る。公開の段のコマンドをビルドの手順に写したもの（ほかのクレートの<code>-p</code>のビルドは見つかる）、変数で渡したジョブの名前、モジュールの外のスクリプト（<code>scripts/</code>など）を通して回すものは見つけられない</li>
+  <li>見つけられないもの：環境変数や設定から読むパス、実行時に組み立てたパス（1つの文字列リテラルにないもの）、スクリプトが先に移ったフォルダーからの相対パス（スクリプトのフォルダーを表す変数だけをたどる）、読まない種類のファイルに書いた参照。公開の段については、1続きに書いた<code>checks.mjs run &lt;job&gt;</code>だけを見る。公開の段のコマンドをビルドの手順に写したもの（ほかのクレートの<code>-p</code>のビルドは見つかる）、変数で渡したジョブの名前、モジュールの外のスクリプト（<code>scripts/</code>など）を通して回すものは見つけられない。<code>boltffi.toml</code>のほかの設定のファイル（<code>Cargo.toml</code>の<code>build.rs</code>、ツールの設定など）が書き込む先は読まない。公開の段が書き込む先は、段の<code>cwd</code>がジョブの<code>dir</code>であること（公開の段は<code>cwd</code>を持たない）を<code>verification.test.mjs</code>が見るだけで、コマンドの中のパスは読まない</li>
 </ul>
 <p>既知の違反は、<code>verification.test.mjs</code>の<code>KNOWN_INTERNAL_DEPENDENCIES</code>に、直すissueと一緒に並べる。一覧を増やすには、開発者の了解が要る。</p>
 <p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
 <ul>
-  <li>stickies-win、stickies-mac、outliner-ios、outliner-androidの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている（#1485）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）</li>
+  <li>stickies-win、stickies-mac、outliner-iosの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている（#1485）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</li>
   <li>stickies-macとoutliner-iosの生成のスクリプトが、swift-sharedのフォルダー（<code>swift-shared/generated/</code>）に書き込み、そこから読んでいる（#1486）</li>
   <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている（#1487）</li>
   <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している（#1488）</li>
@@ -347,14 +347,21 @@ CIは、続きのジョブを、元のジョブのあとに、それぞれのジ
   </thead>
   <tbody>
     <tr><td>ジョブの選び方</td><td>ジョブは、<code>dist/</code>が要るモジュールのファイルを<code>uses</code>に書く。<code>uses</code>のファイルを<code>dir</code>に含み、公開の段を持つジョブが、そのジョブのために公開する（<code>publishersOf</code>）。<code>jobsFor</code>は、選んだジョブのために公開するジョブも選ぶ</td></tr>
-    <tr><td>手元とフック</td><td><code>node scripts/checks.mjs run &lt;job&gt;</code>は、そのジョブの段のうち、最初に回す段の前に、公開するジョブの公開の段だけを回す。1つのプロセスで、同じ公開の段は1回だけ回す。フックがジョブのすべての段を飛ばすときは、公開の段も回さない</td></tr>
+    <tr><td>手元とフック</td><td><code>node scripts/checks.mjs run &lt;job&gt;</code>は、そのジョブの段のうち、最初に回す段の前に、公開するジョブの公開の段だけを回す。1つのプロセスで、同じ公開の段は1回だけ回す。フックがジョブのすべての段を飛ばすときは、公開の段も回さない。公開の段そのものも、ジョブの段と同じく飛ばす（<code>ciOnly</code>、<code>screen</code>、ほかのOS）。飛ばした公開の段は、飛ばした段として示す（#1495）</td></tr>
     <tr><td>CI</td><td>公開するジョブが、<code>dist/</code>を作り、同じ回のアーティファクトとして置く。使うジョブは、そのジョブを待ち（<code>needs</code>）、アーティファクトから<code>dist/</code>を受け取る。キャッシュからは取らない。CIのジョブは、公開の段を回し直さない</td></tr>
     <tr><td><code>dist/</code>がないとき</td><td>シェルのビルドは止まり、<code>dist/</code>の場所と、<code>node scripts/checks.mjs run &lt;公開するジョブ&gt;</code>で作れることを示す</td></tr>
   </tbody>
 </table>
-<p>2026-12-02の時点で、公開するのは<code>client-web-bridge</code>だけである。wasm（<code>dist/wasm</code>、<code>wasm-pack</code>）と、TypeScriptの境目のファイル（<code>dist/border</code>、<code>web-codegen</code>）を出す。<br>
+<p>2026-12-02の時点で、公開するのは<code>client-web-bridge</code>、<code>client-native-bridge-android</code>、<code>client-shell-embedded-android</code>である。<br>
+<code>client-web-bridge</code>は、wasm（<code>dist/wasm</code>、<code>wasm-pack</code>）と、TypeScriptの境目のファイル（<code>dist/border</code>、<code>web-codegen</code>）を出す。<br>
 使うのは<code>outliner-react</code>と<code>outliner-react-e2e</code>で、<code>npm run border</code>（<code>border.mjs</code>）が<code>dist/</code>から<code>src/wasm</code>と<code>src/border</code>に写す。<br>
-Webの境目のファイルは、まだブリッジのフォルダーにコミットしていない（#1485）。そのため、<code>uses</code>には、ブリッジのフォルダー（<code>client/libs/client-web-bridge/</code>）を書き、公開の段は境目のファイルを<code>web-codegen</code>で<code>dist/</code>に直接書く。ほかのブリッジとシェルは、#1485で移す。</p>
+Webの境目のファイルは、まだブリッジのフォルダーにコミットしていない（#1485）。そのため、<code>uses</code>には、ブリッジのフォルダー（<code>client/libs/client-web-bridge/</code>）を書き、公開の段は境目のファイルを<code>web-codegen</code>で<code>dist/</code>に直接書く。</p>
+<p>Androidのために、2つのジョブがLinuxで公開する（#1495）。どちらも自分のモジュールの<code>dist/</code>にだけ書く。<br>
+<code>client-native-bridge-android</code>（<code>client-native-bridge</code>）は、<code>dist/android/kotlin</code>にKotlinの境目のファイル（<code>codegen</code>）を出す。<br>
+<code>client-shell-embedded-android</code>（<code>client-shell-embedded</code>）は、<code>pack-android.sh</code>（<code>boltffi pack android</code>）で、<code>dist/android</code>にコアを呼ぶクラス（<code>kotlin</code>）とAndroidの種類ごとのライブラリ（<code>jniLibs</code>）を出す。出す先は、<code>boltffi.toml</code>の<code>output</code>である。<br>
+使うのは<code>outliner-android</code>で、<code>uses</code>に2つのブリッジを書く。<code>generate.sh</code>と<code>generate.ps1</code>（<code>border.mjs</code>）が、2つの<code>dist/android</code>から<code>generated/</code>に写す。Gradleは今までどおり<code>generated/</code>を読む。<br>
+NDKが要り、種類ごとに数分かかるので、公開の段は<code>ciOnly</code>である。フックは公開の段を飛ばし、飛ばしたことを示す。CIでは、ジョブごとにアーティファクト（<code>client-native-bridge-android-dist</code>、<code>client-shell-embedded-android-dist</code>）を置き、<code>outliner-android</code>の作るジョブだけが2つとも受け取る。ライブラリは、エミュレーターの種類（<code>PETA_ANDROID_ABIS=x86_64</code>）だけを作る。シャードとカバレッジのジョブは、作るジョブが作ったアプリを使い、ブリッジを使わない。<br>
+ほかのブリッジとシェルは、#1485で移す。</p>
 
 <h2>CIのEmacs</h2>
 <p>CIの<code>client</code>と<code>emacs-e2e</code>のジョブは、同じアクション（<code>.github/actions/emacs</code>）で、snapのEmacsを入れる。<br>

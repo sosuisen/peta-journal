@@ -12,3 +12,6 @@ shared="$here/../swift-shared/generated"
 rm -rf "$here/generated" "$shared"
 (cd "$rust" && cargo run -p client-native-bridge --features facet_typegen --bin codegen -- swift "$shared")
 (cd "$rust/libs/client-shell-http" && boltffi pack apple --release)
+# BoltFFI writes into the dist/ of the crate (ADR 101): Package.swift reads generated/PetaCore
+mkdir -p "$here/generated"
+cp -R "$rust/libs/client-shell-http/dist/apple/PetaCore" "$here/generated/PetaCore"

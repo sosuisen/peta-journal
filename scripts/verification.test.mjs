@@ -585,6 +585,8 @@ test('a beta job is never picked, whatever files changed, and the other jobs are
     'outliner-react-e2e',
     'stickies-win',
     'stickies-mac',
+    'client-native-bridge-android',
+    'client-shell-embedded-android',
     'outliner-android',
   ]);
   assert.deepEqual(betaLeftOut(['client/libs/client-core/src/app.rs']), BETA);
@@ -712,6 +714,7 @@ test('a step for the ci only is skipped only by the hook', async () => {
 // - outliner-androidの5つの段（開発者が決めた、2026-11-29、#1342）。
 //   そのカバレッジの3つの段は、エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
 //   CIでは、作る段、シャードごとに端末のテストを回す段、まとめて9割を見る段が、それぞれのジョブで回る（#1333）。
+//   outliner-androidがソースからブリッジを作っていた段は、client-native-bridge-androidの公開の段になった（#1495）。
 test('only the steps that the developer agreed to leave to the ci are for the ci only', () => {
   const ciOnly = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.ciOnly).map((s) => `${job}: ${s.run}`));
   assert.deepEqual(ciOnly, [
@@ -725,6 +728,10 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-react-e2e: npm run e2e',
     // The coverage of atlas.js counts what the e2e tests ran, so it goes with them (#1310)
     'outliner-react-e2e: node atlas-coverage.mjs',
+    'client-native-bridge-android: rm -rf dist/android',
+    'client-native-bridge-android: cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android',
+    'client-shell-embedded-android: rm -rf dist/android',
+    'client-shell-embedded-android: ./pack-android.sh',
     'outliner-android: ./generate.sh',
     'outliner-android: ./gradlew ktfmtCheck',
     'outliner-android: node coverage.mjs build',
@@ -1189,10 +1196,6 @@ const KNOWN_INTERNAL_DEPENDENCIES = {
   // The Emacs Lisp app looks for outliner-emacs in the target/ of the client
   'client/apps/emacs/outliner/lisp/peta-journal.el: ../../../../target/ (the output of a build)': '#1488',
   // The generate scripts build the bridges from their sources
-  'client/apps/native-app/outliner-android/generate.ps1: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
-  'client/apps/native-app/outliner-android/generate.ps1: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
-  'client/apps/native-app/outliner-android/generate.sh: @HERE@/../../../libs/client-shell-embedded (inside client/libs/client-shell-embedded)': '#1485',
-  'client/apps/native-app/outliner-android/generate.sh: -p client-native-bridge (builds client/libs/client-native-bridge from its sources)': '#1485',
   // outliner-ios and stickies-mac write the types of the border into swift-shared, and read them there
   'client/apps/native-app/outliner-ios/Package.swift: ../swift-shared/generated/swift/PetaTypes (inside client/apps/native-app/swift-shared)': '#1486',
   'client/apps/native-app/outliner-ios/debug.sh: ../swift-shared/generated (inside client/apps/native-app/swift-shared)': '#1486',
@@ -1345,8 +1348,12 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   assert.deepEqual(publishersOf('outliner-react-e2e'), ['client-web-bridge']);
   assert.ok(jobsFor(['client/apps/web-app/outliner-react/src/App.tsx']).includes('client-web-bridge'));
   assert.ok(!jobsFor(['client/apps/web-app/todo/src/main.tsx']).includes('client-web-bridge'));
+  assert.deepEqual(publishersOf('outliner-android'), ['client-native-bridge-android', 'client-shell-embedded-android']);
+  for (const publisher of publishersOf('outliner-android')) {
+    assert.ok(jobsFor(['client/apps/native-app/outliner-android/app/src/main/AndroidManifest.xml']).includes(publisher), publisher);
+  }
   for (const name of Object.keys(JOBS)) {
-    if (!name.startsWith('outliner-react')) assert.deepEqual(publishersOf(name), [], name);
+    if (!name.startsWith('outliner-react') && name !== 'outliner-android') assert.deepEqual(publishersOf(name), [], name);
   }
 });
 
@@ -1365,7 +1372,10 @@ test('the web bridge publishes in its dist, and outliner-react reads only that',
     ],
   );
   const steps = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.publish).map((s) => `${job}: ${s.run}`));
-  assert.deepEqual(steps, bridge.steps.map((s) => `client-web-bridge: ${s.run}`));
+  assert.deepEqual(
+    steps.filter((s) => s.startsWith('client-web-bridge:')),
+    bridge.steps.map((s) => `client-web-bridge: ${s.run}`),
+  );
 
   const { scripts } = JSON.parse(read('client/apps/web-app/outliner-react/package.json'));
   assert.equal(scripts.border, 'node border.mjs');
@@ -1416,4 +1426,151 @@ test('the ci hands the dist of the web bridge to the jobs of outliner-react as a
   }
   assert.doesNotMatch(bridge, /actions\/cache/);
   assert.match(ciJob('ci'), /needs: \[[^\]]*\bclient-web-bridge\b/);
+});
+
+// A publish stage is skipped as the steps of a job are: the hook skips one for the CI only, and
+// names it. Run by hand, it runs (#1495)
+test('the hook skips a publish stage for the ci only, and names it', async () => {
+  const dir = tempFolder('peta-publish-skip-');
+  const out = join(dir, 'out.txt');
+  const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
+  JOBS['test-bridge'] = { dir: 'scripts', touchedBy: [], steps: [{ publish: true, ciOnly: true, run: write('publish') }] };
+  JOBS['test-shell'] = { dir: '.', touchedBy: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
+  const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
+  try {
+    const hook = await runJob('test-shell', { log: () => {}, published: new Set(), screen: false });
+    assert.equal(hook.failed, undefined);
+    assert.equal(written(), 'shell ');
+    assert.deepEqual(hook.skipped, [{ step: `test-bridge: ${write('publish')}`, why: 'CIが回すので、フックは回さない' }]);
+    writeFileSync(out, '');
+    assert.equal((await runJob('test-shell', { log: () => {}, published: new Set() })).failed, undefined);
+    assert.equal(written(), 'publish shell ');
+  } finally {
+    delete JOBS['test-bridge'];
+    delete JOBS['test-shell'];
+  }
+});
+
+// client-native-bridge-android publishes the Kotlin of the border and the core as a library for
+// each kind of Android device in its dist/, on Linux. outliner-android reads them only from there,
+// and stops with how to make them when they are not there (ADR 101, #1495)
+test('the android bridge publishes in its dist, and outliner-android reads only that', async () => {
+  const bridge = JOBS['client-native-bridge-android'];
+  assert.equal(bridge.dir, 'client/libs/client-native-bridge');
+  assert.deepEqual(bridge.touchedBy, []);
+  assert.deepEqual(
+    bridge.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]),
+    [
+      [true, 'linux', true, undefined, undefined, 'rm -rf dist/android'],
+      [true, 'linux', true, undefined, undefined, 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android'],
+    ],
+  );
+  // The core and the class that calls it are published by client-shell-embedded, in its own dist/
+  const embedded = JOBS['client-shell-embedded-android'];
+  assert.equal(embedded.dir, 'client/libs/client-shell-embedded');
+  assert.deepEqual(embedded.touchedBy, []);
+  assert.deepEqual(
+    embedded.steps.map((s) => [s.publish, s.os, s.ciOnly, s.cwd, s.needs, s.run]),
+    [
+      [true, 'linux', true, undefined, undefined, 'rm -rf dist/android'],
+      [true, 'linux', true, undefined, ['ANDROID_NDK_HOME'], './pack-android.sh'],
+    ],
+  );
+  assert.match(read('client/libs/client-shell-embedded/boltffi.toml'), /\[targets\.android\]\nenabled = true\n(?:#.*\n)*output = "dist\/android"\n/);
+  assert.match(read('client/libs/client-shell-embedded/pack-android.sh'), /boltffi pack android --release/);
+
+  const app = 'client/apps/native-app/outliner-android';
+  assert.equal(JOBS['outliner-android'].steps[0].needs, undefined);
+  for (const file of ['generate.sh', 'generate.ps1']) {
+    const text = read(`${app}/${file}`);
+    assert.match(text, /border\.mjs/, file);
+    assert.doesNotMatch(text, /cargo|boltffi|libs\/client-shell-embedded|libs\/client-native-bridge/, file);
+  }
+  const { copyBorder } = await import(`../${app}/border.mjs`);
+  const dir = tempFolder('peta-android-border-');
+  const border = join(dir, 'bridge');
+  const core = join(dir, 'embedded');
+  const generated = join(dir, 'generated');
+  mkdirSync(join(border, 'kotlin', 'com'), { recursive: true });
+  // The generator writes a build script for a project of its own; Gradle would compile it here
+  writeFileSync(join(border, 'kotlin', 'build.gradle.kts'), 'project');
+  writeFileSync(join(border, 'kotlin', 'com', 'Types.kt'), 'types');
+  assert.throws(
+    () => copyBorder({ border, core }, generated),
+    (e) => e.message.includes(join(core, 'kotlin')) && e.message.includes('node scripts/checks.mjs run client-shell-embedded-android'),
+  );
+  assert.throws(
+    () => copyBorder({ border: join(dir, 'none'), core }, generated),
+    (e) => e.message.includes('node scripts/checks.mjs run client-native-bridge-android'),
+  );
+  mkdirSync(join(core, 'kotlin', 'com'), { recursive: true });
+  mkdirSync(join(core, 'jniLibs', 'x86_64'), { recursive: true });
+  writeFileSync(join(core, 'kotlin', 'com', 'PetaCore.kt'), 'core');
+  writeFileSync(join(core, 'jniLibs', 'x86_64', 'libcore.so'), 'so');
+  mkdirSync(join(generated, 'kotlin'), { recursive: true });
+  writeFileSync(join(generated, 'kotlin', 'Old.kt'), 'old');
+  copyBorder({ border, core }, generated);
+  assert.equal(readFileSync(join(generated, 'kotlin', 'com', 'Types.kt'), 'utf8'), 'types');
+  assert.equal(readFileSync(join(generated, 'kotlin', 'com', 'PetaCore.kt'), 'utf8'), 'core');
+  assert.equal(readFileSync(join(generated, 'jniLibs', 'x86_64', 'libcore.so'), 'utf8'), 'so');
+  assert.equal(existsSync(join(generated, 'kotlin', 'build.gradle.kts')), false);
+  assert.equal(existsSync(join(generated, 'kotlin', 'Old.kt')), false);
+});
+
+// In the CI, the job of the Android bridge builds it for the emulator and hands its dist/ to the
+// build job of outliner-android as an artifact of the same run. The shards and the coverage job
+// take the app that the build job built, and need no bridge (ADR 101, #1495)
+test('the ci hands the dist of the android bridge to the build job of outliner-android as an artifact', () => {
+  const embedded = ciJob('client-shell-embedded-android');
+  assert.match(embedded, /\n {6}- run: rustup target add x86_64-linux-android\n/);
+  assert.match(embedded, /cargo install boltffi_cli --version =0\.32\.1/);
+  assert.match(embedded, /\n {6}- run: node scripts\/checks\.mjs run client-shell-embedded-android\n {8}env:\n {10}PETA_ANDROID_ABIS: x86_64\n/);
+  assert.match(ciJob('client-native-bridge-android'), /\n {6}- run: node scripts\/checks\.mjs run client-native-bridge-android\n/);
+  assert.doesNotMatch(ciJob('client-native-bridge-android'), /boltffi|x86_64-linux-android/);
+  const build = ciJob('outliner-android');
+  for (const [job, dir] of [
+    ['client-native-bridge-android', 'client/libs/client-native-bridge'],
+    ['client-shell-embedded-android', 'client/libs/client-shell-embedded'],
+  ]) {
+    assert.ok(
+      ciJob(job).includes(
+        `      - uses: actions/upload-artifact@v7\n        with:\n          name: ${job}-dist\n          path: ${dir}/dist\n          if-no-files-found: error\n`,
+      ),
+      job,
+    );
+    const download = build.indexOf(`      - uses: actions/download-artifact@v8\n        with:\n          name: ${job}-dist\n          path: ${dir}/dist\n`);
+    assert.ok(download > 0, job);
+    assert.ok(download < build.indexOf('node scripts/checks.mjs run outliner-android'), job);
+    assert.match(ciJob('ci'), new RegExp(`needs: \\[[^\\]]*\\b${job}\\b`), job);
+  }
+  assert.doesNotMatch(build, /boltffi|rustup|rust-cache/);
+  for (const name of ['outliner-android-device', 'outliner-android-coverage']) {
+    assert.doesNotMatch(ciJob(name), /client-native-bridge|client-shell-embedded|boltffi|cargo/, name);
+  }
+});
+
+// A publish stage writes only into the dist/ of its own module: it runs in the folder of its job
+// (ADR 101, #1495)
+test('a publish stage runs in the folder of its own job', () => {
+  for (const [job, { steps }] of Object.entries(JOBS)) {
+    for (const step of steps.filter((s) => s.publish)) assert.equal(step.cwd, undefined, `${job}: ${step.run}`);
+  }
+});
+
+// The output of BoltFFI in boltffi.toml is a write: into another module it is a reference to its
+// internal implementation, even into its dist/, which only that module makes (ADR 101, #1495)
+test('the check of internal dependencies finds a boltffi.toml that writes into another module', () => {
+  const dir = gitRepo('peta-internal-boltffi-', {
+    'libs/core/Cargo.toml': '[package]\nname = "core"\n',
+    'libs/core/boltffi.toml':
+      '[targets.android]\noutput = "dist/android"\n\n[targets.apple]\noutput = "../../app/generated"\n\n[targets.wasm]\noutput = "../bridge/dist/wasm"\n\n[targets.csharp]\noutput = "dist/csharp/Core"\npackage_output = "../../loose/packages"\n',
+    'libs/bridge/Cargo.toml': '[package]\nname = "bridge"\n',
+    'app/package.json': '{}',
+  });
+  assert.deepEqual(internalDependencies(dir), [
+    'libs/core/boltffi.toml: ../../app/generated (writes into app)',
+    'libs/core/boltffi.toml: ../bridge/dist/wasm (writes into libs/bridge)',
+    // A folder in no module is outside the crate too
+    'libs/core/boltffi.toml: ../../loose/packages (writes outside libs/core)',
+  ]);
 });

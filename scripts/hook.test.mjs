@@ -250,6 +250,11 @@ export const jobsFor = (files) => touched(files).filter((name) => name === 'outl
     [
       `- outliner-android: ./generate.sh${ci}`,
       `- outliner-android: ./gradlew ktfmtCheck${ci}`,
+      // The publish stage of the bridge that it uses, left to the CI too (#1495)
+      `- outliner-android: client-native-bridge-android: rm -rf dist/android${ci}`,
+      `- outliner-android: client-native-bridge-android: cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android${ci}`,
+      `- outliner-android: client-shell-embedded-android: rm -rf dist/android${ci}`,
+      `- outliner-android: client-shell-embedded-android: ./pack-android.sh${ci}`,
       `- outliner-android: node coverage.mjs build${ci}`,
       `- outliner-android: node coverage.mjs device${ci}`,
       `- outliner-android: node coverage.mjs report${ci}`,
