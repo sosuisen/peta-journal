@@ -139,16 +139,20 @@ fn the_new_items_take_no_properties_and_a_task_prefix_stays_in_the_first_block()
     );
 }
 
-// 分けた結果は、取り消しの記録1つになる。取り消すと、新しい項目が消え、元の項目は1つ目のブロックのまま残る。
+// 打って分けた結果は、取り消しの記録1つになる。1回の取り消しで、新しい項目が消え、元の項目の本文も打つ前に戻る。
 #[test]
-fn one_undo_takes_back_the_items_that_the_split_made() {
+fn one_undo_takes_back_the_typing_and_the_items_that_the_split_made() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "# H\npara\n- item");
     finish(&mut h, "a");
     h.send(Event::Undo);
-    assert_eq!(h.outline(), ["a:1=# H"]);
+    assert_eq!(h.outline(), ["a:1="]);
+    let undone = &batch_calls(&h.api)[1];
+    assert!(
+        matches!(&undone[0], BatchOpInput::Update { id, body: Some(body), .. } if id == "a" && body.is_empty())
+    );
     assert_eq!(
-        batch_calls(&h.api)[1],
+        undone[1..],
         [
             BatchOpInput::Delete {
                 id: "inserted2".into()
@@ -379,11 +383,7 @@ fn undoing_and_redoing_a_split_again_and_again_makes_no_item_twice() {
 
     for _ in 0..2 {
         h.send(Event::Undo);
-        assert_eq!(h.bodies(), ["a=para", "d=d"]);
-        h.send(Event::Undo);
         assert_eq!(h.bodies(), ["a=", "d=d"]);
-        h.send(Event::Redo);
-        assert_eq!(h.bodies(), ["a=para", "d=d"]);
         h.send(Event::Redo);
         assert_eq!(h.bodies(), split);
     }
@@ -472,15 +472,17 @@ fn an_undo_waits_for_the_ids_of_the_items_that_the_undo_before_split_off() {
     assert!(h.bodies().contains(&"c=c".to_string()));
 }
 
-// 取り消しが分けた項目のやり直しは、そのidが届くまで送らない。
+// 取り消しが分けた項目のidを待つ間に押した取り消しとやり直しは、取っておき、答えが届いてから押した順に行う。
 #[test]
-fn a_redo_is_not_sent_while_the_items_that_an_undo_split_off_have_no_id() {
+fn undos_and_redos_pressed_while_the_split_waits_run_in_their_order_after_it() {
     let mut h = deleted_two_blocks();
     h.hold("ApplyBatch");
     h.send(Event::Undo);
+    h.send(Event::Undo);
     h.send(Event::Redo);
     h.release_held();
-    assert_eq!(batch_calls(&h.api).len(), 1);
+    assert_eq!(batch_calls(&h.api).len(), 3);
+    assert_eq!(h.bodies(), ["a=x", "b=para", "inserted2=- item", "d=d"]);
 }
 
 // 取り消しの要求が断られたら、履歴は、分けた項目を忘れる。サーバーは、その項目を作っていない。
