@@ -112,10 +112,10 @@
 <p>既知の違反は、<code>verification.test.mjs</code>の<code>KNOWN_INTERNAL_DEPENDENCIES</code>に、直すissueと一緒に並べる。一覧を増やすには、開発者の了解が要る。</p>
 <p>2026-12-02の時点で、次の所が内部の実装に依存している。</p>
 <ul>
-  <li>stickies-winの生成のスクリプトが、ブリッジのクレートのソースコードから、境目のファイルとライブラリを作っている（#1485）。stickies-macとoutliner-iosは、<code>client-native-bridge</code>と、<code>client-shell-http</code>または<code>client-shell-embedded</code>の<code>dist/apple</code>を読むだけになった（#1496）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</li>
   <li>outliner-reactが、atlasの<code>atlas-api.d.ts</code>を、<code>tsconfig</code>の<code>include</code>で直接コンパイルしている（#1487）</li>
   <li>Emacsのアプリが、outliner-emacsの<code>target/</code>から実行ファイルを探している（#1488）</li>
 </ul>
+<p>シェルの生成のスクリプトは、どれもブリッジの<code>dist/</code>を読むだけになり、ブリッジのクレートのソースコードからは作らない（#1485）。stickies-winは、<code>client-native-bridge</code>と<code>client-shell-http</code>の<code>dist/csharp</code>を読むだけになった（#1497）。stickies-macとoutliner-iosは、<code>client-native-bridge</code>と、<code>client-shell-http</code>または<code>client-shell-embedded</code>の<code>dist/apple</code>を読むだけになった（#1496）。outliner-reactは、<code>client-web-bridge</code>の<code>dist/</code>を読むだけになった（#1494）。outliner-androidは、<code>client-native-bridge</code>と<code>client-shell-embedded</code>の<code>dist/</code>を読むだけになった（#1495）。<code>client-shell-embedded</code>と<code>client-shell-http</code>の<code>boltffi.toml</code>は、どのターゲットも自分の<code>dist/</code>に書き、シェルの生成のスクリプトがそこから写す（#1495）</p>
 
 <h2>モジュールごとの道具</h2>
 <p class="legend"><span class="swatch ok" style="margin-left:0"></span>問題なし<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証<span class="swatch na"></span>対象外</p>
@@ -345,13 +345,13 @@ CIは、続きのジョブを、元のジョブのあとに、それぞれのジ
     <tr><th>どこで</th><th>どうするか</th></tr>
   </thead>
   <tbody>
-    <tr><td>ジョブの選び方</td><td>ジョブは、<code>dist/</code>が要るモジュールのファイルを<code>uses</code>に書く。<code>uses</code>のファイルを<code>dir</code>に含み、公開の段を持つジョブが、そのジョブのために公開する（<code>publishersOf</code>）。1つのモジュールに、プラットフォームごとの公開するジョブがあるときは、ジョブは書く先のフォルダーを<code>publishes</code>に書き（<code>dist/apple</code>、<code>dist/android</code>）、そのフォルダーの中の<code>uses</code>だけが、そのジョブを選ぶ。<code>jobsFor</code>は、選んだジョブのために公開するジョブも選ぶ</td></tr>
+    <tr><td>ジョブの選び方</td><td>ジョブは、<code>dist/</code>が要るモジュールのファイルを<code>uses</code>に書く。<code>uses</code>のファイルを<code>dir</code>に含み、公開の段を持つジョブが、そのジョブのために公開する（<code>publishersOf</code>）。1つのモジュールに、プラットフォームごとの公開するジョブがあるときは、ジョブは書く先のフォルダーを<code>publishes</code>に書き（<code>dist/apple</code>、<code>dist/android</code>、<code>dist/csharp</code>）、そのフォルダーの中の<code>uses</code>だけが、そのジョブを選ぶ。<code>jobsFor</code>は、選んだジョブのために公開するジョブも選ぶ</td></tr>
     <tr><td>手元とフック</td><td><code>node scripts/checks.mjs run &lt;job&gt;</code>は、そのジョブの段のうち、最初に回す段の前に、公開するジョブの公開の段だけを回す。1つのプロセスで、同じ公開の段は1回だけ回す。フックがジョブのすべての段を飛ばすときは、公開の段も回さない。公開の段そのものも、ジョブの段と同じく飛ばす（<code>ciOnly</code>、<code>screen</code>、ほかのOS）。飛ばした公開の段は、飛ばした段として示す（#1495）</td></tr>
     <tr><td>CI</td><td>公開するジョブが、<code>dist/</code>を作り、同じ回のアーティファクトとして置く。使うジョブは、そのジョブを待ち（<code>needs</code>）、アーティファクトから<code>dist/</code>を受け取る。キャッシュからは取らない。CIのジョブは、公開の段を回し直さない</td></tr>
     <tr><td><code>dist/</code>がないとき</td><td>シェルのビルドは止まり、<code>dist/</code>の場所と、<code>node scripts/checks.mjs run &lt;公開するジョブ&gt;</code>で作れることを示す</td></tr>
   </tbody>
 </table>
-<p>2026-12-02の時点で、公開するのは<code>client-web-bridge</code>、<code>client-native-bridge-android</code>、<code>client-shell-embedded-android</code>、<code>client-native-bridge-apple</code>、<code>client-shell-http-apple</code>、<code>client-shell-embedded-apple</code>である。<br>
+<p>2026-12-02の時点で、公開するのは<code>client-web-bridge</code>、<code>client-native-bridge-android</code>、<code>client-shell-embedded-android</code>、<code>client-native-bridge-apple</code>、<code>client-shell-http-apple</code>、<code>client-shell-embedded-apple</code>、<code>client-native-bridge-csharp</code>、<code>client-shell-http-csharp</code>である。<br>
 <code>client-web-bridge</code>は、wasm（<code>dist/wasm</code>、<code>wasm-pack</code>）と、TypeScriptの境目のファイル（<code>dist/border</code>、<code>web-codegen</code>）を出す。<br>
 使うのは<code>outliner-react</code>と<code>outliner-react-e2e</code>で、<code>npm run border</code>（<code>border.mjs</code>）が<code>dist/</code>から<code>src/wasm</code>と<code>src/border</code>に写す。<br>
 Webの境目のファイルは、まだブリッジのフォルダーにコミットしていない（#1485）。そのため、<code>uses</code>には、ブリッジのフォルダー（<code>client/libs/client-web-bridge/</code>）を書き、公開の段は境目のファイルを<code>web-codegen</code>で<code>dist/</code>に直接書く。</p>
@@ -369,7 +369,13 @@ NDKが要り、種類ごとに数分かかるので、公開の段は<code>ciOnl
 Swiftの境目の型は写さない。<code>stickies-mac</code>、<code>outliner-ios</code>、<code>swift-shared</code>の<code>Package.swift</code>は、どれも<code>client-native-bridge</code>の<code>dist/apple/swift/PetaTypes</code>を直接読む。SwiftPMは、1つの名前のパッケージを1つの場所からしか取らないためである。<code>swift-shared</code>のフォルダーには、もう何も書かない（#1486）。<br>
 Appleの公開の段は、<code>ciOnly</code>ではない。前の<code>generate.sh</code>が同じものをソースから作っていて、Macのフックはそれを回していたためである。Linuxのフックは、ほかのOSの段として飛ばし、示す。<br>
 CIでは、ジョブごとにアーティファクト（<code>client-native-bridge-apple-dist</code>、<code>client-shell-http-apple-dist</code>、<code>client-shell-embedded-apple-dist</code>）を置く。<code>stickies-mac</code>は1つ目と2つ目を、<code>outliner-ios</code>は1つ目と3つ目を受け取る。<code>outliner-ios</code>はbetaなので、<code>client-shell-embedded-apple</code>も、手で起こした<code>ios_only</code>のときにだけ回る。<code>client-native-bridge-apple</code>は、planが<code>stickies-mac</code>のために選んだときと、<code>ios_only</code>のときに回る。<br>
-ほかのブリッジとシェル（stickies-win）は、#1485で移す。</p>
+</p>
+<p>Windowsのために、2つのジョブがWindowsで公開する（#1497）。どれも自分のモジュールの<code>dist/csharp</code>にだけ書く。<br>
+<code>client-native-bridge-csharp</code>（<code>client-native-bridge</code>）は、<code>dist/csharp/csharp</code>にC#の境目の型（<code>codegen</code>、<code>PetaTypes.csproj</code>）を出す。cmd.exeには<code>rm -rf</code>がないので、前の<code>dist/csharp</code>はPowerShellで消す。<br>
+<code>client-shell-http-csharp</code>（<code>client-shell-http</code>）は、<code>pack-csharp.ps1</code>（<code>boltffi pack csharp</code>）で、<code>dist/csharp/PetaCore</code>にwin-x64のコアと、それを呼ぶC#を出し、<code>dist/csharp/packages</code>にNuGetのパッケージを出す。ARM64のPCでは、<code>rust-toolchain.toml</code>の版のx64のRust（<code>RUSTUP_TOOLCHAIN</code>）で作り、Rustのツールチェーンの<code>lib/rustlib/x86_64-pc-windows-msvc/bin</code>のリンカーをパスに足す。<br>
+使うのは<code>stickies-win</code>で、<code>uses</code>に2つのブリッジの<code>dist/csharp/</code>を書く。<code>generate.ps1</code>と<code>generate.sh</code>（<code>border.mjs</code>）が、型とコアを<code>generated/csharp</code>と<code>generated/PetaCore</code>に写す。csprojは今までどおり<code>generated/</code>を読む。NuGetのパッケージは使わない。<code>debug.ps1</code>と<code>release.ps1</code>は、<code>generated/</code>があるときも<code>node border.mjs --check</code>で<code>dist/</code>を確かめ、ないときは止まる。<br>
+Windowsの公開の段は、<code>ciOnly</code>ではない。前の<code>generate.ps1</code>が同じものをソースから作っていて、Windowsのフックはそれを回していたためである。ほかのOSのフックは、ほかのOSの段として飛ばし、示す。<br>
+CIでは、ジョブごとにアーティファクト（<code>client-native-bridge-csharp-dist</code>、<code>client-shell-http-csharp-dist</code>）を置き、<code>stickies-win</code>が2つとも受け取る。<code>memoview-win</code>はブリッジを使わないので、受け取らない。</p>
 
 <h2>CIのEmacs</h2>
 <p>CIの<code>client</code>と<code>emacs-e2e</code>のジョブは、同じアクション（<code>.github/actions/emacs</code>）で、snapのEmacsを入れる。<br>
