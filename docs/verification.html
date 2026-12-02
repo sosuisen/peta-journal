@@ -283,5 +283,24 @@ CIは、続きのジョブを、元のジョブのあとに、それぞれのジ
 シャードのジョブが飛ばされると、続くジョブも飛ばされる。飛ばされたジョブは、<code>ci</code>のチェックでは通ったことになる。<br>
 シャードの数、アーティファクトの受け渡し、続きのジョブの待ち方は、<code>scripts/verification.test.mjs</code>が見張る。</p>
 
+<h2>CIのEmacs</h2>
+<p>CIの<code>client</code>と<code>emacs-e2e</code>のジョブは、同じアクション（<code>.github/actions/emacs</code>）で、snapのEmacsを入れる。<br>
+aptのEmacsは30で、字下げが31と違う。<code>purcell/setup-emacs</code>のEmacsは、Xと画像を持たない。そのため、snapを使う。<br>
+snapのストアは、つながらないことがある（2026-12-01には約30分、すべての回が落ちた。#1471）。そのため、<code>snap download</code>で取ったsnapのファイル（<code>emacs</code>、その基になる<code>core26</code>のようなsnap、<code>snapd</code>）を、CIのキャッシュに置き、<code>snap ack</code>と<code>snap install</code>で入れる。</p>
+<table>
+  <thead>
+    <tr><th>場合</th><th>Emacsの入れ方</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>今週のキャッシュがある</td><td>キャッシュのファイルから入れる。ストアは使わない</td></tr>
+    <tr><td>今週のキャッシュがなく、ストアが答える</td><td>ストアから取り直して入れる。10分まで、30秒の間をあけて試し直す。前の試しで取れたsnapは取り直さない。<code>main</code>は、取ったファイルを今週のキャッシュとして置き、ほかのブランチもそれを読む。PRは、キャッシュが1つもなかったときだけ、自分のキャッシュを置く</td></tr>
+    <tr><td>今週のキャッシュがなく、ストアが答えない</td><td>前のキャッシュのファイルから入れ、警告を出す</td></tr>
+    <tr><td>キャッシュもストアもない</td><td>ジョブが失敗する。Emacsなしでテストを飛ばして通ることはない</td></tr>
+  </tbody>
+</table>
+<p>どの場合も、入れたあとで、Emacsが31であることを確かめる。snapは新しいメジャーの版へ自分で移るためである。31でなければ、ジョブが失敗する。<br>
+2つのジョブがこのアクションでEmacsを入れ、31であることを確かめてから検証を回すこと、アクションの段に条件がないこと、キャッシュもストアもないと失敗することは、<code>scripts/verification.test.mjs</code>が見張る。<br>
+アクションのファイルを変えると、<code>client</code>と<code>emacs-e2e</code>のジョブが回る（<code>scripts/checks.mjs</code>の<code>EMACS_ACTION</code>）。</p>
+
 </body>
 </html>

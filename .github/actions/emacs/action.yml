@@ -1,0 +1,49 @@
+name: Emacs 31
+description: >-
+  Installs the emacs snap from the files kept in the cache, and fails unless it is Emacs 31. The
+  client job and the emacs-e2e job of ci.yml use it, so that both have the same Emacs (#1471)
+
+# Why the snap: the apt Emacs of Ubuntu is 30. The indent of Emacs 30 differs from Emacs 31, which
+# the developer uses, so the format check fails there. Why not purcell/setup-emacs: its Emacs has
+# no X and no images, and some of the tests are about them.
+#
+# Why the cache: `snap install emacs` from the store failed in every try for half an hour on
+# 2026-12-01 (connection reset by peer, unable to contact snap store), and no pull request could
+# be merged. The .snap and .assert files of `snap download` are kept in the cache, and installed
+# with `snap ack` and `snap install`. The key changes each ISO week: the first run of a week
+# downloads the snaps again (main saves them for every branch), so Emacs and its base are at most
+# a week old. When the store does not answer then, the files of the last cache are installed, with
+# a warning in the summary of the run. With no store and no cache, the job fails: it never runs
+# without Emacs.
+runs:
+  using: composite
+  steps:
+    - id: week
+      shell: bash
+      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+    # A cache of an older week is restored when the one of this week is not there yet
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/emacs-snap
+        key: emacs-snap-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+        restore-keys: emacs-snap-${{ runner.os }}-${{ runner.arch }}-
+    - id: install
+      shell: bash
+      env:
+        SNAPS: ${{ runner.temp }}/emacs-snap
+        HIT: ${{ steps.cache.outputs.cache-hit }}
+        MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+    # The snap moves to a new major version by itself, so this checks it
+    - shell: bash
+      run: emacs --batch --eval '(unless (= emacs-major-version 31) (error "Emacs %s is not 31" emacs-version))'
+    # Saves the files downloaded in this run, once they gave Emacs 31. The snaps take about 550 MB,
+    # and the caches of the repository are over their limit of 10 GB already, with the caches of
+    # Rust. So main keeps the copy that every branch reads, and a pull request saves its own only
+    # when it found no cache at all
+    - if: steps.install.outputs.fresh == 'true' && (github.ref == 'refs/heads/main' || steps.cache.outputs.cache-matched-key == '')
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/emacs-snap
+        key: ${{ steps.cache.outputs.cache-primary-key }}
