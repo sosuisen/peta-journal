@@ -573,3 +573,58 @@ fn a_batch_with_a_move_that_does_not_fit_is_refused_and_writes_nothing() {
 
     assert_eq!(notes.outline_of(&page), vs(&["1:a", "2:a1", "1:b"]));
 }
+
+// 結合のバッチ（残る項目の更新、消える項目の子孫の移動、消える項目の削除）は通る。子孫は、孫も含めてレベルを変えずに消える項目のすぐ前へ移り、親は計算し直される（ADR 102）。
+#[test]
+fn the_batch_of_a_join_moves_the_children_and_grandchildren_before_it_deletes_the_item() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-join");
+    let rows = notes.fill(&page, &["up", "down", "  child", "    grandchild", "next"]);
+
+    notes.batched(json!([
+        {"op": "update", "id": id(&rows[0]), "body": "updown"},
+        {"op": "move", "ids": [id(&rows[2]), id(&rows[3])], "pageId": page,
+         "position": format!("after:{}", id(&rows[0]))},
+        {"op": "delete", "id": id(&rows[1])},
+    ]));
+
+    assert_eq!(
+        notes.outline_of(&page),
+        vs(&["1:updown", "2:child", "3:grandchild", "1:next"])
+    );
+    let parents = field_of_each(&notes.page(&page), "items", "parentItemId");
+    assert_eq!(parents[1], json!(id(&rows[0])));
+    assert_eq!(parents[2], json!(id(&rows[2])));
+}
+
+// 結合のバッチは、トランスクルージョンがあっても通る。消える項目を写していた項目は本文の写しだけを持つ普通の項目になり、子孫の中のトランスクルージョンと、子孫を写す項目はそのまま残る（ADR 102）。
+#[test]
+fn the_batch_of_a_join_keeps_the_transclusions_of_the_descendants() {
+    let notes = Core::new();
+    let other_page = notes.new_doc_page("items-batch-join-other");
+    let other = id(&notes.fill(&other_page, &["other"])[0]);
+    let page = notes.new_doc_page("items-batch-join-source");
+    let rows = notes.fill(&page, &["up", "down", "  child", "    shown"]);
+    notes.transclude(&id(&rows[3]), &other);
+    let host_page = notes.new_doc_page("items-batch-join-host");
+    let hosts = notes.fill(&host_page, &["of the item", "of the child"]);
+    notes.transclude(&id(&hosts[0]), &id(&rows[1]));
+    notes.transclude(&id(&hosts[1]), &id(&rows[2]));
+
+    notes.batched(json!([
+        {"op": "update", "id": id(&rows[0]), "body": "updown"},
+        {"op": "move", "ids": [id(&rows[2]), id(&rows[3])], "pageId": page,
+         "position": format!("after:{}", id(&rows[0]))},
+        {"op": "delete", "id": id(&rows[1])},
+    ]));
+
+    assert_eq!(
+        notes.outline_of(&page),
+        vs(&["1:updown", "2:child", "3:other"])
+    );
+    assert_eq!(notes.items(&page)[2]["transcludeItemId"], json!(other));
+    assert_eq!(notes.outline_of(&host_page), vs(&["1:down", "1:child"]));
+    let hosts = notes.items(&host_page);
+    assert!(hosts[0]["transcludeItemId"].is_null());
+    assert_eq!(hosts[1]["transcludeItemId"], json!(id(&rows[2])));
+}
