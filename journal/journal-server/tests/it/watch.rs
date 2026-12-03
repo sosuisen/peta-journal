@@ -27,6 +27,10 @@ struct Folder {
 /// The temporary folder of a test, removed when it is dropped, after the state that uses it.
 /// A folder that stays fails the test: `TempDir` alone says nothing, and ten folders stayed
 /// after each run on Windows (#1445).
+///
+/// The removal is tried again for up to two seconds. The watcher of notify on Windows closes
+/// the folders it watched on a thread of its own, a moment after it is let go, and a flush of
+/// the watcher that runs then holds the database for that moment.
 struct Dir(tempfile::TempDir);
 
 impl Dir {
@@ -37,14 +41,19 @@ impl Dir {
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        match std::fs::remove_dir_all(self.path()) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Err(error) = std::fs::remove_dir_all(self.path()) {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                return;
+            }
+            if Instant::now() >= deadline {
                 // No panic while a failed test unwinds: it would abort the process
                 if !std::thread::panicking() {
                     panic!("the folder {} stays: {error}", self.path().display());
                 }
+                return;
             }
-            _ => {}
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
