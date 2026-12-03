@@ -185,8 +185,7 @@ fn copied_properties(written: &BTreeMap<String, String>) -> BTreeMap<String, Pro
 
 /// Whether a name can be a key: letters, digits, `_` and `-` (journal-core's `validate_key`).
 fn is_key(name: &str) -> bool {
-    !name.is_empty()
-        && (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !name.is_empty() && (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The values of a list written in a metadata line: separated by commas.
@@ -434,7 +433,8 @@ mod tests {
     // このアプリでコピーした文（`flat`）では、新しい項目がメタデータの行のプロパティを持つ。リストのキーはリストになる。
     #[test]
     fn a_flat_paste_gives_the_properties_of_the_metadata_lines() {
-        let flat = "<!-- @ -->\nfirst\n\n<!-- @ plan=\"2026-03-01\" member_list=\"ann, bob\" -->\nsecond";
+        let flat =
+            "<!-- @ -->\nfirst\n\n<!-- @ plan=\"2026-03-01\" member_list=\"ann, bob\" -->\nsecond";
         let plan = plan("host", 4, flat, PasteMode::Flat);
         let mut expected = texts(&[("plan", "2026-03-01")]);
         expected.insert(
@@ -466,7 +466,8 @@ mod tests {
     // アプリの外から来た文（`auto`）は、メタデータの行を持っていても、プロパティを作らない。
     #[test]
     fn an_auto_paste_makes_no_properties() {
-        let flat = "<!-- @ plan=\"2026-03-01\" -->\nfirst\n\n<!-- @@ plan=\"2026-03-02\" -->\nsecond";
+        let flat =
+            "<!-- @ plan=\"2026-03-01\" -->\nfirst\n\n<!-- @@ plan=\"2026-03-02\" -->\nsecond";
         let plan = plan("", 0, flat, PasteMode::Auto);
         assert_eq!(bodies(&plan), ["first", "second"]);
         assert_eq!(levels(&plan), [0, 1]);

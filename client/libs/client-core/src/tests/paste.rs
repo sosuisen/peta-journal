@@ -2,7 +2,7 @@ use crate::app::Event;
 use crate::effects::{ApiOp, ApiOutput};
 use crate::harness::{batch_calls, item, typed, update_calls, Harness};
 use crate::model::{
-    Batched, BatchOpInput, Item, ItemPosition, Page, PageWithItems, PasteCursor, Pasted,
+    BatchOpInput, Batched, Item, ItemPosition, Page, PageWithItems, PasteCursor, Pasted,
     PropertyDefinition, PropertyValue, TranscludedTrees, Uploaded,
 };
 use crate::outline::UndoOp;
@@ -185,7 +185,10 @@ fn a_piece_joined_into_two_blocks_is_split_again() {
     paste(&mut h, "a", "Para", 5);
     assert_eq!(
         paste_batches(&h),
-        [[update("a", "# H1"), insert("$paste2", "page1", "a", 1, "Para")]]
+        [[
+            update("a", "# H1"),
+            insert("$paste2", "page1", "a", 1, "Para")
+        ]]
     );
     assert_eq!(h.focused_editor_requests(), [Some("inserted1".into())]);
     assert_eq!(h.focus_cursor(), Some(4));
@@ -198,8 +201,7 @@ fn a_new_item_of_a_flat_paste_is_made_with_the_properties_of_its_metadata_line()
     let flat = "<!-- @ -->\nfirst\n\n<!-- @ plan=\"2026-03-01\" -->\nsecond";
     h.model.clipboard = Some((flat.into(), "- first\n- second".into()));
     paste(&mut h, "a", "- first\n- second", 5);
-    let Some(BatchOpInput::Insert { properties, .. }) = paste_batches(&h)[0].get(1).cloned()
-    else {
+    let Some(BatchOpInput::Insert { properties, .. }) = paste_batches(&h)[0].get(1).cloned() else {
         panic!("no insert: {:?}", paste_batches(&h));
     };
     assert_eq!(
@@ -246,7 +248,8 @@ fn the_items_show_the_properties_the_server_answers() {
         vec![
             with_plan("a", "one", "2026-03-01"),
             with_plan("n1", "two", "2026-03-02"),
-        ]);
+        ],
+    );
 
     paste(&mut h, "a", "one\n\ntwo", 0);
 
@@ -271,9 +274,7 @@ fn the_items_show_the_properties_the_server_answers() {
 #[test]
 fn records_one_undo_entry_with_the_update_and_the_created_items() {
     let mut h = harness();
-    answer_paste(
-        &mut h,
-        vec![item("a", 1, "abone"), item("n1", 1, "two|cd")]);
+    answer_paste(&mut h, vec![item("a", 1, "abone"), item("n1", 1, "two|cd")]);
     paste(&mut h, "a", "one\n\ntwo", 2);
     let entry = h.model.undo.pop_undo().unwrap();
     assert_eq!(entry.label, "paste");
@@ -472,7 +473,8 @@ fn after_a_paste_into_a_transclusion_root_the_page_is_reloaded() {
     let mut h = transclusion_harness();
     answer_paste(
         &mut h,
-        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")]);
+        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
+    );
     answer_reload(
         &mut h,
         vec![
@@ -495,7 +497,8 @@ fn after_a_paste_into_a_transcluded_descendant_the_page_is_reloaded() {
     let mut h = transclusion_harness();
     answer_paste(
         &mut h,
-        vec![source_item("c", 2, "childone"), source_item("n1", 2, "two")]);
+        vec![source_item("c", 2, "childone"), source_item("n1", 2, "two")],
+    );
     answer_reload(
         &mut h,
         vec![
@@ -552,7 +555,8 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
     let mut h = transclusion_harness();
     answer_paste(
         &mut h,
-        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")]);
+        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
+    );
     answer_reload(
         &mut h,
         vec![
@@ -602,7 +606,8 @@ fn the_cursor_goes_to_the_end_of_the_root_when_the_item_it_was_to_go_to_is_not_s
     let mut h = transclusion_harness();
     answer_paste(
         &mut h,
-        vec![source_item("s", 1, "shownone"), source_item("n1", 1, "two")]);
+        vec![source_item("s", 1, "shownone"), source_item("n1", 1, "two")],
+    );
     answer_reload(&mut h, vec![source_item("s", 1, "shownone")]);
     paste(&mut h, "root", "one\n\ntwo", 5);
     assert_eq!(h.focused_editor_requests(), [Some("root".into())]);
@@ -616,7 +621,8 @@ fn the_cursor_goes_to_the_item_the_server_named_when_the_reloaded_page_shows_it(
     let mut h = transclusion_harness();
     answer_paste(
         &mut h,
-        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")]);
+        vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
+    );
     answer_reload(
         &mut h,
         vec![
@@ -879,9 +885,7 @@ fn a_paste_whose_new_item_is_out_of_place_reads_the_indices_again() {
             i.idx = idx.into();
         })
     };
-    answer_paste(
-        &mut h,
-        vec![at("a", "abx", "a"), at("p1", "y", "zz")]);
+    answer_paste(&mut h, vec![at("a", "abx", "a"), at("p1", "y", "zz")]);
 
     paste(&mut h, "a", "x\n\ny", 2);
 
@@ -898,9 +902,7 @@ fn a_paste_whose_new_item_is_in_place_does_not_read_again() {
             i.idx = idx.into();
         })
     };
-    answer_paste(
-        &mut h,
-        vec![at("a", "abx", "a"), at("p1", "y", "m")]);
+    answer_paste(&mut h, vec![at("a", "abx", "a"), at("p1", "y", "m")]);
 
     paste(&mut h, "a", "x\n\ny", 2);
 
