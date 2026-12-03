@@ -87,10 +87,25 @@ impl Core {
         Core::made(Recorded::listening(), install)
     }
 
+    /// A core whose clock stands still until the test moves it on: what it changes comes
+    /// within one millisecond.
+    pub fn with_stopped_clock() -> Core {
+        Core::with_clock(SteppedClock::stopped())
+    }
+
+    /// A core whose dates come from the clock given.
+    pub fn with_clock(clock: SteppedClock) -> Core {
+        Core::made_with(Recorded::default(), clock, |_| {})
+    }
+
     fn made(told: Recorded, install: impl FnOnce(&Path)) -> Core {
+        Core::made_with(told, SteppedClock::default(), install)
+    }
+
+    fn made_with(told: Recorded, clock: SteppedClock, install: impl FnOnce(&Path)) -> Core {
         let dir = Folder::new();
         let told = Arc::new(told);
-        let clock = Arc::new(SteppedClock::default());
+        let clock = Arc::new(clock);
         let core = build(dir.path(), WAIT, told.clone(), clock.clone(), install);
         let root = start_up_with_markdown_folder(&core, dir.path());
         Core {

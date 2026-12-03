@@ -13,14 +13,14 @@ use anyhow::Context;
 use parking_lot::Mutex;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
-use crate::clock::Clock;
+use crate::clock::{Clock, RisingClock};
 
 #[derive(Debug)]
 pub struct Db {
     path: PathBuf,
     idle: Mutex<Vec<Connection>>,
-    /// The clock that dates the rows
-    clock: Arc<dyn Clock>,
+    /// The clock that dates the rows, each after the one before
+    clock: RisingClock,
 }
 
 /// A connection borrowed from the pool; goes back when dropped.
@@ -63,7 +63,7 @@ impl PooledConn<'_> {
 
 impl Db {
     /// Opens (or creates) the database file, creating its directory first. The clock dates
-    /// what is written.
+    /// what is written, and no two dates it gives are the same.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> anyhow::Result<Db> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).with_context(|| {
@@ -78,7 +78,7 @@ impl Db {
         let db = Db {
             path: path.to_path_buf(),
             idle: Mutex::new(Vec::new()),
-            clock,
+            clock: RisingClock::new(clock),
         };
         // Open once so that the file and the WAL mode exist before anything else runs
         let conn = db.connect()?;
