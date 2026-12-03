@@ -32,8 +32,10 @@ final class JournalScreenTests: XCTestCase {
 
     /// Every failure tells what the screen shows and what the app did, on its line: a failure
     /// in a step of XCTest, as typing into a field that has gone, tells nothing else (#1533).
+    /// Not a warning, as of a thread that waits on a slower one: it comes while the app starts,
+    /// and reading the screen then made the tests of an image fail.
     override func record(_ issue: XCTIssue) {
-        guard !telling, app != nil, !issue.compactDescription.contains("The screen:") else {
+        guard issue.isFailure, !telling, app != nil, !issue.compactDescription.contains("The screen:") else {
             return super.record(issue)
         }
         telling = true
@@ -195,7 +197,10 @@ final class JournalScreenTests: XCTestCase {
     private var editedText: String { editor.value as? String ?? "" }
 
     /// What the app recorded of the keyboard and the edit, the last events on one line (#1533).
-    private var events: String { app.otherElements["events"].value as? String ?? "none told" }
+    private var events: String {
+        let events = app.otherElements["events"]
+        return events.exists ? events.value as? String ?? "" : "none told"
+    }
 
     /// Types where the cursor is, and waits until the field edits `text`: so the cursor was
     /// where `text` shows the letters.
