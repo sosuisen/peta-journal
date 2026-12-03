@@ -1006,7 +1006,10 @@ public sealed class ShellTests : IDisposable
         shell.DropImage(item, [image]);
 
         main.WaitUntil("the image is linked", () => Bodies(shell) is [var body] && body.Length > 0);
-        main.WaitUntil("the folder of the copy is deleted", () => DroppedFolders().SequenceEqual(before));
+        main.WaitUntil(
+            "the folder of the copy is deleted",
+            () => DroppedFolders().SequenceEqual(before)
+        );
     }
 
     /// <summary>The folders of the copies of dropped files, in the folder for temporary files.</summary>
