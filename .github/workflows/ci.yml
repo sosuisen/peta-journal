@@ -947,8 +947,10 @@ jobs:
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, outliner-ios-shard, outliner-ios-coverage, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
+    # actions: read lists the jobs of the run, for the names of the failed jobs of a matrix (#1518)
     permissions:
       issues: write
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@v7
@@ -965,6 +967,7 @@ jobs:
           RERUNS: ${{ runner.temp }}/reruns
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
           SHA: ${{ github.sha }}
         run: node scripts/main-failures.mjs
 

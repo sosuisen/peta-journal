@@ -2,7 +2,12 @@
 // run on main does not stop anything: the merged pull request stays, and the next one is not
 // stopped. The developer decides when to take up the issue.
 //
-// One issue for each job: its title names the job. When an open issue has that title already, no
+// One issue for each job: its title names the job of scripts/checks.mjs that failed. The matrix
+// job `rust` holds several of them, and `needs` carries only its id, so the names come from the
+// jobs of the run (the API of GitHub, RUN_ID): a job of `rust` shows its workspace. The shards of a
+// module make one issue under the name of the module, so that a flaky screen does not open one for
+// each shard (#1518). A new issue goes to the Backlog.
+// When an open issue has that title already, no
 // other is opened, however many runs fail the job until it is closed. The issue is assigned to the
 // developer. The `issues` job of .github/workflows/ci.yml runs it, after the other jobs, with
 // NEEDS set to the JSON of their results (`toJSON(needs)`) and GH_TOKEN to a token that may write
@@ -13,7 +18,7 @@
 // #1524). The shard jobs hand the names in small artifacts, `reruns-<module>-<shard>`, each with a
 // reruns.txt of one test a line. The `issues` job downloads them into the folder RERUNS.
 //
-// Usage: NEEDS='{"rust":{"result":"failure"}}' RERUNS=<folder> RUN_URL=<url> SHA=<commit> node scripts/main-failures.mjs
+// Usage: NEEDS='{"rust":{"result":"failure"}}' RUN_ID=<id> RERUNS=<folder> RUN_URL=<url> SHA=<commit> node scripts/main-failures.mjs
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -22,11 +27,37 @@ import { fileURLToPath } from 'node:url';
 
 const ASSIGNEE = 'sosuisen';
 
-// The jobs that failed or were cancelled, in the order of `needs`
-export function failedJobs(needs) {
-  return Object.entries(needs)
-    .filter(([, job]) => ['failure', 'cancelled'].includes(job?.result))
-    .map(([name]) => name);
+const FAILED = ['failure', 'cancelled'];
+
+// The module of each job of shards in ci.yml
+const SHARDS = { 'outliner-ios-shard': 'outliner-ios', 'outliner-android-device': 'outliner-android' };
+
+// The jobs of scripts/checks.mjs that failed or were cancelled, in the order of `needs`, each once.
+// `run` is the jobs of the run, { name, conclusion }: the failed ones of the matrix `rust` stand
+// for it. Without them, `rust` stays
+export function failedJobs(needs, run = []) {
+  const workspaces = JSON.parse(needs.plan?.outputs?.rust ?? '[]');
+  const names = Object.entries(needs)
+    .filter(([, job]) => FAILED.includes(job?.result))
+    .flatMap(([id]) => {
+      if (id !== 'rust') return [SHARDS[id] ?? id];
+      const failed = run.filter((job) => workspaces.includes(job.name) && FAILED.includes(job.conclusion)).map((job) => job.name);
+      return failed.length > 0 ? failed : [id];
+    });
+  return [...new Set(names)];
+}
+
+// The jobs of the run `id`, { name, conclusion }, or none when the API does not give them
+export function runJobs(id, { gh, warn = console.warn }) {
+  try {
+    return gh(['api', '--paginate', `repos/{owner}/{repo}/actions/runs/${id}/jobs`, '--jq', '.jobs[] | {name, conclusion}'])
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } catch (error) {
+    warn(`::warning::the jobs of the run were not read, so the matrix keeps the id of ci.yml: ${error.message}`);
+    return [];
+  }
 }
 
 export const issueTitle = (job) => `CI on main: the job ${job} failed`;
@@ -47,9 +78,10 @@ export function rerunTests(dir) {
   return tests.sort((a, b) => `${a.module} ${a.test}`.localeCompare(`${b.module} ${b.test}`));
 }
 
-// Opens an issue for each { title, body } that has no open issue of that title. `gh` runs the
-// GitHub CLI with the arguments, and returns its output
-function openTitled(issues, gh) {
+// Opens an issue for each { title, body } that has no open issue of that title, and then moves it to
+// the Backlog. When the move fails, the issue stays and a warning tells it. `gh` runs the GitHub CLI
+// with the arguments, and returns its output
+function openTitled(issues, gh, warn = console.warn) {
   const open = new Set(
     JSON.parse(gh(['issue', 'list', '--state', 'open', '--search', 'CI on main in:title', '--limit', '200', '--json', 'title'])).map(
       (issue) => issue.title,
@@ -57,12 +89,19 @@ function openTitled(issues, gh) {
   );
   for (const { title, body } of issues) {
     if (open.has(title)) continue;
-    gh(['issue', 'create', '--title', title, '--body', body, '--assignee', ASSIGNEE]);
+    const url = gh(['issue', 'create', '--title', title, '--body', body, '--assignee', ASSIGNEE]).trim();
+    try {
+      const number = url.match(/\/issues\/(\d+)$/)?.[1];
+      if (!number) throw new Error(`no number of the issue in "${url}"`);
+      gh(['api', '-X', 'PATCH', `repos/{owner}/{repo}/issues/${number}`, '-f', 'status=Backlog']);
+    } catch (error) {
+      warn(`::warning::${url} was not moved to the Backlog: ${error.message}`);
+    }
   }
 }
 
 // Opens the issues of the failed jobs that have no open issue
-export function openIssues(jobs, { gh, runUrl, sha }) {
+export function openIssues(jobs, { gh, runUrl, sha, warn }) {
   const issues = jobs.map((job) => ({
     title: issueTitle(job),
     body: [
@@ -73,11 +112,11 @@ export function openIssues(jobs, { gh, runUrl, sha }) {
       'Opened by scripts/main-failures.mjs (ADR 100). No other issue is opened for this job while this one is open.',
     ].join('\n'),
   }));
-  openTitled(issues, gh);
+  openTitled(issues, gh, warn);
 }
 
 // Opens the issues of the tests that passed only on a rerun, and have no open issue
-export function openRerunIssues(tests, { gh, runUrl, sha }) {
+export function openRerunIssues(tests, { gh, runUrl, sha, warn }) {
   const issues = tests.map(({ module, test }) => ({
     title: rerunTitle(module, test),
     body: [
@@ -88,13 +127,13 @@ export function openRerunIssues(tests, { gh, runUrl, sha }) {
       'Opened by scripts/main-failures.mjs (#1524). No other issue is opened for this test while this one is open.',
     ].join('\n'),
   }));
-  openTitled(issues, gh);
+  openTitled(issues, gh, warn);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const jobs = failedJobs(JSON.parse(process.env.NEEDS ?? '{}'));
-  console.log(jobs.length > 0 ? `failed on main: ${jobs.join(', ')}` : 'no job failed on main');
   const gh = (args) => execFileSync('gh', args, { encoding: 'utf8' });
+  const jobs = failedJobs(JSON.parse(process.env.NEEDS ?? '{}'), process.env.RUN_ID ? runJobs(process.env.RUN_ID, { gh }) : []);
+  console.log(jobs.length > 0 ? `failed on main: ${jobs.join(', ')}` : 'no job failed on main');
   openIssues(jobs, { gh, runUrl: process.env.RUN_URL, sha: process.env.SHA });
   const reruns = process.env.RERUNS ? rerunTests(process.env.RERUNS) : [];
   console.log(reruns.length > 0 ? `passed only on a rerun on main: ${reruns.map((r) => `${r.module} ${r.test}`).join(', ')}` : 'no test passed only on a rerun');
