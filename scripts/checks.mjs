@@ -561,9 +561,12 @@ export const JOBS = {
     ],
   },
   // The tests in the simulator. In the CI, each job of a matrix runs one shard of them
-  // (PETA_IOS_SHARD of PETA_IOS_SHARDS). A test that fails runs once more, in its shard
+  // (PETA_IOS_SHARD of PETA_IOS_SHARDS). A test that fails runs once more, in its shard. By hand,
+  // each shard runs as a stage of its own, in the same split: `run outliner-ios-shard --shard <i>`
+  // after `run outliner-ios --alone`, and `run outliner-ios-coverage` at the end (#1558)
   'outliner-ios-shard': {
     dir: 'client/apps/native-app/outliner-ios',
+    shards: { count: 5, index: 'PETA_IOS_SHARD', of: 'PETA_IOS_SHARDS' },
     steps: [{ os: 'darwin', run: './coverage.sh shard' }],
   },
   // Checks that the shards ran each test once, merges what they counted, and fails below 90% of
