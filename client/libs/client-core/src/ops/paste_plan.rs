@@ -422,6 +422,15 @@ mod tests {
         assert_eq!((plan.cursor_piece, plan.cursor), (1, 1));
     }
 
+    // 同じ行で始まる2つ目のブロックの中に貼ると、カーソルはそのブロックの中の、貼った文の直後に来る。
+    #[test]
+    fn the_cursor_is_found_in_a_later_block_that_starts_with_the_same_line() {
+        let body = "```\na\n```\n```\n\n```";
+        let plan = plan(body, "```\na\n```\n```\n".len(), "b", PasteMode::Auto);
+        assert_eq!(bodies(&plan), ["```\na\n```", "```\nb\n```"]);
+        assert_eq!((plan.cursor_piece, plan.cursor), (1, 5));
+    }
+
     // 段落の間の空行は、シェルの見る空行のまま本文に入る（ADR 070）。
     #[test]
     fn blank_lines_of_the_body_stay_blank_lines() {
