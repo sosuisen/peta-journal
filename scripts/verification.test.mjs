@@ -60,7 +60,8 @@ const COVERAGE_STEP = {
   'memoview-win': 'dotnet build -t:Coverage',
   'stickies-win': 'dotnet build -t:Coverage',
   'stickies-mac': './coverage.sh',
-  'outliner-ios': './coverage.sh',
+  // The job that merges what every shard of the tests in the simulator counted (#1524)
+  'outliner-ios-coverage': './coverage.sh report',
   // The job that adds up what the tests of the JVM and every shard of the tests on the device
   // counted (#1333)
   'outliner-android-coverage': 'node coverage.mjs report',
@@ -74,7 +75,7 @@ const COVERAGE_STEP = {
 const COVERAGE_OS = {
   'stickies-win': 'win32',
   'stickies-mac': 'darwin',
-  'outliner-ios': 'darwin',
+  'outliner-ios-coverage': 'darwin',
   'outliner-android-coverage': 'linux',
 };
 
@@ -467,7 +468,12 @@ test('each xcodebuild coverage script fails under the floor and measures the agr
     assert.deepEqual(value('excluded'), [expected.excluded], script);
     // Each file of those folders is read, and the tests run with the coverage on
     assert.match(text, /for folder in \$measured; do/, script);
-    assert.match(text, /-enableCodeCoverage YES/, script);
+    assert.match(text, /-enableCodeCoverage YES build-for-testing/, script);
+    assert.match(text, /test-without-building -xctestrun "\$xctestrun" \\\n\s+-destination "[^"]+" -enableCodeCoverage YES /, script);
+    // A failed test runs once more in its shard, as on Android, and no more (#1524)
+    assert.match(text, / -retry-tests-on-failure -test-iterations 2 /, script);
+    // The report checks that the shards ran each test once before it counts the lines of all of them
+    assert.match(text, /\nreport\(\) \{\n {4}node shards\.mjs check "\$shards"\n[^}]*xcrun xcresulttool merge "\$@"[^}]*\n {4}measure\n\}/, script);
   }
 });
 
@@ -967,6 +973,8 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
   // A job that goes on with the checks of another (`then`) waits for it, and for the parts before
   // it. It runs when that job is picked, and is skipped when that job is (#1333)
   const PARTS = {
+    'outliner-ios-shard': ['plan', 'outliner-ios'],
+    'outliner-ios-coverage': ['plan', 'outliner-ios', 'outliner-ios-shard'],
     'outliner-android-device': ['plan', 'outliner-android'],
     'outliner-android-coverage': ['plan', 'outliner-android', 'outliner-android-device'],
   };
@@ -987,7 +995,7 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
     assert.deepEqual(BETA, []);
     const iosOnly = `github.event_name == 'workflow_dispatch' && inputs.ios_only`;
     const normal = `${picked} && (github.event_name != 'workflow_dispatch' || inputs.${input}) && !inputs.ios_only`;
-    const expected = name === 'outliner-ios' || publishersOf('outliner-ios').includes(name) ? `(${normal}) || (${iosOnly})` : normal;
+    const expected = name === 'outliner-ios' || parent(name) === 'outliner-ios' || publishersOf('outliner-ios').includes(name) ? `(${normal}) || (${iosOnly})` : normal;
     assert.equal(cond, expected, name);
     // A job that needs the dist/ of another module waits for the job that publishes it (ADR 101)
     const publishers = JOBS[name] ? publishersOf(name) : [];
@@ -1064,6 +1072,32 @@ test('the ci runs the tests on the device of outliner-android in shards, a job f
   assert.deepEqual(matrix, [...Array(SHARDS).keys()]);
   assert.match(block, /\n {10}PETA_ANDROID_SHARD: \$\{\{ matrix\.shard \}\}\n {10}PETA_ANDROID_SHARDS: (\d+)\n/);
   assert.equal(Number(block.match(/PETA_ANDROID_SHARDS: (\d+)/)[1]), SHARDS);
+});
+
+// CIは、outliner-iosのシミュレーターのテストを4つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から3までで、欠けも重なりもない（#1524）。
+// シャードは、作るジョブが1回だけ作ったもの（build-for-testing）を、同じ回のアーティファクトで受け取る。カバレッジのジョブは、すべてのシャードの結果を集めてから、9割を見る。
+test('the ci runs the tests in the simulator of outliner-ios in shards, a job for each, on what the build job built once', () => {
+  const SHARDS = 4;
+  const dir = 'client/apps/native-app/outliner-ios';
+  const block = ciJob('outliner-ios-shard');
+  assert.match(block, /\n {6}fail-fast: false\n/);
+  const matrix = JSON.parse(block.match(/\n {8}shard: (\[[\d, ]+\])\n/)[1]);
+  assert.deepEqual(matrix, [...Array(SHARDS).keys()]);
+  assert.match(block, /\n {10}PETA_IOS_SHARD: \$\{\{ matrix\.shard \}\}\n {10}PETA_IOS_SHARDS: (\d+)\n/);
+  assert.equal(Number(block.match(/PETA_IOS_SHARDS: (\d+)/)[1]), SHARDS);
+  assert.ok(ciJob('outliner-ios').includes(`          name: outliner-ios-build\n          path: ${dir}/build/products.tar\n          if-no-files-found: error\n`));
+  assert.ok(ciJob('outliner-ios').includes(`- run: tar -cf ${dir}/build/products.tar -C ${dir}/build Build/Products\n`));
+  assert.ok(block.includes(`          name: outliner-ios-build\n          path: ${dir}/build\n      - run: tar -xf ${dir}/build/products.tar -C ${dir}/build\n`));
+  assert.ok(block.includes(`          name: outliner-ios-shard-\${{ matrix.shard }}\n          path: ${dir}/build/shards\n`));
+  // The shards take no cache, and build nothing (ADR 101)
+  assert.doesNotMatch(block, /actions\/cache|xcodegen|generate/);
+  const coverage = ciJob('outliner-ios-coverage');
+  assert.ok(coverage.includes(`          pattern: outliner-ios-shard-*\n          merge-multiple: true\n          path: ${dir}/build/shards\n`));
+  assert.deepEqual(JOBS['outliner-ios-shard'].steps.map((s) => s.run), ['./coverage.sh shard']);
+  assert.deepEqual(JOBS['outliner-ios-coverage'].steps.map((s) => s.run), ['./coverage.sh report']);
+  const steps = JOBS['outliner-ios'].steps.map((s) => s.run);
+  assert.ok(steps.includes('./coverage.sh build') && steps.includes('node --test shards.test.mjs'));
+  assert.ok(!steps.includes('./coverage.sh'));
 });
 
 // シャードは、作るジョブが作ったものを使う。カバレッジのジョブは、作るジョブのクラスとJVMのテストの数と、すべてのシャードの数を集めてから、9割を見る（#1333）。

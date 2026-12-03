@@ -28,7 +28,7 @@
 //
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
 // its own after it, to run them at the same time on more runners: outliner-android runs its tests
-// on the device in shards. Anywhere else, the job runs their steps after its own, on this machine,
+// on the device in shards, and outliner-ios its tests in the simulator. Anywhere else, the job runs their steps after its own, on this machine,
 // and nothing picks them alone (`jobsFor`).
 //
 // A job can be beta (`beta: true`, ADR 092). Neither the hook nor the CI runs a beta job, whatever
@@ -537,6 +537,9 @@ export const JOBS = {
   // on changes, and every job run on main (#1481)
   'outliner-ios': {
     dir: 'client/apps/native-app/outliner-ios',
+    // The CI runs the tests in shards, a job for each, on what this job built, and adds up the
+    // coverage of them all in one more job (#1524)
+    then: ['outliner-ios-shard', 'outliner-ios-coverage'],
     modules: ['client/apps/native-app', 'client/apps/native-app/outliner-ios', 'client/apps/native-app/swift-shared'],
     uses: ['client/libs/client-native-bridge/dist/apple/', 'client/libs/client-shell-embedded/dist/apple/', COMMON_TESTS],
     steps: [
@@ -546,13 +549,28 @@ export const JOBS = {
       { os: 'darwin', run: './generate.sh' },
       // swift-format checks the Swift of both Apple shells and of swift-shared at once
       { os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
-      // Runs every test in the simulator, and fails below 90% of the lines covered. The files left
-      // out are in the comment of coverage.sh
-      { os: 'darwin', run: './coverage.sh' },
+      // How shards.mjs splits the tests and checks the shards. It needs no simulator, and takes
+      // a second, so it runs on any machine
+      { run: 'node --test shards.test.mjs' },
+      // The first step of the coverage: the app and its tests, built once with the counting of
+      // the lines. The two jobs below go on with what it built
+      { os: 'darwin', run: './coverage.sh build' },
       // The tests of swift-shared, among them the common tests (ADR 089). The scheme of the app
       // does not run them; they need no simulator
       { os: 'darwin', cwd: 'client/apps/native-app/swift-shared', run: 'swift test' },
     ],
+  },
+  // The tests in the simulator. In the CI, each job of a matrix runs one shard of them
+  // (PETA_IOS_SHARD of PETA_IOS_SHARDS). A test that fails runs once more, in its shard
+  'outliner-ios-shard': {
+    dir: 'client/apps/native-app/outliner-ios',
+    steps: [{ os: 'darwin', run: './coverage.sh shard' }],
+  },
+  // Checks that the shards ran each test once, merges what they counted, and fails below 90% of
+  // the lines covered. The files left out are in the comment of coverage.sh
+  'outliner-ios-coverage': {
+    dir: 'client/apps/native-app/outliner-ios',
+    steps: [{ os: 'darwin', run: './coverage.sh report' }],
   },
   // The outliner on Android, in Kotlin with Compose. The steps are shell scripts, so they are for
   // Linux, the OS of its runner in the CI. They need ANDROID_HOME, a JDK 21 and BoltFFI (README.md
