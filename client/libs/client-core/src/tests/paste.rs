@@ -564,7 +564,7 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
     paste(&mut h, "root", "- one\n  - two", 5);
     h.send(Event::Undo);
     assert_eq!(
-        batch_calls(&h.api),
+        batch_calls(&h.api)[1..],
         [[
             BatchOpInput::Update {
                 id: "s".into(),

@@ -4,7 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use flatmarkdown::BodyOptions;
+use property_names::ValueType;
+
+use crate::file_body::{body_and_cursor_in_file, moved_cursor};
 use crate::model::{PasteMode, PropertyValue};
+use crate::util::{char_len, split_at_char};
 
 /// A part of a paste that is one item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,14 +34,254 @@ pub struct PastePlan {
     pub cursor: usize,
 }
 
+/// The keys of a metadata line that a pasted item does not take: the fields of the item,
+/// which are not properties, its id and dates, which are the new item's own, and the tags,
+/// which come from the hashtags of the body.
+const KEYS_NOT_COPIED: [&str; 7] = [
+    "idx",
+    "collapsed",
+    "transclude",
+    "id",
+    "created",
+    "modified",
+    "tags",
+];
+
 /// Plans the paste of `text` at the character `cursor` of `body`, the text an editor has now.
-pub fn plan(_body: &str, _cursor: usize, _text: &str, _mode: PasteMode) -> PastePlan {
-    todo!()
+/// The first piece joins the text before the cursor, and the last piece takes the text after
+/// it. A joined piece of two top-level blocks or more is split again (ADR 098).
+///
+/// Only Flat Markdown copied in this app brings properties. An item with text keeps its own,
+/// so the first piece brings its properties only into a `body` that is empty or white space.
+pub fn plan(body: &str, cursor: usize, text: &str, mode: PasteMode) -> PastePlan {
+    // The closing lines go after the body, so the cursor stays where it is (ADR 050)
+    let closed = flatmarkdown::close_blocks(body);
+    let (mut fragments, end) = match mode {
+        // Text pasted as it is reads as typed text: its blank lines are in the item (ADR 075)
+        PasteMode::Raw => {
+            let (before, after) = split_at_char(&closed, cursor);
+            let joined = format!("{before}{text}{after}");
+            let (file, end) = body_and_cursor_in_file(&joined, char_len(before) + char_len(text));
+            (vec![Fragment::whole(file)], end)
+        }
+        PasteMode::Auto | PasteMode::Flat => {
+            let (file, cursor) = body_and_cursor_in_file(&closed, cursor);
+            let (before, after) = split_at_char(&file, cursor);
+            let mut fragments = fragments_of(before, text, mode);
+            let last = fragments.len() - 1;
+            let mut end = char_len(&fragments[last].body);
+            if last == 0 {
+                end += char_len(before);
+            }
+            fragments[0].body.insert_str(0, before);
+            fragments[last].body.push_str(after);
+            (fragments, end)
+        }
+    };
+    if !body.trim().is_empty() {
+        // An item with text keeps its own properties. An empty one takes those of the piece
+        fragments[0].properties.clear();
+    }
+    let last = fragments.len() - 1;
+    let mut pieces = Vec::new();
+    let (mut cursor_piece, mut cursor) = (0, 0);
+    for (i, fragment) in fragments.into_iter().enumerate() {
+        let mut blocks = flatmarkdown::split_into_blocks(&fragment.body);
+        if blocks.is_empty() {
+            blocks.push(String::new());
+        }
+        if i == last {
+            let (block, at) = locate(&fragment.body, &blocks, end);
+            let shown = flatmarkdown::body_from_file(&blocks[block]);
+            cursor_piece = pieces.len() + block;
+            cursor = moved_cursor(&blocks[block], &shown, at);
+        }
+        let mut properties = Some(fragment.properties);
+        pieces.extend(blocks.iter().map(|block| Piece {
+            body: flatmarkdown::body_from_file(block),
+            level: fragment.level,
+            // The first block keeps the properties of its fragment
+            properties: properties.take().unwrap_or_default(),
+        }));
+    }
+    PastePlan {
+        pieces,
+        cursor_piece,
+        cursor,
+    }
 }
 
-/// Converts Tree Markdown (a nested list) into Flat Markdown.
-pub fn tree_markdown_to_flat_markdown(_tree: &str) -> String {
-    todo!()
+/// A part of a pasted text, as the file has it, before it is split into blocks.
+struct Fragment {
+    body: String,
+    level: i32,
+    properties: BTreeMap<String, PropertyValue>,
+}
+
+impl Fragment {
+    fn whole(body: String) -> Fragment {
+        Fragment {
+            body,
+            level: 0,
+            properties: BTreeMap::new(),
+        }
+    }
+}
+
+/// Cuts a pasted text into fragments, as the file has them. `before` is the text before the
+/// cursor in the file.
+fn fragments_of(before: &str, text: &str, mode: PasteMode) -> Vec<Fragment> {
+    let mut fragments = match mode {
+        PasteMode::Auto if text.trim_start().starts_with("- ") => {
+            from_page(&tree_markdown_to_flat_markdown(text))
+        }
+        // Plain text pasted into a block is in the block: its blank lines do not end an item
+        PasteMode::Auto if flatmarkdown::has_unclosed_block(before) => {
+            vec![Fragment::whole(text.to_string())]
+        }
+        _ => from_page(text),
+    };
+    if mode != PasteMode::Flat {
+        // Only what this app copied brings properties: text from outside makes none
+        for fragment in &mut fragments {
+            fragment.properties.clear();
+        }
+    }
+    fragments
+}
+
+/// Cuts Flat Markdown into items as a page is cut. The levels count from the first item.
+fn from_page(flat: &str) -> Vec<Fragment> {
+    let items = flatmarkdown::parse_page_with(flat, &BodyOptions::relative_page_links()).items;
+    let Some(top) = items.first().map(|item| item.level) else {
+        // Nothing to paste: the body is still written, as it may hold text not saved yet
+        return vec![Fragment::whole(String::new())];
+    };
+    items
+        .into_iter()
+        .map(|item| Fragment {
+            level: item.level.saturating_sub(top) as i32,
+            properties: copied_properties(&item.properties),
+            body: item.body,
+        })
+        .collect()
+}
+
+/// The properties a metadata line gives to a pasted item. A key with a letter a key cannot
+/// have is left out.
+fn copied_properties(written: &BTreeMap<String, String>) -> BTreeMap<String, PropertyValue> {
+    written
+        .iter()
+        .filter(|(key, _)| !KEYS_NOT_COPIED.contains(&key.as_str()) && is_key(key))
+        .map(|(key, value)| {
+            let value = match property_names::type_of(key) {
+                ValueType::List => PropertyValue::List(list_values(value)),
+                _ => PropertyValue::Text(value.clone()),
+            };
+            (key.clone(), value)
+        })
+        .collect()
+}
+
+/// Whether a name can be a key: letters, digits, `_` and `-` (journal-core's `validate_key`).
+fn is_key(name: &str) -> bool {
+    !name.is_empty()
+        && (name.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The values of a list written in a metadata line: separated by commas.
+fn list_values(value: &str) -> Vec<String> {
+    (value.split(','))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The block of `blocks`, the blocks of `file` in their order, that holds the character
+/// `cursor` of `file`, and the place of the cursor in it. A block is the lines of `file` from
+/// its first line on: the blank lines between blocks are in no block, and a cursor there goes
+/// to the end of the block above.
+fn locate(file: &str, blocks: &[String], cursor: usize) -> (usize, usize) {
+    let head: String = file.chars().take(cursor).collect();
+    let row = head.matches('\n').count();
+    let column = head.rsplit('\n').next().map_or(0, char_len);
+    let lines: Vec<&str> = file.split('\n').collect();
+    let (mut found, mut start, mut from) = (0, 0, 0);
+    for (i, block) in blocks.iter().enumerate() {
+        let first = block.split('\n').next().unwrap_or_default();
+        let Some(at) = (from..lines.len()).find(|&l| lines[l] == first) else {
+            break;
+        };
+        if at > row {
+            break;
+        }
+        (found, start) = (i, at);
+        from = at + block.split('\n').count();
+    }
+    let block = &blocks[found];
+    let above: usize = (block.split('\n').take(row - start))
+        .map(|line| char_len(line) + 1)
+        .sum();
+    (found, (above + column).min(char_len(block)))
+}
+
+/// Converts Tree Markdown (a nested list) into Flat Markdown. Each list item becomes an item;
+/// an item deeper than the top level gets a metadata line whose number of `@` is its level.
+pub fn tree_markdown_to_flat_markdown(tree: &str) -> String {
+    let text = tree.replace('\r', "");
+    let mut items: Vec<String> = Vec::new();
+    let mut current: Option<(String, usize)> = None;
+    let mut prefix_len = 0;
+    for line in text.split('\n') {
+        if let Some((pos, level)) = list_marker(line) {
+            if let Some((body, level)) = current.take() {
+                items.push(flat_item(&body, level));
+            }
+            // The indent and "- "
+            prefix_len = pos + 2;
+            let mut first_line = line[prefix_len..].to_string();
+            // A task keeps its "- ", so that it is read as a task
+            if first_line.starts_with("[ ] ") || first_line.starts_with("[x] ") {
+                first_line.insert_str(0, "- ");
+            }
+            current = Some((first_line, level));
+        } else if let Some((body, _)) = current.as_mut() {
+            if char_len(line) >= prefix_len {
+                // A line that goes on: the prefix of its item is cut
+                body.push('\n');
+                body.extend(line.chars().skip(prefix_len));
+            }
+        }
+    }
+    if let Some((body, level)) = current {
+        items.push(flat_item(&body, level));
+    }
+    items.join("\n\n")
+}
+
+/// One Flat Markdown item: the body, with a metadata line when it is nested.
+fn flat_item(body: &str, level: usize) -> String {
+    match level {
+        0 | 1 => body.to_string(),
+        _ => format!("<!-- {} -->\n{body}", "@".repeat(level)),
+    }
+}
+
+/// The place of the "- " of a list item after its indent, two spaces or a tab a level, and
+/// its level.
+fn list_marker(line: &str) -> Option<(usize, usize)> {
+    let bytes = line.as_bytes();
+    let (mut pos, mut level) = (0, 1);
+    loop {
+        match bytes.get(pos..pos + 2) {
+            Some(b"- ") => return Some((pos, level)),
+            Some(b"  ") => pos += 2,
+            _ if bytes.get(pos) == Some(&b'\t') => pos += 1,
+            _ => return None,
+        }
+        level += 1;
+    }
 }
 
 #[cfg(test)]
@@ -129,8 +374,8 @@ mod tests {
     #[test]
     fn a_flat_paste_does_not_read_a_dash_as_tree_markdown() {
         let flat = "- A\n- B\n\n<!-- @@ -->\nC";
-        let plan = plan("host", 4, flat, PasteMode::Flat);
-        assert_eq!(bodies(&plan), ["host- A\n- B", "C"]);
+        let plan = plan("", 0, flat, PasteMode::Flat);
+        assert_eq!(bodies(&plan), ["- A\n- B", "C"]);
         assert_eq!(levels(&plan), [0, 1]);
     }
 
