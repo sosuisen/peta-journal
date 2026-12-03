@@ -2,9 +2,10 @@ use super::*;
 use client_core_api::effects::{
     ApiError, ApiOp, ApiOutput, ApiResult, LocalDateTimeDto, SseEvent, UiOp,
 };
-use client_core_api::model::{Page, SearchResult, Split, TreeExport, Uploaded};
+use client_core_api::model::{Page, SearchResult, TreeExport, Uploaded};
 use client_core_api::rest::ClientId;
 use client_core_api::testing::{page_answer, plain_item};
+use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -132,13 +133,20 @@ fn answer_of(op: &ApiOp) -> ApiResult<ApiOutput> {
             Ok(page_answer(op, page, items))
         }
         // The text of the item stays in it, and the new item below is empty
-        ApiOp::SplitItem { item_id, body, .. } => {
+        ApiOp::ApplyBatch { ops } => {
+            let ops = serde_json::to_value(ops).unwrap();
+            let update = &ops[0];
+            let id = update["id"].as_str().unwrap_or_default();
+            let body = update["body"].as_str().unwrap_or_default();
             let mut created = plain_item("new", 1, "");
-            created.idx = format!("{item_id}\u{1}");
-            Ok(ApiOutput::Split(Box::new(Split {
-                item: plain_item(item_id, 1, body),
-                created,
-            })))
+            created.idx = format!("{id}\u{1}");
+            let item = plain_item(id, 1, body);
+            let answer = json!({ "Batched": {
+                "items": [serde_json::to_value(item).unwrap(), serde_json::to_value(created).unwrap()],
+                "created": [],
+                "names": { "$split1": "new" },
+            } });
+            Ok(serde_json::from_value(answer).unwrap())
         }
         ApiOp::SearchPageNames { .. } => Ok(ApiOutput::SearchResults(
             ["notes", "novel"]
