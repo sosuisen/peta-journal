@@ -608,9 +608,10 @@ the pages you try into the markdown folder of `~/.peta-journal/config.json` (ADR
 
 `./release-all.ps1` (or `release-all.sh`) at the root of the repository brings everything up to
 date for daily use. It pulls, closes the apps, and stops the journal server with Ctrl+C. Then the
-bridges publish their `dist/` (ADR 101). These are the publish stages of `scripts/checks.mjs`.
-The web bridge always publishes. On Windows the C# bridges publish too, and on a Mac the Swift
-bridges do. Then it makes the release builds of every app for this system. It copies `dist/` of the web frontend to
+modules that the apps use publish their `dist/` (ADR 101), such as the bridges. It runs
+`node scripts/checks.mjs publish` with the jobs of the apps. That command finds the modules from
+the `uses` of those jobs, and runs their publish stages. Then it makes the release builds of
+every app for this system. It copies `dist/` of the web frontend to
 `journal/target/release/frontend/`. It copies `dist/` of todo to `apps/todo/` of the config
 folder (ADR 073). The config folder is `~/.peta-journal`, or `PETAJOURNAL_CONFIG_DIR` when it is
 set. Then it starts the server. When port 8087 answers, it opens `http://localhost:8087` and
@@ -629,7 +630,7 @@ executable:
 
 ```powershell
 cd peta-journal
-node scripts/checks.mjs run client-web-bridge
+node scripts/checks.mjs publish outliner-react
 
 cd client/apps/web-app/outliner-react
 npm run build

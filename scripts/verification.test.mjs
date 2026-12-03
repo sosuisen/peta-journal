@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishersOf, runJob, selects } from './checks.mjs';
+import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
 import { failedJobs, issueTitle, openIssues } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
@@ -1485,6 +1485,42 @@ test('a job runs first the publish stages of the modules it uses, once, and not 
     delete JOBS['test-shell'];
     delete JOBS['test-left'];
   }
+});
+
+// publishは、名前を挙げたジョブが使うモジュールの公開の段だけを、それぞれ1回だけ回す。ジョブ自身の段は回さない。知らないジョブの名前では止まる。release-allは、これでアプリのビルドの前にdist/を作る
+test('publish runs the publish stages of what the jobs use, once each, and no step of the jobs', async () => {
+  const dir = tempFolder('peta-publish-for-');
+  const out = join(dir, 'out.txt');
+  const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
+  JOBS['test-bridge'] = { dir: 'scripts', modules: [], steps: [{ run: write('test') }, { publish: true, run: write('bridge') }] };
+  JOBS['test-other'] = { dir: '.github', modules: [], steps: [{ publish: true, run: write('other') }] };
+  JOBS['test-shell'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
+  JOBS['test-both'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs', '.github/workflows/ci.yml'], steps: [{ run: write('both') }] };
+  const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
+  try {
+    const published = new Set();
+    const result = await publishFor(['test-shell', 'test-both'], { log: () => {}, published });
+    assert.deepEqual(result, { failed: undefined, skipped: [] });
+    assert.equal(written(), 'bridge other ');
+    // A job run after it does not publish again
+    assert.equal((await runJob('test-shell', { log: () => {}, published })).failed, undefined);
+    assert.equal(written(), 'bridge other shell ');
+    await assert.rejects(publishFor(['test-shell', 'no-such-job'], { log: () => {}, published: new Set() }));
+  } finally {
+    delete JOBS['test-bridge'];
+    delete JOBS['test-other'];
+    delete JOBS['test-shell'];
+    delete JOBS['test-both'];
+  }
+});
+
+// release-allがpublishに渡すジョブの名前は、すべてchecks.mjsのジョブである。名前が変わると、ここで落ちる
+test('the jobs that release-all publishes for are jobs of checks.mjs', () => {
+  const ps1 = read('release-all.ps1').match(/checks\.mjs" publish ([\w -]+)/)[1].trim().split(/\s+/);
+  const sh = [...read('release-all.sh').matchAll(/^\s*(?:\[.*\] && )?publish_for="(?:\$publish_for )?([\w -]+)"$/gm)].flatMap((m) => m[1].trim().split(/\s+/));
+  assert.ok(ps1.includes('outliner-react') && ps1.includes('stickies-win'), ps1.join(' '));
+  assert.ok(sh.includes('outliner-react') && sh.includes('stickies-mac'), sh.join(' '));
+  for (const name of [...ps1, ...sh]) assert.ok(JOBS[name], `${name} is not a job`);
 });
 
 // The hook and the CI pick the job that publishes what a picked job uses (#1494)

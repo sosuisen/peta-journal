@@ -5,6 +5,7 @@
 // Usage:
 //   node scripts/checks.mjs run <job>          runs the checks of the job
 //   node scripts/checks.mjs run <job> --result also prints the result as one line of JSON
+//   node scripts/checks.mjs publish <job>...   runs the publish stages of what the jobs use
 //   node scripts/checks.mjs jobs <file>...     prints the jobs that the files touch
 //                                              (a beta job is left out, and named on stderr)
 //   node scripts/checks.mjs log                prints the log that the hook writes for HEAD
@@ -864,11 +865,7 @@ export async function runJob(
 async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
   const job = JOBS[name];
   if (!job) throw new Error(`unknown job: ${name}`);
-  const env = { ...process.env };
-  if (!env.MSBUILD) {
-    const msbuild = findMsbuild();
-    if (msbuild) env.MSBUILD = msbuild;
-  }
+  const env = stepEnv();
   const skipped = [];
   // Out of the CI, the jobs that go on with this one run here, after it
   const steps = [job, ...(strict ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
@@ -889,26 +886,51 @@ async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
     // Before the first step that runs here, the publish stages of what the job uses (ADR 101). The
     // CI hands their dist/ from the job that publishes it
     if (!strict) {
-      for (const publisher of publishersOf(name).filter((p) => !published.has(p))) {
-        published.add(publisher);
-        log(`\n### ${publisher}（公開の段）\n`);
-        for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
-          // A publish stage is skipped as a step of the job is. Its dist/ may then be missing
-          const why = leftOut(owned, { screen, ciOnly }) ?? otherOs(owned);
-          if (why) {
-            skipped.push({ step: `${publisher}: ${owned.run}`, why });
-            continue;
-          }
-          const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
-          if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
-        }
-      }
+      const publish = await publishFor([name], { root, screen, ciOnly, published, log, env });
+      skipped.push(...publish.skipped);
+      if (publish.failed) return { failed: publish.failed, skipped };
     }
     published.add(name);
     const failed = await runStep(step, { root, env, log });
     if (failed) return { failed, skipped };
   }
   return { failed: undefined, skipped };
+}
+
+// Runs the publish stages of the modules that the jobs use (ADR 101), each once in `published`.
+// release-all builds the apps with the dist/ that they write. A stage is skipped as a step of a
+// job is, and its dist/ may then be missing. Resolves to { failed, skipped } as `runJob` does
+export async function publishFor(
+  names,
+  { root = ROOT, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s), env = stepEnv() } = {},
+) {
+  const unknown = names.find((name) => !JOBS[name]);
+  if (unknown !== undefined) throw new Error(`unknown job: ${unknown}`);
+  const skipped = [];
+  for (const publisher of [...new Set(names.flatMap(publishersOf))].filter((p) => !published.has(p))) {
+    published.add(publisher);
+    log(`\n### ${publisher}（公開の段）\n`);
+    for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
+      const why = leftOut(owned, { screen, ciOnly }) ?? otherOs(owned);
+      if (why) {
+        skipped.push({ step: `${publisher}: ${owned.run}`, why });
+        continue;
+      }
+      const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
+      if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
+    }
+  }
+  return { failed: undefined, skipped };
+}
+
+// The environment of the steps: MSBUILD is found when it is not set
+function stepEnv() {
+  const env = { ...process.env };
+  if (!env.MSBUILD) {
+    const msbuild = findMsbuild();
+    if (msbuild) env.MSBUILD = msbuild;
+  }
+  return env;
 }
 
 // Why the hook leaves out a step, or undefined
@@ -948,6 +970,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.error(`failed: ${failed.step}\n${failed.tail}`);
       process.exit(1);
     }
+  } else if (command === 'publish' && names.length > 0) {
+    const { failed, skipped } = await publishFor(names);
+    for (const s of skipped) console.log(`skipped: ${s.step} (${s.why})`);
+    if (failed) {
+      console.error(`failed: ${failed.step}\n${failed.tail}`);
+      process.exit(1);
+    }
   } else if (command === 'jobs') {
     console.log(jobsFor(args).join('\n'));
     // On stderr: the plan job of the CI reads stdout as the list of the jobs
@@ -960,7 +989,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (command === 'log' && args.length === 0) {
     console.log(logFileFor());
   } else {
-    console.error('usage: node scripts/checks.mjs run <job> | jobs <file>... | log');
+    console.error('usage: node scripts/checks.mjs run <job> | publish <job>... | jobs <file>... | log');
     process.exit(2);
   }
 }

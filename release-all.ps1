@@ -7,7 +7,7 @@
 # The order:
 #   1. git pull --ff-only
 #   2. PetaStickies and MemoView end. Then the journal server ends.
-#   3. The bridges publish their dist/ (ADR 101): the web bridge and the C# bridges.
+#   3. The modules that the apps use publish their dist/ (ADR 101), such as the bridges.
 #   4. The release builds: the web frontend, the journal server, the Emacs shell, todo,
 #      PetaStickies and MemoView.
 #   5. todo is copied to apps/todo/ of the config folder, where the journal server serves it
@@ -157,10 +157,12 @@ foreach ($server in @(Get-Process journal-server -ErrorAction SilentlyContinue))
 }
 if (Test-Port $port) { throw "Another program uses port $port. End it first." }
 
-# The apps build with what the bridges publish in their dist/ (ADR 101).
+# The apps build with what other modules publish in their dist/ (ADR 101). checks.mjs finds those
+# modules from the `uses` of the jobs of the apps built below. Why not a list of the modules here:
+# it fell behind when a job began to use one more (#1509).
 # Why every time: the pull may have changed the Rust core under it
-foreach ($bridge in 'client-web-bridge', 'client-native-bridge-csharp', 'client-shell-http-csharp') {
-    Invoke-Step "Publish $bridge" { node "$root/scripts/checks.mjs" run $bridge }
+Invoke-Step 'Publish' {
+    node "$root/scripts/checks.mjs" publish outliner-react journal outliner-emacs todo stickies-win memoview-win
 }
 
 # The React shell (ADR 079)
