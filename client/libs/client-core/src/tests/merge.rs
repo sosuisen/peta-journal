@@ -1,7 +1,7 @@
 use crate::app::Event;
 use crate::effects::{ApiOutput, UiOp};
 use crate::harness::{batch_calls, item, op_name, typed, update_calls, FakeApi, Harness};
-use crate::model::{BatchOpInput, Batched, Item, ItemPosition};
+use crate::model::{BatchOpInput, Batched, Item, ItemPosition, TranscludedTrees};
 use crate::ops::merge::JoinKey;
 use crate::outline::UndoOp;
 use crate::testing::item_with;
@@ -883,4 +883,63 @@ fn a_join_not_made_for_an_unclosed_block_keeps_the_auto_save_of_the_typed_text()
         update_calls(&h.api),
         [("b".to_string(), Some("after?".to_string()))]
     );
+}
+
+/// An item of the source page "src" that a transclusion shows
+fn on_source(id: &str, level: i32, body: &str) -> Item {
+    item_with(id, level, |i| {
+        i.page_id = "src".into();
+        i.body = body.into();
+    })
+}
+
+// トランスクルージョンが見せている項目どうしの結合も、子孫を元のページで消える項目のすぐ前へ移す。つないだ本文の後ろのブロックは元のページの項目になり、ページを読み直す。つなぎ目がその新しい項目にあっても、まだ画面にないので、カーソルはつないだ項目の末尾に置く。
+#[test]
+fn a_join_inside_a_transclusion_moves_the_descendants_on_the_source_page_and_reads_it_again() {
+    let root = item_with("root", 1, |i| {
+        i.transclude_item_id = Some("s".into());
+        i.body = "shown".into();
+    });
+    let mut h = Harness::with_items(vec![root]);
+    let mut trees = TranscludedTrees::new();
+    trees.insert(
+        "s".into(),
+        vec![
+            on_source("s", 1, "shown"),
+            on_source("c1", 2, "para\n"),
+            on_source("c2", 2, "# Head"),
+            on_source("g", 3, "deep"),
+        ],
+    );
+    // Another transclusion of the page: its tree does not hold the items joined
+    trees.insert("a".into(), vec![on_source("a", 1, "another")]);
+    h.model.state.set_transcluded_trees(trees);
+
+    h.send(Event::BackspaceAtStart {
+        item_id: "c2".into(),
+    });
+
+    assert_eq!(
+        batch_calls(&h.api)[0],
+        [
+            update("c1", "para"),
+            BatchOpInput::Move {
+                ids: vec!["g".into()],
+                page_id: "src".into(),
+                position: ItemPosition::after("c1"),
+            },
+            delete("c2"),
+            BatchOpInput::Insert {
+                name: Some("$merge2".into()),
+                page_id: "src".into(),
+                position: ItemPosition::after("c1"),
+                level: 2,
+                body: "# Head".into(),
+                transclude_item_id: None,
+                properties: Default::default(),
+            }
+        ]
+    );
+    assert_eq!(focus(&h), ("c1".into(), Some(4)));
+    assert!(h.api.called("GetPageById"));
 }
