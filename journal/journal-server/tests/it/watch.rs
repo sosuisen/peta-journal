@@ -19,6 +19,8 @@ use serde_json::json;
 struct Folder {
     state: SharedState,
     root: PathBuf,
+    /// A watcher of the test's own, in place of the one of the state
+    _own_watcher: Option<Arc<MarkdownFolderWatcher>>,
     _dir: tempfile::TempDir,
 }
 
@@ -63,7 +65,7 @@ impl Folder {
 
     /// A watched folder whose import fails the given number of times
     fn watched_failing(failures: i32) -> (Folder, Arc<FailingImport>) {
-        let folder = Folder::new();
+        let mut folder = Folder::new();
         let import = Arc::new(FailingImport {
             real: Arc::clone(&folder.state.import),
             failures_left: AtomicI32::new(failures),
@@ -83,9 +85,10 @@ impl Folder {
             )),
             Arc::clone(&state.search),
         ));
-        // The tasks the watcher starts keep it alive
         watcher.start();
         watcher.restart();
+        // The tasks the watcher starts hold it weakly; the folder keeps it
+        folder._own_watcher = Some(watcher);
         (folder, import)
     }
 
@@ -151,6 +154,7 @@ impl Folder {
         Folder {
             state,
             root,
+            _own_watcher: None,
             _dir: dir,
         }
     }
