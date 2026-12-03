@@ -1117,10 +1117,7 @@ fn enter_in_a_transclusion_whose_page_cannot_be_read_writes_nothing() {
     assert!(batches(&h).is_empty());
     assert!(!h.model.key_relay.is_holding());
     h.fire_timers();
-    assert_eq!(
-        update_calls(&h.api),
-        [("s".into(), Some("typed".into()))]
-    );
+    assert_eq!(update_calls(&h.api), [("s".into(), Some("typed".into()))]);
 }
 
 // サーバーの答えに、書いたはずの項目がないときは、分割に失敗したものとして扱う。画面は変わらず、キーの保留は終わる。
