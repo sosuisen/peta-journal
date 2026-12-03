@@ -157,6 +157,26 @@ mod body_check_tests {
         check_sent_bodies(&update("# Title\nText"));
     }
 
+    fn split(body: &str) -> ApiOp {
+        ApiOp::SplitItem {
+            item_id: "a".into(),
+            root_id: None,
+            body: body.into(),
+            cursor: 0,
+        }
+    }
+
+    #[test]
+    fn a_split_body_of_two_blocks_passes() {
+        check_sent_bodies(&split("# Title\nText"));
+    }
+
+    #[test]
+    #[should_panic(expected = "unclosed")]
+    fn a_split_body_that_is_not_closed_fails_the_test() {
+        check_sent_bodies(&split("```\ncode"));
+    }
+
     #[test]
     fn a_sent_body_of_one_closed_block_passes() {
         check_sent_bodies(&update("Text\n\\\nMore"));
