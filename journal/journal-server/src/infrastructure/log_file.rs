@@ -258,6 +258,34 @@ mod tests {
         assert_eq!(names[..6], kept_old[..], "{names:?}");
     }
 
+    // 古いログを消すとき、名前が`journal-server.YYYY-MM-DD.log`でないファイルは残る。
+    #[test]
+    fn removing_the_old_logs_leaves_the_files_of_other_names() {
+        let dir = tempfile::tempdir().unwrap();
+        write_old_logs(dir.path());
+        let others = [
+            "notes.txt",
+            "journal-server.backup.log",
+            "journal-server.2025-11-01.log.bak",
+            "other.2025-11-01.log",
+            "journal-server.2025-11-31.log",
+        ];
+        for name in others {
+            std::fs::write(dir.path().join(name), "other\n").unwrap();
+        }
+
+        appender(dir.path()).unwrap();
+
+        let names = file_names(dir.path());
+        for name in others {
+            assert!(
+                names.contains(&name.to_string()),
+                "{name} is gone: {names:?}"
+            );
+        }
+        assert_eq!(names.len(), others.len() + DAYS_KEPT, "{names:?}");
+    }
+
     // パニックの内容が、ログのファイルに書かれる。
     #[test]
     fn a_panic_is_written_to_the_log_file() {
