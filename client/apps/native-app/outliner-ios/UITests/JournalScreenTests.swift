@@ -26,6 +26,23 @@ final class JournalScreenTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// True while a failure is being told: what the screen shows is read for it, and a read
+    /// that fails is not told again.
+    private var telling = false
+
+    /// Every failure tells what the screen shows and what the app did, on its line: a failure
+    /// in a step of XCTest, as typing into a field that has gone, tells nothing else (#1533).
+    override func record(_ issue: XCTIssue) {
+        guard !telling, app != nil, !issue.compactDescription.contains("The screen:") else {
+            return super.record(issue)
+        }
+        telling = true
+        defer { telling = false }
+        var told = issue
+        told.compactDescription += " \(screen())"
+        super.record(told)
+    }
+
     // MARK: - Helpers
 
     /// Puts a page into the Markdown folder, as a download does.
@@ -98,7 +115,8 @@ final class JournalScreenTests: XCTestCase {
         return "The screen: the field \(field), the keyboard focus is on \(focus), "
             + "the keyboard is \(keyboard.exists ? "up at \(top(keyboard))" : "down"), the tools: \(tools), "
             + "the tool touched last: \(touched), "
-            + "selected: \(texts(selected)), the first texts: \(texts(app.staticTexts))"
+            + "selected: \(texts(selected)), the first texts: \(texts(app.staticTexts)), "
+            + "the app told: \(events)"
     }
 
     /// Starts the app on the page `notes`. A test of something else than the search does not
@@ -1062,7 +1080,7 @@ final class JournalScreenTests: XCTestCase {
 
         edit("first")
 
-        waitUntil("the app tells that the field took the keyboard, and it told: \(events)") {
+        waitUntil("the app tells that the field took the keyboard") {
             events.contains("the field of \"first\" took the keyboard")
         }
     }
@@ -1075,7 +1093,7 @@ final class JournalScreenTests: XCTestCase {
 
         editor.typeText("\n")
 
-        waitUntil("the keeper took the keyboard, then the field of the new item, and the app told: \(events)") {
+        waitUntil("the keeper took the keyboard, then the field of the new item") {
             let told = events
             guard let kept = told.range(of: "the keeper took the keyboard") else { return false }
             return told[kept.upperBound...].contains("the field of \"\" took the keyboard")
@@ -1090,7 +1108,7 @@ final class JournalScreenTests: XCTestCase {
 
         done()
 
-        waitUntil("the app tells why the edit ended, and it told: \(events)") {
+        waitUntil("the app tells why the edit ended") {
             events.contains("the edit of \"first\" ended: the tool hid the keyboard")
         }
     }
@@ -1103,7 +1121,7 @@ final class JournalScreenTests: XCTestCase {
 
         search.tap()
 
-        waitUntil("the app tells that the field gave up the keyboard and the edit ended, and it told: \(events)") {
+        waitUntil("the app tells that the field gave up the keyboard and the edit ended") {
             let told = events
             guard let gone = told.range(of: "the field of \"first\" gave up the keyboard") else { return false }
             return told[gone.upperBound...].contains("the edit of \"first\" ended: the field lost the keyboard")
