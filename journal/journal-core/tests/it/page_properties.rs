@@ -4,7 +4,7 @@
 use hmtid::Hmtid;
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{two_devices, Device};
+use crate::common::devices::{two_devices, two_devices_made, Device};
 
 const PAGE: &str = "docs/d/a.md";
 
@@ -93,11 +93,11 @@ fn an_older_file_leaves_the_properties_of_the_page() {
     assert_eq!(b.page_property(&page, "author").as_deref(), Some("b"));
 }
 
-// 手でfront matterに足したプロパティは取り込まれ、ページの日付が新しくなる。
+// 手でfront matterに足したプロパティは取り込まれ、ページの日付が新しくなる。時計が進まない同じミリ秒の中でも新しくなる。
 #[test]
 fn a_property_added_by_hand_is_taken_in_and_gives_the_page_a_new_date() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, _b) = two_devices(dir.path());
+    let (a, _b) = two_devices_made(dir.path(), Device::with_stopped_clock, Device::new);
     let page = a.doc("a");
     let before = a.file(PAGE);
 

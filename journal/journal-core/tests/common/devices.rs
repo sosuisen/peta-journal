@@ -45,9 +45,19 @@ impl Device {
         Device::with(dir, Duration::ZERO)
     }
 
+    /// A device whose clock stands still until the test moves it on: what it changes comes
+    /// within one millisecond
+    pub fn with_stopped_clock(dir: &Path) -> Device {
+        Device::with_clock(dir, WAIT, SteppedClock::stopped())
+    }
+
     fn with(dir: &Path, wait: Duration) -> Device {
+        Device::with_clock(dir, wait, SteppedClock::default())
+    }
+
+    fn with_clock(dir: &Path, wait: Duration, clock: SteppedClock) -> Device {
         let told = Arc::new(Recorded::default());
-        let clock = Arc::new(SteppedClock::default());
+        let clock = Arc::new(clock);
         let (core, root) = start(dir, wait, told.clone(), clock.clone());
         Device {
             core,
@@ -217,7 +227,16 @@ pub fn two_devices(dir: &Path) -> (Device, Device) {
 
 /// Two devices as `two_devices` makes them, with B made by the function given
 pub fn two_devices_with(dir: &Path, make_b: fn(&Path) -> Device) -> (Device, Device) {
-    let a = Device::new(&dir.join("a"));
+    two_devices_made(dir, Device::new, make_b)
+}
+
+/// Two devices as `two_devices` makes them, each made by the function given
+pub fn two_devices_made(
+    dir: &Path,
+    make_a: fn(&Path) -> Device,
+    make_b: fn(&Path) -> Device,
+) -> (Device, Device) {
+    let a = make_a(&dir.join("a"));
     let b = make_b(&dir.join("b"));
     a.doc("a");
     a.doc("index_atlas");

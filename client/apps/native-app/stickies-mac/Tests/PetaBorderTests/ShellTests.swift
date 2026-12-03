@@ -379,6 +379,34 @@ final class ShellTests: XCTestCase {
         shell.view.outline.rows.map(\.item.body)
     }
 
+    // カーソルを置く注文は、コアが預かったキーと一緒に入力欄へ渡る。注文が先に画面に届いても、キーが届くまでは渡さない（#1224）。
+    func testTheOrderToPutTheCursorComesToTheEditorsWithTheKeysTheCoreHeld() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+
+        // The screen is drawn before the main queue brings the requests of the core, as while
+        // the keys before are played: the order of the split is on the screen, and the keys
+        // that go with it still wait in the main queue
+        let deadline = Date().addingTimeInterval(10)
+        // The core holds keys until the order is answered, on the main queue too
+        while shell.view.outline.focusOrder.map({ $0.itemId == first }) ?? true {
+            XCTAssertLessThan(Date(), deadline, "the core never split the item")
+            if Date() >= deadline { return }
+            Thread.sleep(forTimeInterval: 0.01)
+            shell.dayMayHaveChanged()
+        }
+        if shell.readyOrder == shell.view.outline.focusOrder {
+            XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"], "the order came without its keys")
+        }
+
+        try await waitUntil("the order comes to the editors") { shell.readyOrder == shell.view.outline.focusOrder }
+        XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"])
+    }
+
     // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
     func testEnterSplitsTheItemAtTheCursor() async throws {
         let shell = try await shellWithPage()

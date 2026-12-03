@@ -46,7 +46,9 @@ struct ItemEditor: UIViewRepresentable {
     func updateUIView(_ field: Field, context: Context) {
         let typist = context.coordinator
         let id = row.item.id
-        let body = row.item.body
+        // What the core holds now, and not the body of `row`: the list may draw the row with
+        // what it took before the last letters were typed, and the field would lose them (#1530)
+        let body = shell.view.outline.rows.first { $0.item.id == id }?.item.body ?? row.item.body
         typist.itemId = id
         // What the core holds wins, as after an undo. Not while the keyboard composes a word:
         // the core has not heard of that word yet, and the field would lose it

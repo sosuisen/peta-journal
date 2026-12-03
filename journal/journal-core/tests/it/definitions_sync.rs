@@ -94,7 +94,8 @@ fn a_deleted_definition_the_user_adds_again_is_no_longer_deleted() {
 // Markdownフォルダーを選んでいない端末でも、ユーザーは定義を足せる。書くファイルがないだけである。
 #[test]
 fn a_device_without_a_markdown_folder_still_takes_a_definition() {
-    let (core, _dir) = Core::without_markdown_folder();
+    let bare = Core::without_markdown_folder();
+    let core = &bare.core;
 
     core.journal
         .add_property_definition(AddPropertyDefinitionInput {
