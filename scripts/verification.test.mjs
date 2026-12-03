@@ -1139,6 +1139,19 @@ test('a job run alone runs its own steps and not those of the jobs that go on wi
   }
 });
 
+// シャードのあるジョブに番号を渡すと、段は、ジョブの定義にあるシャードの数のうちの、その番号のシャードとして回る。CIのmatrixと同じ分け方で、手で1つずつ回すため（#1558）。
+test('a job with shards runs its steps as the shard of the number given, out of the count of its definition', async () => {
+  const quiet = { log: () => {} };
+  const told = 'node -e "process.exit(process.env.PETA_TEST_SHARD + \'/\' + process.env.PETA_TEST_SHARDS === \'2/3\' ? 0 : 3)"';
+  JOBS['test-shards'] = { dir: '.', shards: { count: 3, index: 'PETA_TEST_SHARD', of: 'PETA_TEST_SHARDS' }, steps: [{ run: told }] };
+  try {
+    assert.equal((await runJob('test-shards', { ...quiet, shard: 2 })).failed, undefined);
+    assert.equal((await runJob('test-shards', { ...quiet, shard: 1 })).failed?.step, told);
+  } finally {
+    delete JOBS['test-shards'];
+  }
+});
+
 // 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。
 test('the steps of the jobs that go on with a job run after its own, here and in the hook, but not in the ci, and nothing picks them alone', async () => {
   const quiet = { log: () => {} };
