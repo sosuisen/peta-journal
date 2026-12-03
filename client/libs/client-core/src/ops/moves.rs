@@ -8,7 +8,8 @@
 //! would compute the same target again and the press would be lost.
 //!
 //! Every move is one request, which carries the text that was typed into the item and is
-//! not saved yet (ADR 011). The screen changes when its answer is there.
+//! not saved yet (ADR 011). The screen changes when its answer is there. A typed text of two
+//! top-level blocks or more is split into items first, in a request of its own (ADR 098).
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, MoveDirection};
 use crate::effects::Api;

@@ -517,6 +517,18 @@ fn a_move_splits_an_unsaved_body_of_two_blocks_first_and_leaves_the_new_sibling(
     assert!(crate::harness::update_calls(&h.api).is_empty());
 }
 
+// 分けてから動かしたときは、分けることと動かすことが別々の取り消しになる。新しいものから、移動、分割の順に戻る。
+#[test]
+fn the_split_and_the_move_are_undone_one_after_the_other() {
+    let mut h = page_harness();
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert_eq!(h.model.undo.pop_undo().unwrap().label, "move");
+    assert_eq!(h.model.undo.pop_undo().unwrap().label, "blocks");
+}
+
 // 開いている子を持つ項目では、分けてできた項目は子の先頭に入るので、その時点での子孫として元の項目と一緒に動く。
 #[test]
 fn a_move_takes_along_the_new_items_that_go_first_among_open_children() {

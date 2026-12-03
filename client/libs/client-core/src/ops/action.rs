@@ -227,7 +227,8 @@ pub fn remove_transclusion(model: &mut Model, item_id: &str) -> Cmd {
 /// Sends an item with its children to the stash of its page: under the `# Stash` heading,
 /// which the server makes at the end of the page when there is none. One request, which
 /// carries the text typed into the item and not saved yet (ADR 011); the screen changes when
-/// the answer is there.
+/// the answer is there. A typed text of two top-level blocks or more is split into items
+/// first, in a request of its own (ADR 098).
 pub fn send_to_stash(model: &mut Model, item_id: &str) -> Cmd {
     let Some(item) = model.cloned_item(item_id) else {
         return done();
