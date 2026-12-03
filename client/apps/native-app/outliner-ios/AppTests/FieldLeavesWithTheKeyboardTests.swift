@@ -115,4 +115,27 @@ final class FieldLeavesWithTheKeyboardTests: XCTestCase {
         XCTAssertEqual(keeper.text, "line")
         XCTAssertEqual(keeper.selectedRange, NSRange(location: 4, length: 0))
     }
+
+    /// The body of the edited item, as the core holds it.
+    private var body: String? { editedRow?.item.body }
+
+    // 入力欄が画面を離れている間に打った文字は、カーソルの位置に入る。預かり役が持つ前の文字は、二度入らない。
+    func testWhatIsTypedWhileTheEditedFieldIsOffTheScreenGoesInAtTheCursorOnce() throws {
+        type("line", into: try XCTUnwrap(field))
+        try fieldLeaves()
+
+        try XCTUnwrap(keeper).insertText(" ")
+
+        XCTAssertEqual(body, "line ")
+    }
+
+    // 入力欄が画面を離れている間のBackspaceは、カーソルの前の1文字を消す。
+    func testBackspaceWhileTheEditedFieldIsOffTheScreenTakesTheLetterBeforeTheCursor() throws {
+        type("line", into: try XCTUnwrap(field))
+        try fieldLeaves()
+
+        try XCTUnwrap(keeper).deleteBackward()
+
+        XCTAssertEqual(body, "lin")
+    }
 }
