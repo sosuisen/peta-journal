@@ -6,7 +6,7 @@ use crate::app::{Cmd, Event, Model};
 use crate::effects::{Api, ApiResult};
 use crate::file_body::split_into_blocks;
 use crate::model::{BatchOpInput, Item, ItemPosition};
-use crate::ops::edit::{save_target_id, show_saved_body};
+use crate::ops::edit::{save_target_id, show_saved_body, take_unsaved};
 use crate::ops::file_reload::{read_again, read_again_if_out_of_place, reload_shown_page};
 use crate::ops::split::host_page_of_transclusion;
 use crate::outline::tree::place_of_split_off_items;
@@ -24,6 +24,9 @@ pub struct BlockSplit {
     names: Vec<String>,
     /// The item the first new item goes after here.
     after: Option<String>,
+    /// True when the new items go first among the open children of the shown item: they are
+    /// below it, as its descendants.
+    among_children: bool,
     ops: Vec<BatchOpInput>,
 }
 
@@ -34,6 +37,7 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
     let target_id = save_target_id(shown);
     let place = held_place_of(model, &target_id)?;
     let in_transclusion = !model.state.is_own_item(&target_id);
+    let among_children = place.among_children && target_id == shown.id;
     let split_off = split_off(place, &later, &mut Names::default());
     let mut ops = vec![BatchOpInput::Update {
         id: target_id.clone(),
@@ -51,6 +55,7 @@ pub fn plan(model: &Model, shown: &Item, body: &str) -> Option<BlockSplit> {
         first,
         names: split_off.names,
         after: (!in_transclusion).then_some(split_off.after),
+        among_children,
         ops,
     })
 }
@@ -104,6 +109,21 @@ pub(crate) struct Place {
     pub(crate) after: String,
     pub(crate) level: i32,
     pub(crate) page_id: String,
+    /// True when they go first among the open children of the item.
+    pub(crate) among_children: bool,
+}
+
+impl Place {
+    /// Right below the item `after`, at `level`: the place when the order of its page is not
+    /// held here.
+    pub(crate) fn right_below(after: &str, level: i32, page_id: &str) -> Self {
+        Place {
+            after: after.into(),
+            level,
+            page_id: page_id.into(),
+            among_children: false,
+        }
+    }
 }
 
 /// Where the items split off an item go (ADR 098), as the order held here of the items of its
@@ -114,11 +134,12 @@ pub(crate) fn held_place_of(model: &Model, item_id: &str) -> Option<Place> {
     let trees = model.state.transcluded_trees().values().map(Vec::as_slice);
     own.into_iter().chain(trees).find_map(|on_page| {
         let (after, level) = place_of_split_off_items(on_page, item_id)?;
-        let page_id = on_page.iter().find(|i| i.id == item_id)?.page_id.clone();
+        let item = on_page.iter().find(|i| i.id == item_id)?;
         Some(Place {
             after,
             level,
-            page_id,
+            page_id: item.page_id.clone(),
+            among_children: level > item.level,
         })
     })
 }
@@ -199,11 +220,7 @@ pub fn split_replayed_bodies(
                 page_id,
                 ..
             } => {
-                let place = Place {
-                    after: id.clone(),
-                    level: *level,
-                    page_id: page_id.clone(),
-                };
+                let place = Place::right_below(id, *level, page_id);
                 (id.clone(), body, Some(place))
             }
             _ => continue,
@@ -263,27 +280,22 @@ impl BlockSplit {
     /// Shows the first block in the item, and sends the batch. The answer goes on screen
     /// with [`Event::BlocksSplit`].
     pub async fn send(self, api: &Api<Event>) -> ApiResult<()> {
-        // A transclusion root shows the body of its source, and holds a copy of it
-        let mut shown = vec![self.target_id.clone()];
-        if self.shown_id != self.target_id {
-            shown.push(self.shown_id.clone());
-        }
-        for item_id in shown {
-            api.send_event(Event::BodyShown {
-                item_id,
-                body: self.first.clone(),
-            });
-        }
+        self.send_made(api).await.map(|_| ())
+    }
+
+    /// [`BlockSplit::send`], which gives the ids of the new items.
+    async fn send_made(self, api: &Api<Event>) -> ApiResult<Vec<String>> {
+        show_body_of(api, &self.showing_ids(), &self.first);
         let batched = api.apply_batch(self.ops).await?;
-        let made_ids: Vec<&String> = (self.names.iter())
-            .filter_map(|name| batched.names.get(name))
+        let made_ids: Vec<String> = (self.names.iter())
+            .filter_map(|name| batched.names.get(name).cloned())
             .collect();
         let made = (made_ids.iter())
-            .filter_map(|id| batched.items.iter().find(|item| &&item.id == id))
+            .filter_map(|id| batched.items.iter().find(|item| &item.id == id))
             .cloned()
             .collect();
         let written = (batched.items.iter())
-            .filter(|item| !made_ids.contains(&&item.id))
+            .filter(|item| !made_ids.contains(&item.id))
             .cloned()
             .collect();
         api.send_event(Event::BlocksSplit {
@@ -293,8 +305,88 @@ impl BlockSplit {
             made,
             after: self.after,
         });
-        Ok(())
+        Ok(made_ids)
     }
+
+    /// The items that show the body: the item written, and the transclusion root shown, which
+    /// shows the body of its source and holds a copy of it.
+    fn showing_ids(&self) -> Vec<String> {
+        let mut shown = vec![self.target_id.clone()];
+        if self.shown_id != self.target_id {
+            shown.push(self.shown_id.clone());
+        }
+        shown
+    }
+}
+
+/// Shows `body` in the items `item_ids` at once.
+fn show_body_of(api: &Api<Event>, item_ids: &[String], body: &str) {
+    for item_id in item_ids {
+        api.send_event(Event::BodyShown {
+            item_id: item_id.clone(),
+            body: body.to_string(),
+        });
+    }
+}
+
+/// The text typed into an item and not saved yet, which a move or a stash carries to the
+/// server with what it does (ADR 011). A body of two top-level blocks or more is split first,
+/// in a request of its own, as the end of the edit splits it (ADR 098).
+pub struct Carried {
+    body: Option<String>,
+    split: Option<BlockSplit>,
+}
+
+/// Takes the typed text of `item` for a move or a stash, with the command that drops its
+/// auto-save.
+pub fn take_carried(model: &mut Model, item: &Item) -> (Carried, Cmd) {
+    let (body, discard) = take_unsaved(model, item);
+    let split = body.as_deref().and_then(|body| plan(model, item, body));
+    (Carried { body, split }, discard)
+}
+
+/// What a move or a stash carries once the body is split.
+pub struct Split {
+    /// The body the request carries: none after a split, which saved it.
+    pub body: Option<String>,
+    /// The new items that went first among the open children of the item: its descendants
+    /// now, which go with it. New items that are its siblings stay where they are.
+    pub among_children: Vec<String>,
+}
+
+impl Carried {
+    /// Sends the split of a body of two blocks or more, before the move or the stash. When
+    /// the server refuses the split, the item shows the typed body again, as it was.
+    pub async fn split_first(self, api: &Api<Event>) -> ApiResult<Split> {
+        let Some(split) = self.split else {
+            return Ok(Split {
+                body: self.body,
+                among_children: Vec::new(),
+            });
+        };
+        let among_children = split.among_children;
+        let showing = split.showing_ids();
+        match split.send_made(api).await {
+            Ok(made) => Ok(Split {
+                body: None,
+                among_children: if among_children { made } else { Vec::new() },
+            }),
+            Err(e) => {
+                show_body_of(api, &showing, self.body.as_deref().unwrap_or_default());
+                Err(e)
+            }
+        }
+    }
+}
+
+/// The ids of a group of items to move, with the new items `made` right after the item
+/// `item_id`, as the first of its children.
+pub fn with_new_children(group_ids: Vec<String>, item_id: &str, made: Vec<String>) -> Vec<String> {
+    let mut ids = group_ids;
+    if let Some(at) = ids.iter().position(|id| id == item_id) {
+        ids.splice(at + 1..at + 1, made);
+    }
+    ids
 }
 
 /// Shows what the server wrote for a split of a body: the item keeps the first block, and

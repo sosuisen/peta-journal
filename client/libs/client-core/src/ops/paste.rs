@@ -97,11 +97,8 @@ impl PasteBatch {
     /// piece below the first one is added to the level of that place.
     fn new(model: &Model, shown: &Item, plan: PastePlan) -> PasteBatch {
         let target_id = save_target_id(shown);
-        let place = held_place_of(model, &target_id).unwrap_or_else(|| Place {
-            after: target_id.clone(),
-            level: shown.level,
-            page_id: shown.page_id.clone(),
-        });
+        let place = held_place_of(model, &target_id)
+            .unwrap_or_else(|| Place::right_below(&target_id, shown.level, &shown.page_id));
         let mut ops = Vec::new();
         let mut names = Vec::new();
         let mut new_names = Names::with_prefix("$paste");

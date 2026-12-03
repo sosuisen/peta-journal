@@ -219,11 +219,8 @@ impl JoinBatch {
         ops.push(BatchOpInput::Delete {
             id: goes.id.clone(),
         });
-        let place = held_place_of(model, &into.id).unwrap_or_else(|| Place {
-            after: into.id.clone(),
-            level: into.level,
-            page_id: into.page_id.clone(),
-        });
+        let place = held_place_of(model, &into.id)
+            .unwrap_or_else(|| Place::right_below(&into.id, into.level, &into.page_id));
         let after = (model.state.is_own_item(&into.id)).then(|| place.after.clone());
         let mut names = Vec::new();
         let mut new_names = Names::with_prefix("$merge");
