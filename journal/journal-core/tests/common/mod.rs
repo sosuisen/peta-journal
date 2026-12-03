@@ -108,14 +108,25 @@ impl Core {
     }
 
     /// A core whose user has not chosen a markdown folder yet, started up as an app starts
-    /// it, and the temporary folder that holds its data.
-    pub fn without_markdown_folder() -> (JournalCore, Folder) {
+    /// it, with the temporary folder that holds its data.
+    pub fn without_markdown_folder() -> Bare {
         let dir = Folder::new();
         let clock = Arc::new(SteppedClock::default());
         let core = build(dir.path(), WAIT, Arc::new(Quiet), clock, |_| {});
         core.start_up();
-        (core, dir)
+        Bare { core, _dir: dir }
     }
+}
+
+/// A core without a markdown folder, and its temporary folder.
+///
+/// Why one value, not a pair: a test that took the pair as `let (core, _dir)` dropped the
+/// folder first, as Rust drops the later names first. The folder was removed while the core
+/// still held its database and its index, and Windows kept it (#1446). The fields drop in
+/// their order: the core first.
+pub struct Bare {
+    pub core: JournalCore,
+    _dir: Folder,
 }
 
 /// A core with its data and its markdown folder under the folder, started up as an app
