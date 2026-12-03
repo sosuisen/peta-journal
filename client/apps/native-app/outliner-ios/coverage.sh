@@ -4,10 +4,23 @@
 # file, and fails when less than 90% of the lines are covered. The lines are counted over the
 # whole module, the app (App/) and its packages (Sources/), not file by file.
 #
-#   ./coverage.sh                  in the simulator "iPhone 18 Pro", or the first iPhone without it
-#   ./coverage.sh --device <name>  in another simulator, as `xcrun simctl list devices` names it
+#   ./coverage.sh [step] [--device <name>]
 #
-# Run generate.sh first. The tests of the screen take about 15 minutes.
+# The steps, each after the one before; without one, all three:
+#   build   builds the app and the tests once, with the counting of the lines (build-for-testing)
+#   shard   runs the tests of one shard (shards.mjs) on what build built (test-without-building).
+#           PETA_IOS_SHARD of PETA_IOS_SHARDS; without them, one shard with every test
+#   boot    only starts the simulator, and does not wait for it: the CI starts it first
+#   report  checks that the shards together ran each test once, merges what they counted, and
+#           fails under the floor
+# The CI runs each shard in a job of its own (.github/workflows/ci.yml, #1524). A test that fails
+# runs once more, in its shard, and passes when it passes then (-retry-tests-on-failure), as on
+# Android. The log names each test that passed only the second time.
+#
+# --device runs in another simulator, as `xcrun simctl list devices` names it. Without it, in
+# "iPhone 18 Pro", or the first iPhone without it.
+#
+# Run generate.sh first. The tests of the screen take about 20 minutes in one shard.
 #
 # Left out of the measurement, with the consent of the developer (#1088):
 # - Sources/PetaDropbox/SdkDropbox.swift and Sources/PetaDropbox/DropboxSdk.swift: they only pass
@@ -22,73 +35,177 @@ floor=90
 measured="App/ Sources/"
 excluded="Sources/PetaDropbox/SdkDropbox.swift Sources/PetaDropbox/DropboxSdk.swift"
 
+step=all
+case "${1:-}" in boot | build | shard | report)
+    step=$1
+    shift
+    ;;
+esac
+device=
 if [ "${1:-}" = --device ]; then
     device=$2
-elif xcrun simctl list devices available | grep -q "iPhone 18 Pro ("; then
-    device="iPhone 18 Pro"
-else
-    # A machine without that simulator, such as a runner of the CI: its first iPhone
-    device=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*[^ (]\) *(.*/\1/p' | head -n 1)
 fi
-echo "Simulator: $device"
 
 cd "$here"
-# The project asks for the file, also when the app is built without the sync
-[ -f Dropbox.xcconfig ] || : >Dropbox.xcconfig
-xcodegen generate --quiet
-rm -rf build/coverage.xcresult
-# A new checkout, such as on a runner of the CI, has no build/ yet, and the log goes there
+# A new checkout, such as on a runner of the CI, has no build/ yet, and the logs go there
 mkdir -p build
-# A Mac that goes to sleep stops the simulator, and the tests then wait in vain
-if ! caffeinate -dimsu xcodebuild -project PetaJournal.xcodeproj -scheme PetaJournal \
-    -destination "platform=iOS Simulator,name=$device" -derivedDataPath build \
-    -enableCodeCoverage YES -resultBundlePath build/coverage.xcresult test >build/coverage.log 2>&1; then
-    # A panic of the core names where it stopped on the line after "panicked at" (#1176)
+shards=build/shards
+
+simulator() {
+    if [ -n "$device" ]; then
+        :
+    elif xcrun simctl list devices available | grep -q "iPhone 18 Pro ("; then
+        device="iPhone 18 Pro"
+    else
+        # A machine without that simulator, such as a runner of the CI: its first iPhone
+        device=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*[^ (]\) *(.*/\1/p' | head -n 1)
+    fi
+    echo "Simulator: $device"
+}
+
+# The errors of a log, or its end. A panic of the core names where it stopped on the line after
+# "panicked at" (#1176)
+failures() {
     awk '/error:|Test Case.*failed|TEST FAILED/ { print; found = 1 } /panicked at/ { print; getline; print; found = 1 }
-        END { exit !found }' build/coverage.log || tail -n 30 build/coverage.log
-    echo "The tests failed. The whole log is in $here/build/coverage.log" >&2
-    exit 1
-fi
-grep -E "Executed [0-9]+ tests" build/coverage.log | tail -n 1
+        END { exit !found }' "$1" || tail -n 30 "$1"
+}
 
-# One line for each file of the folders measured: "<path> <covered> <lines>". The archive holds
-# each file once, with the counts of every binary that runs it: the app, and the bundles of the
-# tests that link the packages. The report by target is not used: it left the packages out of one
-# run
-files=$(xcrun xccov view --archive --file-list build/coverage.xcresult | while read -r file; do
-    path=${file#"$here"/}
-    for folder in $measured; do
-        # The pattern opens with "(": without it, the shell takes ")" for the end of "$("
-        case "$path" in ("$folder"*)
-            # A line is "<number>: <count>", or "<number>: *" when nothing runs there
-            xcrun xccov view --archive --file "$file" build/coverage.xcresult | awk -v path="$path" -F: '
-                $1 ~ /^ *[0-9]+$/ { gsub(/ /, "", $2); if ($2 != "*") { lines++; if ($2 + 0 > 0) covered++ } }
-                END { print path, covered + 0, lines + 0 }'
-            ;;
-        esac
+build() {
+    simulator
+    # The project asks for the file, also when the app is built without the sync
+    [ -f Dropbox.xcconfig ] || : >Dropbox.xcconfig
+    xcodegen generate --quiet
+    rm -rf build/Build/Products
+    # A Mac that goes to sleep stops the build
+    if ! caffeinate -dimsu xcodebuild -project PetaJournal.xcodeproj -scheme PetaJournal \
+        -destination "platform=iOS Simulator,name=$device" -derivedDataPath build \
+        -enableCodeCoverage YES build-for-testing >build/build.log 2>&1; then
+        failures build/build.log
+        echo "The build failed. The whole log is in $here/build/build.log" >&2
+        exit 1
+    fi
+    # The tests, from the symbols of the bundles: the shards split them without a simulator
+    find build/Build/Products -name '*.xctest' -type d | while read -r bundle; do
+        find "$bundle" -maxdepth 1 -type f -exec nm -U -j {} \; 2>/dev/null
+    done | xcrun swift-demangle >build/symbols.txt
+    node shards.mjs list build/symbols.txt build/Build/Products/tests.txt
+    echo "$(wc -l <build/Build/Products/tests.txt | tr -d ' ') tests"
+}
+
+shard() {
+    simulator
+    # The simulator starts while the rest gets ready: it takes minutes on a new runner
+    xcrun simctl boot "$device" 2>/dev/null || :
+    index=${PETA_IOS_SHARD:-0}
+    count=${PETA_IOS_SHARDS:-1}
+    # A shard of an earlier run would be taken for this one, when this machine runs them all
+    [ "$count" = 1 ] && rm -rf "$shards"
+    dir=$shards/shard-$index
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    xctestrun=$(ls build/Build/Products/*.xctestrun 2>/dev/null | head -n 1)
+    if [ -z "$xctestrun" ]; then
+        echo "The tests are not built: run ./coverage.sh build" >&2
+        exit 1
+    fi
+    if [ ! -f build/Build/Products/tests.txt ]; then
+        echo "The tests are not listed: run ./coverage.sh build" >&2
+        exit 1
+    fi
+    args=$(node shards.mjs plan build/Build/Products/tests.txt "$index" "$count" "$dir")
+    # Without an argument, xcodebuild would run every test: only one shard in all does
+    if [ -z "$args" ] && [ "$count" != 1 ]; then
+        node shards.mjs result "$dir" /dev/null
+        return
+    fi
+    # One argument for each line. No name of a test has a space
+    set --
+    for arg in $args; do set -- "$@" "$arg"; done
+    xcrun simctl bootstatus "$device" >/dev/null
+    # A Mac that goes to sleep stops the simulator, and the tests then wait in vain
+    if ! caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
+        -destination "platform=iOS Simulator,name=$device" -enableCodeCoverage YES \
+        -resultBundlePath "$dir/coverage.xcresult" -retry-tests-on-failure -test-iterations 2 \
+        "$@" >"$dir/coverage.log" 2>&1; then
+        failures "$dir/coverage.log"
+        node shards.mjs result "$dir" "$dir/coverage.log" || true
+        echo "The tests failed. The whole log is in $here/$dir/coverage.log" >&2
+        exit 1
+    fi
+    grep -E "Executed [0-9]+ tests" "$dir/coverage.log" | tail -n 1
+    node shards.mjs result "$dir" "$dir/coverage.log"
+}
+
+report() {
+    node shards.mjs check "$shards"
+    rm -rf build/coverage.xcresult
+    set --
+    for result in "$shards"/shard-*/coverage.xcresult; do
+        [ -d "$result" ] && set -- "$@" "$result"
     done
-done)
-if [ -z "$files" ]; then
-    echo "No file in the report." >&2
-    exit 1
-fi
+    if [ $# = 1 ]; then
+        cp -R "$1" build/coverage.xcresult
+    else
+        xcrun xcresulttool merge "$@" --output-path build/coverage.xcresult
+    fi
+    measure
+}
 
-echo "$files" | awk -v excluded="$excluded" -v floor="$floor" '
-    BEGIN { split(excluded, left, " "); for (i in left) out[left[i]] = 1 }
-    {
-        path = $1
-        if (path in out) { printf "%-45s left out\n", path; found[path] = 1; next }
-        printf "%-45s %5d of %5d\n", path, $2, $3
-        covered += $2
-        lines += $3
-    }
-    END {
-        # A file that was renamed would be measured again, and the list would not tell
-        for (path in out) if (!(path in found)) { print "Not in the report: " path > "/dev/stderr"; exit 1 }
-        printf "Lines covered: %d of %d (%.2f%%), the floor is %d%%\n", covered, lines, covered * 100 / lines, floor
-        if (covered * 100 < floor * lines) {
-            print "The coverage is under the floor." > "/dev/stderr"
-            exit 1
+measure() {
+    # One line for each file of the folders measured: "<path> <covered> <lines>". The archive holds
+    # each file once, with the counts of every binary that runs it: the app, and the bundles of the
+    # tests that link the packages. The report by target is not used: it left the packages out of one
+    # run
+    files=$(xcrun xccov view --archive --file-list build/coverage.xcresult | while read -r file; do
+        path=${file#"$here"/}
+        for folder in $measured; do
+            # The pattern opens with "(": without it, the shell takes ")" for the end of "$("
+            case "$path" in ("$folder"*)
+                # A line is "<number>: <count>", or "<number>: *" when nothing runs there
+                xcrun xccov view --archive --file "$file" build/coverage.xcresult | awk -v path="$path" -F: '
+                    $1 ~ /^ *[0-9]+$/ { gsub(/ /, "", $2); if ($2 != "*") { lines++; if ($2 + 0 > 0) covered++ } }
+                    END { print path, covered + 0, lines + 0 }'
+                ;;
+            esac
+        done
+    done)
+    if [ -z "$files" ]; then
+        echo "No file in the report." >&2
+        exit 1
+    fi
+
+    echo "$files" | awk -v excluded="$excluded" -v floor="$floor" '
+        BEGIN { split(excluded, left, " "); for (i in left) out[left[i]] = 1 }
+        {
+            path = $1
+            if (path in out) { printf "%-45s left out\n", path; found[path] = 1; next }
+            printf "%-45s %5d of %5d\n", path, $2, $3
+            covered += $2
+            lines += $3
         }
-    }
-'
+        END {
+            # A file that was renamed would be measured again, and the list would not tell
+            for (path in out) if (!(path in found)) { print "Not in the report: " path > "/dev/stderr"; exit 1 }
+            printf "Lines covered: %d of %d (%.2f%%), the floor is %d%%\n", covered, lines, covered * 100 / lines, floor
+            if (covered * 100 < floor * lines) {
+                print "The coverage is under the floor." > "/dev/stderr"
+                exit 1
+            }
+        }
+    '
+}
+
+case $step in
+boot)
+    simulator
+    xcrun simctl boot "$device" 2>/dev/null || :
+    ;;
+build) build ;;
+shard) shard ;;
+report) report ;;
+all)
+    build
+    shard
+    report
+    ;;
+esac

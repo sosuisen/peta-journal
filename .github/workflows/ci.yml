@@ -589,7 +589,11 @@ jobs:
   # The plan picks it like any other job (it was beta until #1481), and it runs by hand with
   # ios_only. Skipped, it counts as passed for ci.
   # generate.sh copies the core from the dist/ of client-shell-embedded, and the types of the
-  # border are read from the dist/ of client-native-bridge, handed by their jobs
+  # border are read from the dist/ of client-native-bridge, handed by their jobs.
+  # The outliner on iOS, in three jobs (#1524), as outliner-android: this one builds the app and
+  # its tests once, with the counting of the lines. The shards of outliner-ios-shard run the tests
+  # on what it built, at the same time, each in a simulator on its runner. outliner-ios-coverage
+  # checks that they ran each test once, and merges what they counted
   outliner-ios:
     name: client/apps/native-app/outliner-ios
     needs: [plan, client-native-bridge-apple, client-shell-embedded-apple]
@@ -608,15 +612,84 @@ jobs:
       # Makes the Xcode project from project.yml
       - run: brew install xcodegen
       - run: node scripts/checks.mjs run outliner-ios
-      # The whole log of the tests, with the time of each, goes with the runner otherwise. The
-      # tests of the screens fail now and then on the runner, and the time tells why (#1174)
+      # What the shards run: the app and the tests, built with the counting of the lines. In a tar,
+      # for an artifact keeps no mode of a file, and the programs in the bundles must stay so
+      - run: tar -cf client/apps/native-app/outliner-ios/build/products.tar -C client/apps/native-app/outliner-ios/build Build/Products
+      - uses: actions/upload-artifact@v7
+        with:
+          name: outliner-ios-build
+          path: client/apps/native-app/outliner-ios/build/products.tar
+          if-no-files-found: error
+          retention-days: 1
+      # The log of the build
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: outliner-ios-coverage-log
-          path: client/apps/native-app/outliner-ios/build/coverage.log
+          name: outliner-ios-build-log
+          path: client/apps/native-app/outliner-ios/build/build.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # The tests in the simulator, in shards (shards.mjs): each test runs in one of them. A test that
+  # fails runs once more, in its shard (#1524)
+  outliner-ios-shard:
+    name: client/apps/native-app/outliner-ios (shard ${{ matrix.shard }})
+    needs: [plan, outliner-ios]
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'outliner-ios') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      # The simulator takes minutes to start on a new runner: it starts while the build comes
+      - run: client/apps/native-app/outliner-ios/coverage.sh boot
+      - uses: actions/download-artifact@v8
+        with:
+          name: outliner-ios-build
+          path: client/apps/native-app/outliner-ios/build
+      - run: tar -xf client/apps/native-app/outliner-ios/build/products.tar -C client/apps/native-app/outliner-ios/build
+      - run: node scripts/checks.mjs run outliner-ios-shard
+        env:
+          PETA_IOS_SHARD: ${{ matrix.shard }}
+          PETA_IOS_SHARDS: 5
+      # What the coverage job adds up: the result of the shard with its counts of the lines, and
+      # the tests it ran. With them, the whole log of the tests, with the time of each. The tests
+      # of the screens fail now and then on the runner, and the time tells why (#1174)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: outliner-ios-shard-${{ matrix.shard }}
+          path: client/apps/native-app/outliner-ios/build/shards
+          if-no-files-found: ignore
+          retention-days: 14
+      # The tests that passed only on the rerun, for the issues job of main (#1524)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reruns-outliner-ios-${{ matrix.shard }}
+          path: client/apps/native-app/outliner-ios/build/shards/shard-${{ matrix.shard }}/reruns.txt
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Checks that the shards ran each test once, and merges the counts of the lines of every shard,
+  # against the floor of the whole module
+  outliner-ios-coverage:
+    name: client/apps/native-app/outliner-ios (coverage)
+    needs: [plan, outliner-ios, outliner-ios-shard]
+    if: (contains(fromJSON(needs.plan.outputs.jobs), 'outliner-ios') && (github.event_name != 'workflow_dispatch' || inputs.macos) && !inputs.ios_only) || (github.event_name == 'workflow_dispatch' && inputs.ios_only)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: outliner-ios-shard-*
+          merge-multiple: true
+          path: client/apps/native-app/outliner-ios/build/shards
+      - run: node scripts/checks.mjs run outliner-ios-coverage
 
   # The outliner on Android, in three jobs (#1333). This one builds the core, the app and the tests
   # of the screen, with the counting of the lines, and runs the tests of the JVM. The shards of
@@ -803,6 +876,14 @@ jobs:
           path: client/apps/native-app/outliner-android/app/build/device-tests
           if-no-files-found: ignore
           retention-days: 14
+      # The tests that passed only on the second try, for the issues job of main (#1524)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reruns-outliner-android-${{ matrix.shard }}
+          path: client/apps/native-app/outliner-android/app/build/device-tests/shard-${{ matrix.shard }}/reruns.txt
+          if-no-files-found: ignore
+          retention-days: 1
       # The log of the emulator
       - if: always()
         uses: actions/upload-artifact@v7
@@ -860,11 +941,11 @@ jobs:
       - uses: microsoft/setup-msbuild@v3
       - run: node scripts/checks.mjs run memoview-win
 
-  # On a push to main, an issue for each job that failed, unless one is open for it already
-  # (scripts/main-failures.mjs). Only this job may write issues. Nothing waits for it
+  # On a push to main, an issue for each job that failed, and for each test that passed only on a
+  # rerun in its shard, unless one is open for it already (scripts/main-failures.mjs). Only this job may write issues. Nothing waits for it
   issues:
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, outliner-ios-shard, outliner-ios-coverage, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -874,8 +955,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # The tests that passed only on a rerun in a shard: each opens an issue too (#1524)
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: reruns-*
+          path: ${{ runner.temp }}/reruns
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          RERUNS: ${{ runner.temp }}/reruns
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
@@ -884,7 +971,7 @@ jobs:
   # The one check that the protection of main asks for
   ci:
     if: always()
-    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
+    needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, outliner-ios-shard, outliner-ios-coverage, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
