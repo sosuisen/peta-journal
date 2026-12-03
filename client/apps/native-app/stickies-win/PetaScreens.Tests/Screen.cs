@@ -335,7 +335,7 @@ internal sealed class Screen : IAsyncDisposable
         // A place beside the element, such as the title bar, is not in it: the element hears
         // no mouse there
         if (across is >= 0 and <= 1)
-            await Hover(element, target);
+            await Hover(element, sticky ?? Window, target);
         if (twice)
             await UserInput.DoubleClick(target.X, target.Y);
         else
@@ -353,8 +353,20 @@ internal sealed class Screen : IAsyncDisposable
     /// at once: a move from before, at another place, came after the press. No tap came.
     /// Once the element has heard this move, the moves from before it are done.
     /// </remarks>
-    private static async Task Hover(FrameworkElement element, (int X, int Y) target)
+    private static async Task Hover(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target
+    )
     {
+        // Why: a sticky in front is not always what the place shows. Another window may lie
+        // over it there, and the sticky may not hit the element there yet. A move to the place
+        // then never reaches the element: the CI waited for it in vain once (#1538)
+        await Until(
+            "the place shows the element",
+            () => Shows(element, sticky, target),
+            () => AtPlace(element, sticky, target)
+        );
         var heard = false;
         var handler = new PointerEventHandler((_, _) => heard = true);
         element.AddHandler(UIElement.PointerEnteredEvent, handler, true);
@@ -364,13 +376,84 @@ internal sealed class Screen : IAsyncDisposable
             // Why from beside it: Windows may not tell of a move to where the mouse already is
             UserInput.MoveTo(target.X, target.Y + 1);
             UserInput.MoveTo(target.X, target.Y);
-            await Until("the element has heard the mouse", () => heard);
+            await Until(
+                "the element has heard the mouse",
+                () => heard,
+                () => AtPlace(element, sticky, target)
+            );
         }
         finally
         {
             element.RemoveHandler(UIElement.PointerEnteredEvent, handler);
             element.RemoveHandler(UIElement.PointerMovedEvent, handler);
         }
+    }
+
+    /// <summary>
+    /// Whether the place on the screen shows the element: the window there is one of this app,
+    /// and the element is hit there. A menu or a dialog has a window of its own, over the
+    /// sticky, and a tree of its own.
+    /// </summary>
+    private static bool Shows(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target
+    ) => OfThisApp(WindowAt(target)) && HitAt(element, sticky, target).Contains(element);
+
+    /// <summary>The top window at the place on the screen.</summary>
+    private static IntPtr WindowAt((int X, int Y) target) =>
+        GetAncestor(WindowFromPoint(new Point { X = target.X, Y = target.Y }), RootWindow);
+
+    private static bool OfThisApp(IntPtr window)
+    {
+        // No thread (0): no window there
+        return GetWindowThreadProcessId(window, out var process) != 0
+            && process == Environment.ProcessId;
+    }
+
+    /// <summary>
+    /// The elements hit at the place on the screen, in the tree of the element: that of the
+    /// sticky, or that of the menu or the dialog that shows it.
+    /// </summary>
+    private static List<UIElement> HitAt(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target
+    )
+    {
+        DependencyObject top = element;
+        while (VisualTreeHelper.GetParent(top) is { } parent)
+            top = parent;
+        var corner = new Point();
+        ClientToScreen(Handle(sticky), ref corner);
+        var scale = element.XamlRoot.RasterizationScale;
+        var place = new Windows.Foundation.Point(
+            (target.X - corner.X) / scale,
+            (target.Y - corner.Y) / scale
+        );
+        return [.. VisualTreeHelper.FindElementsInHostCoordinates(place, (UIElement)top)];
+    }
+
+    /// <summary>What is at the place on the screen, for a wait that fails.</summary>
+    private static string AtPlace(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target
+    )
+    {
+        GetCursorPos(out var mouse);
+        var window = WindowAt(target);
+        var name = new char[256];
+        var length = GetClassName(window, name, name.Length);
+        var kind = length > 0 ? new string(name, 0, length) : "unknown";
+        var owner =
+            window == Handle(sticky) ? "the sticky"
+            : OfThisApp(window) ? "another of this app"
+            : "one of another app";
+        var hit = HitAt(element, sticky, target).Take(6).Select(found => found.GetType().Name);
+        return $"place={target.X},{target.Y} mouse={mouse.X},{mouse.Y} "
+            + $"window there={owner} ({kind}) "
+            + $"hit=[{string.Join(" < ", hit)}]";
     }
 
     /// <summary>
@@ -798,4 +881,23 @@ internal sealed class Screen : IAsyncDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ClientToScreen(IntPtr window, ref Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+
+    /// <summary>The top window of a window, for <see cref="GetAncestor"/>.</summary>
+    private const uint RootWindow = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint which);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out Point point);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, [Out] char[] name, int capacity);
 }
