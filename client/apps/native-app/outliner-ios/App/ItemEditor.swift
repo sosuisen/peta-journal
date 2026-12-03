@@ -576,7 +576,7 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
         self.typed = typed
         forget()
         turn += 1
-        becomeFirstResponder()
+        if becomeFirstResponder() { EditEvents.shared.tell("the keeper took the keyboard") }
         wait(turn, while: waiting, settled: settled)
     }
 
@@ -603,6 +603,7 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
     private func giveUp(_ turn: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardKeeper.patience) { [weak self] in
             guard let self, self.turn == turn, self.isFirstResponder else { return }
+            EditEvents.shared.tell("the keeper gave up: no field took the keyboard")
             self.forget()
             self.resignFirstResponder()
             self.nobodyCame?()
