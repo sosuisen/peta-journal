@@ -887,6 +887,11 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = stepEnv();
   const skipped = [];
+  // A wrong number would run a part of the tests as if it were the shard
+  if (shard !== undefined && !(job.shards && Number.isInteger(shard) && shard >= 0 && shard < job.shards.count)) {
+    const why = job.shards ? `シャードは0から${job.shards.count - 1}まで` : 'シャードのないジョブ';
+    return { failed: { step: `--shard ${shard}`, tail: why }, skipped };
+  }
   // Out of the CI, and unless it runs alone, the jobs that go on with this one run here, after it
   const steps = [job, ...(alone ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
     owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir, env: { ...step.env, ...shardEnv(owner, shard) } })),
