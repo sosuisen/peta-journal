@@ -373,6 +373,33 @@ impl OutlineState {
         self.refresh();
     }
 
+    /// Gives the item `old_id` the id `new_id`, with its edit mark and its focus, as the server
+    /// made it again under a new id (ADR 098). It keeps its place and its body.
+    pub fn rename_item(&mut self, old_id: &str, new_id: &str) {
+        let trees = self.transcluded_trees.values_mut().flatten();
+        for slot in self.items.iter_mut().chain(trees) {
+            if slot.id == old_id {
+                let mut item = (**slot).clone();
+                item.id = new_id.to_string();
+                *slot = Arc::new(item);
+            }
+        }
+        if self.editing_item_ids.remove(old_id) {
+            self.editing_item_ids.insert(new_id.to_string());
+        }
+        if self.focused_item_id.as_deref() == Some(old_id) {
+            self.focused_item_id = Some(new_id.to_string());
+        }
+        if let Some(request) = self.focus_request.as_mut().filter(|r| r.item_id == old_id) {
+            request.item_id = new_id.to_string();
+        }
+        let order = self.focus_order.as_mut();
+        if let Some(order) = order.filter(|o| o.item_id.as_deref() == Some(old_id)) {
+            order.item_id = Some(new_id.to_string());
+        }
+        self.refresh();
+    }
+
     // ---- Transclusion ----
 
     /// Replaces the transcluded trees with the given ones.
@@ -562,6 +589,48 @@ fn compute_visible(
 mod tests {
     use super::*;
     use crate::testing::{item_with, plain_item};
+
+    // idの付け替えは、項目の並びと本文を保ち、編集中の印、フォーカス、カーソルの頼み、エディタを開く指示、トランスクルージョンの木の写しを新しいidに移す。ほかの項目には触れない。
+    #[test]
+    fn a_rename_moves_the_item_and_its_marks_to_the_new_id() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 2, "typed")]);
+        let mut trees = TranscludedTrees::new();
+        trees.insert("old".into(), vec![plain_item("old", 1, "typed")]);
+        state.set_transcluded_trees(trees);
+        state.add_editing_item("old");
+        state.add_editing_item("a");
+        state.set_focused_item("old", Some(3));
+        state.order_focus(Some("old"));
+
+        state.rename_item("old", "new");
+
+        let ids: Vec<(&str, &str)> = (state.items().iter())
+            .map(|i| (i.id.as_str(), i.body.as_str()))
+            .collect();
+        assert_eq!(ids, [("a", "a"), ("new", "typed")]);
+        assert_eq!(state.transcluded_trees()["old"][0].id, "new");
+        assert!(state.is_editing("new") && state.is_editing("a") && !state.is_editing("old"));
+        assert_eq!(state.focused_item_id(), Some("new"));
+        let request = state.focus_request().unwrap();
+        assert_eq!((request.item_id.as_str(), request.cursor), ("new", Some(3)));
+        assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("new"));
+    }
+
+    // ほかの項目にフォーカスがあるときは、付け替えてもフォーカスとエディタを開く指示はそのままである。
+    #[test]
+    fn a_rename_leaves_the_focus_on_another_item() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 1, "")]);
+        state.set_focused_item("a", Some(1));
+        state.order_focus(Some("a"));
+
+        state.rename_item("old", "new");
+
+        assert_eq!(state.focused_item_id(), Some("a"));
+        assert_eq!(state.focus_request().unwrap().item_id, "a");
+        assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("a"));
+    }
 
     // 折りたたまれた項目の子孫は visible_items に現れず、折りたたみを切り替えると再び表示される。
     #[test]

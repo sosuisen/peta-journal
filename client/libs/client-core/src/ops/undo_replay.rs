@@ -49,6 +49,13 @@ impl UndoSyncs {
         self.sent
     }
 
+    /// Notes the syncs that wrote the item `old_id` under its new id `new_id`.
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        if let Some(sync) = self.last_of_item.remove(old_id) {
+            self.last_of_item.insert(new_id.to_string(), sync);
+        }
+    }
+
     /// The number the next sync takes.
     fn next(&self) -> u64 {
         self.sent + 1
@@ -625,4 +632,27 @@ fn sync_to_server(
         }
     });
     (cmd, splits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn delete(id: &str) -> BatchOpInput {
+        BatchOpInput::Delete { id: id.into() }
+    }
+
+    // idの付け替えのあとも、その項目を最後に書いた同期は、新しいidで分かる。古いidでは分からない。
+    #[test]
+    fn a_rename_keeps_the_last_sync_of_the_item_under_its_new_id() {
+        let mut syncs = UndoSyncs::default();
+        let first = syncs.begin(&[delete("old"), delete("other")]);
+        let second = syncs.begin(&[delete("other")]);
+
+        syncs.rename("old", "new");
+
+        assert!(syncs.wrote_last(first, "new"));
+        assert!(!syncs.wrote_last(first, "old"));
+        assert!(syncs.wrote_last(second, "other"));
+    }
 }

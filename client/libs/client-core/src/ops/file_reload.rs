@@ -5,8 +5,9 @@
 
 use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::effects::Api;
+use crate::file_body::split_into_blocks;
 use crate::model::{Item, ItemPosition, PageWithItems};
-use crate::ops::edit::typed_body;
+use crate::ops::edit::{cancel_save, record_typing, save_ended_edit, show_parsed, typed_body};
 use crate::outline::tree::is_out_of_place;
 use crux_core::Command;
 
@@ -161,10 +162,15 @@ pub fn show_replaced_page(
 }
 
 /// Puts back, among the items read again, the items of the page that have unsaved typing
-/// and that the server does not have any more, and asks the server to make them again with
-/// the same ids. Each goes after the item before it here, or first when that one went too.
-/// The server does not take a save of an item it does not have (ADR 069).
-fn make_lost_typing_again(model: &Model, page_id: &str, items: &mut Vec<Item>) -> Cmd {
+/// and that the server does not have any more, and asks the server to make them as new items.
+/// Each goes after the item before it here, or first when that one went too. The server does
+/// not take a save of an item it does not have, and an item that another device deleted is
+/// not brought back under its id (ADR 098).
+///
+/// The item keeps its id here until the server gives the new one, and nothing is saved to it
+/// meanwhile. A body of two blocks or more is made with its first block: the item keeps the
+/// typed text, and the end of its edit splits it, as for any item.
+fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item>) -> Cmd {
     let shown: Vec<Item> = model
         .state
         .items()
@@ -186,23 +192,64 @@ fn make_lost_typing_again(model: &Model, page_id: &str, items: &mut Vec<Item>) -
             None => (0, ItemPosition::First),
         };
         items.insert(index, lost.clone());
+        // The body goes with the making
+        cmds.push(cancel_save(model, &lost.id));
+        model.edits.made_again.insert(lost.id.clone());
+        let sent = first_block(&flatmarkdown::close_blocks(&lost.body));
         let (page, item) = (page_id.to_string(), lost.clone());
         cmds.push(run(move |api| async move {
             let made = api
-                .create_item(
-                    &page,
-                    position,
-                    item.level,
-                    &item.body,
-                    Some(item.id.clone()),
-                )
+                .create_item(&page, position, item.level, &sent, None)
                 .await;
-            if let Err(e) = made {
+            if let Err(e) = &made {
                 log_error(format!("Failed to make {} again: {e}", item.id));
             }
+            api.send_event(Event::LostTypingMade {
+                lost_id: item.id,
+                sent,
+                made: made.ok().map(Box::new),
+            });
         }));
     }
     Command::all(cmds)
+}
+
+/// The server answered the making of the typed item `lost_id` with the new item `made`: the
+/// item here takes its id, in its place, with its typing, its marks, its focus and its undo
+/// history. What was typed after `sent` is saved to the new id. When the server refused it,
+/// the item stays as it is, and the next reading of the page makes it again.
+pub fn take_made_item(model: &mut Model, lost_id: &str, sent: &str, made: Option<Item>) -> Cmd {
+    model.edits.made_again.remove(lost_id);
+    let Some(made) = made else {
+        return done();
+    };
+    let cancel = cancel_save(model, lost_id);
+    model.state.rename_item(lost_id, &made.id);
+    let idx = made.idx.clone();
+    model.state.update_item(&made.id, move |i| i.idx = idx);
+    show_parsed(model, &made);
+    if model.edits.dirty_item_ids.remove(lost_id) {
+        model.edits.dirty_item_ids.insert(made.id.clone());
+    }
+    model.undo.rename(lost_id, &made.id);
+    model.undo_syncs.rename(lost_id, &made.id);
+    Command::all([cancel, save_typed_after(model, &made.id, sent)])
+}
+
+/// Saves what was typed into the item `id` after the body `sent` went: by the auto-save while
+/// it is edited, or right away when its edit ended meanwhile.
+fn save_typed_after(model: &mut Model, id: &str, sent: &str) -> Cmd {
+    let Some(item) = model.cloned_item(id) else {
+        return done();
+    };
+    if item.body == sent {
+        return done();
+    }
+    if model.state.is_editing(id) {
+        let typed = item.body.clone();
+        return record_typing(model, &item, &typed);
+    }
+    save_ended_edit(model, item)
 }
 
 /// Ends the edits of the items that the page read again does not have any more. When the
@@ -241,6 +288,14 @@ fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
     model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());
     run(move |api| async move { api.focus_editor(Some(id), keys).await })
+}
+
+/// The first top-level block of a body, or the body when it has none.
+fn first_block(body: &str) -> String {
+    split_into_blocks(body)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| body.to_string())
 }
 
 /// Gives the items read again the bodies typed here and not saved yet: the save that follows
