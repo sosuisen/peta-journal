@@ -1,4 +1,5 @@
-import Foundation
+import SwiftUI
+import UIKit
 
 /// What the app did with the keyboard and the edit, for a test of the screen: a test that
 /// fails now and then in the CI, and not on a developer's Mac, tells it with its failure
@@ -30,8 +31,38 @@ final class EditEvents {
         if let count = events?.count, count > EditEvents.kept { events?.removeFirst(count - EditEvents.kept) }
     }
 
+    /// True when the app records, as for a test of the screen.
+    var records: Bool { events != nil }
+
     /// The events, from the first kept to the last, on one line.
     var told: String {
         events?.joined(separator: "; ") ?? ""
+    }
+}
+
+/// Tells a test of the screen what the app recorded: the value of an element named `events`,
+/// which cannot be seen. It reads the events when the test asks, so it needs no drawing.
+struct EditEventsShown: UIViewRepresentable {
+    func makeUIView(context: Context) -> Shown { Shown() }
+
+    func updateUIView(_ view: Shown, context: Context) {}
+
+    final class Shown: UIView {
+        init() {
+            super.init(frame: .zero)
+            alpha = 0
+            isAccessibilityElement = true
+            accessibilityIdentifier = "events"
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("made in code")
+        }
+
+        override var accessibilityValue: String? {
+            get { EditEvents.shared.told }
+            set {}
+        }
     }
 }

@@ -16,6 +16,7 @@ final class EditEventsTests: XCTestCase {
 
         XCTAssertFalse(made)
         XCTAssertEqual(events.told, "")
+        XCTAssertFalse(events.records, "the screen would get the element of the events")
     }
 
     // 画面のテストが起動したアプリは、出来事を、起きた時刻とともに、起きた順に記録する。
@@ -27,6 +28,7 @@ final class EditEventsTests: XCTestCase {
         now = 1.3
         events.tell("the keeper took the keyboard")
 
+        XCTAssertTrue(events.records)
         XCTAssertEqual(events.told, "0.0 the field of \"first\" took the keyboard; 1.3 the keeper took the keyboard")
     }
 

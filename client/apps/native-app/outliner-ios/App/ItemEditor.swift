@@ -120,6 +120,9 @@ struct ItemEditor: UIViewRepresentable {
             fatalError("The field is made in code")
         }
 
+        /// The field, as the events of the edit name it: by the start of its text.
+        private var shown: String { "\"\(text.prefix(12))\"" }
+
         func takeTheKeyboard() {
             wanted = true
             if window != nil { becomeFirstResponder() }
@@ -128,6 +131,7 @@ struct ItemEditor: UIViewRepresentable {
         override func becomeFirstResponder() -> Bool {
             let got = super.becomeFirstResponder()
             if got { Field.holder = self }
+            if got { EditEvents.shared.tell("the field of \(shown) took the keyboard") }
             if got, let typist = delegate as? Typist { typist.tookTheKeyboard(self) }
             return got
         }
