@@ -21,7 +21,32 @@ struct Folder {
     root: PathBuf,
     /// A watcher of the test's own, in place of the one of the state
     _own_watcher: Option<Arc<MarkdownFolderWatcher>>,
-    _dir: tempfile::TempDir,
+    _dir: Dir,
+}
+
+/// The temporary folder of a test, removed when it is dropped, after the state that uses it.
+/// A folder that stays fails the test: `TempDir` alone says nothing, and ten folders stayed
+/// after each run on Windows (#1445).
+struct Dir(tempfile::TempDir);
+
+impl Dir {
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        match std::fs::remove_dir_all(self.path()) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                // No panic while a failed test unwinds: it would abort the process
+                if !std::thread::panicking() {
+                    panic!("the folder {} stays: {error}", self.path().display());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// An import that fails the first times, as when an editor or a cloud folder still holds the
@@ -155,7 +180,7 @@ impl Folder {
             state,
             root,
             _own_watcher: None,
-            _dir: dir,
+            _dir: Dir(dir),
         }
     }
 
