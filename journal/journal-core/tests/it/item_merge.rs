@@ -379,6 +379,45 @@ fn an_item_deleted_on_the_other_device_goes() {
     assert!(b.conflicts().is_empty());
 }
 
+// 止めていた端末を起動すると、止めていた間に相手が消した項目は、その端末の古いDBから戻らない（#1321）。
+#[test]
+fn an_item_deleted_on_the_other_device_while_this_one_was_off_goes_when_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    time_passes(&[&a, &b]);
+    a.delete(&y);
+    // The file comes into the folder of B while B is off
+    b.deliver(&a, PAGE);
+
+    let b = b.started_again();
+    b.scan();
+
+    assert_eq!(b.bodies(&page), ["x"]);
+    assert!(!b.file(PAGE).contains("\ny\n"), "{}", b.file(PAGE));
+    assert!(b.conflicts().is_empty());
+}
+
+// 止めていた端末で、起動してから最初の走査より前に別の項目を編集して書き出しても、止めていた間に相手が消した項目は戻らない（#1321）。
+#[test]
+fn an_item_deleted_on_the_other_device_while_this_one_was_off_stays_gone_after_an_edit_before_the_first_scan(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    time_passes(&[&a, &b]);
+    a.delete(&y);
+    b.deliver(&a, PAGE);
+    let b = b.started_again();
+    time_passes(&[&b]);
+
+    b.write(&x, "x from B");
+    b.export();
+    b.scan();
+
+    assert_eq!(b.bodies(&page), ["x from B"]);
+    assert!(!b.file(PAGE).contains("\ny\n"), "{}", b.file(PAGE));
+    assert!(b.conflicts().is_empty());
+}
+
 // ファイルの更新時刻が中の項目の日付より古くても、相手が消した項目は消える。
 #[test]
 fn an_item_deleted_on_the_other_device_goes_when_the_file_is_dated_before_its_items() {

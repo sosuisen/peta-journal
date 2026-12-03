@@ -61,15 +61,21 @@ impl Device {
     /// version given: a device that ran an older server until now. The tables stay as they
     /// are, so the version is one whose migration changes no table.
     pub fn started_again_from_version(self, version: i64) -> Device {
+        let conn = self.core.db.conn().unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        drop(conn);
+        self.started_again()
+    }
+
+    /// The device started again on its folder and its database, as after it was off for a
+    /// while. What came into the folder meanwhile waits for the scan (`scan`)
+    pub fn started_again(self) -> Device {
         let Device {
             core,
             root,
             told,
             clock,
         } = self;
-        let conn = core.db.conn().unwrap();
-        conn.pragma_update(None, "user_version", version).unwrap();
-        drop(conn);
         drop(core);
         let (core, root) = start(root.parent().unwrap(), WAIT, told.clone(), clock.clone());
         Device {
@@ -139,9 +145,15 @@ impl Device {
         std::fs::read_to_string(self.root.join(rel_path)).unwrap()
     }
 
+    /// The scan of the folder, which the server runs a moment after it starts, and then at
+    /// times
+    pub fn scan(&self) {
+        self.core.reconcile.scan();
+    }
+
     /// The paths the scan holds as deleted files, to ask the user about
     pub fn missing(&self) -> Vec<String> {
-        self.core.reconcile.scan();
+        self.scan();
         self.core
             .file_sync_state
             .find_missing()
