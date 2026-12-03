@@ -702,21 +702,21 @@ final class OutlineScreenTests: XCTestCase {
     // Shift+Command+Vは、クリップボードの文字をそのまま項目に貼る。
     func testShiftCommandVPutsTheTextIntoTheItemAsItIs() async throws {
         let second = try await cursorAtTheEndOfTheSecondItem()
-        pasteboard = "- apple\n- pear"
+        pasteboard = "apple\n\npear"
 
         press(Self.vKey, "v", [.shift, .command], in: second)
 
-        try await waitUntil("the text is in the item") { self.bodies() == ["first", "second- apple\n- pear"] }
+        try await waitUntil("the text is in the item") { self.bodies() == ["first", "secondapple\n\npear"] }
     }
 
     // メニューの「ペーストしてスタイルを合わせる」も、文字をそのまま項目に貼る。
     func testPasteAndMatchStyleOfTheMenuPutsTheTextIntoTheItemAsItIs() async throws {
         let second = try await cursorAtTheEndOfTheSecondItem()
-        pasteboard = "- apple\n- pear"
+        pasteboard = "apple\n\npear"
 
         XCTAssertTrue(second.tryToPerform(Selector(("pasteAsPlainText:")), with: nil))
 
-        try await waitUntil("the text is in the item") { self.bodies() == ["first", "second- apple\n- pear"] }
+        try await waitUntil("the text is in the item") { self.bodies() == ["first", "secondapple\n\npear"] }
     }
 
     // 貼る位置は、絵文字のような2つのUTF-16単位の文字の後でも、カーソルの位置である。
