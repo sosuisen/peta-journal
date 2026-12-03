@@ -258,6 +258,32 @@ mod tests {
         assert_eq!(names[..6], kept_old[..], "{names:?}");
     }
 
+    // サーバーが動いている間に日付が変わると、古いログのファイルが消され、7日分だけが残る。
+    #[test]
+    fn a_new_day_while_the_server_runs_removes_the_old_files_and_keeps_seven_days() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = Arc::new(Mutex::new(
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        ));
+        let clock = {
+            let day = Arc::clone(&day);
+            move || *day.lock().unwrap()
+        };
+        let log = LogFile::open(dir.path(), clock).unwrap();
+        write_old_logs(dir.path());
+
+        *day.lock().unwrap() = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let subscriber = subscriber(filter(None), std::io::sink, log);
+        tracing::subscriber::with_default(subscriber, || tracing::info!("sample event"));
+
+        let names = file_names(dir.path());
+        let kept_old: Vec<String> = (4..=9)
+            .map(|day| format!("journal-server.2025-11-0{day}.log"))
+            .collect();
+        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(names[..6], kept_old[..], "{names:?}");
+    }
+
     // 古いログを消すとき、名前が`journal-server.YYYY-MM-DD.log`でないファイルは残る。
     #[test]
     fn removing_the_old_logs_leaves_the_files_of_other_names() {
