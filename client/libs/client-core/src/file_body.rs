@@ -91,6 +91,14 @@ pub fn split_into_blocks(body: &str) -> Vec<String> {
         .collect()
 }
 
+/// A body and the character `cursor` in it, in the form of the file. A split of the body
+/// there cuts it as it was cut in the file before the core split items (ADR 070, ADR 098).
+pub fn body_and_cursor_in_file(body: &str, cursor: usize) -> (String, usize) {
+    let file = flatmarkdown::body_to_file(body);
+    let cursor = moved_cursor(body, &file, cursor);
+    (file, cursor)
+}
+
 /// The character `cursor` of `from`, moved to the same place in `to`, the other form of the
 /// same body. The two have the same lines. Only a blank line or a line of backslashes differs.
 /// A cursor on a blank line, or on the backslash in its place, goes to the start of the line.

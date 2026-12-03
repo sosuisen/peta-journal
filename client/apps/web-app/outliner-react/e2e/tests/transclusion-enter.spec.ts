@@ -100,9 +100,23 @@ test.describe('Enter inside a transclusion', () => {
     await expect(editorOf(page, host[0].id)).toBeFocused();
     await expect(editorOf(page, host[0].id)).toHaveValue('alpha-');
     expect(await shownBodies(page)).toEqual(['alpha-', 'below']);
-    expect(writes).toEqual([
-      `POST /api/items/${host[0].id}/split {"body":"alpha-beta","cursor":6}`,
+    // One batch: the item keeps the text before the cursor, the rest is a new item
+    expect(writes.map(w => w.split(' ', 2).slice(0, 2).join(' '))).toEqual([
+      'POST /api/items/batch',
     ]);
+    const sent = writes[0].slice('POST /api/items/batch '.length);
+    const { ops } = JSON.parse(sent);
+    expect(ops).toHaveLength(2);
+    expect(ops[0]).toMatchObject({
+      op: 'update',
+      id: source[1].id,
+      body: 'alpha-',
+    });
+    expect(ops[1]).toMatchObject({
+      op: 'insert',
+      body: 'beta',
+      pageId: sourceId,
+    });
   });
 
   test('text typed into a transclusion right before Enter is cut with the rest of its text', async ({

@@ -946,12 +946,12 @@ fn undoing_an_enter_leaves_only_the_returned_item_being_edited() {
     let mut h = Harness::with_items(vec![item("a", 1, "abc")]);
     h.model.state.add_editing_item("a");
     enter(&mut h, "a", 3);
-    assert!(h.model.state.is_editing("new1"));
+    assert!(h.model.state.is_editing("inserted1"));
 
     h.send(Event::Undo);
 
     assert!(h.model.state.is_editing("a"));
-    assert!(!h.model.state.is_editing("new1"));
+    assert!(!h.model.state.is_editing("inserted1"));
 }
 
 // undo した Enter を redo すると、編集は作り直した項目だけになる。
@@ -964,7 +964,7 @@ fn redoing_an_enter_leaves_only_the_new_item_being_edited() {
 
     h.send(Event::Redo);
 
-    assert!(h.model.state.is_editing("new1"));
+    assert!(h.model.state.is_editing("inserted1"));
     assert!(!h.model.state.is_editing("a"));
 }
 

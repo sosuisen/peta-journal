@@ -202,9 +202,9 @@
   <li><code>ApplyBatch</code>の<code>Create</code>、<code>Update</code>、<code>Insert</code>、<code>Restore</code>。</li>
   <li><code>PasteText</code>の<code>body</code>（エディタの本文）。<br>
   貼った文の<code>text</code>は確かめない。サーバーが項目に分けるからである。</li>
-  <li><code>SplitItem</code>の<code>body</code>は、閉じていることだけを確かめる。<br>
-  ブロックの数は例外にする。<code>SPLIT_ITEM</code>は分ける前の本文の全体を運ぶので、2つのブロックが当たり前である（ADR 098）。<br>
-  例外は、分割をcoreに移す#1460と、操作を除く#1466で、操作とともになくなる。</li>
+  <li><code>SplitItem</code>の<code>body</code>も、ほかと同じく確かめる。<br>
+  Enterでの分割はcoreが組み、<code>ApplyBatch</code>で送る（#1460）。coreは<code>SplitItem</code>を送らないので、ブロックの数の例外はない。<br>
+  ハーネスの偽のサーバーは、<code>SplitItem</code>が届くとテストを落とす。</li>
 </ul>
 
 <h2>シェルがコアを通っているかのチェック（shell-check）</h2>
