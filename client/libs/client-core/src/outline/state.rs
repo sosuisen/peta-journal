@@ -590,6 +590,48 @@ mod tests {
     use super::*;
     use crate::testing::{item_with, plain_item};
 
+    // idの付け替えは、項目の並びと本文を保ち、編集中の印、フォーカス、カーソルの頼み、エディタを開く指示、トランスクルージョンの木の写しを新しいidに移す。ほかの項目には触れない。
+    #[test]
+    fn a_rename_moves_the_item_and_its_marks_to_the_new_id() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 2, "typed")]);
+        let mut trees = TranscludedTrees::new();
+        trees.insert("old".into(), vec![plain_item("old", 1, "typed")]);
+        state.set_transcluded_trees(trees);
+        state.add_editing_item("old");
+        state.add_editing_item("a");
+        state.set_focused_item("old", Some(3));
+        state.order_focus(Some("old"));
+
+        state.rename_item("old", "new");
+
+        let ids: Vec<(&str, &str)> = (state.items().iter())
+            .map(|i| (i.id.as_str(), i.body.as_str()))
+            .collect();
+        assert_eq!(ids, [("a", "a"), ("new", "typed")]);
+        assert_eq!(state.transcluded_trees()["old"][0].id, "new");
+        assert!(state.is_editing("new") && state.is_editing("a") && !state.is_editing("old"));
+        assert_eq!(state.focused_item_id(), Some("new"));
+        let request = state.focus_request().unwrap();
+        assert_eq!((request.item_id.as_str(), request.cursor), ("new", Some(3)));
+        assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("new"));
+    }
+
+    // ほかの項目にフォーカスがあるときは、付け替えてもフォーカスとエディタを開く指示はそのままである。
+    #[test]
+    fn a_rename_leaves_the_focus_on_another_item() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 1, "")]);
+        state.set_focused_item("a", Some(1));
+        state.order_focus(Some("a"));
+
+        state.rename_item("old", "new");
+
+        assert_eq!(state.focused_item_id(), Some("a"));
+        assert_eq!(state.focus_request().unwrap().item_id, "a");
+        assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("a"));
+    }
+
     // 折りたたまれた項目の子孫は visible_items に現れず、折りたたみを切り替えると再び表示される。
     #[test]
     fn collapsed_subtrees_are_hidden() {

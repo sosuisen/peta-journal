@@ -231,6 +231,24 @@ fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answe
     );
 }
 
+// 作成の答えを待つ間にアプリを閉じても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+#[test]
+fn closing_while_the_new_item_is_made_saves_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::Closing);
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+}
+
 // サーバーが作成を断ったら、項目は古いidのまま、打ちかけの文と編集を残す。次の読み直しで、もう一度新しい項目として作られる。
 #[test]
 fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {

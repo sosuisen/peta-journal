@@ -323,6 +323,52 @@ mod tests {
         assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
     }
 
+    // idの付け替えは、両方の履歴の、その項目の記録とカーソルのidだけを変える。記録の本文はそのままで、ほかの項目には触れない。
+    #[test]
+    fn a_rename_changes_the_id_of_the_item_only() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", Some(CursorState::new("old", 1)));
+        undo.push_delete(&plain_item("old", 1, "deleted"));
+        undo.push_update(&plain_item("old", 1, "a"), &plain_item("c", 1, "c"));
+        undo.commit(Some(CursorState::new("c", 2)), 0);
+        undo.begin("y", None);
+        undo.push_create(&plain_item("old", 2, "made"));
+        undo.commit(Some(CursorState::new("old", 4)), 1000);
+        let redone = undo.pop_undo().unwrap();
+        undo.push_redo(redone);
+
+        undo.rename("old", "new");
+
+        let renamed = |id: &str, level: i32, body: &str| {
+            let mut item = plain_item("old", level, body);
+            item.id = id.into();
+            item
+        };
+        let redo = undo.pop_redo().unwrap();
+        assert_eq!(
+            redo.ops,
+            [UndoOp::Create {
+                item: renamed("new", 2, "made")
+            }]
+        );
+        assert_eq!(redo.cursor_after, Some(CursorState::new("new", 4)));
+        let entry = undo.pop_undo().unwrap();
+        assert_eq!(
+            entry.ops,
+            [
+                UndoOp::Delete {
+                    item: renamed("new", 1, "deleted")
+                },
+                UndoOp::Update {
+                    before: renamed("new", 1, "a"),
+                    after: plain_item("c", 1, "c"),
+                },
+            ]
+        );
+        assert_eq!(entry.cursor_before, Some(CursorState::new("new", 1)));
+        assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
+    }
+
     // 取り込むのは、上に積まれた、打った項目の本文の記録だけである。ほかの項目の記録と、本文でない記録で止まる。
     #[test]
     fn taking_the_typing_stops_at_an_entry_of_another_item_or_kind() {
