@@ -1081,4 +1081,32 @@ final class JournalScreenTests: XCTestCase {
             return told[kept.upperBound...].contains("the field of \"\" took the keyboard")
         }
     }
+
+    // キーボードを閉じる道具で編集を終えると、編集が終わった理由が分かる。
+    func testATestOfTheScreenReadsThatTheEditEndedByTheToolThatHidesTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        done()
+
+        waitUntil("the app tells why the edit ended, and it told: \(events)") {
+            events.contains("the edit of \"first\" ended: the tool hid the keyboard")
+        }
+    }
+
+    // ほかの欄がキーボードを取ると、入力欄がキーボードを手放し、そのために編集が終わったと分かる。
+    func testATestOfTheScreenReadsThatTheEditEndedWhenTheFieldGaveUpTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        search.tap()
+
+        waitUntil("the app tells that the field gave up the keyboard and the edit ended, and it told: \(events)") {
+            let told = events
+            guard let gone = told.range(of: "the field of \"first\" gave up the keyboard") else { return false }
+            return told[gone.upperBound...].contains("the edit of \"first\" ended: the field lost the keyboard")
+        }
+    }
 }
