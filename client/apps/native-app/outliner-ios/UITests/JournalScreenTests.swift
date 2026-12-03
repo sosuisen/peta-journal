@@ -1066,4 +1066,19 @@ final class JournalScreenTests: XCTestCase {
             events.contains("the field of \"first\" took the keyboard")
         }
     }
+
+    // Enterで項目を分けるあいだは、見えない欄がキーボードを預かり、新しい項目の入力欄がそれを受け取ったと分かる。
+    func testATestOfTheScreenReadsThatTheKeeperHeldTheKeyboardUntilTheNewItemTookIt() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        editor.typeText("\n")
+
+        waitUntil("the keeper took the keyboard, then the field of the new item, and the app told: \(events)") {
+            let told = events
+            guard let kept = told.range(of: "the keeper took the keyboard") else { return false }
+            return told[kept.upperBound...].contains("the field of \"\" took the keyboard")
+        }
+    }
 }
