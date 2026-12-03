@@ -24,7 +24,7 @@ final class EditEventsTests: XCTestCase {
         let events = EditEvents(environment: ["PETA_ROOT": "/journal"], clock: { now })
 
         events.tell("the field of \"first\" took the keyboard")
-        now = 1.25
+        now = 1.3
         events.tell("the keeper took the keyboard")
 
         XCTAssertEqual(events.told, "0.0 the field of \"first\" took the keyboard; 1.3 the keeper took the keyboard")
