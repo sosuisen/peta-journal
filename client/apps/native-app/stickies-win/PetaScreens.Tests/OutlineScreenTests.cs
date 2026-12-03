@@ -329,12 +329,12 @@ public sealed class OutlineScreenTests
     {
         await using var screen = await Screen.Open(Port);
         await screen.TwoItems();
-        Screen.PutOnClipboard("- apple\r\n- pear");
+        Screen.PutOnClipboard("apple\r\n\r\npear");
 
         Screen.Press(VirtualKey.V, Held.Control | Held.Shift);
 
         await Screen.Until("the text is in the item", () =>
-            screen.BodiesAre("first", "second- apple\n- pear")
+            screen.BodiesAre("first", "secondapple\n\npear")
         );
     }
 
