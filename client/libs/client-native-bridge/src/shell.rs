@@ -332,6 +332,9 @@ impl NativeShell {
 
     /// Pastes the image in the file at `path` into the item, at `cursor` in characters. The
     /// file is saved among the assets, and its link is pasted once it is there (ADR 071).
+    ///
+    /// The file must be alone in a folder that the shell made for it: once the server has
+    /// answered, the file is deleted, and so is that folder (ADR 103).
     pub fn paste_image(&self, item_id: &str, path: &Path, cursor: usize) {
         let file = self.router.routes.pasted.lock().unwrap().add(path);
         self.router.update(Event::PasteImage {

@@ -271,6 +271,7 @@ impl PetaCore {
 
     /// Pastes the image in the file at `path` into the item, at `cursor` in characters. The
     /// shell wrote the file for this paste: it is deleted once the image is saved (ADR 071).
+    /// The file is alone in a folder of its own, which goes with it (ADR 103).
     pub fn paste_image(&self, item_id: String, path: String, cursor: u64) {
         let cursor = usize::try_from(cursor).unwrap_or(usize::MAX);
         self.shell

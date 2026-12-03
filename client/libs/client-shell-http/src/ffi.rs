@@ -41,7 +41,8 @@ impl PetaCore {
 
     /// Takes an image pasted into the item `item_id` at `cursor`, in the characters of the
     /// core. The shell wrote it to the file at `path`, which the core deletes once the server
-    /// has answered (ADR 071).
+    /// has answered (ADR 071). The file is alone in a folder of its own, which goes with it
+    /// (ADR 103).
     pub fn paste_image(&self, item_id: String, path: String, cursor: u64) {
         let cursor = usize::try_from(cursor).unwrap_or(usize::MAX);
         self.shell
