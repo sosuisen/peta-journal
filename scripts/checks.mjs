@@ -29,7 +29,9 @@
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
 // its own after it, to run them at the same time on more runners: outliner-android runs its tests
 // on the device in shards, and outliner-ios its tests in the simulator. Anywhere else, the job runs their steps after its own, on this machine,
-// and nothing picks them alone (`jobsFor`).
+// and nothing picks them alone (`jobsFor`). By hand, `run <job> --alone` runs the job without them, and each of
+// them can then run as a stage of its own; a job with shards (`shards`) runs one of them with
+// `--shard <number>`, in the split of the matrix of the CI (#1558).
 //
 // A job can be beta (`beta: true`, ADR 092). Neither the hook nor the CI runs a beta job, whatever
 // files changed: the rule that picks the jobs (`jobsFor`) leaves it out, and says so. Its steps
