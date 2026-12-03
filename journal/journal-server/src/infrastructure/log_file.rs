@@ -1,7 +1,9 @@
 //! The log of the server, written to the screen and to a file in the log folder.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use chrono::NaiveDate;
+use parking_lot::Mutex;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::EnvFilter;
@@ -21,14 +23,56 @@ const SUFFIX: &str = "log";
 /// `tracing_appender::non_blocking`: the lines already written then stay when the server
 /// crashes or is killed, where a buffer would lose its last lines. The server logs too little
 /// for the wait on the file to matter.
-pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
-    let appender = RollingFileAppender::builder()
-        .rotation(Rotation::DAILY)
-        .filename_prefix(PREFIX)
-        .filename_suffix(SUFFIX)
-        .build(dir)?;
-    remove_old_logs(dir);
-    Ok(appender)
+pub fn appender(
+    dir: &Path,
+) -> anyhow::Result<LogFile<impl Fn() -> NaiveDate + Send + Sync + 'static>> {
+    LogFile::open(dir, || chrono::Utc::now().date_naive())
+}
+
+/// The log file of the day. It removes the old files when it is opened, and again when the
+/// day changes while the server runs.
+pub struct LogFile<C> {
+    appender: RollingFileAppender,
+    dir: PathBuf,
+    /// The day on which the old files were last removed
+    day: Mutex<NaiveDate>,
+    /// Gives the day of today
+    today: C,
+}
+
+impl<C: Fn() -> NaiveDate> LogFile<C> {
+    /// Opens the log file of today in the folder and removes the old ones, with the day of
+    /// today from the clock `today`.
+    pub fn open(dir: &Path, today: C) -> anyhow::Result<LogFile<C>> {
+        let appender = RollingFileAppender::builder()
+            .rotation(Rotation::DAILY)
+            .filename_prefix(PREFIX)
+            .filename_suffix(SUFFIX)
+            .build(dir)?;
+        remove_old_logs(dir);
+        Ok(LogFile {
+            appender,
+            dir: dir.to_path_buf(),
+            day: Mutex::new(today()),
+            today,
+        })
+    }
+}
+
+impl<'a, C: Fn() -> NaiveDate + 'a> MakeWriter<'a> for LogFile<C> {
+    type Writer = <RollingFileAppender as MakeWriter<'a>>::Writer;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        // First: the appender opens the file of a new day, which then counts among the kept
+        let writer = self.appender.make_writer();
+        let today = (self.today)();
+        let mut day = self.day.lock();
+        if *day != today {
+            *day = today;
+            remove_old_logs(&self.dir);
+        }
+        writer
+    }
 }
 
 /// Removes the log files of all but the newest `DAYS_KEPT` days, by the dates in their names.
@@ -45,7 +89,7 @@ fn remove_old_logs(dir: &Path) {
             return;
         }
     };
-    let mut logs: Vec<(chrono::NaiveDate, std::path::PathBuf)> = entries
+    let mut logs: Vec<(NaiveDate, PathBuf)> = entries
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let date = log_date(entry.file_name().to_str()?)?;
@@ -61,13 +105,13 @@ fn remove_old_logs(dir: &Path) {
 }
 
 /// The date in the name of a log file, `journal-server.YYYY-MM-DD.log`; none for another name.
-fn log_date(name: &str) -> Option<chrono::NaiveDate> {
+fn log_date(name: &str) -> Option<NaiveDate> {
     let date = name
         .strip_prefix(PREFIX)?
         .strip_prefix('.')?
         .strip_suffix(SUFFIX)?
         .strip_suffix('.')?;
-    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+    NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
 }
 
 /// The events the log keeps, from the value of `RUST_LOG`. Without it, or when it cannot be
