@@ -227,25 +227,12 @@ impl UndoStacks {
     /// the server gave the item a new id (ADR 098): the item that an entry makes or deletes
     /// becomes `new`, and the updates and the cursors of the item take its id.
     pub fn repoint(&mut self, old_id: &str, new: &Item) {
+        self.rename(old_id, &new.id);
         let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
-        for entry in entries {
-            for op in &mut entry.ops {
-                match op {
-                    UndoOp::Update { before, after } => {
-                        for item in [before, after].into_iter().filter(|i| i.id == old_id) {
-                            item.id = new.id.clone();
-                        }
-                    }
-                    UndoOp::Create { item } | UndoOp::Delete { item } if item.id == old_id => {
-                        *item = new.clone();
-                    }
-                    UndoOp::Create { .. } | UndoOp::Delete { .. } => {}
-                }
-            }
-            let cursors = [&mut entry.cursor_before, &mut entry.cursor_after];
-            for cursor in cursors.into_iter().flatten() {
-                if cursor.item_id == old_id {
-                    cursor.item_id = new.id.clone();
+        for op in entries.flat_map(|entry| entry.ops.iter_mut()) {
+            if let UndoOp::Create { item } | UndoOp::Delete { item } = op {
+                if item.id == new.id {
+                    *item = new.clone();
                 }
             }
         }
