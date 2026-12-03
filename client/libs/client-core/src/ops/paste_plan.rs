@@ -201,7 +201,7 @@ fn list_values(value: &str) -> Vec<String> {
 /// `cursor` of `file`, and the place of the cursor in it. A block is the lines of `file` from
 /// its first line on: the blank lines between blocks are in no block, and a cursor there goes
 /// to the end of the block above.
-fn locate(file: &str, blocks: &[String], cursor: usize) -> (usize, usize) {
+pub(crate) fn locate(file: &str, blocks: &[String], cursor: usize) -> (usize, usize) {
     let head: String = file.chars().take(cursor).collect();
     let row = head.matches('\n').count();
     let column = head.rsplit('\n').next().map_or(0, char_len);

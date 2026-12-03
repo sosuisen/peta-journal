@@ -1,9 +1,55 @@
 use crate::app::Event;
-use crate::effects::{ApiOp, ApiOutput, UiOp};
-use crate::harness::{item, merge_calls, op_name, typed, update_calls, Harness};
+use crate::effects::{ApiOutput, UiOp};
+use crate::harness::{batch_calls, item, op_name, typed, update_calls, FakeApi, Harness};
+use crate::model::{BatchOpInput, Batched, Item, ItemPosition, TranscludedTrees};
 use crate::ops::merge::JoinKey;
 use crate::outline::UndoOp;
 use crate::testing::item_with;
+
+/// The update of the body of the item that takes the text, as a join sends it
+fn update(id: &str, body: &str) -> BatchOpInput {
+    BatchOpInput::Update {
+        id: id.into(),
+        body: Some(body.into()),
+        level: None,
+        collapsed: None,
+        task: None,
+        properties: Default::default(),
+        dropped_properties: Vec::new(),
+    }
+}
+
+fn delete(id: &str) -> BatchOpInput {
+    BatchOpInput::Delete { id: id.into() }
+}
+
+/// The move of the descendants of the item that goes, right before it on its page
+fn move_after(ids: &[&str], above: &str) -> BatchOpInput {
+    BatchOpInput::Move {
+        ids: ids.iter().map(|id| id.to_string()).collect(),
+        page_id: "page1".into(),
+        position: ItemPosition::after(above),
+    }
+}
+
+/// The joins that went to the server, as `(goes, into)`: the item a batch deletes, and the
+/// item it updates
+fn merge_calls(api: &FakeApi) -> Vec<(String, String)> {
+    batch_calls(api)
+        .iter()
+        .filter_map(|ops| {
+            let into = ops.iter().find_map(|op| match op {
+                BatchOpInput::Update { id, .. } => Some(id.clone()),
+                _ => None,
+            })?;
+            let goes = ops.iter().find_map(|op| match op {
+                BatchOpInput::Delete { id } => Some(id.clone()),
+                _ => None,
+            })?;
+            Some((goes, into))
+        })
+        .collect()
+}
 
 fn harness() -> Harness {
     Harness::with_items(vec![
@@ -14,7 +60,7 @@ fn harness() -> Harness {
 }
 
 // 行頭での Backspace でテキストが上の項目に連結され、その項目は削除されて上の項目の編集が続く。
-// サーバーには結合を1回だけ送る。本文の更新と削除を別々には送らない。
+// サーバーには、上の項目の本文の更新と、項目の削除を、1つのbatchで送る（ADR 098、ADR 102）。
 #[test]
 fn backspace_appends_the_text_to_the_item_above_deletes_the_item_and_keeps_editing_above() {
     let mut h = harness();
@@ -22,7 +68,11 @@ fn backspace_appends_the_text_to_the_item_above_deletes_the_item_and_keeps_editi
         item_id: "b".into(),
     });
     assert_eq!(h.bodies(), ["a=hello world", "c=!"]);
-    assert_eq!(merge_calls(&h.api), [("b".to_string(), "a".to_string())]);
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "hello world"), delete("b")]]
+    );
+    assert!(!h.api.called("MergeItems"));
     assert!(!h.api.called("UpdateItem"));
     assert!(!h.api.called("DeleteItem"));
     assert!(h.model.state.is_editing("a"));
@@ -52,7 +102,7 @@ fn saves_and_merges(h: &Harness) -> Vec<&'static str> {
         .calls
         .iter()
         .map(op_name)
-        .filter(|name| matches!(*name, "UpdateItem" | "MergeItems"))
+        .filter(|name| matches!(*name, "UpdateItem" | "ApplyBatch"))
         .collect()
 }
 
@@ -64,15 +114,10 @@ fn backspace_sends_the_text_just_typed_in_the_merge_itself() {
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
-    assert_eq!(saves_and_merges(&h), ["MergeItems"]);
+    assert_eq!(saves_and_merges(&h), ["ApplyBatch"]);
     assert_eq!(
-        h.api.calls_named("MergeItems"),
-        [&ApiOp::MergeItems {
-            item_id: "b".into(),
-            into_id: "a".into(),
-            body: Some(" world?".into()),
-            into_body: None,
-        }]
+        batch_calls(&h.api),
+        [vec![update("a", "hello world?"), delete("b")]]
     );
     assert_eq!(h.bodies(), ["a=hello world?", "c=!"]);
     h.fire_timers();
@@ -82,11 +127,11 @@ fn backspace_sends_the_text_just_typed_in_the_merge_itself() {
     );
 }
 
-/// The one merge request that went to the server
-fn merge_request(h: &Harness) -> ApiOp {
-    let merges = h.api.calls_named("MergeItems");
-    assert_eq!(merges.len(), 1, "{merges:?}");
-    merges[0].clone()
+/// The one batch of a join that went to the server
+fn merge_request(h: &Harness) -> Vec<BatchOpInput> {
+    let batches = batch_calls(&h.api);
+    assert_eq!(batches.len(), 1, "{batches:?}");
+    batches[0].clone()
 }
 
 // 行頭での Backspace の前に上の項目へ打って、まだ保存していない文も、結合の要求に入って届く。
@@ -97,15 +142,10 @@ fn backspace_sends_the_text_just_typed_in_the_item_above_in_the_merge() {
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
-    assert_eq!(saves_and_merges(&h), ["MergeItems"]);
+    assert_eq!(saves_and_merges(&h), ["ApplyBatch"]);
     assert_eq!(
         merge_request(&h),
-        ApiOp::MergeItems {
-            item_id: "b".into(),
-            into_id: "a".into(),
-            body: None,
-            into_body: Some("hello?".into()),
-        }
+        [update("a", "hello? world"), delete("b")]
     );
     h.fire_timers();
     assert!(
@@ -123,15 +163,10 @@ fn delete_sends_the_text_just_typed_in_the_merge_and_saves_nothing_after_it() {
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
-    assert_eq!(saves_and_merges(&h), ["MergeItems"]);
+    assert_eq!(saves_and_merges(&h), ["ApplyBatch"]);
     assert_eq!(
         merge_request(&h),
-        ApiOp::MergeItems {
-            item_id: "b".into(),
-            into_id: "a".into(),
-            body: None,
-            into_body: Some("hello?".into()),
-        }
+        [update("a", "hello? world"), delete("b")]
     );
     assert_eq!(h.bodies(), ["a=hello? world", "c=!"]);
     h.fire_timers();
@@ -149,15 +184,10 @@ fn delete_sends_the_text_just_typed_in_the_item_below_in_the_merge() {
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
-    assert_eq!(saves_and_merges(&h), ["MergeItems"]);
+    assert_eq!(saves_and_merges(&h), ["ApplyBatch"]);
     assert_eq!(
         merge_request(&h),
-        ApiOp::MergeItems {
-            item_id: "b".into(),
-            into_id: "a".into(),
-            body: Some(" world?".into()),
-            into_body: None,
-        }
+        [update("a", "hello world?"), delete("b")]
     );
 }
 
@@ -167,7 +197,7 @@ fn a_merge_the_server_refuses_changes_nothing_on_screen_and_stops_holding_keys()
     let mut h = harness();
     h.model.state.add_editing_item("b");
     h.api
-        .fail_next("MergeItems", "A transclusion cannot be merged");
+        .fail_next("ApplyBatch", "A transclusion cannot be merged");
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -183,11 +213,11 @@ fn a_merge_the_server_refuses_changes_nothing_on_screen_and_stops_holding_keys()
 fn a_refused_merge_shows_the_reason_or_a_default_message() {
     let mut h = harness();
     h.api
-        .fail_next("MergeItems", "A transclusion cannot be merged");
+        .fail_next("ApplyBatch", "A transclusion cannot be merged");
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
-    h.api.fail_next("MergeItems", "");
+    h.api.fail_next("ApplyBatch", "");
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
@@ -203,7 +233,7 @@ fn after_a_failed_merge_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     let mut h = harness();
     typed(&mut h, "a", "hello?");
     typed(&mut h, "b", " world?");
-    h.api.fail_next("MergeItems", "offline");
+    h.api.fail_next("ApplyBatch", "offline");
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -224,7 +254,7 @@ fn after_a_failed_merge_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
 #[test]
 fn a_failed_merge_saves_nothing_when_no_item_had_unsaved_text() {
     let mut h = harness();
-    h.api.fail_next("MergeItems", "offline");
+    h.api.fail_next("ApplyBatch", "offline");
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
@@ -253,16 +283,16 @@ fn the_joined_item_is_edited_with_the_cursor_where_the_texts_meet() {
     }
 }
 
-// つないだ項目は、サーバーが保存した本文で表示される。サーバーは、閉じていないコードフェンスを閉じる。
+// つないだ項目は、サーバーが保存した本文で表示される。
 #[test]
 fn the_joined_item_shows_the_body_the_server_stored() {
     let mut h = harness();
     h.api
-        .answer_next("MergeItems", Ok(joined("a", "hello world\n```")));
+        .answer_next("ApplyBatch", joined("a", "hello world, stored"));
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
-    assert_eq!(h.bodies(), ["a=hello world\n```", "c=!"]);
+    assert_eq!(h.bodies(), ["a=hello world, stored", "c=!"]);
 }
 
 // 答えが届いたときに2つの項目がもう画面に無ければ、何も表示しない。待っている間に別のページへ移った場合である。キーの保留は終わる。
@@ -270,13 +300,15 @@ fn the_joined_item_shows_the_body_the_server_stored() {
 fn the_answer_to_a_merge_of_items_no_longer_shown_changes_nothing() {
     let mut h = Harness::with_items(vec![item("x", 1, "other page")]);
     h.model.key_relay.hold_until_focus();
-    let ApiOutput::Item(merged) = joined("a", "hello world") else {
-        unreachable!()
-    };
     h.send(Event::Merged {
         key: JoinKey::Backspace,
         item_id: "b".into(),
-        merged: Box::new(merged),
+        merged: Box::new(joined_item("a", "hello world")),
+        moved: Vec::new(),
+        made: Vec::new(),
+        after: None,
+        focus: 0,
+        cursor: 5,
     });
     assert_eq!(h.bodies(), ["x=other page"]);
     assert!(h.focused_editor_requests().is_empty());
@@ -299,12 +331,25 @@ fn a_join_that_is_gone_when_the_user_has_answered_sends_nothing() {
 }
 
 /// The item as a fake server returns it after joining: parsed from the joined text.
-fn joined(id: &str, body: &str) -> ApiOutput {
-    ApiOutput::Item(item_with(id, 1, |i| {
+fn joined_item(id: &str, body: &str) -> Item {
+    item_with(id, 1, |i| {
         i.body = body.into();
         i.types = vec!["heading".into()];
         i.properties = [("tags".to_string(), ["joined"].into())].into();
-    }))
+    })
+}
+
+/// The answer of the server to the batch of a join that wrote only the joined item
+fn joined(id: &str, body: &str) -> crate::effects::ApiResult<ApiOutput> {
+    batched(vec![joined_item(id, body)])
+}
+
+fn batched(items: Vec<Item>) -> crate::effects::ApiResult<ApiOutput> {
+    Ok(ApiOutput::Batched(Box::new(Batched {
+        items,
+        created: Vec::new(),
+        names: Default::default(),
+    })))
 }
 
 /// What the view of an item renders and styles itself from: its body, which the core parses,
@@ -326,8 +371,7 @@ fn shown_parse(
 #[test]
 fn the_item_above_shows_the_joined_text_after_backspace_and_moving_away() {
     let mut h = harness();
-    h.api
-        .answer_next("MergeItems", Ok(joined("a", "hello world")));
+    h.api.answer_next("ApplyBatch", joined("a", "hello world"));
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -350,8 +394,7 @@ fn the_item_above_shows_the_joined_text_after_backspace_and_moving_away() {
 #[test]
 fn the_item_shows_the_joined_text_after_delete_and_moving_away() {
     let mut h = harness();
-    h.api
-        .answer_next("MergeItems", Ok(joined("a", "hello world")));
+    h.api.answer_next("ApplyBatch", joined("a", "hello world"));
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
@@ -409,7 +452,7 @@ fn backspace_does_not_merge_the_first_item_of_a_journal_day_into_the_day_above()
 }
 
 // 行末での Delete で下の項目が連結されて削除され、結合位置にカーソルを戻す Undo が記録される。
-// サーバーには、下の項目をこの項目に結合する1回の呼び出しだけを送る。
+// サーバーには、この項目の本文の更新と、下の項目の削除を、1つのbatchで送る。
 #[test]
 fn delete_appends_the_item_below_and_deletes_it() {
     let mut h = harness();
@@ -417,7 +460,11 @@ fn delete_appends_the_item_below_and_deletes_it() {
         item_id: "a".into(),
     });
     assert_eq!(h.bodies(), ["a=hello world", "c=!"]);
-    assert_eq!(merge_calls(&h.api), [("b".to_string(), "a".to_string())]);
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![update("a", "hello world"), delete("b")]]
+    );
+    assert!(!h.api.called("MergeItems"));
     assert!(!h.api.called("UpdateItem"));
     assert!(!h.api.called("DeleteItem"));
     let entry = h.model.undo.pop_undo().unwrap();
@@ -606,4 +653,293 @@ fn no_question_goes_to_the_server_where_nothing_is_joined() {
     });
 
     assert!(!h.api.called("TranscludedItems"));
+}
+
+/// a, then b with its child b1 and its grandchild b2, and c. b1 is collapsed: b2 is hidden.
+fn with_descendants() -> Harness {
+    Harness::with_items(vec![
+        item("a", 1, "up"),
+        item("b", 1, "down"),
+        item_with("b1", 2, |i| {
+            i.body = "child".into();
+            i.collapsed = true;
+        }),
+        item("b2", 3, "grandchild"),
+        item("c", 1, "next"),
+    ])
+}
+
+// 子を持つ項目を行頭の Backspace で上に結合すると、batchは「上の項目の更新、子孫の移動、項目の削除」になる。子孫は、隠れた孫も含めて、消える項目のすぐ前へレベルを変えずに移る（ADR 102）。
+#[test]
+fn backspace_on_an_item_with_descendants_moves_them_right_before_it_and_then_deletes_it() {
+    let mut h = with_descendants();
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "updown"),
+            move_after(&["b1", "b2"], "a"),
+            delete("b")
+        ]]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=updown", "b1:2=child", "b2:3=grandchild", "c:1=next"]
+    );
+}
+
+// 行末の Delete で、子を持つ下の項目を取り込むときも、子孫を下の項目のすぐ前へ移してから、下の項目を消す。
+#[test]
+fn delete_taking_in_an_item_with_descendants_moves_them_right_before_it_and_then_deletes_it() {
+    let mut h = with_descendants();
+    h.send(Event::DeleteAtEnd {
+        item_id: "a".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "updown"),
+            move_after(&["b1", "b2"], "a"),
+            delete("b")
+        ]]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=updown", "b1:2=child", "b2:3=grandchild", "c:1=next"]
+    );
+}
+
+// 消える項目が開いた親の最初の子なら、その子孫は親のすぐ後ろへ移る。消える項目の直前の項目が親だからである。
+#[test]
+fn the_descendants_of_a_first_child_go_right_after_its_parent() {
+    let mut h = Harness::with_items(vec![
+        item("p", 1, "parent"),
+        item("b", 2, "first"),
+        item("b1", 3, "deep"),
+        item("s", 2, "second"),
+    ]);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("p", "parentfirst"),
+            move_after(&["b1"], "p"),
+            delete("b")
+        ]]
+    );
+    assert_eq!(h.outline(), ["p:1=parentfirst", "b1:3=deep", "s:2=second"]);
+}
+
+/// What the server answers to the batch of a join of b into a: the joined item, and b's
+/// descendants at the indexes right after a
+fn moved_below_a() -> crate::effects::ApiResult<ApiOutput> {
+    batched(vec![
+        item("a", 1, "updown"),
+        item_with("b1", 2, |i| {
+            i.body = "child".into();
+            i.collapsed = true;
+            i.idx = "a1".into();
+        }),
+        item_with("b2", 3, |i| {
+            i.body = "grandchild".into();
+            i.idx = "a2".into();
+        }),
+    ])
+}
+
+// 結合の Undo の記録には、子孫の移動も入る。Undo で消えた項目が戻り、子孫はその下に戻る。
+#[test]
+fn an_undo_of_a_join_puts_the_descendants_back_below_the_item_that_came_back() {
+    let mut h = with_descendants();
+    h.api.answer_next("ApplyBatch", moved_below_a());
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+
+    h.send(Event::Undo);
+
+    assert_eq!(
+        h.outline(),
+        [
+            "a:1=up",
+            "b:1=down",
+            "b1:2=child",
+            "b2:3=grandchild",
+            "c:1=next"
+        ]
+    );
+    let undo = batch_calls(&h.api).pop().unwrap();
+    assert!(
+        undo.iter()
+            .any(|op| matches!(op, BatchOpInput::Move { ids, position, .. }
+                if ids == &["b1", "b2"] && position == &ItemPosition::after("b"))),
+        "{undo:?}"
+    );
+}
+
+// 子を持つ項目の結合の Redo は、子孫を移してから項目を消す。子孫が残る項目の削除をサーバーが断らないためである（ADR 102）。
+#[test]
+fn a_redo_of_a_join_moves_the_descendants_before_it_deletes_the_item() {
+    let mut h = with_descendants();
+    h.api.answer_next("ApplyBatch", moved_below_a());
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::Undo);
+    h.send(Event::Redo);
+
+    let redo = batch_calls(&h.api).pop().unwrap();
+    let moved = redo
+        .iter()
+        .position(|op| matches!(op, BatchOpInput::Move { ids, .. } if ids == &["b1", "b2"]));
+    let deleted = redo.iter().position(|op| op == &delete("b"));
+    assert!(
+        matches!((moved, deleted), (Some(m), Some(d)) if m < d),
+        "{redo:?}"
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=updown", "b1:2=child", "b2:3=grandchild", "c:1=next"]
+    );
+}
+
+// つないだ本文が2つのブロックになると、上の項目は最初のブロックを持ち、後ろのブロックは新しい項目になる。新しい項目は、項目から分けた項目の置き場所（上の項目のすぐ下）に入る（ADR 098）。
+#[test]
+fn a_joined_body_of_two_blocks_is_split_into_items() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para"), item("b", 1, "\n# Head")]);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "para"),
+            delete("b"),
+            BatchOpInput::Insert {
+                name: Some("$merge2".into()),
+                page_id: "page1".into(),
+                position: ItemPosition::after("a"),
+                level: 1,
+                body: "# Head".into(),
+                transclude_item_id: None,
+                properties: Default::default(),
+            }
+        ]]
+    );
+    assert_eq!(h.bodies(), ["a=para", "inserted1=# Head"]);
+    assert_eq!(focus(&h), ("a".into(), Some(4)));
+}
+
+// つなぎ目が後ろのブロックにあれば、カーソルはそのブロックの新しい項目に置かれる。
+#[test]
+fn the_cursor_goes_to_the_new_item_when_the_texts_meet_in_a_later_block() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para\n"), item("b", 1, "# Head")]);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    assert_eq!(h.bodies(), ["a=para", "inserted1=# Head"]);
+    assert_eq!(focus(&h), ("inserted1".into(), Some(0)));
+}
+
+// 結合の Undo で、後ろのブロックから作った項目は消え、2つの項目は元の本文に戻る。
+#[test]
+fn an_undo_of_a_join_split_into_items_takes_the_new_items_back() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para"), item("b", 1, "\n# Head")]);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::Undo);
+    assert_eq!(h.bodies(), ["a=para", "b=\n# Head"]);
+}
+
+// 結合した本文が閉じていないブロックで終われば、結合はせず、理由を知らせる。サーバーには何も送らず、2つの項目はそのまま残る。閉じる記号を足すと、後ろの本文がブロックの中身になってしまう（ADR 050）。
+#[test]
+fn a_join_that_leaves_a_block_unclosed_is_not_made_and_the_user_is_told() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```\ncode\n```"), item("b", 1, "after")]);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    assert!(!h.api.called("ApplyBatch"));
+    assert_eq!(h.bodies(), ["a=```\ncode\n```", "b=after"]);
+    assert_eq!(h.alerts().len(), 1);
+    assert!(!h.model.key_relay.is_holding());
+    assert!(h.model.undo.pop_undo().is_none());
+}
+
+// 閉じていないブロックで結合しないとき、打ったばかりでまだ保存していない文は、そのまま自動保存される。
+#[test]
+fn a_join_not_made_for_an_unclosed_block_keeps_the_auto_save_of_the_typed_text() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```\ncode\n```"), item("b", 1, "after")]);
+    typed(&mut h, "b", "after?");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.fire_timers();
+    assert_eq!(
+        update_calls(&h.api),
+        [("b".to_string(), Some("after?".to_string()))]
+    );
+}
+
+/// An item of the source page "src" that a transclusion shows
+fn on_source(id: &str, level: i32, body: &str) -> Item {
+    item_with(id, level, |i| {
+        i.page_id = "src".into();
+        i.body = body.into();
+    })
+}
+
+// トランスクルージョンが見せている項目どうしの結合も、子孫を元のページで消える項目のすぐ前へ移す。つないだ本文の後ろのブロックは元のページの項目になり、ページを読み直す。つなぎ目がその新しい項目にあっても、まだ画面にないので、カーソルはつないだ項目の末尾に置く。
+#[test]
+fn a_join_inside_a_transclusion_moves_the_descendants_on_the_source_page_and_reads_it_again() {
+    let root = item_with("root", 1, |i| {
+        i.transclude_item_id = Some("s".into());
+        i.body = "shown".into();
+    });
+    let mut h = Harness::with_items(vec![root]);
+    let mut trees = TranscludedTrees::new();
+    trees.insert(
+        "s".into(),
+        vec![
+            on_source("s", 1, "shown"),
+            on_source("c1", 2, "para\n"),
+            on_source("c2", 2, "# Head"),
+            on_source("g", 3, "deep"),
+        ],
+    );
+    // Another transclusion of the page: its tree does not hold the items joined
+    trees.insert("a".into(), vec![on_source("a", 1, "another")]);
+    h.model.state.set_transcluded_trees(trees);
+
+    h.send(Event::BackspaceAtStart {
+        item_id: "c2".into(),
+    });
+
+    assert_eq!(
+        batch_calls(&h.api)[0],
+        [
+            update("c1", "para"),
+            BatchOpInput::Move {
+                ids: vec!["g".into()],
+                page_id: "src".into(),
+                position: ItemPosition::after("c1"),
+            },
+            delete("c2"),
+            BatchOpInput::Insert {
+                name: Some("$merge2".into()),
+                page_id: "src".into(),
+                position: ItemPosition::after("c1"),
+                level: 2,
+                body: "# Head".into(),
+                transclude_item_id: None,
+                properties: Default::default(),
+            }
+        ]
+    );
+    assert_eq!(focus(&h), ("c1".into(), Some(4)));
+    assert!(h.api.called("GetPageById"));
 }

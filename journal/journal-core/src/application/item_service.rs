@@ -790,8 +790,9 @@ impl ItemService {
         self.remove_items(tx, &items, effects)
     }
 
-    /// Removes items inside a transaction: their copies go to their transcluders first, then
-    /// the items go, children before parents, with their properties. The pages touched get
+    /// Removes items inside a transaction, children before parents, with their properties.
+    /// A transcluder of a removed item keeps only the stored copy of its body and becomes a
+    /// plain item (ADR 102); its page counts as changed. The pages touched get
     /// their parents recalculated. What happens outside the database is returned for after
     /// the commit.
     fn remove_items(
@@ -800,10 +801,9 @@ impl ItemService {
         items: &[Item],
         effects: &mut AfterCommit,
     ) -> Result<(), AppError> {
-        // A transcluder keeps what it showed, so the descendants are copied while they exist
+        // The database clears the link of a transcluder, so its page changes too
         for item in items {
             let transcluders = ItemRepository::find_transcluders_in(tx, &item.id)?;
-            self.copy_descendants_to_transcluders(tx, item, &transcluders, effects)?;
             effects
                 .pages
                 .extend(transcluders.iter().map(|t| t.page_id.clone()));
@@ -879,52 +879,6 @@ impl ItemService {
         for page_id in &effects.pages {
             self.export.queue_export(page_id);
         }
-    }
-
-    /// Before a source item goes, its descendants are copied below each transcluder, so the
-    /// transcluder keeps showing what it showed. Its own body is already a stored copy.
-    fn copy_descendants_to_transcluders(
-        &self,
-        tx: &Connection,
-        source: &Item,
-        transcluders: &[Item],
-        effects: &mut AfterCommit,
-    ) -> Result<(), AppError> {
-        let descendants: Vec<Item> = ItemRepository::find_item_with_descendants_in(tx, &source.id)?
-            .into_iter()
-            .filter(|d| d.id != source.id)
-            .collect();
-        for transcluder in transcluders {
-            let page = self.page_service.require_page(&transcluder.page_id)?;
-            let mut above = transcluder.id.clone();
-            for descendant in &descendants {
-                let existing = ItemRepository::find_by_page_id_in(tx, &transcluder.page_id)?;
-                let idx = calculate_insertion_index(&existing, &ItemPosition::After(above.clone()))
-                    .map_err(AppError::internal)?;
-                let copy = Item {
-                    idx,
-                    level: transcluder.level + descendant.level - source.level,
-                    body: descendant.body.clone(),
-                    collapsed: descendant.collapsed,
-                    types: descendant.types.clone(),
-                    transclude_item_id: descendant.transclude_item_id.clone(),
-                    ..Item::new_on(
-                        self.ids.generate_item_id(),
-                        &page,
-                        self.items.db().now_millis(),
-                    )
-                };
-                ItemRepository::save_in(tx, &copy)?;
-                let hashtags = hashtag::extract_hashtags(&self.parser.parse(&copy.body));
-                if !hashtags.is_empty() {
-                    PropertyRepository::sync_tags_in(tx, ITEM_TARGET, copy.id.as_str(), &hashtags)?;
-                    effects.tag_changes.push((Vec::new(), hashtags));
-                }
-                above = copy.id.clone();
-                effects.indexed.push((copy, page.title()));
-            }
-        }
-        Ok(())
     }
 
     /// Joins an item into another: its body goes to the end of `into`, its children keep

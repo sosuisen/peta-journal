@@ -205,6 +205,8 @@
   <li><code>SplitItem</code>の<code>body</code>も、ほかと同じく確かめる。<br>
   Enterでの分割はcoreが組み、<code>ApplyBatch</code>で送る（#1460）。coreは<code>SplitItem</code>を送らないので、ブロックの数の例外はない。<br>
   ハーネスの偽のサーバーは、<code>SplitItem</code>が届くとテストを落とす。</li>
+  <li>結合（BackspaceとDelete）はcoreが本文をつなぎ、更新、子孫の移動、削除を<code>ApplyBatch</code>で送る（#1462、ADR 102）。coreは<code>MergeItems</code>を送らない。<br>
+  ハーネスの偽のサーバーは、<code>MergeItems</code>が届くとテストを落とす。</li>
 </ul>
 
 <h2>シェルがコアを通っているかのチェック（shell-check）</h2>

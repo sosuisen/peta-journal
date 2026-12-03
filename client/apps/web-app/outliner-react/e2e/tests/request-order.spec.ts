@@ -76,7 +76,7 @@ test.describe('request order', () => {
     expect(
       outlineOf(await server.itemsSettled(pageId, i => i.length === 1)),
     ).toEqual(['1:abX']);
-    expect(sent.at(-1)).toBe('POST /api/items/merge');
+    expect(sent.at(-1)).toBe('POST /api/items/batch');
     await expect.poll(() => shownBodies(page)).toEqual(['abX']);
     await expect(editorOf(page, a)).toBeFocused();
   });
