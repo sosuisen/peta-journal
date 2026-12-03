@@ -129,14 +129,13 @@ pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bo
         };
         return edit_requested(model, item_id, EditPlace::Markdown(cursor));
     }
-    let into_body = unsaved_body(model, &into).unwrap_or_else(|| into.body.clone());
-    let goes_body = unsaved_body(model, &goes).unwrap_or_else(|| goes.body.clone());
-    let joined = format!("{into_body}{goes_body}");
+    // The items hold the text typed into them, also the text not saved yet
+    let joined = format!("{}{}", into.body, goes.body);
     if flatmarkdown::has_unclosed_block(&joined) {
         model.key_relay.release();
         return run(|api| async move { api.alert(UNCLOSED_BLOCK) });
     }
-    let batch = JoinBatch::new(model, &goes, &into, &joined, char_len(&into_body));
+    let batch = JoinBatch::new(model, &goes, &into, &joined, char_len(&into.body));
     let (carried_goes, discard_goes) = take_unsaved(model, &goes);
     let (carried_into, discard_into) = take_unsaved(model, &into);
     let request = run(move |api| async move {
@@ -161,12 +160,6 @@ pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bo
 /// body.
 const UNCLOSED_BLOCK: &str =
     "Markdownのブロック要素は、開始記号と閉じる記号が揃わない限り、保存できません。";
-
-/// The text typed into an item and not saved yet, with its open blocks closed.
-fn unsaved_body(model: &Model, item: &Item) -> Option<String> {
-    let typed = typed_body(model, &item.id)?;
-    (model.edits.dirty_item_ids.contains(&item.id)).then(|| flatmarkdown::close_blocks(&typed))
-}
 
 /// The batch of a join (ADR 098, ADR 102), with what its answer needs: the update of the item
 /// that takes the text, the move of the descendants of the item that goes right before it at
