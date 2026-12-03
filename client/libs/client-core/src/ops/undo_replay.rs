@@ -49,6 +49,13 @@ impl UndoSyncs {
         self.sent
     }
 
+    /// Notes the syncs that wrote the item `old_id` under its new id `new_id`.
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        if let Some(sync) = self.last_of_item.remove(old_id) {
+            self.last_of_item.insert(new_id.to_string(), sync);
+        }
+    }
+
     /// The number the next sync takes.
     fn next(&self) -> u64 {
         self.sent + 1

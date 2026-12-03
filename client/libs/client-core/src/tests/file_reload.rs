@@ -244,7 +244,7 @@ fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
     server_has(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);
     file_changed(&mut h);
     assert_eq!(create_calls(&h.api).len(), 2);
-    assert_eq!(h.outline(), ["a:1=a", "new2:2=typed here", "c:1=c"]);
+    assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
 }
 
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。

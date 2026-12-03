@@ -534,6 +534,14 @@ pub enum Event {
     EditorClosed {
         item_id: String,
     },
+    /// The server answered the making of the typed item `lost_id` that a page read again had
+    /// lost, sent with the body `sent`: `made` is the new item, None when the server refused
+    /// it (ADR 098).
+    LostTypingMade {
+        lost_id: String,
+        sent: String,
+        made: Option<Box<Item>>,
+    },
     /// The server answered a page that is read again.
     PageReplaced {
         page_id: String,
@@ -1085,6 +1093,9 @@ pub struct EditState {
     pub edit_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
+    /// The ids of the typed items that a page read again had lost, while the server makes
+    /// them as new items. Nothing is saved to these ids: the server does not have them.
+    pub made_again: HashSet<String>,
 }
 
 #[derive(Debug, Default)]
@@ -1607,6 +1618,11 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             model.state.remove_editing_item(&item_id);
             done()
         }
+        LostTypingMade {
+            lost_id,
+            sent,
+            made,
+        } => ops::file_reload::take_made_item(model, &lost_id, &sent, made.map(|m| *m)),
         PageReplaced {
             page_id,
             loaded,

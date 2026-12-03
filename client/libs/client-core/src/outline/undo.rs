@@ -251,6 +251,22 @@ impl UndoStacks {
         }
     }
 
+    /// Gives the id `new_id` to the item `old_id` wherever the entries of both stacks name it:
+    /// in the items they hold and in their cursors. The items keep what they hold else, as the
+    /// server made the item again under a new id (ADR 098).
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        self.for_each_item(|item| {
+            if item.id == old_id {
+                item.id = new_id.to_string();
+            }
+        });
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        let cursors = entries.flat_map(|e| [&mut e.cursor_before, &mut e.cursor_after]);
+        for cursor in cursors.flatten().filter(|c| c.item_id == old_id) {
+            cursor.item_id = new_id.to_string();
+        }
+    }
+
     /// Takes the making and the deleting of the item `id` out of the entries of both stacks:
     /// the server did not make it.
     pub fn forget(&mut self, id: &str) {

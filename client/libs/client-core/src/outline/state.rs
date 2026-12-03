@@ -373,6 +373,33 @@ impl OutlineState {
         self.refresh();
     }
 
+    /// Gives the item `old_id` the id `new_id`, with its edit mark and its focus, as the server
+    /// made it again under a new id (ADR 098). It keeps its place and its body.
+    pub fn rename_item(&mut self, old_id: &str, new_id: &str) {
+        let trees = self.transcluded_trees.values_mut().flatten();
+        for slot in self.items.iter_mut().chain(trees) {
+            if slot.id == old_id {
+                let mut item = (**slot).clone();
+                item.id = new_id.to_string();
+                *slot = Arc::new(item);
+            }
+        }
+        if self.editing_item_ids.remove(old_id) {
+            self.editing_item_ids.insert(new_id.to_string());
+        }
+        if self.focused_item_id.as_deref() == Some(old_id) {
+            self.focused_item_id = Some(new_id.to_string());
+        }
+        if let Some(request) = self.focus_request.as_mut().filter(|r| r.item_id == old_id) {
+            request.item_id = new_id.to_string();
+        }
+        let order = self.focus_order.as_mut();
+        if let Some(order) = order.filter(|o| o.item_id.as_deref() == Some(old_id)) {
+            order.item_id = Some(new_id.to_string());
+        }
+        self.refresh();
+    }
+
     // ---- Transclusion ----
 
     /// Replaces the transcluded trees with the given ones.
