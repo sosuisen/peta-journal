@@ -28,9 +28,11 @@ final class RedrawWhileTypingTests: XCTestCase {
         model = try JournalModel(root: root, account: FakeAccount(), afterEdit: 600)
         // A new page, with its one empty item
         model.shell.follow(.page(url: "/pages/notes"))
+        // Its items, and not the rows of the journal shown before, that its items replace
         waitUntil("the page shows its item") {
-            if case .page = model.shell.view.screen { return !model.shell.view.outline.rows.isEmpty }
-            return false
+            guard case .page(let page?) = model.shell.view.screen else { return false }
+            let rows = model.shell.view.outline.rows
+            return !rows.isEmpty && rows.allSatisfy { $0.item.pageId == page.page.id }
         }
         model.shell.edit(try XCTUnwrap(model.shell.view.outline.rows.first?.item.id))
         waitUntil("the item is edited") { editedRow != nil }
@@ -119,5 +121,19 @@ final class RedrawWhileTypingTests: XCTestCase {
 
         XCTAssertEqual(field.text, "line 1")
         XCTAssertEqual(field.selectedRange, NSRange(location: 6, length: 0))
+    }
+
+    // コアの本文が入力欄と違うとき（取り消しのあとなど）は、打つ前の行で描き直されても、コアの本文が入力欄に出る。
+    func testTheBodyThatTheCoreHoldsShowsInTheFieldWhenTheFieldIsDrawnWithARowFromBeforeTheTyping() throws {
+        let field = try XCTUnwrap(field)
+        type("l", into: field)
+        let before = try XCTUnwrap(editedRow)
+        type("line 1", into: field)
+        // The core holds another body now, as after an undo, and the field still has the typing
+        model.shell.type(before.item.id, "line")
+
+        draw(before)
+
+        XCTAssertEqual(field.text, "line")
     }
 }
