@@ -28,6 +28,7 @@ import com.sosuisha.petajournal.core.PetaDropboxSdk
 import com.sosuisha.petajournal.shell.Shell
 import com.sosuisha.petajournal.sync.CloudSync
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -46,8 +47,10 @@ abstract class JournalScreenFixture {
 
     /**
      * What the shell put on the clipboard, the last last. It is on the clipboard of the system too.
+     * The main thread adds to it and the thread of the test reads it, so it is a list that both
+     * threads see the same (#1277).
      */
-    protected val copied = mutableListOf<String>()
+    protected val copied: MutableList<String> = CopyOnWriteArrayList()
 
     private fun copy(text: String) {
         copied.add(text)

@@ -219,9 +219,10 @@ fn a_batch_update_writes_and_drops_the_properties_it_names() {
 }
 
 // プロパティだけを書く更新も、消すだけの更新も、項目の更新日時を進める。2台の間で、項目ごとの突き合わせがその変更を新しいと見るためである。
+// 時計が進まない同じミリ秒の中の更新でも、更新日時は進む。
 #[test]
 fn a_batch_update_of_the_properties_alone_dates_the_item() {
-    let notes = Core::new();
+    let notes = Core::with_stopped_clock();
     let page = notes.new_doc_page("items-batch-properties-date");
     let rows = notes.fill(&page, &["a"]);
     let item = id(&rows[0]);

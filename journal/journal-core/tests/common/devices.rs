@@ -45,23 +45,30 @@ impl Device {
         Device::with(dir, Duration::ZERO)
     }
 
+    /// A device whose clock stands still until the test moves it on: what it changes comes
+    /// within one millisecond
+    pub fn with_stopped_clock(dir: &Path) -> Device {
+        Device::with_clock(dir, WAIT, SteppedClock::stopped())
+    }
+
     /// A device with an empty database, started on a copy of the folder of another device, as
     /// a new install on a folder that the cloud already filled. A minute after the other
     /// device: the dates it gives differ from those the other device wrote, even to the second
     pub fn new_on_the_folder_of(dir: &Path, from: &Device) -> Device {
         from.export();
         copy_folder(&from.root, &dir.join("markdown"));
-        let clock = Arc::new(SteppedClock::default());
+        let clock = SteppedClock::default();
         clock.advance(60_000);
-        Device::started(dir, WAIT, clock)
+        Device::with_clock(dir, WAIT, clock)
     }
 
     fn with(dir: &Path, wait: Duration) -> Device {
-        Device::started(dir, wait, Arc::new(SteppedClock::default()))
+        Device::with_clock(dir, wait, SteppedClock::default())
     }
 
-    fn started(dir: &Path, wait: Duration, clock: Arc<SteppedClock>) -> Device {
+    fn with_clock(dir: &Path, wait: Duration, clock: SteppedClock) -> Device {
         let told = Arc::new(Recorded::default());
+        let clock = Arc::new(clock);
         let (core, root) = start(dir, wait, told.clone(), clock.clone());
         Device {
             core,
@@ -238,7 +245,16 @@ pub fn two_devices(dir: &Path) -> (Device, Device) {
 
 /// Two devices as `two_devices` makes them, with B made by the function given
 pub fn two_devices_with(dir: &Path, make_b: fn(&Path) -> Device) -> (Device, Device) {
-    let a = Device::new(&dir.join("a"));
+    two_devices_made(dir, Device::new, make_b)
+}
+
+/// Two devices as `two_devices` makes them, each made by the function given
+pub fn two_devices_made(
+    dir: &Path,
+    make_a: fn(&Path) -> Device,
+    make_b: fn(&Path) -> Device,
+) -> (Device, Device) {
+    let a = make_a(&dir.join("a"));
     let b = make_b(&dir.join("b"));
     a.doc("a");
     a.doc("index_atlas");
