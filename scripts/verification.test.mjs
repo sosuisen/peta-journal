@@ -1152,6 +1152,23 @@ test('a job with shards runs its steps as the shard of the number given, out of 
   }
 });
 
+// シャードのないジョブや、シャードの範囲の外の番号には、段を1つも回さずに失敗する。全件のうちの一部を、気づかずに回したことにしないため（#1558）。
+test('a shard number for a job without shards, or out of its shards, fails before any step', async () => {
+  const quiet = { log: () => {} };
+  const step = { run: 'node -e "process.exit(0)"' };
+  JOBS['test-shards'] = { dir: '.', shards: { count: 3, index: 'PETA_TEST_SHARD', of: 'PETA_TEST_SHARDS' }, steps: [step] };
+  JOBS['test-no-shards'] = { dir: '.', steps: [step] };
+  try {
+    assert.notEqual((await runJob('test-no-shards', { ...quiet, shard: 0 })).failed, undefined);
+    for (const shard of [3, -1, 1.5, Number.NaN]) {
+      assert.notEqual((await runJob('test-shards', { ...quiet, shard })).failed, undefined, String(shard));
+    }
+  } finally {
+    delete JOBS['test-shards'];
+    delete JOBS['test-no-shards'];
+  }
+});
+
 // 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。
 test('the steps of the jobs that go on with a job run after its own, here and in the hook, but not in the ci, and nothing picks them alone', async () => {
   const quiet = { log: () => {} };
