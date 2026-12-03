@@ -421,15 +421,26 @@ impl MarkdownImportService {
             self.write_conflict_backup(root, rel_path, loc, &content);
         }
 
+        // The file is the page, as the whole file was taken: the page takes its dates too. A
+        // page made here before its first file came, such as an index page made for the page
+        // below it, would keep its own and write them over those of the file (#1322)
+        let file_is_the_page = !had_file && !is_new && !merge.changed_here;
+        if file_is_the_page {
+            if let Some(created) = parse_instant(fm.get("created").map(String::as_str)) {
+                page.created_date = created;
+            }
+        }
         let page_changed = renamed
             || properties_changed
             || merge.changed
             || merge.changed_here
             || is_new
             || page_tags_before != page_tags;
-        if page_changed {
+        if page_changed || file_is_the_page {
             let new_modified = if is_new {
                 page.modified_date
+            } else if file_is_the_page {
+                file_modified
             } else if merge.changed_here {
                 now
             } else if file_modified > page.modified_date {
