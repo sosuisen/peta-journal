@@ -854,12 +854,13 @@ export function streamed(program, args, options, log) {
 // other machine runs the job by its own list of checks, from its first step. `remote` lists them.
 // With `screen: false`, a step that touches the screen is skipped too. With `ciOnly: false`, a
 // step for the CI only is skipped too. It follows `screen` unless it is given: the hook gives
-// `screen: false` alone, and skips both
+// `screen: false` alone, and skips both. With `alone: true`, the jobs that go on with it (`then`)
+// do not run: each can then run by hand as a stage of its own (#1558)
 export async function runJob(
   name,
-  { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
+  { root = ROOT, strict = false, alone = strict, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
 ) {
-  const here = await runHere(name, { root, strict, screen, ciOnly, published, log });
+  const here = await runHere(name, { root, strict, alone, screen, ciOnly, published, log });
   // A publish stage skipped here has no `of`: no other machine runs it
   const forRemote = (s) => remote && s.of !== undefined && commandOf(s.of, remote.platform) !== undefined;
   const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
@@ -880,13 +881,13 @@ export async function runJob(
 }
 
 // Runs the steps of a job that this OS can run. The skipped ones keep their step in `of`
-async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
+async function runHere(name, { root, strict, alone, screen, ciOnly, published, log }) {
   const job = JOBS[name];
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = stepEnv();
   const skipped = [];
-  // Out of the CI, the jobs that go on with this one run here, after it
-  const steps = [job, ...(strict ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
+  // Out of the CI, and unless it runs alone, the jobs that go on with this one run here, after it
+  const steps = [job, ...(alone ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
     owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir })),
   );
   for (const step of steps) {
@@ -975,10 +976,11 @@ async function runStep(step, { root, env, log }) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
   const result = args.includes('--result');
-  const names = args.filter((a) => a !== '--result');
+  const alone = args.includes('--alone');
+  const names = args.filter((a) => a !== '--result' && a !== '--alone');
   if (command === 'run' && names.length === 1) {
     const strict = process.env.CI === 'true';
-    const outcome = await runJob(names[0], { strict, remote: strict ? undefined : remoteFor() });
+    const outcome = await runJob(names[0], { strict, alone: strict || alone, remote: strict ? undefined : remoteFor() });
     const { failed, skipped } = outcome;
     for (const s of outcome.remote) console.log(`on the other machine: ${s}`);
     for (const s of skipped) console.log(`skipped: ${s.step} (${s.why})`);
@@ -1007,7 +1009,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (command === 'log' && args.length === 0) {
     console.log(logFileFor());
   } else {
-    console.error('usage: node scripts/checks.mjs run <job> | publish <job>... | jobs <file>... | log');
+    console.error('usage: node scripts/checks.mjs run <job> [--alone] | publish <job>... | jobs <file>... | log');
     process.exit(2);
   }
 }
