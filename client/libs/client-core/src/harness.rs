@@ -58,16 +58,6 @@ pub struct FakeApi {
     pub answers: HashMap<&'static str, VecDeque<ApiResult<ApiOutput>>>,
 }
 
-/// An index that sorts right above `index`, after every index that starts with a smaller
-/// last character.
-fn index_right_above(index: &str) -> String {
-    let mut chars: Vec<char> = index.chars().collect();
-    let last = chars.pop().expect("an index is not empty");
-    chars.push(char::from_u32(last as u32 - 1).expect("a character below the last one"));
-    chars.push(char::MAX);
-    chars.into_iter().collect()
-}
-
 /// Fails the test when the core sends an item body that is not closed (ADR 050), or that has
 /// two top-level blocks or more (ADR 098). The bodies are in the form of the file.
 pub(crate) fn check_sent_bodies(op: &ApiOp) {
@@ -77,12 +67,6 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
             "{} sends an unclosed body for item {item_id:?}: {body:?}",
             op_name(op)
         );
-        // `SPLIT_ITEM` carries the whole body before the split, so two blocks are normal there
-        // (ADR 098). #1460 moves the split to the core and #1466 removes the operation; this
-        // exception goes away with it
-        if matches!(op, ApiOp::SplitItem { .. }) {
-            continue;
-        }
         let blocks = flatmarkdown::top_level_blocks(body);
         assert!(
             blocks <= 1,
@@ -170,11 +154,6 @@ mod body_check_tests {
             body: body.into(),
             cursor: 0,
         }
-    }
-
-    #[test]
-    fn a_split_body_of_two_blocks_passes() {
-        check_sent_bodies(&split("# Title\nText"));
     }
 
     #[test]
@@ -408,34 +387,6 @@ impl FakeApi {
                     },
                 })
             }
-            // The fake does not know the page. It answers as for an item without children, at
-            // level 1, with an index that sorts the new item right above or right below an
-            // item whose index is its id. A test that wants another place answers the split itself
-            ApiOp::SplitItem {
-                item_id,
-                body,
-                cursor,
-                ..
-            } => {
-                self.created += 1;
-                let (before, after) = crate::util::split_at_char(body, *cursor);
-                let above = *cursor == 0 && !body.is_empty();
-                let (kept, new_body) = if above {
-                    (body.as_str(), "")
-                } else {
-                    (before, after)
-                };
-                let mut item = plain_item(item_id, 1, kept);
-                item.properties = tags_in(kept);
-                let mut created = plain_item(&format!("new{}", self.created), 1, new_body);
-                created.properties = tags_in(new_body);
-                created.idx = if above {
-                    index_right_above(item_id)
-                } else {
-                    format!("{item_id}\u{1}")
-                };
-                ApiOutput::Split(Box::new(Split { item, created }))
-            }
             ApiOp::ApplyBatch { ops } => {
                 let mut written: Vec<Item> = Vec::new();
                 let mut names = BTreeMap::new();
@@ -481,11 +432,13 @@ impl FakeApi {
                         BatchOpInput::Insert {
                             name,
                             page_id,
+                            position,
                             level,
                             body,
                             ..
                         } => {
-                            // The fake server gives the new item its id, as the server does
+                            // The fake server gives the new item its id, as the server does,
+                            // and an index that sorts it right after the item it goes after
                             self.created += 1;
                             let mut item =
                                 plain_item(&format!("inserted{}", self.created), *level, body);
@@ -493,7 +446,17 @@ impl FakeApi {
                                 names.insert(name.clone(), item.id.clone());
                             }
                             item.page_id = page_id.clone();
-                            item.idx = format!("created{}", self.created);
+                            item.idx = match position {
+                                ItemPosition::After(above) => {
+                                    let above = names.get(above).unwrap_or(above);
+                                    let idx = (written.iter().find(|w| &w.id == above).cloned())
+                                        .or_else(|| stored(above))
+                                        .map_or(above.clone(), |w| w.idx);
+                                    format!("{idx}\u{1}")
+                                }
+                                ItemPosition::First => "\u{1}".into(),
+                                ItemPosition::Last => "\u{10FFFF}".into(),
+                            };
                             item
                         }
                         BatchOpInput::Move { ids, .. } => {
@@ -704,6 +667,8 @@ impl FakeApi {
             }),
             ApiOp::BrowseFolder => ApiOutput::Folder(FolderChoice::default()),
             ApiOp::OpenExportFolder { .. } => ApiOutput::Done,
+            // The core splits an item itself, and sends a batch (ADR 098)
+            ApiOp::SplitItem { .. } => panic!("the core sends no split of an item"),
             ApiOp::GetMostRecentJournalBefore { .. }
             | ApiOp::GetMostRecentWeeklyJournalBefore { .. } => {
                 ApiOutput::JournalBefore(JournalBefore::default())
@@ -1056,22 +1021,6 @@ pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String, Option<S
                 body.clone(),
                 id.clone(),
             )),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The split calls as `(item, body, cursor)`.
-pub fn split_calls(api: &FakeApi) -> Vec<(String, String, usize)> {
-    api.calls
-        .iter()
-        .filter_map(|op| match op {
-            ApiOp::SplitItem {
-                item_id,
-                body,
-                cursor,
-                ..
-            } => Some((item_id.clone(), body.clone(), *cursor)),
             _ => None,
         })
         .collect()
