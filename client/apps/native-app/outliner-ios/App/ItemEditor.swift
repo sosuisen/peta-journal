@@ -211,7 +211,9 @@ struct ItemEditor: UIViewRepresentable {
             if next == nil, let typist, typist.edits, isFirstResponder || (justLost && UIResponder.withKeyboard == nil)
             {
                 typist.leaves(at: selectedRange.location)
+                let all = (text ?? "") as NSString
                 KeyboardKeeper.onScreen?.keep(
+                    after: all.substring(to: min(selectedRange.location, all.length)),
                     typed: typist.keeperTyping(field: nil),
                     nobodyCame: { typist.nobodyCame() })
                 // The list brings the item back to what is seen, and the field takes the
@@ -559,8 +561,10 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
     ///
     /// What is typed goes into the keeper, as into a field: the keyboard reads the letters
     /// before the cursor, as for a space after a word in Japanese. The keeper keeps none of it:
-    /// `typed` hears of each change.
+    /// `typed` hears of each change. `before` is what the field had before its cursor, when
+    /// the field left the screen with the keyboard.
     fileprivate func keep(
+        after before: String = "",
         while waiting: @escaping () -> Bool = { false },
         settled: @escaping () -> Bool = { false },
         typed: @escaping (String, Int) -> Void,
@@ -568,7 +572,12 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
     ) {
         self.nobodyCame = nobodyCame
         self.typed = typed
-        forget()
+        // The keyboard reads the letters before the cursor, as for a space after a word in
+        // Japanese: an empty keeper would get a wide space (#1265). `typed` hears only of what
+        // comes after them
+        told = before
+        text = before
+        selectedRange = NSRange(location: before.utf16.count, length: 0)
         turn += 1
         becomeFirstResponder()
         wait(turn, while: waiting, settled: settled)
