@@ -11,5 +11,6 @@ pub mod moves;
 pub mod outline_events;
 pub mod paste;
 pub mod split;
+pub mod split_plan;
 pub mod undo_replay;
 pub mod wiki;

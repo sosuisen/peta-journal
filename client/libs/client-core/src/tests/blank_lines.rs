@@ -3,10 +3,10 @@
 
 use crate::app::{Event, Route};
 use crate::effects::{ApiOp, ApiOutput};
-use crate::harness::{item, split_calls, typed, update_calls, Harness};
+use crate::harness::{item, typed, update_calls, Harness};
 use crate::model::{
     BacklinkEntry, BatchOpInput, Batched, DocPage, Item, ItemPosition, JournalBefore, JournalPage,
-    MovedToJournal, Page, PageWithItems, PasteCursor, Pasted, Split, Stashed, TranscludedTrees,
+    MovedToJournal, Page, PageWithItems, PasteCursor, Pasted, Stashed, TranscludedTrees,
 };
 
 fn notes() -> Page {
@@ -82,82 +82,65 @@ fn a_line_of_backslashes_is_sent_with_one_more() {
     assert_eq!(update_calls(&h.api), [("a".into(), Some("a\n\\\\".into()))]);
 }
 
-// 分割は、ファイルの形の本文と、その本文の中で同じ場所を指すカーソルを送る。空行が`\`だけの行になると、後ろの文字の位置がずれるためである。
-#[test]
-fn a_split_sends_the_body_of_the_file_and_the_cursor_in_it() {
-    let mut h = Harness::with_items(vec![item("a", 1, "a\n\nb\n\\c")]);
+/// Presses Enter in the item "a" at `cursor`.
+fn enter_in_a(h: &mut Harness, cursor: usize) {
     h.model.state.add_editing_item("a");
-
     let now_ms = h.now_ms;
     h.send(Event::EnterPressed {
         item_id: "a".into(),
-        cursor: "a\n\nb\n\\".len(),
+        cursor,
         now_ms,
     });
+}
 
-    assert_eq!(
-        split_calls(&h.api),
-        [("a".to_string(), "a\n\\\nb\n\\c".to_string(), 7)]
-    );
+// 分割は、ファイルの形の本文を、その中で同じ場所を指すカーソルで分ける。空行が`\`だけの行になると、後ろの文字の位置がずれるためである。
+#[test]
+fn a_split_cuts_the_body_of_the_file_where_the_cursor_is_in_it() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a\n\nb\n\\c")]);
+    enter_in_a(&mut h, "a\n\nb\n\\".len());
+    assert_eq!(h.bodies(), ["a=a\n\nb\n", "inserted1=c"]);
 }
 
 // `\`だけの行の末尾での分割は、ファイルでも行の末尾で分ける。足した`\`の分だけ、カーソルが後ろにずれる。
 #[test]
 fn a_split_at_the_end_of_a_backslash_line_is_at_the_end_in_the_file() {
     let mut h = Harness::with_items(vec![item("a", 1, "a\n\\\nb")]);
-    h.model.state.add_editing_item("a");
-
-    let now_ms = h.now_ms;
-    h.send(Event::EnterPressed {
-        item_id: "a".into(),
-        cursor: "a\n\\".len(),
-        now_ms,
-    });
-
+    enter_in_a(&mut h, "a\n\\".len());
     assert_eq!(
-        split_calls(&h.api),
-        [("a".to_string(), "a\n\\\\\nb".to_string(), "a\n\\\\".len())]
+        crate::harness::batch_calls(&h.api)[0][0],
+        BatchOpInput::Update {
+            id: "a".into(),
+            body: Some("a\n\\\\".into()),
+            level: None,
+            collapsed: None,
+            task: None,
+            properties: Default::default(),
+            dropped_properties: Vec::new(),
+        }
     );
+    assert_eq!(h.bodies(), ["a=a\n\\", "inserted1=\nb"]);
 }
 
 // 空白だけの行の上での分割は、カーソルが行のどこにあっても、その行の`\`の前で分ける。空行は、新しい項目の先頭に移る。
 #[test]
 fn a_split_on_a_blank_line_is_before_its_backslash() {
     let mut h = Harness::with_items(vec![item("a", 1, "a\n  \nb")]);
-    h.model.state.add_editing_item("a");
-
-    let now_ms = h.now_ms;
-    h.send(Event::EnterPressed {
-        item_id: "a".into(),
-        cursor: "a\n  ".len(),
-        now_ms,
-    });
-
-    assert_eq!(
-        split_calls(&h.api),
-        [("a".to_string(), "a\n\\\nb".to_string(), 2)]
-    );
+    enter_in_a(&mut h, "a\n  ".len());
+    assert_eq!(h.bodies(), ["a=a\n", "inserted1=\nb"]);
 }
 
 // 分割の答えの本文の`\`だけの行は、画面では空行になる。
 #[test]
 fn the_bodies_of_a_split_answer_are_shown_with_blank_lines() {
     let mut h = Harness::with_items(vec![item("a", 1, "a\n\nb\nc")]);
-    h.model.state.add_editing_item("a");
-    let split = Split {
-        item: item("a", 1, "a\n\\\nb"),
-        created: item("n", 1, "\\\nc"),
+    let batched = Batched {
+        items: vec![item("a", 1, "a\n\\\nb"), item("n", 1, "\\\nc")],
+        created: Vec::new(),
+        names: [("$split1".to_string(), "n".to_string())].into(),
     };
     h.api
-        .answer_next("SplitItem", Ok(ApiOutput::Split(Box::new(split))));
-
-    let now_ms = h.now_ms;
-    h.send(Event::EnterPressed {
-        item_id: "a".into(),
-        cursor: "a\n\nb\n".len(),
-        now_ms,
-    });
-
+        .answer_next("ApplyBatch", Ok(ApiOutput::Batched(Box::new(batched))));
+    enter_in_a(&mut h, "a\n\nb\n".len());
     assert_eq!(h.bodies(), ["a=a\n\nb", "n=\nc"]);
 }
 

@@ -299,13 +299,34 @@ pub enum Event {
         /// more, which the undo history holds as their ids until this answer (ADR 098).
         split_off: Vec<String>,
     },
-    /// The server split an item for an Enter: what it wrote goes on screen and into the undo
+    /// The server wrote the batch of an Enter: what it wrote goes on screen and into the undo
     /// history, and the new item is edited.
     SplitDone {
         item_id: String,
         /// Where the cursor was when Enter was pressed.
         cursor_before: usize,
-        split: Box<Split>,
+        /// The item that keeps the text before the cursor, as the server wrote it.
+        written: Box<Item>,
+        /// The new items, in their order.
+        made: Vec<Item>,
+        /// The new item the edit moves to.
+        focus_id: String,
+        /// Where each new item goes here, in their order. None inside a transclusion: the
+        /// page that shows it is read again.
+        places: Option<Vec<ItemPosition>>,
+    },
+    /// The page of a transclusion was read for an Enter in it, as the order of its source
+    /// was not at hand: the split can be planned now.
+    SplitSourceRead {
+        item_id: String,
+        /// The body to split, closed and in the form of the file, and where.
+        body: String,
+        cursor: usize,
+        /// Where the cursor was when Enter was pressed.
+        pressed_at: usize,
+        /// The item had typed text that no request but the split carries.
+        unsaved: bool,
+        trees: TranscludedTrees,
     },
     /// The page was read again after a split inside a transclusion: the edit can move to the
     /// new item, or stay in the item that was split when the page does not show the new one.
@@ -1379,8 +1400,29 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SplitDone {
             item_id,
             cursor_before,
-            split,
-        } => ops::split::show_split(model, &item_id, cursor_before, *split),
+            written,
+            made,
+            focus_id,
+            places,
+        } => ops::split::show_split(
+            model,
+            &item_id,
+            cursor_before,
+            *written,
+            made,
+            &focus_id,
+            places,
+        ),
+        SplitSourceRead {
+            item_id,
+            body,
+            cursor,
+            pressed_at,
+            unsaved,
+            trees,
+        } => ops::split::split_with_source(
+            model, &item_id, &body, cursor, pressed_at, unsaved, trees,
+        ),
         SplitPageReloaded {
             item_id,
             created_id,

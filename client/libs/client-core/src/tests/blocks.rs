@@ -275,7 +275,12 @@ fn a_transclusion_root_shows_the_first_block_while_the_split_is_on_its_way() {
 // サーバーが新しい項目に、手元の並びで上と下の間に入らない並びの値を付けたときは、ページの並びの値を読み直す。サーバーは周りの値を付け直すことがある。
 #[test]
 fn the_indices_are_read_again_when_a_new_item_does_not_sort_in_its_place() {
-    let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "b")]);
+    // The server gives the new item the index that "b" holds here
+    let b = item_with("b", 1, |i| {
+        i.body = "b".into();
+        i.idx = "a\u{1}".into();
+    });
+    let mut h = Harness::with_items(vec![item("a", 1, ""), b]);
     typed(&mut h, "a", "para\n- item");
     finish(&mut h, "a");
     assert_eq!(requests(&h), ["ApplyBatch", "GetPageById"]);

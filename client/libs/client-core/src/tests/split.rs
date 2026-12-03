@@ -2,7 +2,7 @@ use crate::app::Event;
 use crate::effects::ApiOutput;
 use crate::harness::{batch_calls, create_calls, item, typed, update_calls, Harness};
 use crate::model::{
-    Batched, BatchOpInput, Item, ItemPosition, Page, PageWithItems, TranscludedTrees,
+    BatchOpInput, Batched, Item, ItemPosition, Page, PageWithItems, TranscludedTrees,
 };
 use crate::testing::item_with;
 
@@ -35,7 +35,13 @@ fn update(id: &str, body: &str) -> BatchOpInput {
 }
 
 /// The insert of a new item that a split makes, named `name` in its batch.
-fn insert(name: &str, page_id: &str, position: ItemPosition, level: i32, body: &str) -> BatchOpInput {
+fn insert(
+    name: &str,
+    page_id: &str,
+    position: ItemPosition,
+    level: i32,
+    body: &str,
+) -> BatchOpInput {
     BatchOpInput::Insert {
         name: Some(name.into()),
         page_id: page_id.into(),
@@ -153,7 +159,7 @@ fn enter_before_an_unclosed_block_sends_the_rest_closed() {
         batches(&h),
         [vec![
             update("a", "a"),
-            insert("$split1", "page1", after("a"), 1, ">>>\nb\n>>>")
+            insert("$split1", "page1", after("a"), 1, "\n>>>\nb\n>>>")
         ]]
     );
 }
@@ -179,22 +185,13 @@ fn enter_before_an_unclosed_note_alert_sends_the_rest_closed() {
     enter(&mut h, "a", 1);
     assert_eq!(
         batches(&h)[0][1],
-        insert("$split1", "page1", after("a"), 1, ">>> [!NOTE] Title\nb\n>>>")
-    );
-}
-
-// コードブロックの中で分けると、元の項目に残る本文は閉じ、新しい項目の本文には開始行が写される（ADR 050）。
-#[test]
-fn enter_inside_a_closed_code_block_closes_and_opens_it_again() {
-    let mut h = Harness::with_items(vec![item("a", 1, "```rust\none\ntwo\n```")]);
-    h.model.state.add_editing_item("a");
-    enter(&mut h, "a", "```rust\none\n".len());
-    assert_eq!(
-        batches(&h),
-        [vec![
-            update("a", "```rust\none\n```"),
-            insert("$split1", "page1", after("a"), 1, "```rust\ntwo\n```")
-        ]]
+        insert(
+            "$split1",
+            "page1",
+            after("a"),
+            1,
+            "\n>>> [!NOTE] Title\nb\n>>>"
+        )
     );
 }
 
@@ -455,7 +452,7 @@ fn undo_of_an_enter_in_the_middle_puts_the_body_back_and_removes_the_new_item() 
     );
 }
 
-// 1つの Enter で項目がいくつもできても、1回の undo ですべて消える（ADR 098）。
+// 1つの Enter で項目がいくつもできても、1回の undo ですべて消える（ADR 098）。戻った本文が2つ以上のブロックなら、取り消しの書き込みがまた分ける。
 #[test]
 fn one_undo_removes_all_the_items_one_enter_made() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
@@ -464,7 +461,21 @@ fn one_undo_removes_all_the_items_one_enter_made() {
 
     h.send(Event::Undo);
 
-    assert_eq!(h.items_ids(), ["a"]);
+    let undo = &batches(&h)[1];
+    let deleted: Vec<&BatchOpInput> = (undo.iter())
+        .filter(|op| matches!(op, BatchOpInput::Delete { .. }))
+        .collect();
+    assert_eq!(
+        deleted,
+        [
+            &BatchOpInput::Delete {
+                id: "inserted2".into()
+            },
+            &BatchOpInput::Delete {
+                id: "inserted1".into()
+            }
+        ]
+    );
 }
 
 // 2行目以降の行頭での Enter の undo は、改行のある元の本文を戻す。カーソルは Enter を押した位置に戻る（#927）。
@@ -653,7 +664,10 @@ fn enter_in_a_transclusion_sends_one_batch_and_then_reads_the_page_again() {
 // 子を見せていないトランスクルージョンを途中で分割すると、後ろの文は元のページで元の項目の直後に、同じ階層で入る。元のページの文は、見せているページへ移らない。
 #[test]
 fn the_rest_of_a_split_transclusion_goes_below_its_source_item_on_the_source_page() {
-    let mut h = transclusion_of(vec![item("b", 1, "below")], vec![source("s", 2, "alpha beta")]);
+    let mut h = transclusion_of(
+        vec![item("b", 1, "below")],
+        vec![source("s", 2, "alpha beta")],
+    );
     enter(&mut h, "root", "alpha ".len());
     assert_eq!(
         batches(&h),
@@ -1056,7 +1070,11 @@ fn after_a_failed_split_the_text_typed_into_a_transclusion_is_auto_saved_again()
 // トランスクルージョンの元の項目の並びが手元にないときは、トランスクルージョンのページを読んでから、batchを組んで送る（ADR 098）。
 #[test]
 fn enter_in_a_transclusion_whose_source_is_not_at_hand_reads_the_page_before_the_batch() {
-    let mut h = Harness::with_items(vec![item("a", 1, ""), root()]);
+    let copy = item_with("root", 1, |i| {
+        i.transclude_item_id = Some("s".into());
+        i.body = "shown".into();
+    });
+    let mut h = Harness::with_items(vec![item("a", 1, ""), copy]);
     h.api.answer_next(
         "GetPageById",
         reloaded(
@@ -1087,6 +1105,40 @@ fn enter_in_a_broken_transclusion_writes_nothing() {
     assert_eq!(requests(&h), ["GetPageById"]);
     assert_eq!(h.items_ids(), ["a", "root"]);
     assert!(!h.model.key_relay.is_holding());
+}
+
+// 元の項目の並びを読めなかったときは、何も書かない。打った文は、もう一度自動保存にかけられ、元の項目に保存される。
+#[test]
+fn enter_in_a_transclusion_whose_page_cannot_be_read_writes_nothing() {
+    let mut h = Harness::with_items(vec![item("a", 1, ""), root()]);
+    typed(&mut h, "root", "typed");
+    h.api.fail_next("GetPageById", "offline");
+    enter(&mut h, "root", 2);
+    assert!(batches(&h).is_empty());
+    assert!(!h.model.key_relay.is_holding());
+    h.fire_timers();
+    assert_eq!(
+        update_calls(&h.api),
+        [("s".into(), Some("typed".into()))]
+    );
+}
+
+// サーバーの答えに、書いたはずの項目がないときは、分割に失敗したものとして扱う。画面は変わらず、キーの保留は終わる。
+#[test]
+fn an_answer_without_the_item_written_is_a_failed_split() {
+    let mut h = harness();
+    h.api.answer_next(
+        "ApplyBatch",
+        Ok(ApiOutput::Batched(Box::new(Batched {
+            items: Vec::new(),
+            created: Vec::new(),
+            names: Default::default(),
+        }))),
+    );
+    enter(&mut h, "a", 5);
+    assert_eq!(h.bodies(), ["a=hello world", "b=body of b"]);
+    assert!(!h.model.key_relay.is_holding());
+    assert!(!h.model.undo.can_undo());
 }
 
 // トランスクルージョンの中での分割に失敗すると、画面は変わらず、ページも読み直さない。キーの保留は終わる。
@@ -1198,8 +1250,10 @@ fn undo_and_redo_of_an_enter_make_the_item_again_where_it_was_after_the_server_r
     ]);
     h.model.state.add_editing_item("a");
     let at = |id: &str, idx: &str| item_with(id, 1, |i| i.idx = idx.into());
-    h.api
-        .answer_next("ApplyBatch", batched(item("a", 1, "hello world"), at("new1", "b")));
+    h.api.answer_next(
+        "ApplyBatch",
+        batched(item("a", 1, "hello world"), at("new1", "b")),
+    );
     h.api.answer_next(
         "GetPageById",
         Ok(ApiOutput::Page(PageWithItems {

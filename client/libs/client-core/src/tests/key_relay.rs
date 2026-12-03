@@ -56,7 +56,7 @@ fn replayed(h: &Harness) -> Vec<(Option<String>, Vec<String>)> {
 fn the_core_holds_keys_until_the_shell_answers_the_order_to_focus_an_editor() {
     let mut h = harness();
     enter(&mut h, "a", 5);
-    assert_eq!(replayed(&h), [(Some("new1".to_string()), vec![])]);
+    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
     assert!(h.view().outline.key_relay_holding);
 
     h.take_focus();
@@ -79,9 +79,9 @@ fn keys_held_before_the_answer_come_with_a_second_order_to_focus_the_same_editor
     assert_eq!(
         replayed(&h),
         [
-            (Some("new1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec![]),
             (
-                Some("new1".to_string()),
+                Some("inserted1".to_string()),
                 vec!["x".to_string(), "y".to_string()]
             ),
         ]
@@ -107,9 +107,9 @@ fn keys_held_while_the_order_that_carries_keys_waits_come_with_the_order_after_i
     assert_eq!(
         replayed(&h),
         [
-            (Some("new1".to_string()), vec![]),
-            (Some("new1".to_string()), vec!["x".to_string()]),
-            (Some("new1".to_string()), vec!["y".to_string()]),
+            (Some("inserted1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec!["x".to_string()]),
+            (Some("inserted1".to_string()), vec!["y".to_string()]),
         ]
     );
 }
@@ -119,7 +119,7 @@ fn keys_held_while_the_order_that_carries_keys_waits_come_with_the_order_after_i
 fn the_answer_to_an_order_that_a_later_move_overtook_does_not_end_the_hold() {
     let mut h = harness();
     enter(&mut h, "a", 5);
-    // Joins b to new1: the edit moves again before the field of new1 took the keyboard
+    // Joins b to inserted1: the edit moves again before the field of inserted1 took the keyboard
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -131,7 +131,7 @@ fn the_answer_to_an_order_that_a_later_move_overtook_does_not_end_the_hold() {
     h.take_focus_of_the_oldest_order();
     assert_eq!(
         replayed(&h).last(),
-        Some(&(Some("new1".to_string()), vec!["x".to_string()]))
+        Some(&(Some("inserted1".to_string()), vec!["x".to_string()]))
     );
     h.take_focus();
     assert!(!h.view().outline.key_relay_holding);
@@ -145,10 +145,10 @@ fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
     h.send(Event::KeyHeld(key("x")));
 
     h.send(Event::EditFinished {
-        item_id: "new1".into(),
+        item_id: "inserted1".into(),
     });
     h.take_focus();
 
     assert!(!h.view().outline.key_relay_holding);
-    assert_eq!(replayed(&h), [(Some("new1".to_string()), vec![])]);
+    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
 }
