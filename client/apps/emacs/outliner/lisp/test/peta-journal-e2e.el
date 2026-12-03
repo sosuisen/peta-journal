@@ -45,12 +45,16 @@
                     (expand-file-name "outliner-emacs" dist)))))
 
 (defun peta-journal-e2e--wait-for (what predicate)
-  "Handle output until PREDICATE holds.  Fails with WHAT after 15 seconds."
+  "Handle output until PREDICATE holds.  Fails with WHAT after 15 seconds.
+WHAT is a string, or a function that makes it when the wait fails: what it
+tells is read then, and not before the wait (#1519)."
   (let ((deadline (+ (float-time) 15)))
     (while (and (not (funcall predicate)) (< (float-time) deadline))
       (accept-process-output nil 0.05))
     (unless (funcall predicate)
-      (error "Timed out waiting for %s.  Buffer: %S" what (buffer-string)))))
+      (error "Timed out waiting for %s.  Buffer: %S"
+             (if (functionp what) (funcall what) what)
+             (buffer-string)))))
 
 (defun peta-journal-e2e--request (method path &optional body)
   "Send METHOD to PATH of the test server with the JSON BODY.
@@ -181,7 +185,7 @@ The server is a real one, with its files in a temporary folder."
 (defun peta-journal-e2e--wait-saved (bodies)
   "Wait until the server has exactly BODIES on the page on screen."
   (peta-journal-e2e--wait-for
-   (format "the server to have %S, has %S" bodies (peta-journal-e2e--saved-bodies))
+   (lambda () (format "the server to have %S, has %S" bodies (peta-journal-e2e--saved-bodies)))
    (lambda () (equal (peta-journal-e2e--saved-bodies) bodies))))
 
 (defun peta-journal-e2e--file-with (folder text)
@@ -474,8 +478,12 @@ The server is a real one, with its files in a temporary folder."
     (should (equal (mapcar (lambda (item) (plist-get item :level))
                            (peta-journal-e2e--saved-items))
                    '(1 1 2 3)))
-    (should (equal (mapcar (lambda (row) (plist-get row :body)) peta-journal--rows)
-                   '("c" "# Stash" "a" "b")))))
+    ;; The rows come from the shell apart from what the server saved, and may come later (#1525)
+    (peta-journal-e2e--wait-for
+     (lambda () (format "the rows (\"c\" \"# Stash\" \"a\" \"b\"), now %S"
+                        (mapcar (lambda (row) (plist-get row :body)) peta-journal--rows)))
+     (lambda () (equal (mapcar (lambda (row) (plist-get row :body)) peta-journal--rows)
+                       '("c" "# Stash" "a" "b"))))))
 
 (defun peta-journal-e2e--open-page (path)
   "Ask the core to open the page at PATH, which is made when it does not exist.
@@ -487,11 +495,32 @@ No key does this: the tests use it to reach a page without the search box."
   (execute-kbd-macro (vconcat (kbd "C-c C-s") query (kbd (string-join keys " "))))
   (peta-journal--wait))
 
+(defun peta-journal-e2e--doc-id (title)
+  "The id that the server has for the document page TITLE, such as \"folder/name\".
+Nil when the server has no such page."
+  (let* ((name (string-match-p "[^/]*\\'" title))
+         (found (peta-journal-e2e--request
+                 "GET" (concat "/api/pages/find?title=" (substring title name)
+                               "&dirPath=" (substring title 0 name)))))
+    (plist-get (plist-get found :page) :id)))
+
 (defun peta-journal-e2e--wait-page-title (title)
-  "Wait until the page shown has TITLE."
-  (peta-journal-e2e--wait-for
-   (format "the page %s, now %s" title peta-journal--title)
-   (lambda () (equal peta-journal--title title))))
+  "Wait until the document page TITLE is shown: its title, and its rows.
+Why the rows too: the core names a page as soon as the server has found it, and
+its items come after another request.  The rows of the page before stay until
+then, and keys pressed in between go into them (#1519)."
+  (let ((id nil))
+    (peta-journal-e2e--wait-for
+     (lambda ()
+       (format "the page %s (id %s), now %s (id %s) with %d rows"
+               title id peta-journal--title peta-journal--page-id
+               (length peta-journal--rows)))
+     (lambda ()
+       (and (equal peta-journal--title title)
+            ;; Asked once the title is there: the server has the page by then
+            (setq id (or id (peta-journal-e2e--doc-id title)))
+            (equal peta-journal--page-id id)
+            (> (length peta-journal--rows) 0))))))
 
 (defun peta-journal-e2e--rename (path)
   "Press C-c C-x r, replace the name it offers with PATH, and press RET."
@@ -743,7 +772,8 @@ The list of properties takes the point, so the current buffer may not be the pag
 (defun peta-journal-e2e--wait-saved-tags (tags)
   "Wait until the server has exactly TAGS on the page on screen."
   (peta-journal-e2e--wait-for
-   (format "the server to have the tags %S, has %S" tags (peta-journal-e2e--saved-tags))
+   (lambda ()
+     (format "the server to have the tags %S, has %S" tags (peta-journal-e2e--saved-tags)))
    (lambda () (equal (peta-journal-e2e--saved-tags) tags))))
 
 (defun peta-journal-e2e--properties-text ()
