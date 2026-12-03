@@ -663,6 +663,14 @@ jobs:
           path: client/apps/native-app/outliner-ios/build/shards
           if-no-files-found: ignore
           retention-days: 14
+      # The tests that passed only on the rerun, for the issues job of main (#1524)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reruns-outliner-ios-${{ matrix.shard }}
+          path: client/apps/native-app/outliner-ios/build/shards/shard-${{ matrix.shard }}/reruns.txt
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Checks that the shards ran each test once, and merges the counts of the lines of every shard,
   # against the floor of the whole module
@@ -866,6 +874,14 @@ jobs:
           path: client/apps/native-app/outliner-android/app/build/device-tests
           if-no-files-found: ignore
           retention-days: 14
+      # The tests that passed only on the second try, for the issues job of main (#1524)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reruns-outliner-android-${{ matrix.shard }}
+          path: client/apps/native-app/outliner-android/app/build/device-tests/shard-${{ matrix.shard }}/reruns.txt
+          if-no-files-found: ignore
+          retention-days: 1
       # The log of the emulator
       - if: always()
         uses: actions/upload-artifact@v7
@@ -923,8 +939,8 @@ jobs:
       - uses: microsoft/setup-msbuild@v3
       - run: node scripts/checks.mjs run memoview-win
 
-  # On a push to main, an issue for each job that failed, unless one is open for it already
-  # (scripts/main-failures.mjs). Only this job may write issues. Nothing waits for it
+  # On a push to main, an issue for each job that failed, and for each test that passed only on a
+  # rerun in its shard, unless one is open for it already (scripts/main-failures.mjs). Only this job may write issues. Nothing waits for it
   issues:
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [plan, guard, rust, outliner-emacs, emacs-e2e, todo, atlas-web, client-web-bridge, outliner-react, outliner-react-e2e, client-native-bridge-csharp, client-shell-http-csharp, stickies-win, client-native-bridge-apple, client-shell-http-apple, stickies-mac, client-shell-embedded-apple, outliner-ios, outliner-ios-shard, outliner-ios-coverage, client-native-bridge-android, client-shell-embedded-android, outliner-android, outliner-android-device, outliner-android-coverage, memoview-win]
@@ -937,8 +953,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # The tests that passed only on a rerun in a shard: each opens an issue too (#1524)
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: reruns-*
+          path: ${{ runner.temp }}/reruns
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          RERUNS: ${{ runner.temp }}/reruns
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}

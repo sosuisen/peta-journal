@@ -117,6 +117,8 @@ function resultStep(dir, log) {
   const { ran, passed, flaky } = outcomes(readFileSync(log, 'utf8'));
   const result = { shard, shards, all, mine, passed: passed.filter((t) => mine.includes(t)), flaky };
   writeFileSync(join(dir, 'shard.json'), `${JSON.stringify(result, null, 2)}\n`);
+  // The tests that passed only on the rerun. On main, each opens an issue (scripts/main-failures.mjs)
+  writeFileSync(join(dir, 'reruns.txt'), flaky.map((t) => `${t}\n`).join(''));
   const other = ran.find((t) => !mine.includes(t));
   if (other) fail(`[shard ${shard} of ${shards}] ${other} ran, and is not of this shard`);
   const left = mine.filter((t) => !result.passed.includes(t));

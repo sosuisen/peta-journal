@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
-import { failedJobs, issueTitle, openIssues } from './main-failures.mjs';
+import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -1376,6 +1376,61 @@ test('the issues of main are named by the job, and an open one is not made again
   assert.equal(created.length, 1);
   assert.ok(created[0].includes(issueTitle('stickies-win')));
   assert.deepEqual(created[0].slice(created[0].indexOf('--assignee'), created[0].indexOf('--assignee') + 2), ['--assignee', 'sosuisen']);
+});
+
+// mainへのプッシュで、シャードの中で1回目に落ち、回し直しで通ったテストは、テストごとにissueになる。同じタイトルの開いたissueがあれば作らない。
+// 回し直しは、時々落ちるテストを隠さないことを条件に、開発者が認めた（2026-12-03、#1524）。
+test('a test that passed only on a rerun on main opens an issue of its own, once', () => {
+  const dir = tempFolder('peta-reruns-');
+  for (const [folder, text] of [
+    ['reruns-outliner-ios-0', 'PetaJournalUITests/JournalScreenTests/testA\n'],
+    ['reruns-outliner-ios-1', ''],
+    ['reruns-outliner-android-2', 'com.example.ScreenTest#b\n\ncom.example.ScreenTest#c\n'],
+  ]) {
+    mkdirSync(join(dir, folder));
+    writeFileSync(join(dir, folder, 'reruns.txt'), text);
+  }
+  assert.deepEqual(rerunTests(dir), [
+    { module: 'outliner-android', test: 'com.example.ScreenTest#b' },
+    { module: 'outliner-android', test: 'com.example.ScreenTest#c' },
+    { module: 'outliner-ios', test: 'PetaJournalUITests/JournalScreenTests/testA' },
+  ]);
+  assert.deepEqual(rerunTests(join(dir, 'none')), []);
+  assert.equal(rerunTitle('outliner-ios', 'JournalScreenTests/testA'), 'CI on main: the test JournalScreenTests/testA of outliner-ios passed only on a rerun');
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args);
+    if (args[1] === 'list') return JSON.stringify([{ title: rerunTitle('outliner-android', 'com.example.ScreenTest#b') }]);
+    return '';
+  };
+  openRerunIssues(rerunTests(dir), { gh, runUrl: 'https://example.invalid/run/1', sha: 'abc' });
+  const created = calls.filter((a) => a[1] === 'create');
+  assert.deepEqual(
+    created.map((a) => a[a.indexOf('--title') + 1]),
+    [rerunTitle('outliner-android', 'com.example.ScreenTest#c'), rerunTitle('outliner-ios', 'PetaJournalUITests/JournalScreenTests/testA')],
+  );
+  for (const args of created) assert.deepEqual(args.slice(args.indexOf('--assignee'), args.indexOf('--assignee') + 2), ['--assignee', 'sosuisen']);
+});
+
+// シャードのジョブは、回し直して通ったテストの名前を、小さなアーティファクト（reruns-<モジュール>-<シャード>）で渡す。issuesのジョブは、それを読む。
+test('the shards hand the tests that passed on a rerun to the issues job of main', () => {
+  for (const [job, path] of [
+    ['outliner-ios-shard', 'client/apps/native-app/outliner-ios/build/shards/shard-${{ matrix.shard }}/reruns.txt'],
+    ['outliner-android-device', 'client/apps/native-app/outliner-android/app/build/device-tests/shard-${{ matrix.shard }}/reruns.txt'],
+  ]) {
+    const module = job.replace(/-(shard|device)$/, '');
+    assert.ok(
+      ciJob(job).includes(`      - if: always()\n        uses: actions/upload-artifact@v7\n        with:\n          name: reruns-${module}-\${{ matrix.shard }}\n          path: ${path}\n`),
+      job,
+    );
+  }
+  const block = ciJob('issues');
+  const download = block.indexOf('      - uses: actions/download-artifact@v8\n        with:\n          pattern: reruns-*\n          path: ${{ runner.temp }}/reruns\n');
+  assert.ok(download > 0);
+  assert.ok(download < block.indexOf('node scripts/main-failures.mjs'));
+  assert.match(block, /\n {10}RERUNS: \$\{\{ runner\.temp \}\}\/reruns\n/);
+  assert.match(read('client/apps/native-app/outliner-ios/shards.mjs'), /writeFileSync\(join\(dir, 'reruns\.txt'\)/);
+  assert.match(read('client/apps/native-app/outliner-android/coverage.mjs'), /writeFileSync\(join\(dir, 'reruns\.txt'\)/);
 });
 
 test('no module depends on the internal implementation of another module, but for the known ones', () => {

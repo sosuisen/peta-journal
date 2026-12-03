@@ -412,6 +412,9 @@ async function runShard(serial, shard, shards) {
   result.passed = [...new Set([...result.passed, ...passed(second)])];
   result.flaky = failed;
   save();
+  // The tests that passed only on the second try. On main, each opens an issue
+  // (scripts/main-failures.mjs, #1524)
+  writeFileSync(join(dir, 'reruns.txt'), failed.map((t) => `${t}\n`).join(''));
   console.log(`=== ${name} Flaky: these ${failed.length} tests failed on the first try, and passed on the second ===`);
   console.log(failed.join('\n'));
   // A note on the page of the run in GitHub Actions, so that a flaky test is seen without the log
