@@ -47,3 +47,18 @@ fn an_empty_database_takes_in_the_index_and_tag_pages_without_changing_their_fil
     let files = [ROOT_INDEX, INDEX, PAGE, TAG_INDEX, TAG_PAGE];
     assert_eq!(changed(&b, &a, &files), Vec::<String>::new());
 }
+
+// ページをインデックスとタグのページより先に取り込んでも、先に作ったそれらのページは、あとで届くファイルの作成日時と更新日時を採り、ファイルは変わらない。
+#[test]
+fn index_and_tag_pages_made_for_a_page_taken_in_first_take_the_dates_of_their_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = device_with_a_tag(&dir.path().join("a"));
+    let b = Device::new_on_the_folder_of(&dir.path().join("b"), &a);
+
+    let files = [PAGE, INDEX, TAG_INDEX, TAG_PAGE, ROOT_INDEX];
+    for rel_path in files {
+        b.sync(rel_path);
+    }
+
+    assert_eq!(changed(&b, &a, &files), Vec::<String>::new());
+}
