@@ -147,23 +147,19 @@ fn editing_a_source_item_updates_the_stored_copy_in_its_transcluders() {
     );
 }
 
-// 参照元の木を削除すると、トランスクルージョンは解除され、そのときの子孫もトランスクルードしている側に普通の項目として残る。
-// 子孫の本文、AST、折りたたみ、型、ハッシュタグ、入れ子のトランスクルージョンは、そのまま写される。
+// 参照元の木を削除すると、トランスクルージョンは解除され、トランスクルードしている側には本文の写しの1項目だけが普通の項目として残る。子孫の写しは作られない（ADR 102）。
 #[test]
-fn deleting_a_source_item_leaves_its_descendants_as_a_copy_in_its_transcluders() {
+fn deleting_a_source_item_leaves_only_the_copy_of_its_body_in_its_transcluders() {
     let notes = Core::new();
     let other_page = notes.new_doc_page("items-transclusion-delete-other");
     let other = id(&notes.fill(&other_page, &["other"])[0]);
     let source_page = notes.new_doc_page("items-transclusion-delete-source");
     let source = notes.fill(&source_page, &["root", "  # child #kept", "    grandchild"]);
-    notes.update_item(&id(&source[1]), json!({ "collapsed": true }));
     notes.transclude(&id(&source[2]), &other);
     let page = notes.new_doc_page("items-transclusion-delete");
     let host = notes.fill(&page, &["intro", "  host", "    own child", "after"]);
     notes.transclude(&id(&host[1]), &id(&source[0]));
-    let child_ast = field_of_each(&notes.page(&source_page), "items", "ast").remove(1);
 
-    // The whole tree goes in one group: the copies are made before any of it is deleted
     notes
         .core
         .journal
@@ -173,26 +169,17 @@ fn deleting_a_source_item_leaves_its_descendants_as_a_copy_in_its_transcluders()
         )
         .unwrap();
 
-    // The copies follow the host item and come before its own children
+    // The host keeps its body and its own child; nothing of the source's tree is copied
     assert_eq!(
         notes.outline_of(&page),
-        vs(&[
-            "1:intro",
-            "2:root",
-            "3:# child #kept",
-            "4:other",
-            "3:own child",
-            "1:after"
-        ])
+        vs(&["1:intro", "2:root", "3:own child", "1:after"])
     );
-    let copies = notes.items(&page);
-    assert!(copies[1]["transcludeItemId"].is_null());
-    assert_eq!(copies[2]["types"], json!(["heading"]));
-    assert_eq!(copies[2]["collapsed"], json!(true));
-    assert_eq!(copies[2]["properties"]["tags"], json!(["kept"]));
-    assert_eq!(copies[3]["transcludeItemId"], json!(other));
+    assert!(notes
+        .items(&page)
+        .iter()
+        .all(|i| i["transcludeItemId"].is_null()));
     assert_eq!(
-        field_of_each(&notes.page(&page), "items", "ast")[2],
-        child_ast
+        field_of_each(&notes.page(&page), "items", "parentItemId")[2],
+        json!(id(&host[1]))
     );
 }

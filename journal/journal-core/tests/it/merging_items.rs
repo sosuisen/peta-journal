@@ -96,9 +96,9 @@ fn a_transclusion_is_not_merged_on_either_side() {
     );
 }
 
-// トランスクルードされている項目を結合で消すと、埋め込み側には本文と子孫の写しが普通の項目として残る。
+// トランスクルードされている項目を結合で消すと、埋め込み側には本文の写しの1項目だけが普通の項目として残る。子孫の写しは作られない（ADR 102）。
 #[test]
-fn merging_away_a_source_item_leaves_a_copy_in_its_transcluders() {
+fn merging_away_a_source_item_leaves_only_the_copy_of_its_body_in_its_transcluders() {
     let notes = Core::new();
     let source_page = notes.new_doc_page("items-merge-source");
     let source = notes.fill(&source_page, &["above", "source", "  child"]);
@@ -114,7 +114,7 @@ fn merging_away_a_source_item_leaves_a_copy_in_its_transcluders() {
         notes.outline_of(&source_page),
         vs(&["1:abovesource", "2:child"])
     );
-    assert_eq!(notes.outline_of(&page), vs(&["1:source", "2:child"]));
+    assert_eq!(notes.outline_of(&page), vs(&["1:source"]));
     assert!(notes
         .items(&page)
         .iter()
