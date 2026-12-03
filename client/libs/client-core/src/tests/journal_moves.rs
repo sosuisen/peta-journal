@@ -262,6 +262,56 @@ fn text_typed_into_a_transclusion_root_travels_in_a_move_to_another_day() {
     assert!(crate::harness::update_calls(&h.api).is_empty());
 }
 
+// 別の日への移動が運ぶ未保存の本文が2つのブロックのとき、先に分けるbatchを送り、そのあと移動を本文なしで送る。子のない項目では、分けてできた項目は兄弟になり、元の日に残る。
+#[test]
+fn a_move_to_another_day_splits_an_unsaved_body_of_two_blocks_first_and_leaves_the_new_sibling() {
+    let mut h = harness();
+    typed(&mut h, "d", "para\n- item");
+    h.send(Event::MoveDown {
+        item_id: "d".into(),
+    });
+    let names: Vec<&str> = (h.api.calls.iter())
+        .map(crate::harness::op_name)
+        .filter(|name| !name.starts_with("Get"))
+        .collect();
+    assert_eq!(names, ["ApplyBatch", "MoveItemsToJournal"]);
+    let sent = &journal_moves(&h)[0];
+    assert_eq!(sent.item_ids, ["d"]);
+    assert_eq!(sent.body, None);
+    h.fire_timers();
+    assert!(crate::harness::update_calls(&h.api).is_empty());
+}
+
+// 開いている子を持つ項目では、分けてできた項目は子の先頭に入るので、その時点での子孫として一緒に別の日へ動く。
+#[test]
+fn a_move_to_another_day_takes_along_the_new_items_among_open_children() {
+    let mut h = harness();
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::MoveUp {
+        item_id: "a".into(),
+    });
+    let sent = &journal_moves(&h)[0];
+    assert_eq!(sent.item_ids, ["a", "inserted1", "a1"]);
+    assert_eq!(sent.body, None);
+}
+
+// 別の日への移動の前に本文を分けるbatchが断られると、移動は送らず、項目は打った本文のまま未保存で残る。次の移動を始められる。
+#[test]
+fn when_the_split_before_a_move_to_another_day_is_refused_nothing_moves() {
+    let mut h = harness();
+    typed(&mut h, "d", "para\n- item");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.send(Event::MoveDown {
+        item_id: "d".into(),
+    });
+    assert!(journal_moves(&h).is_empty());
+    assert_eq!(h.items_ids(), ["a", "a1", "b", "c", "d"]);
+    let d = h.model.state.get_item_by_id("d").unwrap();
+    assert_eq!(d.body, "para\n- item");
+    assert!(h.model.edits.dirty_item_ids.contains("d"));
+    assert!(!h.model.move_in_progress);
+}
+
 // 別の日への移動が断られると、画面は変わらず、要求に入れた文はもう一度自動保存にかけられる。次の移動を始められる。
 #[test]
 fn after_a_refused_move_to_another_day_nothing_changes_and_the_typed_text_is_auto_saved_again() {

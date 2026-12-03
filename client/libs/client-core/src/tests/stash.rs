@@ -102,6 +102,68 @@ fn text_typed_into_a_transclusion_root_travels_in_the_stash_and_stays_on_its_row
     assert!(update_calls(&h.api).is_empty());
 }
 
+// Stash へ送る未保存の本文が2つのブロックのとき、先に分けるbatchを送り、そのあと Stash への要求を本文なしで送る。子のない項目では、分けてできた項目は兄弟になり、元の場所に残る。
+#[test]
+fn a_stash_splits_an_unsaved_body_of_two_blocks_first_and_leaves_the_new_sibling() {
+    let mut h = Harness::with_items(vec![item("a", 1, "todo"), item("z", 1, "")]);
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::SendToStash {
+        item_id: "a".into(),
+    });
+    assert_eq!(
+        crate::harness::batch_calls(&h.api),
+        [crate::tests::moves::split_batch(
+            "a", "para", "a", 1, "- item"
+        )]
+    );
+    assert_eq!(stash_calls(&h), [("a".to_string(), None)]);
+    assert_eq!(
+        h.outline(),
+        ["inserted1:1=- item", "z:1=", "new2:1=# Stash", "a:2=para"]
+    );
+    h.fire_timers();
+    assert!(update_calls(&h.api).is_empty());
+}
+
+// 開いている子を持つ項目では、分けてできた項目は子の先頭に入るので、その時点での子孫として一緒に Stash へ動く。
+#[test]
+fn a_stash_takes_along_the_new_items_among_open_children() {
+    let mut h = Harness::with_items(vec![
+        item("a", 1, "todo"),
+        item("a1", 2, "child"),
+        item("z", 1, ""),
+    ]);
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::SendToStash {
+        item_id: "a".into(),
+    });
+    assert_eq!(stash_calls(&h), [("a".to_string(), None)]);
+    assert_eq!(
+        h.outline(),
+        [
+            "z:1=",
+            "new2:1=# Stash",
+            "a:2=para",
+            "inserted1:3=- item",
+            "a1:3=child"
+        ]
+    );
+}
+
+// Stash の前に本文を分けるbatchが断られると、Stash へは送らず、項目は打った本文のまま未保存で残る。
+#[test]
+fn when_the_split_before_a_stash_is_refused_nothing_is_stashed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "todo"), item("z", 1, "")]);
+    typed(&mut h, "a", "para\n- item");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.send(Event::SendToStash {
+        item_id: "a".into(),
+    });
+    assert!(stash_calls(&h).is_empty());
+    assert_eq!(h.outline(), ["a:1=para\n- item", "z:1="]);
+    assert!(h.model.edits.dirty_item_ids.contains("a"));
+}
+
 // Stash への送付が断られると、画面は変わらず、要求に入れた文はもう一度自動保存にかけられる。
 #[test]
 fn after_a_refused_stash_nothing_changes_and_the_typed_text_is_auto_saved_again() {

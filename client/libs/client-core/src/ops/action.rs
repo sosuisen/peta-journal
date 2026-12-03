@@ -5,7 +5,8 @@ use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::effects::{Api, UiOp};
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, Stashed};
-use crate::ops::edit::{auto_save_again, focus_editor, save_target_id, take_unsaved};
+use crate::ops::blocks::take_carried;
+use crate::ops::edit::{auto_save_again, focus_editor, save_target_id};
 use crate::ops::file_reload::reload_shown_page;
 use crate::ops::undo_replay::replay_held;
 use crux_core::Command;
@@ -226,13 +227,27 @@ pub fn remove_transclusion(model: &mut Model, item_id: &str) -> Cmd {
 /// Sends an item with its children to the stash of its page: under the `# Stash` heading,
 /// which the server makes at the end of the page when there is none. One request, which
 /// carries the text typed into the item and not saved yet (ADR 011); the screen changes when
-/// the answer is there.
+/// the answer is there. A typed text of two top-level blocks or more is split into items
+/// first, in a request of its own (ADR 098).
 pub fn send_to_stash(model: &mut Model, item_id: &str) -> Cmd {
     let Some(item) = model.cloned_item(item_id) else {
         return done();
     };
-    let (body, discard) = take_unsaved(model, &item);
+    let (carried, discard) = take_carried(model, &item);
     let request = run(move |api| async move {
+        // A body of two blocks or more is split first (ADR 098). New items among the open
+        // children of the item go with it, as the server stashes the item with the items
+        // below it
+        let body = match carried.split_first(&api).await {
+            Ok(split) => split.body,
+            Err(e) => {
+                log_error(format!("Failed to split the body before the stash: {e}"));
+                api.send_event(Event::StashFailed {
+                    unsaved: Some(item.id),
+                });
+                return;
+            }
+        };
         match api.stash_item(&item.id, body.as_deref()).await {
             Ok(stashed) => api.send_event(Event::Stashed { stashed }),
             Err(e) => {

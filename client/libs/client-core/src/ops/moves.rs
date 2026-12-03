@@ -8,12 +8,15 @@
 //! would compute the same target again and the press would be lost.
 //!
 //! Every move is one request, which carries the text that was typed into the item and is
-//! not saved yet (ADR 011). The screen changes when its answer is there.
+//! not saved yet (ADR 011). The screen changes when its answer is there. A typed text of two
+//! top-level blocks or more is split into items first, in a request of its own (ADR 098).
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, MoveDirection};
+use crate::effects::Api;
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, Page};
-use crate::ops::edit::{auto_save_again, take_unsaved};
+use crate::ops::blocks::{take_carried, with_new_children, Carried, Split};
+use crate::ops::edit::auto_save_again;
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
 use crate::ops::split::host_page_of_transclusion;
 use crate::ops::undo_replay::replay_held;
@@ -141,18 +144,22 @@ pub fn request_move(
     level_delta: i32,
     answered: impl FnOnce(Vec<Item>, String) -> Event + Send + 'static,
 ) -> Cmd {
-    let (body, discard) = take_unsaved(model, &item);
+    let (carried, discard) = take_carried(model, &item);
     // The editor is focused again when the item is at its new place; keys pressed before
     // that are kept for it
     model.key_relay.hold_until_focus();
     let request = run(move |api| async move {
+        let Some(split) = split_first(&api, carried, &item.id).await else {
+            return;
+        };
+        let group_ids = with_new_children(group_ids, &item.id, split.among_children);
         match api
             .move_edited_items(
                 group_ids,
                 &item.page_id,
                 position,
                 level_delta,
-                body.as_deref(),
+                split.body.as_deref(),
             )
             .await
         {
@@ -160,7 +167,7 @@ pub fn request_move(
             Err(e) => {
                 log_error(format!("Failed to move item: {e}"));
                 api.send_event(Event::MoveFailed {
-                    unsaved: body.map(|_| item.id),
+                    unsaved: split.body.map(|_| item.id),
                 });
             }
         }
@@ -172,15 +179,15 @@ pub fn request_move(
 /// neighbouring day. The request carries the text that was typed into the item and is not
 /// saved yet (ADR 011); the journal is made when there is none.
 fn move_to_day(model: &mut Model, item: Item, plan: DayMovePlan) -> Cmd {
-    let (body, discard) = take_unsaved(model, &item);
+    let (carried, discard) = take_carried(model, &item);
     let request = run(move |api| async move {
+        let Some(split) = split_first(&api, carried, &item.id).await else {
+            return;
+        };
+        let body = split.body;
+        let group_ids = with_new_children(plan.group_ids, &item.id, split.among_children);
         match api
-            .move_items_to_journal(
-                &plan.target_date,
-                plan.group_ids,
-                plan.position,
-                body.as_deref(),
-            )
+            .move_items_to_journal(&plan.target_date, group_ids, plan.position, body.as_deref())
             .await
         {
             Ok(journal) => api.send_event(Event::MovedToDay {
@@ -200,6 +207,22 @@ fn move_to_day(model: &mut Model, item: Item, plan: DayMovePlan) -> Cmd {
         }
     });
     Command::all([discard, request])
+}
+
+/// Splits the body of two blocks or more that a move of the item `item_id` carries, before
+/// the move (ADR 098). None when the server refused the split: the move is not sent, and
+/// the typed text waits for its auto-save again.
+async fn split_first(api: &Api<Event>, carried: Carried, item_id: &str) -> Option<Split> {
+    match carried.split_first(api).await {
+        Ok(split) => Some(split),
+        Err(e) => {
+            log_error(format!("Failed to split the body before a move: {e}"));
+            api.send_event(Event::MoveFailed {
+                unsaved: Some(item_id.to_string()),
+            });
+            None
+        }
+    }
 }
 
 /// Shows what a move to another day did, and ends the move.

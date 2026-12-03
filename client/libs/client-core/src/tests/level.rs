@@ -182,6 +182,43 @@ fn text_typed_just_before_a_logical_outdent_travels_in_its_move() {
     assert_eq!(h.outline(), ["p:1=", "a:2=", "d:2=", "b:1=b typed", "c:2="]);
 }
 
+// 論理アウトデントが運ぶ未保存の本文が2つのブロックのときも、先に分けてから移動を本文なしで送る。開いている子を持つ項目では、分けてできた項目は子の先頭に入り、一緒に動く。
+#[test]
+fn a_logical_outdent_splits_an_unsaved_body_of_two_blocks_first() {
+    let mut h = outdent_harness();
+    h.model.config.logical_outdent = true;
+    typed(&mut h, "b", "para\n- item");
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        crate::harness::batch_calls(&h.api),
+        [crate::tests::moves::split_batch(
+            "b", "para", "b", 3, "- item"
+        )]
+    );
+    assert_eq!(
+        outdent_moves(&h),
+        [OutdentMove {
+            item_ids: vec!["b".to_string(), "inserted1".to_string(), "c".to_string()],
+            position: "after:d".to_string(),
+            level_delta: Some(-1),
+            body: None,
+        }]
+    );
+    assert_eq!(
+        h.outline(),
+        [
+            "p:1=",
+            "a:2=",
+            "d:2=",
+            "b:1=para",
+            "inserted1:2=- item",
+            "c:2="
+        ]
+    );
+}
+
 // 論理アウトデントが断られると、画面は変わらず、要求に入れた文はもう一度自動保存にかけられる。キーの保留は終わる。
 #[test]
 fn after_a_refused_logical_outdent_nothing_changes_and_the_typed_text_is_auto_saved_again() {
