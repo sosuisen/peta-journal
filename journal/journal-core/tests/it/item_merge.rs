@@ -10,7 +10,7 @@ use journal_core::infrastructure::export::export_service::format_instant;
 use journal_core::infrastructure::export::import_service::Outcome;
 use regex::Regex;
 
-use crate::common::devices::{time_passes, two_devices, Device, ATLAS};
+use crate::common::devices::{time_passes, two_devices, two_devices_made, Device, ATLAS};
 
 const PAGE: &str = "docs/d/a.md";
 
@@ -73,7 +73,15 @@ impl Device {
 
 /// Two devices that both hold the items x and y of the page a
 fn two_devices_with_items(dir: &Path) -> (Device, Device, Hmtid, Hmtid, Hmtid) {
-    let (a, b) = two_devices(dir);
+    two_devices_with_items_made(dir, Device::new)
+}
+
+/// Two devices as `two_devices_with_items` makes them, A made by the function given
+fn two_devices_with_items_made(
+    dir: &Path,
+    make_a: fn(&Path) -> Device,
+) -> (Device, Device, Hmtid, Hmtid, Hmtid) {
+    let (a, b) = two_devices_made(dir, make_a, Device::new);
     let page = a.page_in("d/", "a").unwrap();
     let x = a.add(&page, "x");
     let y = a.add(&page, "y");
@@ -157,6 +165,22 @@ fn an_older_file_brings_its_edit_and_leaves_the_later_edit_of_another_item() {
 
     assert_eq!(a.bodies(&page), ["x from A", "y from B"]);
     assert_eq!(b.bodies(&page), ["x from A", "y from B"]);
+}
+
+// 同じミリ秒の中で同じ項目を2回書いても、1回目を書いたファイルが別の機器から戻ってきたときに後の編集が残る。
+// 時計が進まなくても、2回目の更新日時は1回目より後になるからである。
+#[test]
+fn a_second_edit_in_the_same_millisecond_survives_the_file_of_the_first_coming_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_made(dir.path(), Device::with_stopped_clock, Device::new);
+    let page = a.page_in("d/", "a").unwrap();
+    let x = a.add(&page, "x");
+    b.receive(&a, PAGE);
+
+    a.write(&x, "second");
+    a.receive(&b, PAGE);
+
+    assert_eq!(a.bodies(&page), ["second"]);
 }
 
 // 同じ項目を2台で編集すると、後の編集が両方に残る。
@@ -436,11 +460,11 @@ fn an_item_edited_after_it_was_deleted_on_the_other_device_stays_on_both() {
     assert_eq!(b.bodies(&page), ["x", "y from B"]);
 }
 
-// 手で書き換えたファイルは取り込まれ、その項目の日付は新しくなる。
+// 手で書き換えたファイルは取り込まれ、その項目の日付は新しくなる。時計が進まない同じミリ秒の中でも新しくなる。
 #[test]
 fn a_file_edited_by_hand_is_taken_in_and_the_item_gets_a_new_date() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, _b, page, x, _) = two_devices_with_items(dir.path());
+    let (a, _b, page, x, _) = two_devices_with_items_made(dir.path(), Device::with_stopped_clock);
     let before = a.file(PAGE);
     let edited = before.replace("\nx\n", "\nx by hand\n");
     assert_ne!(before, edited);
@@ -652,11 +676,11 @@ fn an_older_file_leaves_the_tags_of_the_page() {
     assert_eq!(b.core.page_service.page_tags(&page).unwrap(), ["kept"]);
 }
 
-// 手で足したページのタグは、ページの日付を変えずに書いたファイルからも取り込まれる。
+// 手で足したページのタグは、ページの日付を変えずに書いたファイルからも取り込まれる。時計が進まない同じミリ秒の中でも、ページの日付は新しくなる。
 #[test]
 fn a_tag_added_by_hand_is_taken_in_and_gives_the_page_a_new_date() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, _b, page, _, _) = two_devices_with_items(dir.path());
+    let (a, _b, page, _, _) = two_devices_with_items_made(dir.path(), Device::with_stopped_clock);
     let before = a.file(PAGE);
     let edited = before.replacen("---\n\n", "tags:\n  - hand\n---\n\n", 1);
     assert_ne!(before, edited);
