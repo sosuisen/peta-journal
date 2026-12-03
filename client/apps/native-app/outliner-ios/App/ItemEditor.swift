@@ -217,6 +217,7 @@ struct ItemEditor: UIViewRepresentable {
             let typist = delegate as? Typist
             if next == nil, let typist, typist.edits, isFirstResponder || (justLost && UIResponder.withKeyboard == nil)
             {
+                EditEvents.shared.tell("the field of \(shown) left the screen with the keyboard")
                 typist.leaves(at: selectedRange.location)
                 KeyboardKeeper.onScreen?.keep(
                     typed: typist.keeperTyping(field: nil),
@@ -260,7 +261,11 @@ struct ItemEditor: UIViewRepresentable {
         /// No field took the keyboard after the field of this item left the screen. The edit
         /// of the item ends, when the core has not ended or moved it by itself.
         fileprivate func nobodyCame() {
-            if shell.view.outline.rows.first(where: \.isEditing)?.item.id == itemId { shell.finish(itemId) }
+            guard let edited = shell.view.outline.rows.first(where: \.isEditing), edited.item.id == itemId else {
+                return
+            }
+            EditEvents.shared.tell("the edit of \(EditEvents.named(edited.item.body)) ended: no field came back")
+            shell.finish(itemId)
         }
 
         init(shell: Shell) {
