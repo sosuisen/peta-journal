@@ -121,7 +121,7 @@ struct ItemEditor: UIViewRepresentable {
         }
 
         /// The field, as the events of the edit name it: by the start of its text.
-        private var shown: String { "\"\(text.prefix(12))\"" }
+        private var shown: String { EditEvents.named(text) }
 
         func takeTheKeyboard() {
             wanted = true
@@ -141,6 +141,7 @@ struct ItemEditor: UIViewRepresentable {
             let gone = super.resignFirstResponder()
             if gone, Field.holder === self { Field.holder = nil }
             if gone, had {
+                EditEvents.shared.tell("the field of \(shown) gave up the keyboard")
                 justLost = true
                 DispatchQueue.main.async { [weak self] in self?.justLost = false }
             }
@@ -464,6 +465,7 @@ struct ItemEditor: UIViewRepresentable {
 
         func textViewDidEndEditing(_ field: UITextView) {
             let id = itemId
+            let text = field.text ?? ""
             // Not now: the field may lose the keyboard while the screen is drawn, and the
             // shell tells the screen of every change
             DispatchQueue.main.async { [shell] in
@@ -471,6 +473,7 @@ struct ItemEditor: UIViewRepresentable {
                 // back with the keyboard, or the keeper has the keyboard for it
                 if Field.holder != nil || KeyboardKeeper.onScreen?.isFirstResponder == true { return }
                 let edited = shell.view.outline.rows.contains { $0.isEditing && $0.item.id == id }
+                EditEvents.shared.tell("the edit of \(EditEvents.named(text)) ended: the field lost the keyboard")
                 shell.finish(id)
                 // The keyboard went down, as by a drag of the page: the item stays selected,
                 // so that the tools still act on it. Not when another field took the

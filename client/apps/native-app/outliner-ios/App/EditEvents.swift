@@ -31,6 +31,9 @@ final class EditEvents {
         if let count = events?.count, count > EditEvents.kept { events?.removeFirst(count - EditEvents.kept) }
     }
 
+    /// An item or a field, as an event names it: by the start of its text.
+    static func named(_ text: String) -> String { "\"\(text.prefix(12))\"" }
+
     /// True when the app records, as for a test of the screen.
     var records: Bool { events != nil }
 
