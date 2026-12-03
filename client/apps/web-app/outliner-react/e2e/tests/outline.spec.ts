@@ -356,9 +356,15 @@ test.describe('outline editing', () => {
     // The first is a question, whether another item transcludes the item that goes away
     expect(writes).toEqual([
       ['POST /api/items/transcluded', { itemIds: [second.id] }],
+      // The update of the item that takes the text, and the delete of the other (ADR 102)
       [
-        'POST /api/items/merge',
-        { itemId: second.id, intoId: firstId, body: 'two' },
+        'POST /api/items/batch',
+        {
+          ops: [
+            { op: 'update', id: firstId, body: 'onetwo' },
+            { op: 'delete', id: second.id },
+          ],
+        },
       ],
     ]);
   });
@@ -396,8 +402,13 @@ test.describe('outline editing', () => {
     expect(writes).toEqual([
       ['POST /api/items/transcluded', { itemIds: [second.id] }],
       [
-        'POST /api/items/merge',
-        { itemId: second.id, intoId: firstId, intoBody: 'one!' },
+        'POST /api/items/batch',
+        {
+          ops: [
+            { op: 'update', id: firstId, body: 'one!two' },
+            { op: 'delete', id: second.id },
+          ],
+        },
       ],
     ]);
   });
