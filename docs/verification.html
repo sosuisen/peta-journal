@@ -187,6 +187,26 @@
   </tbody>
 </table>
 
+<h2>coreが送る本文のチェック（ハーネス、#1453）</h2>
+<p>coreのテストのハーネス（<code>client/libs/client-core/src/harness.rs</code>の<code>check_sent_bodies</code>）は、coreがサーバーへ送るすべての要求で、項目の本文を確かめる。<br>
+本文は、<code>file_body::op_to_file</code>を通ったあとの、ファイルの形である。<br>
+次のどちらかに当たると、どの要求のどの項目の本文かを示して、テストを落とす。<br>
+<code>client-core</code>の今あるテストのすべてが、どのルートの本文も見張る。本番のコードは変えない。</p>
+<ul>
+  <li>閉じていない（<code>flatmarkdown::has_unclosed_block</code>、ADR 050）。</li>
+  <li>トップレベルのブロックが2つ以上ある（<code>flatmarkdown::top_level_blocks</code>、ADR 098）。</li>
+</ul>
+<p>確かめる本文は、次の要求のものである。</p>
+<ul>
+  <li><code>CreateItem</code>、<code>UpdateItem</code>、<code>StashItem</code>、<code>MoveItems</code>、<code>MoveItemsToJournal</code>、<code>MergeItems</code>（<code>body</code>と<code>into_body</code>）。</li>
+  <li><code>ApplyBatch</code>の<code>Create</code>、<code>Update</code>、<code>Insert</code>、<code>Restore</code>。</li>
+  <li><code>PasteText</code>の<code>body</code>（エディタの本文）。<br>
+  貼った文の<code>text</code>は確かめない。サーバーが項目に分けるからである。</li>
+  <li><code>SplitItem</code>の<code>body</code>は、閉じていることだけを確かめる。<br>
+  ブロックの数は例外にする。<code>SPLIT_ITEM</code>は分ける前の本文の全体を運ぶので、2つのブロックが当たり前である（ADR 098）。<br>
+  例外は、分割をcoreに移す#1460と、操作を除く#1466で、操作とともになくなる。</li>
+</ul>
+
 <h2>シェルがコアを通っているかのチェック（shell-check）</h2>
 <p>shell-checkは、<code>client/tools/shell-check</code>にある。<br>
 チェックは2つの系統に分かれる（ADR 090）。<br>
