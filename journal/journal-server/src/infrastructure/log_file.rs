@@ -10,6 +10,10 @@ use tracing_subscriber::EnvFilter;
 /// days on 2026-11-29: at the present pace of the development, a fault shows within a week.
 pub const DAYS_KEPT: usize = 7;
 
+/// The start and the end of the name of a log file, around its date.
+const PREFIX: &str = "journal-server";
+const SUFFIX: &str = "log";
+
 /// Opens the log file of today in the folder, `journal-server.YYYY-MM-DD.log`, and removes the
 /// old ones. The date is that of UTC, as are the times of the lines.
 ///
@@ -18,12 +22,52 @@ pub const DAYS_KEPT: usize = 7;
 /// crashes or is killed, where a buffer would lose its last lines. The server logs too little
 /// for the wait on the file to matter.
 pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
-    Ok(RollingFileAppender::builder()
+    let appender = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
-        .filename_prefix("journal-server")
-        .filename_suffix("log")
-        .max_log_files(DAYS_KEPT)
-        .build(dir)?)
+        .filename_prefix(PREFIX)
+        .filename_suffix(SUFFIX)
+        .build(dir)?;
+    remove_old_logs(dir);
+    Ok(appender)
+}
+
+/// Removes the log files of all but the newest `DAYS_KEPT` days, by the dates in their names.
+///
+/// Why not `max_log_files` of tracing-appender: it takes the oldest files by their creation
+/// time, which a copy of the folder changes, and which the tests could not give the files the
+/// same way on every system: Linux cannot set it (#1444).
+fn remove_old_logs(dir: &Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            // The log is not set up yet; tracing-appender says it so too
+            eprintln!("Cannot read the log folder {}: {error}", dir.display());
+            return;
+        }
+    };
+    let mut logs: Vec<(chrono::NaiveDate, std::path::PathBuf)> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let date = log_date(entry.file_name().to_str()?)?;
+            Some((date, entry.path()))
+        })
+        .collect();
+    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in logs.into_iter().skip(DAYS_KEPT) {
+        if let Err(error) = std::fs::remove_file(&path) {
+            eprintln!("Cannot remove the old log file {}: {error}", path.display());
+        }
+    }
+}
+
+/// The date in the name of a log file, `journal-server.YYYY-MM-DD.log`; none for another name.
+fn log_date(name: &str) -> Option<chrono::NaiveDate> {
+    let date = name
+        .strip_prefix(PREFIX)?
+        .strip_prefix('.')?
+        .strip_suffix(SUFFIX)?
+        .strip_suffix('.')?;
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
 }
 
 /// The events the log keeps, from the value of `RUST_LOG`. Without it, or when it cannot be
