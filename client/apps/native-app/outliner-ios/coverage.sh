@@ -83,18 +83,18 @@ build() {
         echo "The build failed. The whole log is in $here/build/build.log" >&2
         exit 1
     fi
-}
-
-enumerate() {
-    rm -f "$dir/enumeration.json"
-    xcodebuild test-without-building -xctestrun "$xctestrun" -destination "platform=iOS Simulator,name=$device" \
-        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-        -test-enumeration-output-path "$dir/enumeration.json" >>"$dir/enumeration.log" 2>&1 &&
-        node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1])).errors.length ? 1 : 0)' "$dir/enumeration.json"
+    # The tests, from the symbols of the bundles: the shards split them without a simulator
+    find build/Build/Products -name '*.xctest' -type d | while read -r bundle; do
+        find "$bundle" -maxdepth 1 -type f -exec nm -U -j {} \; 2>/dev/null
+    done | xcrun swift-demangle >build/symbols.txt
+    node shards.mjs list build/symbols.txt build/Build/Products/tests.txt
+    echo "$(wc -l <build/Build/Products/tests.txt | tr -d ' ') tests"
 }
 
 shard() {
     simulator
+    # The simulator starts while the rest gets ready: it takes minutes on a new runner
+    xcrun simctl boot "$device" 2>/dev/null || :
     index=${PETA_IOS_SHARD:-0}
     count=${PETA_IOS_SHARDS:-1}
     # A shard of an earlier run would be taken for this one, when this machine runs them all
@@ -107,23 +107,20 @@ shard() {
         echo "The tests are not built: run ./coverage.sh build" >&2
         exit 1
     fi
-    # The simulator first: the listing lost the test runner while a new simulator still started
-    xcrun simctl boot "$device" 2>/dev/null || :
-    xcrun simctl bootstatus "$device" >/dev/null
-    # The listing tries twice: it only lists, and runs no test
-    if ! enumerate && ! enumerate; then
-        tail -n 30 "$dir/enumeration.log"
-        echo "The tests could not be listed. The whole log is in $here/$dir/enumeration.log" >&2
+    if [ ! -f build/Build/Products/tests.txt ]; then
+        echo "The tests are not listed: run ./coverage.sh build" >&2
         exit 1
     fi
-    only=$(node shards.mjs plan "$dir/enumeration.json" "$index" "$count" "$dir")
-    if [ -z "$only" ]; then
+    args=$(node shards.mjs plan build/Build/Products/tests.txt "$index" "$count" "$dir")
+    # Without an argument, xcodebuild would run every test: only one shard in all does
+    if [ -z "$args" ] && [ "$count" != 1 ]; then
         node shards.mjs result "$dir" /dev/null
         return
     fi
-    # One -only-testing for each line. No name of a test has a space
+    # One argument for each line. No name of a test has a space
     set --
-    for name in $only; do set -- "$@" "-only-testing:$name"; done
+    for arg in $args; do set -- "$@" "$arg"; done
+    xcrun simctl bootstatus "$device" >/dev/null
     # A Mac that goes to sleep stops the simulator, and the tests then wait in vain
     if ! caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
         -destination "platform=iOS Simulator,name=$device" -enableCodeCoverage YES \

@@ -2,50 +2,74 @@
 // together ran each test once (coverage.sh). The CI runs each shard in a job of its own, with
 // PETA_IOS_SHARD and PETA_IOS_SHARDS (.github/workflows/ci.yml); here, one shard runs them all.
 //
-// A test is named "<bundle>/<class>/<method>", as -only-testing of xcodebuild names it. A bundle of
-// unit tests stays whole in one shard: its tests take seconds, and each bundle that a shard runs
-// starts in the simulator once more. The tests of the screen (a bundle whose name ends with
-// UITests) are dealt one by one: one class of them takes most of the time of the run.
+// A test is named "<bundle>/<class>/<method>", as -only-testing of xcodebuild names it. The build
+// lists the tests from the symbols of the bundles (`list`), with no simulator: listing them in the
+// simulator took minutes in each shard. A bundle of unit tests stays whole in one shard: its tests
+// take seconds, and each bundle that a shard runs starts in the simulator once more. The tests of
+// the screen (a bundle whose name ends with UITests) are dealt one by one: one class of them takes
+// most of the time of the run. test-times.json holds the seconds of each test, measured in the CI,
+// to balance the shards; a test that it does not know counts 20 seconds.
 //
 // Usage, in this folder:
-//   node shards.mjs plan <enumeration.json> <shard> <shards> <dir>   writes the tests found and those
-//                          of the shard into <dir>, and prints what -only-testing takes, one a line
-//   node shards.mjs result <dir> <log>     writes <dir>/shard.json from the log of xcodebuild, and
-//                          fails when a test of the shard did not run or did not pass
+//   node shards.mjs list <symbols> <tests.txt>   lists the tests from `nm` of the bundles, demangled
+//   node shards.mjs plan <tests.txt> <shard> <shards> <dir>   writes the tests and those of the shard
+//                          into <dir>, and prints the arguments of xcodebuild, one a line
+//   node shards.mjs result <dir> <log>     writes <dir>/shard.json and <dir>/reruns.txt from the log
+//                          of xcodebuild, and fails when a test of the shard did not run or did not
+//                          pass, or a test of another shard ran
 //   node shards.mjs check <root>           fails unless the shards in <root> ran each test once
 
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const HERE = resolve(fileURLToPath(import.meta.url), '..');
+
 const screen = (test) => test.split('/')[0].endsWith('UITests');
 
-/** The enabled test methods of the output of `xcodebuild -enumerate-tests` in JSON, sorted, each once. */
-export function testsOf(enumeration) {
-  if (enumeration.errors?.length > 0) throw new Error(`the enumeration failed: ${enumeration.errors.join('; ')}`);
+/**
+ * The tests in the output of `nm` on the bundles, demangled: each method test…() without an
+ * argument that a class gives to Objective-C, where XCTest looks for tests. Sorted, each once
+ */
+export function testsOf(symbols) {
   const tests = new Set();
-  for (const value of enumeration.values ?? []) {
-    // A class is listed alone when it has no test of its own, such as a base class of tests
-    for (const { identifier } of value.enabledTests ?? []) {
-      const name = identifier.replace(/\(\)$/, '');
-      if (name.split('/').length === 3) tests.add(name);
-    }
-  }
-  if (tests.size === 0) throw new Error('the enumeration found no test');
+  for (const m of symbols.matchAll(/^@objc (\w+)\.(\w+)\.(test\w*)\(\)/gm)) tests.add(`${m[1]}/${m[2]}/${m[3]}`);
+  if (tests.size === 0) throw new Error('the bundles have no test');
   return [...tests].sort();
 }
 
+// The seconds that a bundle of unit tests takes to start in the simulator, and that a test takes
+// when test-times.json does not know it
+const START = 40;
+const UNKNOWN = 20;
+
 /**
- * The tests of the shard `shard` of `shards`: what -only-testing takes (`only`), and the tests
- * that it runs (`mine`). The bundles of unit tests come first, then the tests of the screen, and
- * they are dealt in turn
+ * The tests of the shard `shard` of `shards`: the arguments of xcodebuild (`args`), and the tests
+ * that it runs (`mine`). Each bundle of unit tests and each test of the screen goes, the longest
+ * first, to the shard with the least time so far (`times`: the seconds of each test). The last
+ * shard runs all but what the others run (-skip-testing), so that a test that the list missed still
+ * runs, and the check of the shards then fails on it
  */
-export function plan(all, shard, shards) {
-  const units = [...new Set(all.filter((t) => !screen(t)).map((t) => t.split('/')[0]))].sort();
-  units.push(...all.filter(screen));
-  const only = units.filter((_, i) => i % shards === shard);
-  const mine = all.filter((t) => only.includes(t) || only.includes(t.split('/')[0]));
-  return { only, mine };
+export function plan(all, shard, shards, times) {
+  const units = new Map();
+  for (const t of all) {
+    const unit = screen(t) ? t : t.split('/')[0];
+    units.set(unit, (units.get(unit) ?? (screen(t) ? 0 : START)) + (times[t] ?? UNKNOWN));
+  }
+  const load = Array(shards).fill(0);
+  const of = Array.from({ length: shards }, () => []);
+  for (const [unit, weight] of [...units].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    const least = load.indexOf(Math.min(...load));
+    load[least] += weight;
+    of[least].push(unit);
+  }
+  const inUnit = (unit) => (t) => t === unit || t.split('/')[0] === unit;
+  if (shards === 1) return { mine: all, args: [] };
+  if (shard < shards - 1) {
+    return { mine: all.filter((t) => of[shard].some((u) => inUnit(u)(t))), args: of[shard].sort().map((u) => `-only-testing:${u}`) };
+  }
+  const others = of.slice(0, -1).flat().sort();
+  return { mine: all.filter((t) => !others.some((u) => inUnit(u)(t))), args: others.map((u) => `-skip-testing:${u}`) };
 }
 
 /**
@@ -98,16 +122,21 @@ function fail(message) {
 
 const lines = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
 
-function planStep(enumeration, shard, shards, dir) {
+function planStep(list, shard, shards, dir) {
   const [index, count] = [Number(shard), Number(shards)];
   if (!Number.isInteger(index) || !Number.isInteger(count) || index < 0 || index >= count) fail(`no shard ${shard} of ${shards}`);
-  const all = testsOf(JSON.parse(readFileSync(enumeration, 'utf8')));
-  const { only, mine } = plan(all, index, count);
+  const all = lines(list);
+  const times = JSON.parse(readFileSync(join(HERE, 'test-times.json'), 'utf8'));
+  const { mine, args } = plan(all, index, count, times);
   writeFileSync(join(dir, 'all.txt'), `${all.join('\n')}\n`);
-  writeFileSync(join(dir, 'mine.txt'), `${mine.join('\n')}\n`);
+  writeFileSync(join(dir, 'mine.txt'), mine.map((t) => `${t}\n`).join(''));
   writeFileSync(join(dir, 'index.json'), `${JSON.stringify({ shard: index, shards: count })}\n`);
   console.error(`[shard ${index} of ${count}] ${mine.length} of the ${all.length} tests`);
-  if (only.length > 0) console.log(only.join('\n'));
+  if (args.length > 0) console.log(args.join('\n'));
+}
+
+function listStep(symbols, out) {
+  writeFileSync(out, `${testsOf(readFileSync(symbols, 'utf8')).join('\n')}\n`);
 }
 
 function resultStep(dir, log) {
@@ -148,10 +177,11 @@ function checkStep(root) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [step, ...rest] = process.argv.slice(2);
   try {
-    if (step === 'plan' && rest.length === 4) planStep(...rest);
+    if (step === 'list' && rest.length === 2) listStep(...rest);
+    else if (step === 'plan' && rest.length === 4) planStep(...rest);
     else if (step === 'result' && rest.length === 2) resultStep(...rest);
     else if (step === 'check' && rest.length === 1) checkStep(...rest);
-    else fail('usage: node shards.mjs plan <enumeration.json> <shard> <shards> <dir> | result <dir> <log> | check <root>');
+    else fail('usage: node shards.mjs list <symbols> <tests.txt> | plan <tests.txt> <shard> <shards> <dir> | result <dir> <log> | check <root>');
   } catch (error) {
     fail(error.message);
   }

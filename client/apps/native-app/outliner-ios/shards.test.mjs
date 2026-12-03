@@ -2,54 +2,59 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outcomes, plan, shardsProblem, testsOf } from './shards.mjs';
 
-const ENUMERATION = {
-  errors: [],
-  values: [
-    {
-      testPlan: 'PetaJournal',
-      enabledTests: [
-        { identifier: 'PetaJournalUITests/JournalScreenTests/testB()' },
-        { identifier: 'PetaBorderTests/ShellTests/testA()' },
-        { identifier: 'PetaJournalUITests/JournalScreenTests/testA()' },
-        { identifier: 'PetaJournalTests/PadTests/testA' },
-        { identifier: 'PetaBorderTests/RichTextTests/testA()' },
-        { identifier: 'PetaJournalUITests/SyncScreenTests/testA()' },
-        { identifier: 'PetaBorderTests/JournalTestCase' },
-      ],
-      disabledTests: [{ identifier: 'PetaJournalTests/PadTests/testOff()' }],
-    },
-  ],
-};
+const SYMBOLS = [
+  '@objc PetaJournalUITests.JournalScreenTests.testB() -> ()',
+  'PetaJournalUITests.JournalScreenTests.testB() -> ()',
+  '@objc PetaBorderTests.ShellTests.testA() -> ()',
+  '@objc PetaJournalUITests.JournalScreenTests.testA() -> ()',
+  '@objc PetaJournalTests.PadTests.testA() throws -> ()',
+  '@objc PetaBorderTests.RichTextTests.testA() -> ()',
+  '@objc PetaJournalUITests.SyncScreenTests.testA() -> ()',
+  '@objc PetaBorderTests.ShellTests.testWith(_: Swift.Int) -> ()',
+  '@objc PetaBorderTests.ShellTests.setUp() -> ()',
+  '@objc PetaBorderTests.ShellTests.testA() -> ()',
+].join('\n');
 
-test('the tests are the enabled ones of the enumeration, as bundle/class/method, each once, without a class that has none', () => {
-  assert.deepEqual(testsOf(ENUMERATION), [
-    'PetaBorderTests/RichTextTests/testA',
-    'PetaBorderTests/ShellTests/testA',
-    'PetaJournalTests/PadTests/testA',
-    'PetaJournalUITests/JournalScreenTests/testA',
-    'PetaJournalUITests/JournalScreenTests/testB',
-    'PetaJournalUITests/SyncScreenTests/testA',
-  ]);
+const ALL = [
+  'PetaBorderTests/RichTextTests/testA',
+  'PetaBorderTests/ShellTests/testA',
+  'PetaJournalTests/PadTests/testA',
+  'PetaJournalUITests/JournalScreenTests/testA',
+  'PetaJournalUITests/JournalScreenTests/testB',
+  'PetaJournalUITests/SyncScreenTests/testA',
+];
+
+test('the tests are the methods test…() that the bundles give to objective-c, as bundle/class/method, each once', () => {
+  assert.deepEqual(testsOf(SYMBOLS), ALL);
+  assert.throws(() => testsOf('PetaBorderTests.ShellTests.helper() -> ()'), /no test/);
 });
 
-test('an enumeration with an error or without a test is refused', () => {
-  assert.throws(() => testsOf({ ...ENUMERATION, errors: ['no simulator'] }), /no simulator/);
-  assert.throws(() => testsOf({ errors: [], values: [{ enabledTests: [] }] }), /no test/);
+test('the shards are balanced by the time of each test, a bundle of unit tests counting with its start', () => {
+  const times = {
+    'PetaBorderTests/RichTextTests/testA': 5,
+    'PetaBorderTests/ShellTests/testA': 5,
+    'PetaJournalUITests/JournalScreenTests/testA': 60,
+    'PetaJournalUITests/JournalScreenTests/testB': 30,
+  };
+  // PetaBorderTests weighs 5 + 5 + 40, PetaJournalTests the default 20 + 40, SyncScreenTests/testA the default 20
+  const shards = [0, 1, 2].map((shard) => plan(ALL, shard, 3, times));
+  assert.deepEqual(shards[0].mine, ['PetaJournalTests/PadTests/testA', 'PetaJournalUITests/SyncScreenTests/testA']);
+  assert.deepEqual(shards[1].mine, ['PetaJournalUITests/JournalScreenTests/testA']);
+  assert.deepEqual(shards[2].mine, ['PetaBorderTests/RichTextTests/testA', 'PetaBorderTests/ShellTests/testA', 'PetaJournalUITests/JournalScreenTests/testB']);
+  assert.deepEqual(shards.flatMap((s) => s.mine).sort(), ALL);
+  assert.deepEqual(shards[0].args, ['-only-testing:PetaJournalTests', '-only-testing:PetaJournalUITests/SyncScreenTests/testA']);
+  assert.deepEqual(shards[1].args, ['-only-testing:PetaJournalUITests/JournalScreenTests/testA']);
 });
 
-test('a bundle of unit tests stays whole in one shard, and the tests of the screen are dealt one by one', () => {
-  const all = testsOf(ENUMERATION);
-  const shards = [0, 1, 2].map((shard) => plan(all, shard, 3));
-  assert.deepEqual(shards[0].only, ['PetaBorderTests', 'PetaJournalUITests/JournalScreenTests/testB']);
-  assert.deepEqual(shards[1].only, ['PetaJournalTests', 'PetaJournalUITests/SyncScreenTests/testA']);
-  assert.deepEqual(shards[2].only, ['PetaJournalUITests/JournalScreenTests/testA']);
-  assert.deepEqual(shards[0].mine, ['PetaBorderTests/RichTextTests/testA', 'PetaBorderTests/ShellTests/testA', 'PetaJournalUITests/JournalScreenTests/testB']);
-  assert.deepEqual(shards.flatMap((s) => s.mine).sort(), all);
+test('the last shard runs what the others do not, so that no test that the list missed is left out', () => {
+  const shards = [0, 1, 2].map((shard) => plan(ALL, shard, 3, {}));
+  const others = shards.slice(0, 2).flatMap((s) => s.args.map((a) => a.replace('-only-testing:', '-skip-testing:')));
+  assert.deepEqual([...shards[2].args].sort(), others.sort());
+  assert.ok(shards[2].args.every((a) => a.startsWith('-skip-testing:')));
 });
 
-test('one shard runs every test', () => {
-  const all = testsOf(ENUMERATION);
-  assert.deepEqual(plan(all, 0, 1).mine, all);
+test('one shard runs every test, and skips nothing', () => {
+  assert.deepEqual(plan(ALL, 0, 1, {}), { mine: ALL, args: [] });
 });
 
 test('the log tells which tests passed, which failed, and which failed first and passed on the retry', () => {
