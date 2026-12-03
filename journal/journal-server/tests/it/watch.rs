@@ -19,7 +19,43 @@ use serde_json::json;
 struct Folder {
     state: SharedState,
     root: PathBuf,
-    _dir: tempfile::TempDir,
+    /// A watcher of the test's own, in place of the one of the state
+    _own_watcher: Option<Arc<MarkdownFolderWatcher>>,
+    _dir: Dir,
+}
+
+/// The temporary folder of a test, removed when it is dropped, after the state that uses it.
+/// A folder that stays fails the test: `TempDir` alone says nothing, and ten folders stayed
+/// after each run on Windows (#1445).
+///
+/// The removal is tried again for up to two seconds. The watcher of notify on Windows closes
+/// the folders it watched on a thread of its own, a moment after it is let go, and a flush of
+/// the watcher that runs then holds the database for that moment.
+struct Dir(tempfile::TempDir);
+
+impl Dir {
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Err(error) = std::fs::remove_dir_all(self.path()) {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                return;
+            }
+            if Instant::now() >= deadline {
+                // No panic while a failed test unwinds: it would abort the process
+                if !std::thread::panicking() {
+                    panic!("the folder {} stays: {error}", self.path().display());
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 /// An import that fails the first times, as when an editor or a cloud folder still holds the
@@ -63,7 +99,7 @@ impl Folder {
 
     /// A watched folder whose import fails the given number of times
     fn watched_failing(failures: i32) -> (Folder, Arc<FailingImport>) {
-        let folder = Folder::new();
+        let mut folder = Folder::new();
         let import = Arc::new(FailingImport {
             real: Arc::clone(&folder.state.import),
             failures_left: AtomicI32::new(failures),
@@ -83,9 +119,10 @@ impl Folder {
             )),
             Arc::clone(&state.search),
         ));
-        // The tasks the watcher starts keep it alive
         watcher.start();
         watcher.restart();
+        // The tasks the watcher starts hold it weakly; the folder keeps it
+        folder._own_watcher = Some(watcher);
         (folder, import)
     }
 
@@ -151,7 +188,8 @@ impl Folder {
         Folder {
             state,
             root,
-            _dir: dir,
+            _own_watcher: None,
+            _dir: Dir(dir),
         }
     }
 
@@ -219,6 +257,17 @@ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
         assert!(Instant::now() < deadline, "timed out waiting until {what}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+// サーバーの状態を手放すと、フォルダーの監視も手放される。手放されない監視は、見張るフォルダーとDBを開いたままにし、Windowsではそのフォルダーを消せなかった。
+#[tokio::test]
+async fn letting_the_state_go_lets_the_folder_watcher_go() {
+    let Folder { state, _dir, .. } = Folder::watched();
+    let watcher = Arc::downgrade(&state.watcher);
+
+    drop(state);
+
+    eventually("the watcher is let go", || watcher.upgrade().is_none()).await;
 }
 
 // 外部で編集したファイルは、スキャンを待たずにページに取り込まれ、検索で見つかる。

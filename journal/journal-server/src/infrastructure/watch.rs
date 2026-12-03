@@ -89,27 +89,31 @@ impl MarkdownFolderWatcher {
 
     /// Starts the periodic tasks: flushing debounced events every 500 ms and (re)attaching the
     /// watcher every 15 s until the folder is configured and mounted.
+    ///
+    /// The tasks hold the watcher weakly and end once it is let go: a task that held it kept
+    /// it, the folders it watched and the database open after the state of the server was let
+    /// go, and Windows could not remove the folder (#1445).
     pub fn start(self: &Arc<Self>) {
         if !self.import_enabled {
             tracing::info!("Folder -> DB import is disabled (import.enabled=false)");
             return;
         }
-        let me = Arc::clone(self);
+        let me = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut flush = tokio::time::interval(std::time::Duration::from_millis(500));
             loop {
                 flush.tick().await;
-                let w = Arc::clone(&me);
+                let Some(w) = me.upgrade() else { return };
                 let _ = tokio::task::spawn_blocking(move || w.flush_pending()).await;
             }
         });
-        let me = Arc::clone(self);
+        let me = Arc::downgrade(self);
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let mut ensure = tokio::time::interval(std::time::Duration::from_secs(15));
             loop {
                 ensure.tick().await;
-                let w = Arc::clone(&me);
+                let Some(w) = me.upgrade() else { return };
                 let _ = tokio::task::spawn_blocking(move || w.ensure_watching()).await;
             }
         });
@@ -142,16 +146,20 @@ impl MarkdownFolderWatcher {
         // of an event would not be under the folder as the settings name it, and the change
         // would be dropped as a file outside the folder
         let watched = new_root.canonicalize().unwrap_or_else(|_| new_root.clone());
-        let me = Arc::clone(self);
+        // Held weakly: the watcher keeps the callback, so a callback that held the watcher
+        // would keep both for good
+        let me = Arc::downgrade(self);
         let root_for_events = watched.clone();
-        let watcher =
-            notify::recommended_watcher(move |res: Result<Event, notify::Error>| match res {
+        let watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
+            let Some(me) = me.upgrade() else { return };
+            match res {
                 Ok(event) => me.handle(&root_for_events, event),
                 Err(e) => {
                     tracing::debug!("Watch error, requesting full scan: {e}");
                     me.reconcile.request_scan();
                 }
-            });
+            }
+        });
         let mut watcher = match watcher {
             Ok(w) => w,
             Err(e) => {
