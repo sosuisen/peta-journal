@@ -345,13 +345,23 @@ pub enum Event {
         item_id: String,
         agreed: bool,
     },
-    /// The server joined two items: the joined item goes on screen and is edited, and the
-    /// other one goes.
+    /// The server wrote the batch of a join: the joined item goes on screen and is edited,
+    /// and the other one goes. Its descendants stay where they are, at new indexes.
     Merged {
         key: ops::merge::JoinKey,
         /// The item that went away.
         item_id: String,
         merged: Box<Item>,
+        /// The descendants of the item that went, as the server moved them.
+        moved: Vec<Item>,
+        /// The items the later blocks of the joined body became, in their order.
+        made: Vec<Item>,
+        /// The item the first of `made` goes after here. None inside a transclusion.
+        after: Option<String>,
+        /// The block where the two texts meet: 0 for the joined item, else one of `made`.
+        focus: usize,
+        /// The place where the texts meet in that block.
+        cursor: usize,
     },
     /// The server refused a join, or could not be reached: nothing was written.
     MergeFailed {
@@ -1441,7 +1451,24 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             key,
             item_id,
             merged,
-        } => ops::merge::show_merged(model, key, &item_id, *merged),
+            moved,
+            made,
+            after,
+            focus,
+            cursor,
+        } => ops::merge::show_merged(
+            model,
+            key,
+            &item_id,
+            ops::merge::Joined {
+                merged: *merged,
+                moved,
+                made,
+                after,
+                focus,
+                cursor,
+            },
+        ),
         MergeFailed { unsaved } => ops::merge::merge_failed(model, &unsaved),
         NavigateUp { item_id, cursor } => {
             ops::outline_events::navigate(model, &item_id, cursor, -1)

@@ -3,17 +3,25 @@
 //! and the days of a journal are not merged into each other. An item that other items
 //! transclude is merged away only after the user says OK, as a deletion of it would be.
 //!
-//! The server joins the two in one request, which carries the text that was typed and not
-//! saved yet (ADR 011). The screen changes when its answer is there.
+//! The core joins the two texts and sends one batch, with the text that was typed and not
+//! saved yet (ADR 011, ADR 098): the update of the item that takes the text, the move of the
+//! descendants of the item that goes, right before it at their levels, and its delete
+//! (ADR 102). A joined body of two blocks or more is split into items. The screen changes when
+//! the answer is there.
 
 use crate::app::Event;
 use crate::app::{done, run, Cmd, EditPlace, Model};
-use crate::model::Item;
+use crate::effects::{Api, ApiError, ApiResult};
+use crate::file_body::moved_cursor;
 use crate::model::ItemExt;
+use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
 use crate::ops::action::confirm_deleting_transcluded;
+use crate::ops::blocks::{held_place_of, Names, Place};
 use crate::ops::edit::{record_typing, show_parsed, take_unsaved, typed_body};
+use crate::ops::file_reload::{read_again_if_out_of_place, reload_shown_page};
 use crate::ops::outline_events::edit_requested;
-use crate::outline::tree::index_of;
+use crate::ops::paste_plan::locate;
+use crate::outline::tree::{get_subtree, index_of, position_before};
 use crate::outline::CursorState;
 use crate::util::char_len;
 use crux_core::Command;
@@ -106,7 +114,8 @@ fn ask(model: &mut Model, key: JoinKey, item_id: &str) -> Cmd {
 
 /// Sends the join once the user agrees. The join is looked at again: the page may have
 /// changed while the user was asked. A No puts the cursor back where the key was pressed,
-/// as the dialog took the focus.
+/// as the dialog took the focus. A joined body that ends inside a block is not joined: the
+/// closing marks would take the text after them into the block (ADR 050).
 pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bool) -> Cmd {
     let Some((goes, into)) = key.join(model, item_id) else {
         model.key_relay.release();
@@ -120,21 +129,22 @@ pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bo
         };
         return edit_requested(model, item_id, EditPlace::Markdown(cursor));
     }
-    let (body, discard_goes) = take_unsaved(model, &goes);
-    let (into_body, discard_into) = take_unsaved(model, &into);
+    let into_body = unsaved_body(model, &into).unwrap_or_else(|| into.body.clone());
+    let goes_body = unsaved_body(model, &goes).unwrap_or_else(|| goes.body.clone());
+    let joined = format!("{into_body}{goes_body}");
+    if flatmarkdown::has_unclosed_block(&joined) {
+        model.key_relay.release();
+        return run(|api| async move { api.alert(UNCLOSED_BLOCK) });
+    }
+    let batch = JoinBatch::new(model, &goes, &into, &joined, char_len(&into_body));
+    let (carried_goes, discard_goes) = take_unsaved(model, &goes);
+    let (carried_into, discard_into) = take_unsaved(model, &into);
     let request = run(move |api| async move {
-        match api
-            .merge_items(&goes.id, &into.id, body.as_deref(), into_body.as_deref())
-            .await
-        {
-            Ok(merged) => api.send_event(Event::Merged {
-                key,
-                item_id: goes.id,
-                merged: Box::new(merged),
-            }),
+        match batch.send(&api, key, goes.id.clone()).await {
+            Ok(merged) => api.send_event(merged),
             Err(e) => {
                 api.alert(e.message_or("Failed to merge items"));
-                let carried = [(goes.id, body), (into.id, into_body)];
+                let carried = [(goes.id, carried_goes), (into.id, carried_into)];
                 api.send_event(Event::MergeFailed {
                     unsaved: carried
                         .into_iter()
@@ -147,10 +157,177 @@ pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bo
     Command::all([discard_goes, discard_into, request])
 }
 
-/// Shows what the server wrote for a join, records it as one undo entry, and edits the
-/// joined item with the cursor where the two texts meet.
-pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, merged: Item) -> Cmd {
+/// Why a join that would leave a block open is not made. The server says the same of such a
+/// body.
+const UNCLOSED_BLOCK: &str =
+    "Markdownのブロック要素は、開始記号と閉じる記号が揃わない限り、保存できません。";
+
+/// The text typed into an item and not saved yet, with its open blocks closed.
+fn unsaved_body(model: &Model, item: &Item) -> Option<String> {
+    let typed = typed_body(model, &item.id)?;
+    (model.edits.dirty_item_ids.contains(&item.id)).then(|| flatmarkdown::close_blocks(&typed))
+}
+
+/// The batch of a join (ADR 098, ADR 102), with what its answer needs: the update of the item
+/// that takes the text, the move of the descendants of the item that goes right before it at
+/// their levels, the delete of that item, and the new items of the later blocks of the joined
+/// body.
+struct JoinBatch {
+    into_id: String,
+    descendant_ids: Vec<String>,
+    /// The names of the new items, in their order.
+    names: Vec<String>,
+    /// The item the first new item goes after here. None inside a transclusion.
+    after: Option<String>,
+    /// The block where the two texts meet, and the place there.
+    focus: usize,
+    cursor: usize,
+    ops: Vec<BatchOpInput>,
+}
+
+impl JoinBatch {
+    /// The join of `goes` into `into`, whose body is `joined` now, the two texts meeting at the
+    /// character `meet`.
+    fn new(model: &Model, goes: &Item, into: &Item, joined: &str, meet: usize) -> JoinBatch {
+        let file = flatmarkdown::body_to_file(joined);
+        let mut blocks = flatmarkdown::split_into_blocks(&file);
+        if blocks.is_empty() {
+            blocks.push(String::new());
+        }
+        let (focus, at) = locate(&file, &blocks, moved_cursor(joined, &file, meet));
+        let bodies: Vec<String> = (blocks.iter())
+            .map(|block| flatmarkdown::body_from_file(block))
+            .collect();
+        let cursor = moved_cursor(&blocks[focus], &bodies[focus], at);
+        let mut ops = vec![BatchOpInput::Update {
+            id: into.id.clone(),
+            body: Some(bodies[0].clone()),
+            level: None,
+            collapsed: None,
+            task: None,
+            properties: Default::default(),
+            dropped_properties: Vec::new(),
+        }];
+        let held = held_order_of(model, &goes.id).unwrap_or_default();
+        let descendant_ids: Vec<String> = (get_subtree(&held, &goes.id).iter().skip(1))
+            .map(|descendant| descendant.id.clone())
+            .collect();
+        if !descendant_ids.is_empty() {
+            let on_page: Vec<ItemRef> = (held.iter())
+                .filter(|i| i.page_id == goes.page_id)
+                .cloned()
+                .collect();
+            ops.push(BatchOpInput::Move {
+                ids: descendant_ids.clone(),
+                page_id: goes.page_id.clone(),
+                position: position_before(&on_page, &goes.id),
+            });
+        }
+        ops.push(BatchOpInput::Delete {
+            id: goes.id.clone(),
+        });
+        let place = held_place_of(model, &into.id).unwrap_or_else(|| Place {
+            after: into.id.clone(),
+            level: into.level,
+            page_id: into.page_id.clone(),
+        });
+        let after = (model.state.is_own_item(&into.id)).then(|| place.after.clone());
+        let mut names = Vec::new();
+        let mut new_names = Names::with_prefix("$merge");
+        let mut above = place.after;
+        for body in bodies.into_iter().skip(1) {
+            let name = new_names.next();
+            ops.push(BatchOpInput::Insert {
+                name: Some(name.clone()),
+                page_id: place.page_id.clone(),
+                position: ItemPosition::after(above),
+                level: place.level,
+                body,
+                transclude_item_id: None,
+                properties: Default::default(),
+            });
+            above = name.clone();
+            names.push(name);
+        }
+        JoinBatch {
+            into_id: into.id.clone(),
+            descendant_ids,
+            names,
+            after,
+            focus,
+            cursor,
+            ops,
+        }
+    }
+
+    /// Sends the batch. The answer is the event that shows it.
+    async fn send(self, api: &Api<Event>, key: JoinKey, goes_id: String) -> ApiResult<Event> {
+        let batched = api.apply_batch(self.ops).await?;
+        let find = |id: &str| {
+            let found = batched.items.iter().find(|item| item.id == id);
+            found
+                .cloned()
+                .ok_or_else(|| ApiError(format!("The batch did not answer the item {id}")))
+        };
+        let merged = find(&self.into_id)?;
+        let moved = (self.descendant_ids.iter())
+            .filter_map(|id| find(id).ok())
+            .collect();
+        let made = (self.names.iter())
+            .filter_map(|name| batched.names.get(name))
+            .map(|id| find(id))
+            .collect::<ApiResult<Vec<Item>>>()?;
+        Ok(Event::Merged {
+            key,
+            item_id: goes_id,
+            merged: Box::new(merged),
+            moved,
+            made,
+            after: self.after,
+            focus: self.focus,
+            cursor: self.cursor,
+        })
+    }
+}
+
+/// The order held here of the items around `item_id`: the own items, or the tree of the
+/// transclusion that shows it.
+fn held_order_of(model: &Model, item_id: &str) -> Option<Vec<ItemRef>> {
+    if model.state.is_own_item(item_id) {
+        return Some(model.state.items().to_vec());
+    }
+    (model.state.transcluded_trees().values())
+        .find(|tree| tree.iter().any(|i| i.id == item_id))
+        .cloned()
+}
+
+/// What the server wrote for a join.
+pub struct Joined {
+    pub merged: Item,
+    /// The descendants of the item that went, at their new places.
+    pub moved: Vec<Item>,
+    /// The new items of the later blocks of the joined body, in their order.
+    pub made: Vec<Item>,
+    /// The item the first new item goes after here. None inside a transclusion.
+    pub after: Option<String>,
+    /// The block where the two texts meet: 0 for the joined item, else a new item.
+    pub focus: usize,
+    pub cursor: usize,
+}
+
+/// Shows what the server wrote for a join, records it as one undo entry, and edits the item
+/// where the two texts meet. The new items of the later blocks of a joined item inside a
+/// transclusion are on the source page: the page is read again.
+pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joined) -> Cmd {
     let keys = model.key_relay.hand_over();
+    let Joined {
+        merged,
+        moved,
+        made,
+        after,
+        focus,
+        cursor,
+    } = joined;
     let (Some(gone), Some(before)) = (
         model.state.get_item_by_id(item_id),
         model.state.get_item_by_id(&merged.id),
@@ -164,7 +341,6 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, merged: Item)
         .state
         .update_item(&merged.id, |i| i.body = merged.body.clone());
     show_parsed(model, &merged);
-    model.state.delete_item(item_id);
 
     let (label, cursor_before) = match key {
         JoinKey::Backspace => ("backspace", CursorState::new(item_id, 0)),
@@ -174,16 +350,54 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, merged: Item)
     if let Some(after) = model.state.get_item_by_id(&merged.id) {
         model.undo.push_update(&before, &after);
     }
+    // The descendants of the item that went stay where they are shown, at new indexes
+    for descendant in &moved {
+        let Some(old) = model.state.get_item_by_id(&descendant.id) else {
+            continue;
+        };
+        model
+            .state
+            .update_item(&descendant.id, |i| i.idx = descendant.idx.clone());
+        if let Some(new) = model.state.get_item_by_id(&descendant.id) {
+            model.undo.push_update(&old, &new);
+        }
+    }
+    model.state.delete_item(item_id);
     model.undo.push_delete(&gone);
+    let made_ids: Vec<String> = made.iter().map(|item| item.id.clone()).collect();
+    if let Some(mut above) = after.clone() {
+        for new in &made {
+            model
+                .state
+                .add_item(new.clone(), &ItemPosition::after(above));
+            above = new.id.clone();
+        }
+    }
+    for new in &made {
+        model.undo.push_create(new);
+    }
+    // A new item inside a transclusion is not shown until the page is read again
+    let shown_new = focus.checked_sub(1).and_then(|n| made_ids.get(n));
+    let (focused, cursor) = match shown_new {
+        Some(id) if after.is_some() => (id.clone(), cursor),
+        None => (merged.id.clone(), cursor),
+        Some(_) => (merged.id.clone(), char_len(&merged.body)),
+    };
     model
         .undo
-        .commit(Some(CursorState::new(&merged.id, meet)), model.clock_ms);
+        .commit(Some(CursorState::new(&focused, cursor)), model.clock_ms);
 
-    model.state.add_editing_item(&merged.id);
+    model.state.add_editing_item(&focused);
     model.state.remove_editing_item(item_id);
-    model.state.set_focused_item(&merged.id, Some(meet));
-    model.state.order_focus(Some(&merged.id));
-    run(move |api| async move { api.focus_editor(Some(merged.id), keys).await })
+    model.state.set_focused_item(&focused, Some(cursor));
+    model.state.order_focus(Some(&focused));
+    let read = match (&after, made.is_empty()) {
+        (_, true) => done(),
+        (Some(_), false) => read_again_if_out_of_place(model, &made_ids),
+        (None, false) => reload_shown_page(model),
+    };
+    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys).await });
+    Command::all([focus, read])
 }
 
 /// Ends the wait for the editor after a join that did not reach the server, and schedules

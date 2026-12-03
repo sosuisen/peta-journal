@@ -371,8 +371,7 @@ fn shown_parse(
 #[test]
 fn the_item_above_shows_the_joined_text_after_backspace_and_moving_away() {
     let mut h = harness();
-    h.api
-        .answer_next("ApplyBatch", joined("a", "hello world"));
+    h.api.answer_next("ApplyBatch", joined("a", "hello world"));
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -395,8 +394,7 @@ fn the_item_above_shows_the_joined_text_after_backspace_and_moving_away() {
 #[test]
 fn the_item_shows_the_joined_text_after_delete_and_moving_away() {
     let mut h = harness();
-    h.api
-        .answer_next("ApplyBatch", joined("a", "hello world"));
+    h.api.answer_next("ApplyBatch", joined("a", "hello world"));
     h.send(Event::DeleteAtEnd {
         item_id: "a".into(),
     });
@@ -776,10 +774,9 @@ fn an_undo_of_a_join_puts_the_descendants_back_below_the_item_that_came_back() {
     );
     let undo = batch_calls(&h.api).pop().unwrap();
     assert!(
-        undo.iter().any(
-            |op| matches!(op, BatchOpInput::Move { ids, position, .. }
-                if ids == &["b1", "b2"] && position == &ItemPosition::after("b"))
-        ),
+        undo.iter()
+            .any(|op| matches!(op, BatchOpInput::Move { ids, position, .. }
+                if ids == &["b1", "b2"] && position == &ItemPosition::after("b"))),
         "{undo:?}"
     );
 }

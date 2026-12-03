@@ -349,23 +349,8 @@ impl FakeApi {
                 ApiOutput::Items(created.into_iter().collect())
             }
             ApiOp::DeletePage { .. } | ApiOp::AnswerConfirm { .. } => ApiOutput::Done,
-            // The server joins the bodies the request carries, and those it has for the rest
-            ApiOp::MergeItems {
-                item_id,
-                into_id,
-                body,
-                into_body,
-            } => {
-                let body_of = |id: &str, carried: &Option<String>| {
-                    carried
-                        .clone()
-                        .or_else(|| stored(id).map(|item| item.body))
-                        .unwrap_or_default()
-                };
-                let joined = format!("{}{}", body_of(into_id, into_body), body_of(item_id, body));
-                let item = plain_item(into_id, 1, &joined);
-                ApiOutput::Item(item)
-            }
+            // The core joins two items itself, and sends a batch (ADR 098)
+            ApiOp::MergeItems { .. } => panic!("the core sends no merge of items"),
             // The core cuts a paste into items itself, and sends a batch (ADR 098)
             ApiOp::PasteText { .. } => panic!("the core sends no paste of text"),
             ApiOp::ApplyBatch { ops } => {
@@ -444,9 +429,11 @@ impl FakeApi {
                             // A moved item keeps what an update before it wrote, at a new index
                             for id in ids {
                                 self.created += 1;
-                                // The core sends the update of a moved item first
                                 let place = written.iter().position(|earlier| &earlier.id == id);
-                                let mut item = written.remove(place.expect("updated before"));
+                                let mut item = match place {
+                                    Some(place) => written.remove(place),
+                                    None => stored(id).expect("a stored item is moved"),
+                                };
                                 item.idx = format!("moved{}", self.created);
                                 written.push(item);
                             }
@@ -1047,19 +1034,6 @@ pub fn batch_calls(api: &FakeApi) -> Vec<Vec<BatchOpInput>> {
         .iter()
         .filter_map(|op| match op {
             ApiOp::ApplyBatch { ops } => Some(ops.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The merge calls as `(item, into)`.
-pub fn merge_calls(api: &FakeApi) -> Vec<(String, String)> {
-    api.calls
-        .iter()
-        .filter_map(|op| match op {
-            ApiOp::MergeItems {
-                item_id, into_id, ..
-            } => Some((item_id.clone(), into_id.clone())),
             _ => None,
         })
         .collect()
