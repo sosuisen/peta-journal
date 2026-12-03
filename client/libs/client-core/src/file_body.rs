@@ -102,7 +102,7 @@ pub fn body_and_cursor_in_file(body: &str, cursor: usize) -> (String, usize) {
 /// The character `cursor` of `from`, moved to the same place in `to`, the other form of the
 /// same body. The two have the same lines. Only a blank line or a line of backslashes differs.
 /// A cursor on a blank line, or on the backslash in its place, goes to the start of the line.
-fn moved_cursor(from: &str, to: &str, cursor: usize) -> usize {
+pub(crate) fn moved_cursor(from: &str, to: &str, cursor: usize) -> usize {
     let head: String = from.chars().take(cursor).collect();
     let row = head.matches('\n').count();
     let column = head

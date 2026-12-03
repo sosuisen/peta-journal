@@ -266,7 +266,8 @@ pub enum Event {
         /// The text goes into the item as it is, e.g. on Ctrl+Shift+V.
         raw: bool,
     },
-    /// The server did a paste: what it wrote goes on screen and into the undo history.
+    /// The server wrote the batch of a paste: what it wrote goes on screen and into the undo
+    /// history.
     Pasted {
         item_id: String,
         /// Where the cursor was when the text was pasted.

@@ -6,7 +6,7 @@ use crate::effects::{ApiOp, ApiOutput};
 use crate::harness::{item, typed, update_calls, Harness};
 use crate::model::{
     BacklinkEntry, BatchOpInput, Batched, DocPage, Item, ItemPosition, JournalBefore, JournalPage,
-    MovedToJournal, Page, PageWithItems, PasteCursor, Pasted, Stashed, TranscludedTrees,
+    MovedToJournal, Page, PageWithItems, Stashed, TranscludedTrees,
 };
 
 fn notes() -> Page {
@@ -144,19 +144,10 @@ fn the_bodies_of_a_split_answer_are_shown_with_blank_lines() {
     assert_eq!(h.bodies(), ["a=a\n\nb", "n=\nc"]);
 }
 
-// 貼り付けは、ファイルの形の本文とカーソルを送る。答えの本文とカーソルは、画面の形に直る。
+// 貼り付けは、ファイルの形の本文をbatchの更新で送る。答えの本文は画面の形に直り、カーソルは画面の形の位置に来る。
 #[test]
 fn a_paste_sends_the_body_of_the_file_and_puts_the_cursor_back_on_the_screen() {
     let mut h = Harness::with_items(vec![item("a", 1, "a\n\nb")]);
-    let pasted = Pasted {
-        items: vec![item("a", 1, "a\n\\\nbX")],
-        cursor: PasteCursor {
-            item_id: "a".into(),
-            position: "a\n\\\nbX".len(),
-        },
-    };
-    h.api
-        .answer_next("PasteText", Ok(ApiOutput::Pasted(pasted)));
 
     h.send(Event::PasteText {
         item_id: "a".into(),
@@ -168,7 +159,8 @@ fn a_paste_sends_the_body_of_the_file_and_puts_the_cursor_back_on_the_screen() {
 
     assert!(matches!(
         &h.api.calls[0],
-        ApiOp::PasteText { body, cursor: 5, .. } if body == "a\n\\\nb"
+        ApiOp::ApplyBatch { ops } if matches!(&ops[..],
+            [BatchOpInput::Update { body: Some(body), .. }] if body == "a\n\\\nbX")
     ));
     assert_eq!(h.bodies(), ["a=a\n\nbX"]);
     assert_eq!(h.focus_cursor(), Some("a\n\nbX".len()));

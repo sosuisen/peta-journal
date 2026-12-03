@@ -177,7 +177,7 @@ pub use journal_api_types::ItemPosition;
 /// One operation of a batch, as the server reads it (ADR 081).
 pub use journal_api_types::BatchOpInput;
 
-/// How the server reads a pasted text. The names are the ones the server reads.
+/// How a pasted text is read. The names are the ones the server reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PasteMode {

@@ -688,7 +688,7 @@ fn the_first_item_cannot_be_indented() {
     assert_eq!(driver.rows_sent(), 0);
 }
 
-// 貼り付けは、Emacsが持つ文を、coreの貼り付けとして渡す。
+// 貼り付けは、Emacsが持つ文を、coreの貼り付けとして渡す。coreは、項目の更新をbatchで送る。
 #[test]
 fn a_paste_goes_through_the_core() {
     let mut driver = Driver::open(&[item("a", 1, "xy")]);
@@ -697,24 +697,14 @@ fn a_paste_goes_through_the_core() {
         text: "Z".into(),
         cursor: 1,
     });
-    let pasted = serde_json::from_value(json!({ "Pasted": {
-        "items": [item("a", 1, "xZy")],
-        "cursor": { "itemId": "a", "position": 2 },
-    } }));
-    driver.answer(
-        |op| matches!(op, ApiOp::PasteText { text, cursor: 1, .. } if text == "Z"),
-        pasted.unwrap(),
-    );
+    driver.answer(|op| updates(op, "a", "xZy"), link_pasted("xZy"));
     assert_eq!(driver.last_rows().unwrap()[0].body, "xZy");
 }
 
-/// What the server answers to the paste of the link of an image into "a" at the cursor 1
-fn link_pasted(body: &str, position: usize) -> ApiOutput {
-    serde_json::from_value(json!({ "Pasted": {
-        "items": [item("a", 1, body)],
-        "cursor": { "itemId": "a", "position": position },
-    } }))
-    .unwrap()
+/// What the server answers to the batch of a paste into "a" that makes no item
+fn link_pasted(body: &str) -> ApiOutput {
+    let answer = json!({ "Batched": { "items": [item("a", 1, body)], "created": [] } });
+    serde_json::from_value(answer).unwrap()
 }
 
 // 画像の挿入は、ファイルをアップロードし、リンクをカーソル位置への貼り付けとして送り、カーソルをリンクの後ろへ移す。
@@ -731,10 +721,7 @@ fn an_inserted_image_is_uploaded_and_linked_at_the_cursor() {
 
     let body = format!("x{link}y");
     let behind_the_link = 1 + link.chars().count();
-    driver.answer(
-        |op| matches!(op, ApiOp::PasteText { text, cursor: 1, .. } if text == link),
-        link_pasted(&body, behind_the_link),
-    );
+    driver.answer(|op| updates(op, "a", &body), link_pasted(&body));
     assert_eq!(driver.last_rows().unwrap()[0].body, body);
     assert!(driver
         .focuses()
@@ -756,8 +743,8 @@ fn keys_are_held_until_the_link_of_the_inserted_image_is_pasted() {
     assert_eq!(driver.holding(), Some(true));
 
     driver.answer(
-        |op| matches!(op, ApiOp::PasteText { .. }),
-        link_pasted("x![pic.png](../assets/pic.png)y", 30),
+        |op| matches!(op, ApiOp::ApplyBatch { .. }),
+        link_pasted("x![pic.png](../assets/pic.png)y"),
     );
     assert_eq!(driver.holding(), Some(false));
 }
@@ -792,7 +779,7 @@ fn a_failed_paste_of_the_link_is_reported() {
     });
 
     let (save, _) = driver
-        .take_api(|op| matches!(op, ApiOp::PasteText { .. }))
+        .take_api(|op| matches!(op, ApiOp::ApplyBatch { .. }))
         .expect("the link was not pasted");
     driver.shell.handle(Input::ApiDone {
         id: save,
