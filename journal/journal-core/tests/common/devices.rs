@@ -45,9 +45,23 @@ impl Device {
         Device::with(dir, Duration::ZERO)
     }
 
-    fn with(dir: &Path, wait: Duration) -> Device {
-        let told = Arc::new(Recorded::default());
+    /// A device with an empty database, started on a copy of the folder of another device, as
+    /// a new install on a folder that the cloud already filled. A minute after the other
+    /// device: the dates it gives differ from those the other device wrote, even to the second
+    pub fn new_on_the_folder_of(dir: &Path, from: &Device) -> Device {
+        from.export();
+        copy_folder(&from.root, &dir.join("markdown"));
         let clock = Arc::new(SteppedClock::default());
+        clock.advance(60_000);
+        Device::started(dir, WAIT, clock)
+    }
+
+    fn with(dir: &Path, wait: Duration) -> Device {
+        Device::started(dir, wait, Arc::new(SteppedClock::default()))
+    }
+
+    fn started(dir: &Path, wait: Duration, clock: Arc<SteppedClock>) -> Device {
+        let told = Arc::new(Recorded::default());
         let (core, root) = start(dir, wait, told.clone(), clock.clone());
         Device {
             core,
@@ -139,9 +153,15 @@ impl Device {
         std::fs::read_to_string(self.root.join(rel_path)).unwrap()
     }
 
+    /// The scan of the folder, which the server runs a moment after it starts, and then at
+    /// times
+    pub fn scan(&self) {
+        self.core.reconcile.scan();
+    }
+
     /// The paths the scan holds as deleted files, to ask the user about
     pub fn missing(&self) -> Vec<String> {
-        self.core.reconcile.scan();
+        self.scan();
         self.core
             .file_sync_state
             .find_missing()
@@ -193,6 +213,19 @@ fn walk(dir: &Path) -> Vec<String> {
         }
     }
     found
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_folder(&path, &target);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
 }
 
 pub const INDEX: &str = "docs/d/index.md";
