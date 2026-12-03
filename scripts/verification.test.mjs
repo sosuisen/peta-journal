@@ -1074,10 +1074,10 @@ test('the ci runs the tests on the device of outliner-android in shards, a job f
   assert.equal(Number(block.match(/PETA_ANDROID_SHARDS: (\d+)/)[1]), SHARDS);
 });
 
-// CIは、outliner-iosのシミュレーターのテストを4つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から3までで、欠けも重なりもない（#1524）。
+// CIは、outliner-iosのシミュレーターのテストを5つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から4までで、欠けも重なりもない（#1524）。
 // シャードは、作るジョブが1回だけ作ったもの（build-for-testing）を、同じ回のアーティファクトで受け取る。カバレッジのジョブは、すべてのシャードの結果を集めてから、9割を見る。
 test('the ci runs the tests in the simulator of outliner-ios in shards, a job for each, on what the build job built once', () => {
-  const SHARDS = 4;
+  const SHARDS = 5;
   const dir = 'client/apps/native-app/outliner-ios';
   const block = ciJob('outliner-ios-shard');
   assert.match(block, /\n {6}fail-fast: false\n/);
@@ -1087,6 +1087,9 @@ test('the ci runs the tests in the simulator of outliner-ios in shards, a job fo
   assert.equal(Number(block.match(/PETA_IOS_SHARDS: (\d+)/)[1]), SHARDS);
   assert.ok(ciJob('outliner-ios').includes(`          name: outliner-ios-build\n          path: ${dir}/build/products.tar\n          if-no-files-found: error\n`));
   assert.ok(ciJob('outliner-ios').includes(`- run: tar -cf ${dir}/build/products.tar -C ${dir}/build Build/Products\n`));
+  // The simulator starts before the build is downloaded
+  assert.ok(block.indexOf(`- run: ${dir}/coverage.sh boot\n`) < block.indexOf('name: outliner-ios-build'));
+  assert.ok(block.indexOf(`- run: ${dir}/coverage.sh boot\n`) > 0);
   assert.ok(block.includes(`          name: outliner-ios-build\n          path: ${dir}/build\n      - run: tar -xf ${dir}/build/products.tar -C ${dir}/build\n`));
   assert.ok(block.includes(`          name: outliner-ios-shard-\${{ matrix.shard }}\n          path: ${dir}/build/shards\n`));
   // The shards take no cache, and build nothing (ADR 101)

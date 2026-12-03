@@ -641,9 +641,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
+      # The simulator takes minutes to start on a new runner: it starts while the build comes
+      - run: client/apps/native-app/outliner-ios/coverage.sh boot
       - uses: actions/download-artifact@v8
         with:
           name: outliner-ios-build
@@ -652,7 +654,7 @@ jobs:
       - run: node scripts/checks.mjs run outliner-ios-shard
         env:
           PETA_IOS_SHARD: ${{ matrix.shard }}
-          PETA_IOS_SHARDS: 4
+          PETA_IOS_SHARDS: 5
       # What the coverage job adds up: the result of the shard with its counts of the lines, and
       # the tests it ran. With them, the whole log of the tests, with the time of each. The tests
       # of the screens fail now and then on the runner, and the time tells why (#1174)

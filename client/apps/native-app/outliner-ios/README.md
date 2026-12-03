@@ -247,7 +247,7 @@ needs an account of Dropbox.
 `coverage.sh` has three steps, which it runs one after the other without one named: `build`
 builds the app and its tests once, `shard` runs the tests of one shard on what was built, and
 `report` checks that the shards ran each test once, merges what they counted and checks the
-floor. A test that fails runs once more, in its shard. The CI runs four shards, each in a job
+floor. A test that fails runs once more, in its shard. The CI runs five shards, each in a job
 of its own (`PETA_IOS_SHARD`, `PETA_IOS_SHARDS`); `shards.mjs` splits the tests (#1524).
 
 The job `outliner-ios` of `scripts/checks.mjs` runs `generate.sh`, the format check,

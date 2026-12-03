@@ -10,6 +10,7 @@
 #   build   builds the app and the tests once, with the counting of the lines (build-for-testing)
 #   shard   runs the tests of one shard (shards.mjs) on what build built (test-without-building).
 #           PETA_IOS_SHARD of PETA_IOS_SHARDS; without them, one shard with every test
+#   boot    only starts the simulator, and does not wait for it: the CI starts it first
 #   report  checks that the shards together ran each test once, merges what they counted, and
 #           fails under the floor
 # The CI runs each shard in a job of its own (.github/workflows/ci.yml, #1524). A test that fails
@@ -35,7 +36,7 @@ measured="App/ Sources/"
 excluded="Sources/PetaDropbox/SdkDropbox.swift Sources/PetaDropbox/DropboxSdk.swift"
 
 step=all
-case "${1:-}" in build | shard | report)
+case "${1:-}" in boot | build | shard | report)
     step=$1
     shift
     ;;
@@ -195,6 +196,10 @@ measure() {
 }
 
 case $step in
+boot)
+    simulator
+    xcrun simctl boot "$device" 2>/dev/null || :
+    ;;
 build) build ;;
 shard) shard ;;
 report) report ;;
