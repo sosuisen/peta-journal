@@ -1124,6 +1124,21 @@ test('the shards use what the build job built, and the coverage job adds up the 
   assert.match(coverage, new RegExp(`\\n {10}pattern: outliner-android-device-\\*\\n {10}merge-multiple: true\\n {10}path: ${app}/device-tests\\n`));
 });
 
+// ひとりで（alone）回すと、続きのジョブ（then）の段は回らず、そのジョブの段だけが回る。重い続きのジョブを、手で1つずつ別の段として回すため（#1558）。
+test('a job run alone runs its own steps and not those of the jobs that go on with it', async () => {
+  const quiet = { log: () => {} };
+  JOBS['test-first'] = { dir: '.', modules: [], then: ['test-then'], steps: [{ run: 'node -e "process.exit(0)"' }] };
+  JOBS['test-then'] = { dir: '.', steps: [{ run: 'node -e "process.exit(3)"' }] };
+  try {
+    const alone = await runJob('test-first', { ...quiet, alone: true });
+    assert.equal(alone.failed, undefined);
+    assert.deepEqual(alone.skipped, []);
+  } finally {
+    delete JOBS['test-first'];
+    delete JOBS['test-then'];
+  }
+});
+
 // 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。
 test('the steps of the jobs that go on with a job run after its own, here and in the hook, but not in the ci, and nothing picks them alone', async () => {
   const quiet = { log: () => {} };
