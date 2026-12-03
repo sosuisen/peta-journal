@@ -20,12 +20,16 @@ import { fileURLToPath } from 'node:url';
 
 const screen = (test) => test.split('/')[0].endsWith('UITests');
 
-/** The enabled tests of the output of `xcodebuild -enumerate-tests` in JSON, sorted, each once. */
+/** The enabled test methods of the output of `xcodebuild -enumerate-tests` in JSON, sorted, each once. */
 export function testsOf(enumeration) {
   if (enumeration.errors?.length > 0) throw new Error(`the enumeration failed: ${enumeration.errors.join('; ')}`);
   const tests = new Set();
   for (const value of enumeration.values ?? []) {
-    for (const { identifier } of value.enabledTests ?? []) tests.add(identifier.replace(/\(\)$/, ''));
+    // A class is listed alone when it has no test of its own, such as a base class of tests
+    for (const { identifier } of value.enabledTests ?? []) {
+      const name = identifier.replace(/\(\)$/, '');
+      if (name.split('/').length === 3) tests.add(name);
+    }
   }
   if (tests.size === 0) throw new Error('the enumeration found no test');
   return [...tests].sort();

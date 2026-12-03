@@ -14,13 +14,14 @@ const ENUMERATION = {
         { identifier: 'PetaJournalTests/PadTests/testA' },
         { identifier: 'PetaBorderTests/RichTextTests/testA()' },
         { identifier: 'PetaJournalUITests/SyncScreenTests/testA()' },
+        { identifier: 'PetaBorderTests/JournalTestCase' },
       ],
       disabledTests: [{ identifier: 'PetaJournalTests/PadTests/testOff()' }],
     },
   ],
 };
 
-test('the tests are the enabled ones of the enumeration, as bundle/class/method, each once', () => {
+test('the tests are the enabled ones of the enumeration, as bundle/class/method, each once, without a class that has none', () => {
   assert.deepEqual(testsOf(ENUMERATION), [
     'PetaBorderTests/RichTextTests/testA',
     'PetaBorderTests/ShellTests/testA',

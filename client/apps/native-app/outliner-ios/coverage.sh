@@ -85,6 +85,14 @@ build() {
     fi
 }
 
+enumerate() {
+    rm -f "$dir/enumeration.json"
+    xcodebuild test-without-building -xctestrun "$xctestrun" -destination "platform=iOS Simulator,name=$device" \
+        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+        -test-enumeration-output-path "$dir/enumeration.json" >>"$dir/enumeration.log" 2>&1 &&
+        node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1])).errors.length ? 1 : 0)' "$dir/enumeration.json"
+}
+
 shard() {
     simulator
     index=${PETA_IOS_SHARD:-0}
@@ -99,9 +107,11 @@ shard() {
         echo "The tests are not built: run ./coverage.sh build" >&2
         exit 1
     fi
-    if ! xcodebuild test-without-building -xctestrun "$xctestrun" -destination "platform=iOS Simulator,name=$device" \
-        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-        -test-enumeration-output-path "$dir/enumeration.json" >"$dir/enumeration.log" 2>&1; then
+    # The simulator first: the listing lost the test runner while a new simulator still started
+    xcrun simctl boot "$device" 2>/dev/null || :
+    xcrun simctl bootstatus "$device" >/dev/null
+    # The listing tries twice: it only lists, and runs no test
+    if ! enumerate && ! enumerate; then
         tail -n 30 "$dir/enumeration.log"
         echo "The tests could not be listed. The whole log is in $here/$dir/enumeration.log" >&2
         exit 1
