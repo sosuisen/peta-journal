@@ -1976,6 +1976,23 @@ fn ending_an_edit_saves_the_typed_text_at_once() {
     assert!(driver.waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "xy")));
 }
 
+/// Whether a request is the batch of a join of the item `goes` into the item `into`: the
+/// update of `into` first, and the delete of `goes` (ADR 102).
+fn joins(op: &ApiOp, goes: &str, into: &str) -> bool {
+    let ApiOp::ApplyBatch { ops } = op else {
+        return false;
+    };
+    let ops: Vec<Value> = ops
+        .iter()
+        .map(|op| serde_json::to_value(op).unwrap())
+        .collect();
+    ops[0]["op"] == "update"
+        && ops[0]["id"] == into
+        && ops
+            .iter()
+            .any(|op| op["op"] == "delete" && op["id"] == goes)
+}
+
 // 本文の先頭のBackspaceは、項目を上の項目につなげる。
 #[test]
 fn backspace_at_the_start_joins_the_item_to_the_one_above() {
@@ -1985,10 +2002,7 @@ fn backspace_at_the_start_joins_the_item_to_the_one_above() {
         |op| matches!(op, ApiOp::TranscludedItems { .. }),
         ApiOutput::ItemIds(Vec::new()),
     );
-    assert!(driver.waiting(|op| matches!(
-        op,
-        ApiOp::MergeItems { item_id, into_id, .. } if item_id == "b" && into_id == "a"
-    )));
+    assert!(driver.waiting(|op| joins(op, "b", "a")));
 }
 
 // 本文の末尾のDeleteは、下の項目をこの項目につなげる。
@@ -2000,10 +2014,7 @@ fn delete_at_the_end_joins_the_item_below_to_this_one() {
         |op| matches!(op, ApiOp::TranscludedItems { .. }),
         ApiOutput::ItemIds(Vec::new()),
     );
-    assert!(driver.waiting(|op| matches!(
-        op,
-        ApiOp::MergeItems { item_id, into_id, .. } if item_id == "b" && into_id == "a"
-    )));
+    assert!(driver.waiting(|op| joins(op, "b", "a")));
 }
 
 // アウトデントは、レベルが変わった行として返る。
