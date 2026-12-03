@@ -772,7 +772,9 @@ fn a_key_of_the_shell_is_sent_as_the_event_the_core_decides() {
 
     assert!(press(&screen, Key::Enter, false, 1));
 
-    wait_until("the item is split", || screen.calls_named("SplitItem") == 1);
+    wait_until("the item is split", || {
+        screen.calls_named("ApplyBatch") == 1
+    });
 }
 
 // アウトラインに意味のないキーは送られず、シェルは編集欄に任せる。Shift+Enterは項目の中で改行し、途中の←は文字の中で動く。
