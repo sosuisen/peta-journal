@@ -77,6 +77,12 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
             "{} sends an unclosed body for item {item_id:?}: {body:?}",
             op_name(op)
         );
+        // `SPLIT_ITEM` carries the whole body before the split, so two blocks are normal there
+        // (ADR 098). #1460 moves the split to the core and #1466 removes the operation; this
+        // exception goes away with it
+        if matches!(op, ApiOp::SplitItem { .. }) {
+            continue;
+        }
         let blocks = flatmarkdown::top_level_blocks(body);
         assert!(
             blocks <= 1,
