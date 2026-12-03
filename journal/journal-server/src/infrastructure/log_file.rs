@@ -96,7 +96,7 @@ fn remove_old_logs(dir: &Path) {
             Some((date, entry.path()))
         })
         .collect();
-    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    logs.sort_by_key(|(date, _)| std::cmp::Reverse(*date));
     for (_, path) in logs.into_iter().skip(DAYS_KEPT) {
         if let Err(error) = std::fs::remove_file(&path) {
             eprintln!("Cannot remove the old log file {}: {error}", path.display());
@@ -294,11 +294,17 @@ mod tests {
 
         appender(dir.path()).unwrap();
 
-        let names = file_names(dir.path());
+        assert_keeps_seven_days(dir.path());
+    }
+
+    /// Asserts that the folder keeps the log files of seven days: those of the newest six days
+    /// of `write_old_logs`, and the file of today, which sorts after them.
+    fn assert_keeps_seven_days(dir: &Path) {
+        let names = file_names(dir);
         let kept_old: Vec<String> = (4..=9)
             .map(|day| format!("journal-server.2025-11-0{day}.log"))
             .collect();
-        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(names.len(), DAYS_KEPT, "{names:?}");
         assert_eq!(names[..6], kept_old[..], "{names:?}");
     }
 
@@ -306,9 +312,7 @@ mod tests {
     #[test]
     fn a_new_day_while_the_server_runs_removes_the_old_files_and_keeps_seven_days() {
         let dir = tempfile::tempdir().unwrap();
-        let day = Arc::new(Mutex::new(
-            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
-        ));
+        let day = Arc::new(Mutex::new(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()));
         let clock = {
             let day = Arc::clone(&day);
             move || *day.lock().unwrap()
@@ -316,16 +320,11 @@ mod tests {
         let log = LogFile::open(dir.path(), clock).unwrap();
         write_old_logs(dir.path());
 
-        *day.lock().unwrap() = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        *day.lock().unwrap() = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
         let subscriber = subscriber(filter(None), std::io::sink, log);
         tracing::subscriber::with_default(subscriber, || tracing::info!("sample event"));
 
-        let names = file_names(dir.path());
-        let kept_old: Vec<String> = (4..=9)
-            .map(|day| format!("journal-server.2025-11-0{day}.log"))
-            .collect();
-        assert_eq!(names.len(), 7, "{names:?}");
-        assert_eq!(names[..6], kept_old[..], "{names:?}");
+        assert_keeps_seven_days(dir.path());
     }
 
     // 古いログを消すとき、名前が`journal-server.YYYY-MM-DD.log`でないファイルは残る。
