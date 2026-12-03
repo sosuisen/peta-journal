@@ -42,6 +42,9 @@ pub struct Core {
 /// the likely writer. This was not looked into further. `TempDir` tries once and says nothing
 /// when a file comes in under the removal, and the folder stayed then: about one run of the
 /// tests in four left one (#1407). The removal is tried again for up to two seconds.
+///
+/// A folder that stays fails the test: a line on the screen was not seen, and two folders
+/// stayed after each run on Windows (#1446).
 pub struct Folder(tempfile::TempDir);
 
 impl Folder {
@@ -68,8 +71,10 @@ impl Drop for Folder {
                 _ => return,
             }
         }
-        // No panic: this may run while a failed test unwinds
-        eprintln!("the temporary folder {} stays", self.0.path().display());
+        // No panic while a failed test unwinds: it would abort the process
+        if !std::thread::panicking() {
+            panic!("the temporary folder {} stays", self.0.path().display());
+        }
     }
 }
 
