@@ -1,21 +1,28 @@
-//! Pastes into an item editor. Text goes to the server in one request: the server cuts it into
-//! items, joins the first piece to the text before the cursor and the last piece to the text
-//! after it, and writes them all or none (ADR 011). An image is uploaded, and
-//! its link is pasted the same way.
+//! Pastes into an item editor (ADR 098). The core cuts the text into items, joins the first
+//! piece to the text before the cursor and the last piece to the text after it, and sends the
+//! update of the item and the new items in one batch, which the server writes all or none
+//! (ADR 011). An image is uploaded, and its link is pasted the same way.
 
 use crate::app::{done, log_error, run, Cmd, Event, Model};
-use crate::model::{ItemPosition, PasteCursor, PasteMode, Pasted, Uploaded};
+use crate::effects::{Api, ApiError, ApiResult};
+use crate::model::{
+    BatchOpInput, Item, ItemPosition, PasteCursor, PasteMode, Pasted, PropertyValue, Uploaded,
+};
+use crate::ops::blocks::{held_place_of, Names, Place};
 use crate::ops::edit::{
-    discard_pending_edit, focus_editor, mark_dirty, record_typing, show_parsed, typed_body,
+    discard_pending_edit, focus_editor, mark_dirty, record_typing, save_target_id, show_parsed,
+    typed_body,
 };
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
-use crate::outline::tree::edit_context_of;
+use crate::ops::paste_plan::{self, PastePlan};
+use crate::outline::tree::{edit_context_of, place_of_split_off_items};
 use crate::outline::CursorState;
 use crate::util::char_len;
 use crux_core::Command;
+use std::collections::BTreeMap;
 
-/// Asks the server to paste text into an item. Supports plain text, tree markdown, and flat
-/// markdown that was copied from this app. A raw paste keeps the text in one item as it is.
+/// Pastes text into an item. Supports plain text, tree markdown, and flat markdown that was
+/// copied from this app. A raw paste keeps the text in the item as it is typed.
 pub fn paste_text(
     model: &mut Model,
     item_id: &str,
@@ -33,7 +40,7 @@ pub fn paste_text(
     request_paste(model, item_id, text, mode, cursor)
 }
 
-/// Sends a paste to the server with the body the item has now.
+/// Sends a paste with the body the item has now.
 fn request_paste(
     model: &mut Model,
     item_id: &str,
@@ -44,19 +51,17 @@ fn request_paste(
     let Some(item) = model.cloned_item(item_id) else {
         return done();
     };
-    // What was typed before the paste travels in the request. Its auto-save is dropped, or
-    // it would overwrite the pasted text a moment later
+    // What was typed before the paste travels in the batch. Its auto-save is dropped, or it
+    // would overwrite the pasted text a moment later
     let unsaved = model.edits.dirty_item_ids.contains(item_id);
     let body = match typed_body(model, item_id) {
         Some(typed) if unsaved => typed,
         _ => item.body.clone(),
     };
-    // The closing lines go after the body, so the cursor stays where it is. The server
-    // refuses a body that is not closed (ADR 050)
-    let body = flatmarkdown::close_blocks(&body);
+    let batch = PasteBatch::new(model, &item, paste_plan::plan(&body, cursor, &text, mode));
     let discard = discard_pending_edit(model, &item);
     let request = run(move |api| async move {
-        match api.paste_text(&item.id, &body, cursor, &text, mode).await {
+        match batch.send(&api).await {
             Ok(pasted) => api.send_event(Event::Pasted {
                 item_id: item.id,
                 cursor_before: cursor,
@@ -74,6 +79,110 @@ fn request_paste(
     Command::all([discard, request])
 }
 
+/// The batch of a paste, with what its answer needs.
+struct PasteBatch {
+    /// The item written: the source of a transclusion root, else the item pasted into.
+    target_id: String,
+    /// The names of the new items in the batch, in their order.
+    names: Vec<String>,
+    /// The piece the cursor goes into, and its place there.
+    cursor_piece: usize,
+    cursor: usize,
+    ops: Vec<BatchOpInput>,
+}
+
+impl PasteBatch {
+    /// The update of the item pasted into, `shown`, with the first piece, and the new items
+    /// of the other pieces, where the items split off an item go (ADR 098). The level of a
+    /// piece below the first one is added to the level of that place.
+    fn new(model: &Model, shown: &Item, plan: PastePlan) -> PasteBatch {
+        let target_id = save_target_id(shown);
+        let place = held_place_of(model, &target_id).unwrap_or_else(|| Place {
+            after: target_id.clone(),
+            level: shown.level,
+            page_id: shown.page_id.clone(),
+        });
+        let mut ops = Vec::new();
+        let mut names = Vec::new();
+        let mut new_names = Names::with_prefix("$paste");
+        let mut above = place.after;
+        for (i, piece) in plan.pieces.into_iter().enumerate() {
+            if i == 0 {
+                ops.push(BatchOpInput::Update {
+                    id: target_id.clone(),
+                    body: Some(piece.body),
+                    level: None,
+                    collapsed: None,
+                    task: None,
+                    properties: defined_only(model, piece.properties),
+                    dropped_properties: Vec::new(),
+                });
+                continue;
+            }
+            let name = new_names.next();
+            ops.push(BatchOpInput::Insert {
+                name: Some(name.clone()),
+                page_id: place.page_id.clone(),
+                position: ItemPosition::after(above),
+                level: place.level + piece.level,
+                body: piece.body,
+                transclude_item_id: None,
+                properties: piece.properties,
+            });
+            above = name.clone();
+            names.push(name);
+        }
+        PasteBatch {
+            target_id,
+            names,
+            cursor_piece: plan.cursor_piece,
+            cursor: plan.cursor,
+            ops,
+        }
+    }
+
+    /// Sends the batch. The answer is the item written, then the new items in their order,
+    /// and where the cursor goes.
+    async fn send(self, api: &Api<Event>) -> ApiResult<Pasted> {
+        let batched = api.apply_batch(self.ops).await?;
+        let mut ids = vec![self.target_id];
+        for name in &self.names {
+            let id = (batched.names.get(name))
+                .ok_or_else(|| ApiError(format!("The batch made no item named {name}")))?;
+            ids.push(id.clone());
+        }
+        let items = (ids.iter())
+            .map(|id| {
+                let found = batched.items.iter().find(|item| &item.id == id);
+                found
+                    .cloned()
+                    .ok_or_else(|| ApiError(format!("The batch did not answer the item {id}")))
+            })
+            .collect::<ApiResult<Vec<Item>>>()?;
+        let item_id = ids.swap_remove(self.cursor_piece);
+        Ok(Pasted {
+            items,
+            cursor: PasteCursor {
+                item_id,
+                position: self.cursor,
+            },
+        })
+    }
+}
+
+/// The properties of the first piece that its update can write: an update writes only a
+/// defined key, while a new item gives a key it does not know a provisional definition.
+fn defined_only(
+    model: &Model,
+    properties: BTreeMap<String, PropertyValue>,
+) -> BTreeMap<String, PropertyValue> {
+    let definitions = &model.config.property_definitions;
+    properties
+        .into_iter()
+        .filter(|(key, _)| definitions.iter().any(|d| &d.key == key))
+        .collect()
+}
+
 /// Schedules the auto-save of the typed text a failed paste was to carry, as it did not reach
 /// the server.
 pub fn paste_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
@@ -84,7 +193,8 @@ pub fn paste_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
 }
 
 /// Shows what the server wrote for a paste, records it as one undo entry, and puts the cursor
-/// right after the pasted text.
+/// right after the pasted text. The new items go where the items split off an item go
+/// (ADR 098).
 pub fn show_pasted(model: &mut Model, item_id: &str, cursor_before: usize, pasted: Pasted) -> Cmd {
     let (Some(pasted_into), Some((first, created))) =
         (model.cloned_item(item_id), pasted.items.split_first())
@@ -114,7 +224,8 @@ pub fn show_pasted(model: &mut Model, item_id: &str, cursor_before: usize, paste
     if let (Some(before), Some(after)) = (before, model.state.get_item_by_id(&first.id)) {
         model.undo.push_update(&before, &after);
     }
-    let mut previous_id = item_id.to_string();
+    let mut previous_id = place_of_split_off_items(model.state.items(), item_id)
+        .map_or_else(|| item_id.to_string(), |(after, _)| after);
     for new_item in created {
         if !in_transclusion {
             model
@@ -240,9 +351,9 @@ pub fn take_upload_cursor(model: &mut Model, item_id: &str, pasted_at: usize) ->
     }
 }
 
-/// Puts a link to an uploaded image at the cursor, as a paste of text that stays in one
-/// item: the server writes it with one request, into the body the item has now. Text typed
-/// while the image was on its way is kept.
+/// Puts a link to an uploaded image at the cursor of the body the item has now, as a raw
+/// paste: the update of the item goes in one batch. Text typed while the image was on its
+/// way is kept.
 ///
 /// The link shows the name the file came with, and points to the name the server saved it
 /// under. See ADR-022.

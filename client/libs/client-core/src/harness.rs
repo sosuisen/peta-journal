@@ -76,9 +76,9 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
     }
 }
 
-/// The item bodies a request carries, as `(item, body)`. The body of a paste or a split is
-/// the body the editor has, which the server cuts at the cursor; the text a paste adds is no
-/// item body, as the server splits it into items itself.
+/// The item bodies a request carries, as `(item, body)`. The body of a split is the body the
+/// editor has, which the server cuts at the cursor. A paste is no request of its own: the
+/// core sends its items in a batch.
 fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
     match op {
         ApiOp::CreateItem { id, body, .. } => vec![(id.as_deref().unwrap_or("(new)"), body)],
@@ -101,9 +101,7 @@ fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
             .map(|b| (item_id.as_str(), b.as_str()))
             .chain(into_body.iter().map(|b| (into_id.as_str(), b.as_str())))
             .collect(),
-        ApiOp::PasteText { item_id, body, .. } | ApiOp::SplitItem { item_id, body, .. } => {
-            vec![(item_id, body)]
-        }
+        ApiOp::SplitItem { item_id, body, .. } => vec![(item_id, body)],
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
@@ -368,25 +366,8 @@ impl FakeApi {
                 let item = plain_item(into_id, 1, &joined);
                 ApiOutput::Item(item)
             }
-            // The text goes into the item as one piece; a test that wants more items answers
-            // the paste itself
-            ApiOp::PasteText {
-                item_id,
-                body,
-                cursor,
-                text,
-                ..
-            } => {
-                let (before, after) = crate::util::split_at_char(body, *cursor);
-                let item = plain_item(item_id, 1, &format!("{before}{text}{after}"));
-                ApiOutput::Pasted(Pasted {
-                    items: vec![item],
-                    cursor: PasteCursor {
-                        item_id: item_id.clone(),
-                        position: crate::util::char_len(before) + crate::util::char_len(text),
-                    },
-                })
-            }
+            // The core cuts a paste into items itself, and sends a batch (ADR 098)
+            ApiOp::PasteText { .. } => panic!("the core sends no paste of text"),
             ApiOp::ApplyBatch { ops } => {
                 let mut written: Vec<Item> = Vec::new();
                 let mut names = BTreeMap::new();

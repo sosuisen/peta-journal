@@ -200,8 +200,8 @@
 <ul>
   <li><code>CreateItem</code>、<code>UpdateItem</code>、<code>StashItem</code>、<code>MoveItems</code>、<code>MoveItemsToJournal</code>、<code>MergeItems</code>（<code>body</code>と<code>into_body</code>）。</li>
   <li><code>ApplyBatch</code>の<code>Create</code>、<code>Update</code>、<code>Insert</code>、<code>Restore</code>。</li>
-  <li><code>PasteText</code>の<code>body</code>（エディタの本文）。<br>
-  貼った文の<code>text</code>は確かめない。サーバーが項目に分けるからである。</li>
+  <li>貼り付けはcoreが項目に分け、<code>ApplyBatch</code>で送る（#1461）。coreは<code>PasteText</code>を送らないので、貼った文の例外はない。<br>
+  ハーネスの偽のサーバーは、<code>PasteText</code>が届くとテストを落とす。</li>
   <li><code>SplitItem</code>の<code>body</code>も、ほかと同じく確かめる。<br>
   Enterでの分割はcoreが組み、<code>ApplyBatch</code>で送る（#1460）。coreは<code>SplitItem</code>を送らないので、ブロックの数の例外はない。<br>
   ハーネスの偽のサーバーは、<code>SplitItem</code>が届くとテストを落とす。</li>

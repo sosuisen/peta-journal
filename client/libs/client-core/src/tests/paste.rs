@@ -2,8 +2,8 @@ use crate::app::Event;
 use crate::effects::{ApiOp, ApiOutput};
 use crate::harness::{batch_calls, item, typed, update_calls, Harness};
 use crate::model::{
-    BatchOpInput, Item, ItemPosition, Page, PageWithItems, PasteCursor, PasteMode, Pasted,
-    PropertyValue, TranscludedTrees, Uploaded,
+    BatchOpInput, Batched, Item, ItemPosition, Page, PageWithItems, PasteCursor, Pasted,
+    PropertyDefinition, PropertyValue, TranscludedTrees, Uploaded,
 };
 use crate::outline::UndoOp;
 use crate::testing::item_with;
@@ -30,45 +30,72 @@ fn send_paste(h: &mut Harness, item_id: &str, text: &str, cursor: usize, raw: bo
     });
 }
 
-/// Makes the server answer the next paste with these items and this cursor.
-fn answer_paste(h: &mut Harness, items: Vec<Item>, cursor_item_id: &str, position: usize) {
-    let pasted = Pasted {
+/// Makes the server answer the next batch with these items: the first is the item pasted
+/// into, and each later one the new item of the next name of the paste.
+fn answer_paste(h: &mut Harness, items: Vec<Item>) {
+    let names = (items.iter().skip(1).enumerate())
+        .map(|(i, item)| (format!("$paste{}", i + 2), item.id.clone()))
+        .collect();
+    let batched = Batched {
         items,
-        cursor: PasteCursor {
-            item_id: cursor_item_id.into(),
-            position,
-        },
+        created: Vec::new(),
+        names,
     };
     h.api
-        .answer_next("PasteText", Ok(ApiOutput::Pasted(pasted)));
+        .answer_next("ApplyBatch", Ok(ApiOutput::Batched(Box::new(batched))));
 }
 
-/// The text and the mode of every paste request.
-fn paste_requests(h: &Harness) -> Vec<(String, PasteMode)> {
-    h.api
-        .calls
-        .iter()
-        .filter_map(|op| match op {
-            ApiOp::PasteText { text, mode, .. } => Some((text.clone(), *mode)),
-            _ => None,
-        })
-        .collect()
+/// The batch of every paste.
+fn paste_batches(h: &Harness) -> Vec<Vec<BatchOpInput>> {
+    batch_calls(&h.api)
 }
 
-// 貼り付けは、項目の今の本文とカーソルと文字列を、1つの要求でサーバーに送る。
+/// An update of the body of an item, as a paste sends it.
+fn update(id: &str, body: &str) -> BatchOpInput {
+    BatchOpInput::Update {
+        id: id.into(),
+        body: Some(body.into()),
+        level: None,
+        collapsed: None,
+        task: None,
+        properties: Default::default(),
+        dropped_properties: Vec::new(),
+    }
+}
+
+/// A new item of a paste, named `name`, after `after` on `page_id`.
+fn insert(name: &str, page_id: &str, after: &str, level: i32, body: &str) -> BatchOpInput {
+    BatchOpInput::Insert {
+        name: Some(name.into()),
+        page_id: page_id.into(),
+        position: ItemPosition::after(after),
+        level,
+        body: body.into(),
+        transclude_item_id: None,
+        properties: Default::default(),
+    }
+}
+
+/// The body of the update of the paste.
+fn pasted_body(h: &Harness) -> String {
+    match paste_batches(h).last().and_then(|ops| ops.first().cloned()) {
+        Some(BatchOpInput::Update { body: Some(b), .. }) => b,
+        other => panic!("no update: {other:?}"),
+    }
+}
+
+// 貼り付けは、PASTE_TEXTを送らない。項目の更新と新しい項目を、1つのbatchで送る（ADR 098）。
 #[test]
-fn a_paste_sends_the_body_the_cursor_and_the_text_in_one_request() {
+fn a_paste_sends_the_update_and_the_new_items_in_one_batch() {
     let mut h = harness();
-    paste(&mut h, "a", "one\ntwo", 2);
+    paste(&mut h, "a", "one\n\ntwo", 2);
+    assert!(!h.api.called("PasteText"));
     assert_eq!(
-        h.api.calls,
-        [ApiOp::PasteText {
-            item_id: "a".into(),
-            body: "ab|cd".into(),
-            cursor: 2,
-            text: "one\ntwo".into(),
-            mode: PasteMode::Auto,
-        }]
+        paste_batches(&h),
+        [[
+            update("a", "abone"),
+            insert("$paste2", "page1", "a", 1, "two|cd")
+        ]]
     );
 }
 
@@ -93,27 +120,116 @@ fn the_item_shows_the_new_body() {
     assert_eq!(row.body_model, crate::testing::shown("abXY|cd"));
 }
 
-// サーバーが作った項目は、貼り付けた項目の下に順に入る。カーソルは、サーバーが答えた項目と位置に置かれる。
+// 新しい項目は、貼り付けた項目の下に順に入る。カーソルは、貼った文の終わりの項目に置かれる。
 #[test]
-fn the_items_the_server_made_go_below_the_item_and_the_cursor_goes_where_the_server_says() {
+fn the_new_items_go_below_the_item_and_the_cursor_goes_to_the_end_of_the_pasted_text() {
     let mut h = harness();
-    answer_paste(
-        &mut h,
-        vec![
-            item("a", 1, "abone"),
-            item("n1", 2, "two"),
-            item("n2", 1, "three|cd"),
-        ],
-        "n2",
-        5,
-    );
-    paste(&mut h, "a", "one\n  two\nthree", 2);
+    paste(&mut h, "a", "- one\n  - two\n- three", 2);
     assert_eq!(
         h.outline(),
-        ["a:1=abone", "n1:2=two", "n2:1=three|cd", "z:1=body of z"]
+        [
+            "a:1=abone",
+            "inserted1:2=two",
+            "inserted2:1=three|cd",
+            "z:1=body of z"
+        ]
     );
-    assert_eq!(h.focused_editor_requests(), [Some("n2".into())]);
+    assert_eq!(h.focused_editor_requests(), [Some("inserted2".into())]);
     assert_eq!(h.focus_cursor(), Some(5));
+}
+
+/// Items of the page: "a" with the child "c", and "z".
+fn parent_harness(collapsed: bool) -> Harness {
+    let a = item_with("a", 1, |i| {
+        i.body = "ab".into();
+        i.collapsed = collapsed;
+    });
+    Harness::with_items(vec![a, item("c", 2, "child"), item("z", 1, "next")])
+}
+
+// 開いた子を持つ項目に貼ると、新しい項目は子の先頭に入る。最後の断片が元の項目の子を奪わない（ADR 098）。
+#[test]
+fn the_new_items_of_a_paste_into_an_open_parent_go_first_among_its_children() {
+    let mut h = parent_harness(false);
+    paste(&mut h, "a", "X\n\nY", 1);
+    assert_eq!(
+        paste_batches(&h),
+        [[update("a", "aX"), insert("$paste2", "page1", "a", 2, "Yb")]]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=aX", "inserted1:2=Yb", "c:2=child", "z:1=next"]
+    );
+}
+
+// 畳んだ子を持つ項目に貼ると、新しい項目は最後の子孫の下に、元の項目と同じ階層で入る。
+#[test]
+fn the_new_items_of_a_paste_into_a_collapsed_parent_go_after_its_descendants() {
+    let mut h = parent_harness(true);
+    paste(&mut h, "a", "X\n\nY", 1);
+    assert_eq!(
+        paste_batches(&h),
+        [[update("a", "aX"), insert("$paste2", "page1", "c", 1, "Yb")]]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=aX", "c:2=child", "inserted1:1=Yb", "z:1=next"]
+    );
+}
+
+// カーソルの前の本文とつないで2つのブロックになる断片は、さらに分かれる。
+#[test]
+fn a_piece_joined_into_two_blocks_is_split_again() {
+    let mut h = Harness::with_items(vec![item("a", 1, "# H1")]);
+    typed(&mut h, "a", "# H1\n");
+    paste(&mut h, "a", "Para", 5);
+    assert_eq!(
+        paste_batches(&h),
+        [[
+            update("a", "# H1"),
+            insert("$paste2", "page1", "a", 1, "Para")
+        ]]
+    );
+    assert_eq!(h.focused_editor_requests(), [Some("inserted1".into())]);
+    assert_eq!(h.focus_cursor(), Some(4));
+}
+
+// このアプリでコピーした項目を貼ると、新しい項目は、メタデータの行のプロパティを持って作られる。
+#[test]
+fn a_new_item_of_a_flat_paste_is_made_with_the_properties_of_its_metadata_line() {
+    let mut h = harness();
+    let flat = "<!-- @ -->\nfirst\n\n<!-- @ plan=\"2026-03-01\" -->\nsecond";
+    h.model.clipboard = Some((flat.into(), "- first\n- second".into()));
+    paste(&mut h, "a", "- first\n- second", 5);
+    let Some(BatchOpInput::Insert { properties, .. }) = paste_batches(&h)[0].get(1).cloned() else {
+        panic!("no insert: {:?}", paste_batches(&h));
+    };
+    assert_eq!(
+        properties.get("plan"),
+        Some(&PropertyValue::Text("2026-03-01".into()))
+    );
+}
+
+// 空の項目に貼ると、1つ目の断片のプロパティのうち、定義のあるキーのものを、更新で書く。定義のないキーは、更新では書けないので送らない。
+#[test]
+fn an_empty_item_takes_the_defined_properties_of_the_first_piece() {
+    let mut h = Harness::with_items(vec![item("a", 1, "")]);
+    h.model.config.property_definitions = vec![PropertyDefinition {
+        key: "plan".into(),
+        value_type: "date".into(),
+        ..PropertyDefinition::default()
+    }];
+    let flat = "<!-- @ plan=\"2026-03-01\" sample_key=\"x\" -->\nfirst";
+    h.model.clipboard = Some((flat.into(), "- first".into()));
+    paste(&mut h, "a", "- first", 0);
+    let Some(BatchOpInput::Update { properties, .. }) = paste_batches(&h)[0].first().cloned()
+    else {
+        panic!("no update");
+    };
+    assert_eq!(
+        properties.into_iter().collect::<Vec<_>>(),
+        [("plan".to_string(), PropertyValue::Text("2026-03-01".into()))]
+    );
 }
 
 // 貼り付けた項目と作られた項目は、サーバーが答えたプロパティで表示される。このアプリでコピーした項目のプロパティが、読み直さずに画面に出る。
@@ -133,8 +249,6 @@ fn the_items_show_the_properties_the_server_answers() {
             with_plan("a", "one", "2026-03-01"),
             with_plan("n1", "two", "2026-03-02"),
         ],
-        "n1",
-        3,
     );
 
     paste(&mut h, "a", "one\n\ntwo", 0);
@@ -160,13 +274,8 @@ fn the_items_show_the_properties_the_server_answers() {
 #[test]
 fn records_one_undo_entry_with_the_update_and_the_created_items() {
     let mut h = harness();
-    answer_paste(
-        &mut h,
-        vec![item("a", 1, "abone"), item("n1", 1, "two|cd")],
-        "n1",
-        3,
-    );
-    paste(&mut h, "a", "one\ntwo", 2);
+    answer_paste(&mut h, vec![item("a", 1, "abone"), item("n1", 1, "two|cd")]);
+    paste(&mut h, "a", "one\n\ntwo", 2);
     let entry = h.model.undo.pop_undo().unwrap();
     assert_eq!(entry.label, "paste");
     assert!(matches!(
@@ -200,47 +309,30 @@ fn an_answer_for_an_item_that_is_no_longer_on_screen_changes_nothing() {
 #[test]
 fn a_failed_paste_changes_neither_the_screen_nor_the_undo_history() {
     let mut h = harness();
-    h.api.fail_next("PasteText", "offline");
-    paste(&mut h, "a", "one\ntwo", 2);
+    h.api.fail_next("ApplyBatch", "offline");
+    paste(&mut h, "a", "one\n\ntwo", 2);
     assert_eq!(h.bodies(), ["a=ab|cd", "z=body of z"]);
     assert!(!h.model.undo.can_undo());
 }
 
-// 入力してまだ保存していない文は、貼り付けの要求に入って届く。その自動保存は取り消される。
+// 入力してまだ保存していない文は、貼り付けのbatchの更新に入って届く。その自動保存は取り消される。
 #[test]
 fn text_typed_and_not_saved_yet_travels_in_the_paste_and_its_auto_save_is_cancelled() {
     let mut h = harness();
     typed(&mut h, "a", "typed");
     paste(&mut h, "a", "X", 5);
     h.fire_timers();
-    assert_eq!(
-        h.api.calls,
-        [ApiOp::PasteText {
-            item_id: "a".into(),
-            body: "typed".into(),
-            cursor: 5,
-            text: "X".into(),
-            mode: PasteMode::Auto,
-        }]
-    );
+    assert_eq!(paste_batches(&h), [[update("a", "typedX")]]);
+    assert!(update_calls(&h.api).is_empty());
 }
 
-// 開いたブロックの中に貼るとき、要求が運ぶ本文は閉じる記号を補ったものである。貼る位置は変わらない（ADR 050）。
+// 開いたブロックの中に貼るとき、閉じる記号を補った本文に貼る。貼る位置は変わらない（ADR 050）。
 #[test]
 fn a_paste_into_an_open_block_carries_the_body_closed() {
     let mut h = harness();
     typed(&mut h, "a", ">>>\nab");
     paste(&mut h, "a", "X", 6);
-    assert_eq!(
-        h.api.calls,
-        [ApiOp::PasteText {
-            item_id: "a".into(),
-            body: ">>>\nab\n>>>".into(),
-            cursor: 6,
-            text: "X".into(),
-            mode: PasteMode::Auto,
-        }]
-    );
+    assert_eq!(pasted_body(&h), ">>>\nabX\n>>>");
 }
 
 // 貼り付けに失敗すると、入力してまだ保存していない文は、あらためて自動保存される。
@@ -248,7 +340,7 @@ fn a_paste_into_an_open_block_carries_the_body_closed() {
 fn after_a_failed_paste_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     let mut h = harness();
     typed(&mut h, "a", "typed");
-    h.api.fail_next("PasteText", "offline");
+    h.api.fail_next("ApplyBatch", "offline");
     paste(&mut h, "a", "X", 5);
     h.fire_timers();
     assert_eq!(update_calls(&h.api), [("a".into(), Some("typed".into()))]);
@@ -258,7 +350,7 @@ fn after_a_failed_paste_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
 #[test]
 fn a_failed_paste_saves_nothing_when_the_item_had_no_unsaved_text() {
     let mut h = harness();
-    h.api.fail_next("PasteText", "offline");
+    h.api.fail_next("ApplyBatch", "offline");
     paste(&mut h, "a", "X", 2);
     h.fire_timers();
     assert!(update_calls(&h.api).is_empty());
@@ -271,7 +363,7 @@ fn text_copied_from_this_app_is_pasted_as_the_stored_flat_markdown() {
     let mut h = harness();
     h.model.clipboard = Some(("flat".into(), "- tree".into()));
     paste(&mut h, "a", "- tree", 5);
-    assert_eq!(paste_requests(&h), [("flat".into(), PasteMode::Flat)]);
+    assert_eq!(pasted_body(&h), "ab|cdflat");
 }
 
 // raw 貼り付けでは、このアプリからコピーした文も、そのままの文として貼り付けられる。
@@ -280,7 +372,16 @@ fn a_raw_paste_sends_the_text_as_it_is_even_when_it_was_copied_from_this_app() {
     let mut h = harness();
     h.model.clipboard = Some(("flat".into(), "- tree".into()));
     paste_raw(&mut h, "a", "- tree", 2);
-    assert_eq!(paste_requests(&h), [("- tree".into(), PasteMode::Raw)]);
+    assert_eq!(pasted_body(&h), "ab- tree|cd");
+}
+
+// raw 貼り付けの空行は、項目を分けない。シェルで打った文と同じく、ファイルでは`\`だけの行になる（ADR 075）。
+#[test]
+fn a_raw_paste_of_two_paragraphs_stays_in_one_item() {
+    let mut h = harness();
+    paste_raw(&mut h, "a", "one\n\ntwo", 2);
+    assert_eq!(pasted_body(&h), "abone\n\\\ntwo|cd");
+    assert_eq!(h.bodies(), ["a=abone\n\ntwo|cd", "z=body of z"]);
 }
 
 /// A page with "top", and below it the transclusion root "root" of the source item "s" on
@@ -346,21 +447,23 @@ fn shown(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-// トランスクルージョンのルートに入力してまだ保存していない文も、貼り付けの要求に入って届く。
+// トランスクルージョンのルートに入力してまだ保存していない文も、元の項目の更新に入って届く。
 #[test]
 fn text_typed_into_a_transclusion_root_and_not_saved_yet_travels_in_the_paste() {
     let mut h = transclusion_harness();
     typed(&mut h, "root", "shown typed");
     paste(&mut h, "root", "X", 11);
+    assert_eq!(paste_batches(&h), [[update("s", "shown typedX")]]);
+}
+
+// トランスクルージョンのルートへの貼り付けが作る項目は、元の項目のページに、元の項目の子の先頭として作られる。
+#[test]
+fn the_new_items_of_a_paste_into_a_transclusion_root_go_on_the_source_page() {
+    let mut h = transclusion_harness();
+    paste(&mut h, "root", "X\n\nY", 5);
     assert_eq!(
-        h.api.calls_named("PasteText"),
-        [&ApiOp::PasteText {
-            item_id: "root".into(),
-            body: "shown typed".into(),
-            cursor: 11,
-            text: "X".into(),
-            mode: PasteMode::Auto,
-        }]
+        paste_batches(&h)[0],
+        [update("s", "shownX"), insert("$paste2", "src", "s", 2, "Y")]
     );
 }
 
@@ -371,8 +474,6 @@ fn after_a_paste_into_a_transclusion_root_the_page_is_reloaded() {
     answer_paste(
         &mut h,
         vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
-        "n1",
-        3,
     );
     answer_reload(
         &mut h,
@@ -382,7 +483,7 @@ fn after_a_paste_into_a_transclusion_root_the_page_is_reloaded() {
             source_item("c", 2, "child"),
         ],
     );
-    paste(&mut h, "root", "one\n  two", 5);
+    paste(&mut h, "root", "- one\n  - two", 5);
     assert_eq!(h.items_ids(), ["top", "root"]);
     assert_eq!(
         shown(&h),
@@ -397,8 +498,6 @@ fn after_a_paste_into_a_transcluded_descendant_the_page_is_reloaded() {
     answer_paste(
         &mut h,
         vec![source_item("c", 2, "childone"), source_item("n1", 2, "two")],
-        "n1",
-        3,
     );
     answer_reload(
         &mut h,
@@ -408,7 +507,7 @@ fn after_a_paste_into_a_transcluded_descendant_the_page_is_reloaded() {
             source_item("n1", 2, "two"),
         ],
     );
-    paste(&mut h, "c", "one\ntwo", 5);
+    paste(&mut h, "c", "one\n\ntwo", 5);
     assert_eq!(h.items_ids(), ["top", "root"]);
     assert_eq!(
         shown(&h),
@@ -420,7 +519,7 @@ fn after_a_paste_into_a_transcluded_descendant_the_page_is_reloaded() {
 #[test]
 fn a_transclusion_root_shows_the_new_body_of_its_source_even_when_the_reload_fails() {
     let mut h = transclusion_harness();
-    answer_paste(&mut h, vec![source_item("s", 1, "shownX")], "s", 6);
+    answer_paste(&mut h, vec![source_item("s", 1, "shownX")]);
     h.api.fail_next("GetPageById", "offline");
     paste(&mut h, "root", "X", 5);
     assert_eq!(shown(&h), ["top:1=", "root:2=shownX", "c:3=child"]);
@@ -430,7 +529,7 @@ fn a_transclusion_root_shows_the_new_body_of_its_source_even_when_the_reload_fai
 #[test]
 fn a_paste_into_a_transclusion_root_is_recorded_as_an_update_of_the_source_item() {
     let mut h = transclusion_harness();
-    answer_paste(&mut h, vec![source_item("s", 1, "shownX")], "s", 6);
+    answer_paste(&mut h, vec![source_item("s", 1, "shownX")]);
     answer_reload(
         &mut h,
         vec![source_item("s", 1, "shownX"), source_item("c", 2, "child")],
@@ -457,8 +556,6 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
     answer_paste(
         &mut h,
         vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
-        "n1",
-        3,
     );
     answer_reload(
         &mut h,
@@ -468,10 +565,10 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
             source_item("c", 2, "child"),
         ],
     );
-    paste(&mut h, "root", "one\n  two", 5);
+    paste(&mut h, "root", "- one\n  - two", 5);
     h.send(Event::Undo);
     assert_eq!(
-        batch_calls(&h.api),
+        batch_calls(&h.api)[1..],
         [[
             BatchOpInput::Update {
                 id: "s".into(),
@@ -492,7 +589,7 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
 #[test]
 fn after_a_paste_into_a_transclusion_root_the_cursor_goes_into_the_root() {
     let mut h = transclusion_harness();
-    answer_paste(&mut h, vec![source_item("s", 1, "shownX")], "s", 6);
+    answer_paste(&mut h, vec![source_item("s", 1, "shownX")]);
     answer_reload(
         &mut h,
         vec![source_item("s", 1, "shownX"), source_item("c", 2, "child")],
@@ -510,11 +607,9 @@ fn the_cursor_goes_to_the_end_of_the_root_when_the_item_it_was_to_go_to_is_not_s
     answer_paste(
         &mut h,
         vec![source_item("s", 1, "shownone"), source_item("n1", 1, "two")],
-        "n1",
-        3,
     );
     answer_reload(&mut h, vec![source_item("s", 1, "shownone")]);
-    paste(&mut h, "root", "one\ntwo", 5);
+    paste(&mut h, "root", "one\n\ntwo", 5);
     assert_eq!(h.focused_editor_requests(), [Some("root".into())]);
     assert_eq!(h.model.state.focused_item_id(), Some("root"));
     assert_eq!(h.focus_cursor(), Some("shownone".len()));
@@ -527,8 +622,6 @@ fn the_cursor_goes_to_the_item_the_server_named_when_the_reloaded_page_shows_it(
     answer_paste(
         &mut h,
         vec![source_item("s", 1, "shownone"), source_item("n1", 2, "two")],
-        "n1",
-        3,
     );
     answer_reload(
         &mut h,
@@ -538,7 +631,7 @@ fn the_cursor_goes_to_the_item_the_server_named_when_the_reloaded_page_shows_it(
             source_item("c", 2, "child"),
         ],
     );
-    paste(&mut h, "root", "one\n  two", 5);
+    paste(&mut h, "root", "- one\n  - two", 5);
     assert_eq!(h.focused_editor_requests(), [Some("n1".into())]);
     assert_eq!(h.focus_cursor(), Some(3));
 }
@@ -548,7 +641,7 @@ fn the_cursor_goes_to_the_item_the_server_named_when_the_reloaded_page_shows_it(
 fn after_a_failed_paste_into_a_transclusion_root_the_typed_text_is_saved_to_the_source_again() {
     let mut h = transclusion_harness();
     typed(&mut h, "root", "shown typed");
-    h.api.fail_next("PasteText", "offline");
+    h.api.fail_next("ApplyBatch", "offline");
     paste(&mut h, "root", "X", 11);
     h.fire_timers();
     assert_eq!(
@@ -575,8 +668,8 @@ fn paste_image(h: &mut Harness, item_id: &str, cursor: usize) {
     });
 }
 
-// 画像はアップロードされ、そのリンクが、そのまま1項目に入れる貼り付けとして1つの要求で送られる。項目の保存は別には送らない。
-// リンクはカーソル位置に入り、カーソルはリンクの直後に置かれる。
+// 画像はアップロードされ、そのリンクがカーソルの位置に入った本文が、項目の更新として1つのbatchで送られる。
+// カーソルはリンクの直後に置かれる。
 #[test]
 fn an_image_is_uploaded_and_its_link_is_pasted_at_the_cursor_with_one_request() {
     let mut h = harness();
@@ -586,12 +679,8 @@ fn an_image_is_uploaded_and_its_link_is_pasted_at_the_cursor_with_one_request() 
         h.api.calls,
         [
             ApiOp::UploadAsset { file: 7 },
-            ApiOp::PasteText {
-                item_id: "a".into(),
-                body: "ab|cd".into(),
-                cursor: 2,
-                text: LINK.into(),
-                mode: PasteMode::Raw,
+            ApiOp::ApplyBatch {
+                ops: vec![update("a", &format!("ab{LINK}|cd"))]
             }
         ]
     );
@@ -634,7 +723,7 @@ fn an_image_paste_is_recorded_as_one_undo_entry() {
     assert!(h.model.undo.pop_undo().is_none());
 }
 
-// 本文は、アップロードの答えが届いたときのものを送る。待つ間に打ってまだ保存していない文は、貼り付けの要求に入り、その自動保存は取り消される。
+// 本文は、アップロードの答えが届いたときのものを送る。待つ間に打ってまだ保存していない文は、貼り付けの更新に入り、その自動保存は取り消される。
 #[test]
 fn text_typed_while_the_image_uploads_travels_in_the_paste() {
     let mut h = harness();
@@ -648,12 +737,8 @@ fn text_typed_while_the_image_uploads_travels_in_the_paste() {
 
     assert_eq!(
         h.api.calls,
-        [ApiOp::PasteText {
-            item_id: "a".into(),
-            body: "typed".into(),
-            cursor: 5,
-            text: LINK.into(),
-            mode: PasteMode::Raw,
+        [ApiOp::ApplyBatch {
+            ops: vec![update("a", &format!("typed{LINK}"))]
         }]
     );
 }
@@ -756,7 +841,7 @@ fn a_failed_upload_pastes_nothing() {
     h.api.fail_next("UploadAsset", "too large");
     paste_image(&mut h, "a", 2);
 
-    assert!(!h.api.called("PasteText"));
+    assert!(!h.api.called("ApplyBatch"));
     assert_eq!(h.bodies(), ["a=ab|cd", "z=body of z"]);
     assert!(!h.model.undo.can_undo());
 }
@@ -782,11 +867,11 @@ fn closing_while_an_image_uploads_is_ready_only_after_its_link_is_pasted() {
     paste_image(&mut h, "a", 2);
     h.send(Event::Closing);
 
-    h.release_held_and_hold("PasteText");
+    h.release_held_and_hold("ApplyBatch");
 
     assert_eq!(h.closes, 0);
     h.release_held();
-    assert!(h.api.called("PasteText"));
+    assert!(h.api.called("ApplyBatch"));
     assert_eq!(h.closes, 1);
 }
 
@@ -800,14 +885,9 @@ fn a_paste_whose_new_item_is_out_of_place_reads_the_indices_again() {
             i.idx = idx.into();
         })
     };
-    answer_paste(
-        &mut h,
-        vec![at("a", "abx", "a"), at("p1", "y", "zz")],
-        "p1",
-        1,
-    );
+    answer_paste(&mut h, vec![at("a", "abx", "a"), at("p1", "y", "zz")]);
 
-    paste(&mut h, "a", "x\ny", 2);
+    paste(&mut h, "a", "x\n\ny", 2);
 
     assert!(h.api.called("GetPageById"));
 }
@@ -822,14 +902,9 @@ fn a_paste_whose_new_item_is_in_place_does_not_read_again() {
             i.idx = idx.into();
         })
     };
-    answer_paste(
-        &mut h,
-        vec![at("a", "abx", "a"), at("p1", "y", "m")],
-        "p1",
-        1,
-    );
+    answer_paste(&mut h, vec![at("a", "abx", "a"), at("p1", "y", "m")]);
 
-    paste(&mut h, "a", "x\ny", 2);
+    paste(&mut h, "a", "x\n\ny", 2);
 
     assert!(!h.api.called("GetPageById"));
 }
@@ -850,9 +925,9 @@ fn redoing_a_paste_into_a_transclusion_root_makes_the_item_again_on_the_source_p
         source_item_at("n1", 2, "two", "t"),
         source_item_at("c", 2, "child", "u"),
     ];
-    answer_paste(&mut h, tree[..2].to_vec(), "n1", 3);
+    answer_paste(&mut h, tree[..2].to_vec());
     answer_reload(&mut h, tree.clone());
-    paste(&mut h, "root", "one\n  two", 5);
+    paste(&mut h, "root", "- one\n  - two", 5);
     h.send(Event::Undo);
     let sent = batch_calls(&h.api).len();
     answer_reload(&mut h, tree);
@@ -913,9 +988,9 @@ fn redoing_a_paste_that_made_two_items_makes_each_after_the_one_above_it() {
         source_item_at("n1", 2, "two", "t"),
         source_item_at("n2", 3, "three", "u"),
     ];
-    answer_paste(&mut h, tree.clone(), "n2", 5);
+    answer_paste(&mut h, tree.clone());
     answer_reload(&mut h, tree.clone());
-    paste(&mut h, "root", "one\n  two\n    three", 5);
+    paste(&mut h, "root", "- one\n  - two\n    - three", 5);
     h.send(Event::Undo);
     let sent = batch_calls(&h.api).len();
     answer_reload(&mut h, tree);

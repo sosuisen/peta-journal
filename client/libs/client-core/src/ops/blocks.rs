@@ -66,7 +66,7 @@ fn first_and_later_blocks(body: &str) -> Option<(String, Vec<String>)> {
 
 /// The names of the new items of one batch: `$block2`, `$block3` and so on, so that the
 /// first new item of a body is named after its second block.
-struct Names {
+pub(crate) struct Names {
     prefix: String,
     next: usize,
 }
@@ -78,7 +78,7 @@ impl Default for Names {
 }
 
 impl Names {
-    fn with_prefix(prefix: &str) -> Self {
+    pub(crate) fn with_prefix(prefix: &str) -> Self {
         Names {
             prefix: prefix.into(),
             next: 2,
@@ -92,7 +92,7 @@ impl Names {
         Names::with_prefix(&format!("$sync{sync}-block"))
     }
 
-    fn next(&mut self) -> String {
+    pub(crate) fn next(&mut self) -> String {
         let name = format!("{}{}", self.prefix, self.next);
         self.next += 1;
         name
@@ -100,16 +100,16 @@ impl Names {
 }
 
 /// Where the items split off an item go: after the item `after`, at `level`, on its page.
-struct Place {
-    after: String,
-    level: i32,
-    page_id: String,
+pub(crate) struct Place {
+    pub(crate) after: String,
+    pub(crate) level: i32,
+    pub(crate) page_id: String,
 }
 
 /// Where the items split off an item go (ADR 098), as the order held here of the items of its
 /// page says: the own items, or the tree of the transclusion that shows it, which holds every
 /// item below its source item. None for an item held in neither.
-fn held_place_of(model: &Model, item_id: &str) -> Option<Place> {
+pub(crate) fn held_place_of(model: &Model, item_id: &str) -> Option<Place> {
     let own = (model.state.is_own_item(item_id)).then(|| model.state.items());
     let trees = model.state.transcluded_trees().values().map(Vec::as_slice);
     own.into_iter().chain(trees).find_map(|on_page| {

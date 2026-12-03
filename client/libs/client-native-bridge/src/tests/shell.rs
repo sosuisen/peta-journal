@@ -1034,13 +1034,17 @@ fn image_file(dir: &tempfile::TempDir, name: &str) -> std::path::PathBuf {
 }
 
 impl Screen {
-    /// The texts the server was asked to paste, oldest first.
+    /// The bodies the batches of the pastes wrote into their items, oldest first.
     fn pastes(&self) -> Vec<String> {
         let calls = self.calls.lock().unwrap();
         calls
             .iter()
             .filter_map(|op| match op {
-                ApiOp::PasteText { text, .. } => Some(text.clone()),
+                ApiOp::ApplyBatch { ops } => {
+                    let update = serde_json::to_value(ops.first()?).ok()?;
+                    let body = (update["op"] == "update").then_some(update["body"].as_str())?;
+                    body.map(str::to_string)
+                }
                 _ => None,
             })
             .collect()
@@ -1063,7 +1067,10 @@ fn an_image_the_shell_pastes_by_its_path_is_saved_and_linked_in_the_item() {
 
     wait_until("the link is pasted", || !screen.pastes().is_empty());
     assert_eq!(*screen.uploads.lock().unwrap(), [b"drawing".to_vec()]);
-    assert_eq!(screen.pastes(), ["![pasted.png](../assets/saved.png)"]);
+    assert_eq!(
+        screen.pastes(),
+        ["![pasted.png](../assets/saved.png)the body of a"]
+    );
 }
 
 // 貼った画像の一時ファイルは、保存が終わると消える。保存に失敗しても消える（ADR 071）。
