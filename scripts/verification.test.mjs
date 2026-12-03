@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
-import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle } from './main-failures.mjs';
+import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle, runJobs } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -1356,7 +1356,8 @@ test('a failed job on main opens an issue, once, with the right to write issues 
   assert.match(ci.split('\njobs:\n')[0], /\npermissions:\n {2}contents: read\n/);
   const block = ciJob('issues');
   assert.match(block, /\n {4}if: always\(\) && github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n/);
-  assert.match(block, /\n {4}permissions:\n {6}issues: write\n/);
+  assert.match(block, /\n {4}permissions:\n {6}issues: write\n {6}actions: read\n {6}contents: read\n/);
+  assert.match(block, /\n {10}RUN_ID: \$\{\{ github\.run_id \}\}\n/);
   assert.match(block, /node scripts\/main-failures\.mjs/);
   assert.equal([...ci.matchAll(/issues: write/g)].length, 1);
   // The ci job does not wait for it: nothing stops on it
@@ -1364,21 +1365,73 @@ test('a failed job on main opens an issue, once, with the right to write issues 
   assert.ok(!needs.split(',').map((s) => s.trim()).includes('issues'));
 });
 
-test('the issues of main are named by the job, and an open one is not made again', () => {
-  const failed = failedJobs({ plan: { result: 'success' }, rust: { result: 'failure' }, 'stickies-win': { result: 'failure' }, todo: { result: 'skipped' }, guard: { result: 'cancelled' } });
-  assert.deepEqual(failed, ['rust', 'stickies-win', 'guard']);
+// 題は、落ちたscripts/checks.mjsのジョブの名前にする。matrixのrustは、ランのジョブの表示名（ワークスペース）で分ける。シャードは、モジュールで1つにする（#1518）。
+test('the issues of main are named by the job of checks.mjs that failed, and an open one is not made again', () => {
+  const needs = {
+    plan: { result: 'success', outputs: { rust: '["journal","client","atlas"]' } },
+    rust: { result: 'failure' },
+    'stickies-win': { result: 'failure' },
+    todo: { result: 'skipped' },
+    guard: { result: 'cancelled' },
+    'outliner-ios-shard': { result: 'failure' },
+    'outliner-ios': { result: 'failure' },
+    'outliner-android-device': { result: 'cancelled' },
+  };
+  const run = [
+    { name: 'journal', conclusion: 'failure' },
+    { name: 'client', conclusion: 'success' },
+    { name: 'atlas', conclusion: 'cancelled' },
+    { name: 'client/apps/native-app/outliner-ios (shard 1)', conclusion: 'failure' },
+    { name: 'client/apps/native-app/outliner-ios (shard 3)', conclusion: 'failure' },
+    { name: 'ci', conclusion: 'failure' },
+  ];
+  assert.deepEqual(failedJobs(needs, run), ['journal', 'atlas', 'stickies-win', 'guard', 'outliner-ios', 'outliner-android']);
+  // Without the jobs of the run, the matrix keeps the id of ci.yml, so that the failure is not lost
+  assert.deepEqual(failedJobs(needs, []), ['rust', 'stickies-win', 'guard', 'outliner-ios', 'outliner-android']);
   assert.equal(issueTitle('stickies-win'), 'CI on main: the job stickies-win failed');
   const calls = [];
   const gh = (args) => {
     calls.push(args);
-    if (args[1] === 'list') return JSON.stringify([{ title: issueTitle('rust') }]);
+    if (args[1] === 'list') return JSON.stringify([{ title: issueTitle('journal') }]);
+    if (args[1] === 'create') return 'https://github.com/sosuisen/peta-journal/issues/77\n';
     return '';
   };
-  openIssues(['rust', 'stickies-win'], { gh, runUrl: 'https://example.invalid/run/1', sha: 'abc' });
+  openIssues(['journal', 'stickies-win'], { gh, runUrl: 'https://example.invalid/run/1', sha: 'abc' });
   const created = calls.filter((a) => a[1] === 'create');
   assert.equal(created.length, 1);
   assert.ok(created[0].includes(issueTitle('stickies-win')));
   assert.deepEqual(created[0].slice(created[0].indexOf('--assignee'), created[0].indexOf('--assignee') + 2), ['--assignee', 'sosuisen']);
+  // A new issue goes to the Backlog, after it is opened
+  assert.deepEqual(calls.at(-1), ['api', '-X', 'PATCH', 'repos/{owner}/{repo}/issues/77', '-f', 'status=Backlog']);
+});
+
+// Backlogにできなくても、issueは残り、警告を出して次のissueへ進む（#1518）。
+test('an issue of main stays when its status cannot be set to the Backlog', () => {
+  const calls = [];
+  const warnings = [];
+  const gh = (args) => {
+    calls.push(args);
+    if (args[1] === 'list') return '[]';
+    if (args[1] === 'create') return `https://github.com/sosuisen/peta-journal/issues/${calls.length}\n`;
+    throw new Error('HTTP 403');
+  };
+  openIssues(['journal', 'client'], { gh, runUrl: 'u', sha: 'abc', warn: (m) => warnings.push(m) });
+  assert.equal(calls.filter((a) => a[1] === 'create').length, 2);
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /Backlog.*HTTP 403/);
+});
+
+test('the jobs of the run are read from the API of GitHub, or none when it fails', () => {
+  const lines = '{"name":"journal","conclusion":"failure"}\n{"name":"ci","conclusion":null}\n';
+  let asked;
+  assert.deepEqual(
+    runJobs('42', { gh: (args) => ((asked = args), lines) }),
+    [{ name: 'journal', conclusion: 'failure' }, { name: 'ci', conclusion: null }],
+  );
+  assert.deepEqual(asked.slice(0, 3), ['api', '--paginate', 'repos/{owner}/{repo}/actions/runs/42/jobs']);
+  const warnings = [];
+  assert.deepEqual(runJobs('42', { gh: () => { throw new Error('HTTP 403'); }, warn: (m) => warnings.push(m) }), []);
+  assert.equal(warnings.length, 1);
 });
 
 // mainへのプッシュで、シャードの中で1回目に落ち、回し直しで通ったテストは、テストごとにissueになる。同じタイトルの開いたissueがあれば作らない。
@@ -1404,6 +1457,7 @@ test('a test that passed only on a rerun on main opens an issue of its own, once
   const gh = (args) => {
     calls.push(args);
     if (args[1] === 'list') return JSON.stringify([{ title: rerunTitle('outliner-android', 'com.example.ScreenTest#b') }]);
+    if (args[1] === 'create') return 'https://github.com/sosuisen/peta-journal/issues/9\n';
     return '';
   };
   openRerunIssues(rerunTests(dir), { gh, runUrl: 'https://example.invalid/run/1', sha: 'abc' });
@@ -1413,6 +1467,7 @@ test('a test that passed only on a rerun on main opens an issue of its own, once
     [rerunTitle('outliner-android', 'com.example.ScreenTest#c'), rerunTitle('outliner-ios', 'PetaJournalUITests/JournalScreenTests/testA')],
   );
   for (const args of created) assert.deepEqual(args.slice(args.indexOf('--assignee'), args.indexOf('--assignee') + 2), ['--assignee', 'sosuisen']);
+  assert.equal(calls.filter((a) => a.includes('status=Backlog')).length, 2);
 });
 
 // シャードのジョブは、回し直して通ったテストの名前を、小さなアーティファクト（reruns-<モジュール>-<シャード>）で渡す。issuesのジョブは、それを読む。
