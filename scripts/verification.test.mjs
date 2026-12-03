@@ -1075,9 +1075,11 @@ test('the ci runs the tests on the device of outliner-android in shards, a job f
 });
 
 // CIは、outliner-iosのシミュレーターのテストを5つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から4までで、欠けも重なりもない（#1524）。
+// シャードの数と、それを渡す環境変数は、ジョブの定義にある。手で1つずつ回すシャード（`run outliner-ios-shard --shard <番号>`）も、CIと同じ分け方になる（#1558）。
 // シャードは、作るジョブが1回だけ作ったもの（build-for-testing）を、同じ回のアーティファクトで受け取る。カバレッジのジョブは、すべてのシャードの結果を集めてから、9割を見る。
 test('the ci runs the tests in the simulator of outliner-ios in shards, a job for each, on what the build job built once', () => {
   const SHARDS = 5;
+  assert.deepEqual(JOBS['outliner-ios-shard'].shards, { count: SHARDS, index: 'PETA_IOS_SHARD', of: 'PETA_IOS_SHARDS' });
   const dir = 'client/apps/native-app/outliner-ios';
   const block = ciJob('outliner-ios-shard');
   assert.match(block, /\n {6}fail-fast: false\n/);
