@@ -176,6 +176,9 @@ final class JournalScreenTests: XCTestCase {
     /// The Markdown in the field of the item that is edited.
     private var editedText: String { editor.value as? String ?? "" }
 
+    /// What the app recorded of the keyboard and the edit, the last events on one line (#1533).
+    private var events: String { app.otherElements["events"].value as? String ?? "none told" }
+
     /// Types where the cursor is, and waits until the field edits `text`: so the cursor was
     /// where `text` shows the letters.
     private func typeAndSee(_ typed: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -1048,5 +1051,19 @@ final class JournalScreenTests: XCTestCase {
         cursor("down")
 
         typeAndSee("Y", after + "Y")
+    }
+
+    // MARK: - What the app tells a test of the screen
+
+    // 画面のテストは、アプリが記録したキーボードの出来事を読める。項目に触れると、その入力欄がキーボードを取ったと分かる。
+    func testATestOfTheScreenReadsThatTheFieldOfTheTouchedItemTookTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+
+        edit("first")
+
+        waitUntil("the app tells that the field took the keyboard, and it told: \(events)") {
+            events.contains("the field of \"first\" took the keyboard")
+        }
     }
 }
