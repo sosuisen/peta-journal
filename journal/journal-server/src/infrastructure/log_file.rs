@@ -189,69 +189,16 @@ mod tests {
         assert!(dated.is_match(&names[0]), "{names:?}");
     }
 
-    /// Writes the log files of nine days of November 2025 into the folder, each created after
-    /// the one before it: the appender takes the oldest files by their creation time.
+    /// Writes the log files of nine days of November 2025 into the folder, the newest first:
+    /// the order in which the files were made must not decide which are old.
     fn write_old_logs(dir: &Path) {
-        let mut before = std::time::SystemTime::UNIX_EPOCH;
-        for day in 1..=9 {
+        for day in (1..=9).rev() {
             let path = dir.join(format!("journal-server.2025-11-0{day}.log"));
-            write_old_log(&path, day, before);
-            let created = std::fs::metadata(&path).unwrap().created().unwrap();
-            assert!(
-                created > before,
-                "{path:?} is not newer than the file before it"
-            );
-            before = created;
+            std::fs::write(path, "old\n").unwrap();
         }
     }
 
-    /// Writes an old log file and gives it the creation time of the start of its day.
-    ///
-    /// Why not wait for the clock to move between the files, as the other systems do: the
-    /// creation time on NTFS comes from a clock that moves in steps of about 15.6 ms, and a
-    /// file made within 15 seconds after a file of the same name was removed gets the time of
-    /// the removed one (file name tunneling). A wait that made the same file again never ended
-    /// (#1516); a set time depends on neither (#1444).
-    #[cfg(windows)]
-    fn write_old_log(path: &Path, day: u64, _before: std::time::SystemTime) {
-        use std::os::windows::fs::FileTimesExt;
-        // 2025-11-01T00:00:00Z
-        const NOVEMBER_FIRST: u64 = 1_761_955_200;
-        let created = std::time::UNIX_EPOCH
-            + std::time::Duration::from_secs(NOVEMBER_FIRST + (day - 1) * 24 * 60 * 60);
-        std::fs::write(path, "old\n").unwrap();
-        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-        file.set_times(std::fs::FileTimes::new().set_created(created))
-            .unwrap();
-    }
-
-    /// Writes an old log file once the clock of the file system has moved past `before`.
-    ///
-    /// Elsewhere: Linux cannot set the creation time, and its clock may give two files written one after
-    /// the other the same time. Before the file, probe files with new names wait until the
-    /// clock has moved on, for at most five seconds.
-    #[cfg(not(windows))]
-    fn write_old_log(path: &Path, day: u64, before: std::time::SystemTime) {
-        let dir = path.parent().unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        for probe in 0.. {
-            let probe = dir.join(format!("probe-{day}-{probe}.tmp"));
-            std::fs::write(&probe, "").unwrap();
-            let created = std::fs::metadata(&probe).unwrap().created().unwrap();
-            std::fs::remove_file(&probe).unwrap();
-            if created > before {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the clock of the file system did not move for five seconds"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        std::fs::write(path, "old\n").unwrap();
-    }
-
-    // ファイルを開くとき、古いログのファイルが消され、7日分だけが残る。
+    // ファイルを開くとき、ファイル名の日付で古いログのファイルが消され、7日分だけが残る。ファイルを作った順には頼らない。
     #[test]
     fn opening_the_log_removes_the_old_files_and_keeps_seven_days() {
         let dir = tempfile::tempdir().unwrap();
