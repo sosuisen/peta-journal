@@ -124,9 +124,15 @@ test.describe('outline editing', () => {
     await expect(editorOf(page, items[1].id)).toBeFocused();
     // Longer than the auto-save waits: the typed text must not be saved a second time
     await page.waitForTimeout(600);
-    expect(writes).toEqual([
-      `POST /api/items/${firstId}/split {"body":"alpha-beta","cursor":6}`,
+    // One batch: the item keeps the text before the cursor, the rest is a new item
+    expect(writes.map(w => w.split(' ', 2).slice(0, 2).join(' '))).toEqual([
+      'POST /api/items/batch',
     ]);
+    const sent = writes[0].slice('POST /api/items/batch '.length);
+    const { ops } = JSON.parse(sent);
+    expect(ops).toHaveLength(2);
+    expect(ops[0]).toMatchObject({ op: 'update', id: firstId, body: 'alpha-' });
+    expect(ops[1]).toMatchObject({ op: 'insert', body: 'beta' });
   });
 
   test('two quick Enters in a row make two items, each with its own text', async ({
