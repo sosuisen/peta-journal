@@ -221,6 +221,17 @@ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
     }
 }
 
+// サーバーの状態を手放すと、フォルダーの監視も手放される。手放されない監視は、見張るフォルダーとDBを開いたままにし、Windowsではそのフォルダーを消せなかった。
+#[tokio::test]
+async fn letting_the_state_go_lets_the_folder_watcher_go() {
+    let Folder { state, _dir, .. } = Folder::watched();
+    let watcher = Arc::downgrade(&state.watcher);
+
+    drop(state);
+
+    eventually("the watcher is let go", || watcher.upgrade().is_none()).await;
+}
+
 // 外部で編集したファイルは、スキャンを待たずにページに取り込まれ、検索で見つかる。
 #[tokio::test]
 async fn a_file_edited_outside_is_taken_into_its_page_and_found_without_a_scan() {
