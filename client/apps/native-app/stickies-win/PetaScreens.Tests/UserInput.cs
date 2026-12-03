@@ -172,7 +172,7 @@ internal static class UserInput
     /// Moves the mouse to the place on the screen, as a mouse does. The window hears it as a
     /// move of the pointer, which a move by <c>SetCursorPos</c> is not.
     /// </summary>
-    private static void MoveTo(int x, int y)
+    public static void MoveTo(int x, int y)
     {
         // An absolute move counts from 0 to 65535 across the screens
         var left = GetSystemMetrics(VirtualLeft);

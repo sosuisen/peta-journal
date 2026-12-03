@@ -332,10 +332,45 @@ internal sealed class Screen : IAsyncDisposable
     )
     {
         var target = await PlaceToPress(element, sticky ?? Window, across);
+        // A place beside the element, such as the title bar, is not in it: the element hears
+        // no mouse there
+        if (across is >= 0 and <= 1)
+            await Hover(element, target);
         if (twice)
             await UserInput.DoubleClick(target.X, target.Y);
         else
             await UserInput.Click(target.X, target.Y, held, right);
+    }
+
+    /// <summary>
+    /// Moves the mouse onto the element at <paramref name="target"/>, as a mouse does, and
+    /// waits until the element has heard it there.
+    /// </summary>
+    /// <remarks>
+    /// Why: a click whose press came before the window heard where the mouse is did not tap
+    /// the element in the CI (#1505). The mouse was put there with <c>SetCursorPos</c>, which
+    /// the window does not hear. The item heard the mouse come only with the press, and leave
+    /// at once: a move from before, at another place, came after the press. No tap came.
+    /// Once the element has heard this move, the moves from before it are done.
+    /// </remarks>
+    private static async Task Hover(FrameworkElement element, (int X, int Y) target)
+    {
+        var heard = false;
+        var handler = new PointerEventHandler((_, _) => heard = true);
+        element.AddHandler(UIElement.PointerEnteredEvent, handler, true);
+        element.AddHandler(UIElement.PointerMovedEvent, handler, true);
+        try
+        {
+            // Why from beside it: Windows may not tell of a move to where the mouse already is
+            UserInput.MoveTo(target.X, target.Y + 1);
+            UserInput.MoveTo(target.X, target.Y);
+            await Until("the element has heard the mouse", () => heard);
+        }
+        finally
+        {
+            element.RemoveHandler(UIElement.PointerEnteredEvent, handler);
+            element.RemoveHandler(UIElement.PointerMovedEvent, handler);
+        }
     }
 
     /// <summary>
