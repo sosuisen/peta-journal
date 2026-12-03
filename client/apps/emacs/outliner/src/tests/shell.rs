@@ -539,12 +539,24 @@ fn an_edit_started_at_a_shown_letter_tells_emacs_its_place_in_the_markdown() {
     assert_eq!(driver.focuses(), [("b".to_string(), Some(7))]);
 }
 
-/// What the server answers for a split: the item with the text it keeps, and the item made.
+/// What the server answers for the batch of a split: the item with the text it keeps, and
+/// the item made.
 fn split_answer(item: Value, created: Value) -> ApiOutput {
-    serde_json::from_value(json!({ "Split": { "item": item, "created": created } })).unwrap()
+    let names = json!({ "$split1": created["id"] });
+    let answer = json!({ "Batched": { "items": [item, created], "created": [], "names": names } });
+    serde_json::from_value(answer).unwrap()
 }
 
-// 末尾でのEnterは、分割をサーバーへ送る。答えが届くと、新しい行を示し、カーソルをその行へ移す。
+/// The update of the item `id` to `body` that the batch of a split carries.
+fn updates(op: &ApiOp, id: &str, body: &str) -> bool {
+    let ApiOp::ApplyBatch { ops } = op else {
+        return false;
+    };
+    let update = serde_json::to_value(&ops[0]).unwrap();
+    update["op"] == "update" && update["id"] == id && update["body"] == body
+}
+
+// 末尾でのEnterは、分割のbatchをサーバーへ送る。答えが届くと、新しい行を示し、カーソルをその行へ移す。
 #[test]
 fn enter_at_the_end_shows_a_new_row_and_moves_the_point_there() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
@@ -557,7 +569,7 @@ fn enter_at_the_end_shows_a_new_row_and_moves_the_point_there() {
         cursor: 1,
     });
     driver.answer(
-        |op| matches!(op, ApiOp::SplitItem { body, cursor: 1, .. } if body == "x"),
+        |op| updates(op, "a", "x"),
         split_answer(item("a", 1, "x"), item("b", 1, "")),
     );
     let rows = driver.last_rows().unwrap();
@@ -577,7 +589,7 @@ fn the_end_of_holding_keys_reaches_emacs() {
     });
     assert_eq!(driver.holding(), Some(true));
     driver.answer(
-        |op| matches!(op, ApiOp::SplitItem { .. }),
+        |op| matches!(op, ApiOp::ApplyBatch { .. }),
         split_answer(item("a", 1, "ab"), item("b", 1, "cd")),
     );
     assert_eq!(driver.focuses().last().unwrap().0, "b");
@@ -607,7 +619,7 @@ fn enter_after_a_closed_code_fence_splits_the_item() {
         id: "a".into(),
         cursor: 12,
     });
-    assert!(driver.waiting(|op| matches!(op, ApiOp::SplitItem { cursor: 12, .. })));
+    assert!(driver.waiting(|op| updates(op, "a", "```\ncode\n```")));
 }
 
 // `[[`を打ったと伝えると、`]]`を足した本文が返り、カーソルはその間に留まる。
