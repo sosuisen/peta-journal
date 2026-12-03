@@ -452,3 +452,151 @@ fn a_move_whose_answer_is_between_its_neighbours_does_not_read_again() {
 fn moved_to(id: &str, level: i32, idx: &str) -> crate::model::Item {
     item_with(id, level, |i| i.idx = idx.into())
 }
+
+/// The update of the first block and the insert of the second, as the split of a body sends
+/// them.
+pub(crate) fn split_batch(
+    id: &str,
+    first: &str,
+    after: &str,
+    level: i32,
+    second: &str,
+) -> Vec<BatchOpInput> {
+    vec![
+        BatchOpInput::Update {
+            id: id.into(),
+            body: Some(first.into()),
+            level: None,
+            collapsed: None,
+            task: None,
+            properties: Default::default(),
+            dropped_properties: Vec::new(),
+        },
+        BatchOpInput::Insert {
+            name: Some("$block2".into()),
+            page_id: "page1".into(),
+            position: ItemPosition::after(after),
+            level,
+            body: second.into(),
+            transclude_item_id: None,
+            properties: Default::default(),
+        },
+    ]
+}
+
+/// The names of the requests that write, in their order. A page read again after a move,
+/// when the fake gives an index out of place, writes nothing.
+pub(crate) fn call_names(h: &Harness) -> Vec<&'static str> {
+    (h.api.calls.iter())
+        .map(crate::harness::op_name)
+        .filter(|name| !name.starts_with("Get"))
+        .collect()
+}
+
+// 移動が運ぶ未保存の本文が2つのブロックのとき、先に編集を離れたときと同じbatchで分け、そのあと移動を本文なしで送る。子のない項目では、分けてできた項目は元の項目の兄弟になり、動かない（ADR 098）。
+#[test]
+fn a_move_splits_an_unsaved_body_of_two_blocks_first_and_leaves_the_new_sibling() {
+    let mut h = page_harness();
+    typed(&mut h, "a", "para\n- item");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert_eq!(call_names(&h), ["ApplyBatch", "MoveItems"]);
+    assert_eq!(
+        batch_calls(&h.api),
+        [split_batch("a", "para", "a", 1, "- item")]
+    );
+    assert_eq!(move_calls(&h.api)[0].0, ["a"]);
+    assert_eq!(carried_bodies(&h), [None]);
+    assert_eq!(
+        h.outline(),
+        ["inserted1:1=- item", "b:1=", "b1:2=", "a:1=para", "c:1="]
+    );
+    assert_eq!(h.focused_editor_requests(), [Some("a".to_string())]);
+    h.fire_timers();
+    assert!(crate::harness::update_calls(&h.api).is_empty());
+}
+
+// 開いている子を持つ項目では、分けてできた項目は子の先頭に入るので、その時点での子孫として元の項目と一緒に動く。
+#[test]
+fn a_move_takes_along_the_new_items_that_go_first_among_open_children() {
+    let mut h = page_harness();
+    typed(&mut h, "b", "para\n- item");
+    h.send(Event::MoveUp {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [split_batch("b", "para", "b", 2, "- item")]
+    );
+    assert_eq!(move_calls(&h.api)[0].0, ["b", "inserted1", "b1"]);
+    assert_eq!(
+        h.outline(),
+        ["b:1=para", "inserted1:2=- item", "b1:2=", "a:1=", "c:1="]
+    );
+}
+
+// 畳んでいる項目では、分けてできた項目は最後の子孫の下に兄弟として入るので、動かない。
+#[test]
+fn a_move_leaves_the_new_item_below_a_collapsed_parent() {
+    let mut h = page_harness();
+    h.model.state.update_item("b", |i| i.collapsed = true);
+    typed(&mut h, "b", "para\n- item");
+    h.send(Event::MoveUp {
+        item_id: "b".into(),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [split_batch("b", "para", "b1", 1, "- item")]
+    );
+    assert_eq!(move_calls(&h.api)[0].0, ["b", "b1"]);
+    assert_eq!(
+        h.outline(),
+        ["b:1=para", "b1:2=", "a:1=", "inserted1:1=- item", "c:1="]
+    );
+}
+
+// 移動が運ぶ未保存の本文が1つのブロックのときは、今までどおり移動の要求1つだけを送る。
+#[test]
+fn a_move_with_an_unsaved_body_of_one_block_is_one_request() {
+    let mut h = page_harness();
+    typed(&mut h, "a", "typed");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert_eq!(call_names(&h), ["MoveItems"]);
+}
+
+// 本文を分けるbatchが断られると、移動は送らず、項目は打った本文のまま残り、未保存のままである。キーの保留は終わり、次の移動を始められる。
+#[test]
+fn when_the_split_before_a_move_is_refused_nothing_moves_and_the_typed_body_stays() {
+    let mut h = page_harness();
+    typed(&mut h, "a", "para\n- item");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert!(move_calls(&h.api).is_empty());
+    assert_eq!(h.outline(), ["a:1=para\n- item", "b:1=", "b1:2=", "c:1="]);
+    assert!(!h.model.key_relay.is_holding());
+    assert!(!h.model.move_in_progress);
+    assert!(h.model.edits.dirty_item_ids.contains("a"));
+}
+
+// 分けたあとの移動が断られると、分けた結果は残り、何も動かない。分けた本文は保存済みなので、自動保存は送らない。次の移動を始められる。
+#[test]
+fn when_the_move_after_a_split_is_refused_the_split_stays() {
+    let mut h = page_harness();
+    typed(&mut h, "a", "para\n- item");
+    h.api.fail_next("MoveItems", "offline");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert_eq!(
+        h.outline(),
+        ["a:1=para", "inserted1:1=- item", "b:1=", "b1:2=", "c:1="]
+    );
+    assert!(!h.model.move_in_progress);
+    h.fire_timers();
+    assert!(crate::harness::update_calls(&h.api).is_empty());
+}
