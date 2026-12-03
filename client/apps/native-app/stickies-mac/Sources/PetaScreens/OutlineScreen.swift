@@ -145,7 +145,7 @@ private struct ItemEditor: View {
                 item: row.item, rich: row.bodyModel, isEditing: row.isEditing,
                 shown: texts.text(of: row.item.id, rich: row.bodyModel, zoom: zoom),
                 texts: texts, changes: texts.changes, heading: row.editedHeading, scale: row.editedScale,
-                request: shell.view.outline.focusRequest, order: shell.view.outline.focusOrder, shell: shell,
+                request: shell.view.outline.focusRequest, order: shell.readyOrder, shell: shell,
                 cursors: cursors,
                 zoom: zoom)
         }
