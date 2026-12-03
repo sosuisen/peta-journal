@@ -68,6 +68,127 @@ fn index_right_above(index: &str) -> String {
     chars.into_iter().collect()
 }
 
+/// Fails the test when the core sends an item body that is not closed (ADR 050), or that has
+/// two top-level blocks or more (ADR 098). The bodies are in the form of the file.
+pub(crate) fn check_sent_bodies(op: &ApiOp) {
+    for (item_id, body) in sent_bodies(op) {
+        assert!(
+            !flatmarkdown::has_unclosed_block(body),
+            "{} sends an unclosed body for item {item_id:?}: {body:?}",
+            op_name(op)
+        );
+        // `SPLIT_ITEM` carries the whole body before the split, so two blocks are normal there
+        // (ADR 098). #1460 moves the split to the core and #1466 removes the operation; this
+        // exception goes away with it
+        if matches!(op, ApiOp::SplitItem { .. }) {
+            continue;
+        }
+        let blocks = flatmarkdown::top_level_blocks(body);
+        assert!(
+            blocks <= 1,
+            "{} sends a body of {blocks} blocks for item {item_id:?}: {body:?}",
+            op_name(op)
+        );
+    }
+}
+
+/// The item bodies a request carries, as `(item, body)`. The body of a paste or a split is
+/// the body the editor has, which the server cuts at the cursor; the text a paste adds is no
+/// item body, as the server splits it into items itself.
+fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
+    match op {
+        ApiOp::CreateItem { id, body, .. } => vec![(id.as_deref().unwrap_or("(new)"), body)],
+        ApiOp::UpdateItem { item_id, body, .. } | ApiOp::StashItem { item_id, body } => body
+            .iter()
+            .map(|b| (item_id.as_str(), b.as_str()))
+            .collect(),
+        ApiOp::MoveItems { item_ids, body, .. }
+        | ApiOp::MoveItemsToJournal { item_ids, body, .. } => body
+            .iter()
+            .map(|b| (item_ids.first().map_or("", String::as_str), b.as_str()))
+            .collect(),
+        ApiOp::MergeItems {
+            item_id,
+            into_id,
+            body,
+            into_body,
+        } => body
+            .iter()
+            .map(|b| (item_id.as_str(), b.as_str()))
+            .chain(into_body.iter().map(|b| (into_id.as_str(), b.as_str())))
+            .collect(),
+        ApiOp::PasteText { item_id, body, .. } | ApiOp::SplitItem { item_id, body, .. } => {
+            vec![(item_id, body)]
+        }
+        ApiOp::ApplyBatch { ops } => ops
+            .iter()
+            .filter_map(|op| match op {
+                BatchOpInput::Create { id, body, .. } | BatchOpInput::Restore { id, body, .. } => {
+                    Some((id.as_str(), body.as_str()))
+                }
+                BatchOpInput::Insert { name, body, .. } => {
+                    Some((name.as_deref().unwrap_or("(new)"), body.as_str()))
+                }
+                BatchOpInput::Update { id, body, .. } => body.as_deref().map(|b| (id.as_str(), b)),
+                BatchOpInput::Move { .. } | BatchOpInput::Delete { .. } => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod body_check_tests {
+    use super::check_sent_bodies;
+    use crate::effects::ApiOp;
+
+    fn update(body: &str) -> ApiOp {
+        ApiOp::UpdateItem {
+            item_id: "a".into(),
+            body: Some(body.into()),
+            level: None,
+            collapsed: None,
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "unclosed")]
+    fn a_sent_body_that_is_not_closed_fails_the_test() {
+        check_sent_bodies(&update("```\ncode"));
+    }
+
+    #[test]
+    #[should_panic(expected = "blocks")]
+    fn a_sent_body_of_two_blocks_fails_the_test() {
+        check_sent_bodies(&update("# Title\nText"));
+    }
+
+    fn split(body: &str) -> ApiOp {
+        ApiOp::SplitItem {
+            item_id: "a".into(),
+            root_id: None,
+            body: body.into(),
+            cursor: 0,
+        }
+    }
+
+    #[test]
+    fn a_split_body_of_two_blocks_passes() {
+        check_sent_bodies(&split("# Title\nText"));
+    }
+
+    #[test]
+    #[should_panic(expected = "unclosed")]
+    fn a_split_body_that_is_not_closed_fails_the_test() {
+        check_sent_bodies(&split("```\ncode"));
+    }
+
+    #[test]
+    fn a_sent_body_of_one_closed_block_passes() {
+        check_sent_bodies(&update("Text\n\\\nMore"));
+    }
+}
+
 pub fn op_name(op: &ApiOp) -> &'static str {
     match op {
         ApiOp::GetPageById { .. } => "GetPageById",
@@ -765,10 +886,13 @@ impl Harness {
     fn handle(&mut self, effect: Effect) {
         match effect {
             Effect::Render(_) => {}
-            Effect::Api(request) if self.holding == Some(op_name(&request.operation)) => {
-                self.held.push(request);
-            }
             Effect::Api(mut request) => {
+                // A held request is checked again when it is answered; the check is the same
+                check_sent_bodies(&request.operation);
+                if self.holding == Some(op_name(&request.operation)) {
+                    self.held.push(request);
+                    return;
+                }
                 let op = request.operation.clone();
                 let state = &self.model.state;
                 let answer = self.api.answer(
