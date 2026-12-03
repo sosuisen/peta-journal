@@ -193,21 +193,34 @@ mod tests {
     ///
     /// The appender takes the oldest files by their creation time. The file system gives that
     /// time with a coarse clock, so a file made right after another may get the same time.
-    /// Each file is made again until its time is later than that of the file before it.
+    /// Before each file, a probe file with a new name waits until the clock has moved on.
+    ///
+    /// Why not make the log file again until its time is later: NTFS gives a file made within
+    /// 15 seconds after a file of the same name was removed the creation time of the removed
+    /// one (file name tunneling). The time never moved, and the test never ended (#1516).
     fn write_old_logs(dir: &Path) {
         let mut before = std::time::SystemTime::UNIX_EPOCH;
+        let mut probes = 0;
         for day in 1..=9 {
-            let path = dir.join(format!("journal-server.2025-11-0{day}.log"));
             loop {
-                std::fs::write(&path, "old\n").unwrap();
-                let created = std::fs::metadata(&path).unwrap().created().unwrap();
+                let probe = dir.join(format!("probe-{probes}.tmp"));
+                probes += 1;
+                std::fs::write(&probe, "").unwrap();
+                let created = std::fs::metadata(&probe).unwrap().created().unwrap();
+                std::fs::remove_file(&probe).unwrap();
                 if created > before {
-                    before = created;
                     break;
                 }
-                std::fs::remove_file(&path).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
+            let path = dir.join(format!("journal-server.2025-11-0{day}.log"));
+            std::fs::write(&path, "old\n").unwrap();
+            let created = std::fs::metadata(&path).unwrap().created().unwrap();
+            assert!(
+                created > before,
+                "{path:?} is not newer than the file before it"
+            );
+            before = created;
         }
     }
 
