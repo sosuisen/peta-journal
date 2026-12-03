@@ -47,7 +47,7 @@ test.describe('pasting an image', () => {
     await expect(editorOf(page, a.id)).toHaveValue(pasted.body);
     expect(writes).toEqual([
       'POST /api/assets/upload',
-      `POST /api/items/${a.id}/paste`,
+      'POST /api/items/batch',
     ]);
 
     await page.keyboard.press('Control+z');
