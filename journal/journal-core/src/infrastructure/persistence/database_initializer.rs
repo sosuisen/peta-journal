@@ -498,7 +498,10 @@ fn seed_system_keys(conn: &Connection) -> rusqlite::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::clock::{Clock, SteppedClock, RISE_LIMIT_MILLIS};
 
     fn count(conn: &Connection, sql: &str) -> i64 {
         conn.query_row(sql, [], |r| r.get(0)).unwrap()
@@ -679,6 +682,163 @@ mod tests {
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM deleted_items"), 0);
     }
 
+    fn indexes_of_items(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items'")
+            .unwrap();
+        let names = stmt.query_map([], |r| r.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    }
+
+    // 新しいデータベースには、項目の日付の索引がある。
+    #[test]
+    fn a_new_database_has_the_index_on_the_dates_of_the_items() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
+    }
+
+    // 版8のデータベースを開くと、項目の日付の索引ができ、版が上がる。項目はそのまま残る。
+    #[test]
+    fn a_database_at_version_8_gets_the_index_on_the_dates_of_the_items() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        set_version(&conn, 8);
+        assert!(!indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
+        assert_eq!(
+            count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
+            1
+        );
+    }
+
+    // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
+    #[test]
+    fn the_latest_date_of_the_items_is_found_by_the_index() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        let plan: String = conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT MAX(modified_date) FROM items WHERE modified_date <= 5",
+                [],
+                |r| r.get(3),
+            )
+            .unwrap();
+
+        assert!(plan.contains("idx_items_modified"), "{plan}");
+    }
+
+    /// The time the clock under the database stands at in the tests of a start
+    const NOW: i64 = 1_700_000_000_000;
+
+    /// The first date a database gives after it starts with the rows the SQL puts in. The
+    /// clock under it stands at `NOW`, and the rows a new database has are dated `NOW`.
+    fn first_date_after_a_start_with(sql: &str) -> i64 {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("journal.db");
+        let clock: Arc<dyn Clock> = Arc::new(SteppedClock::stopped_at(NOW));
+        let ids = IdGenerator::new(Arc::clone(&clock));
+        let db = Db::open(&path, Arc::clone(&clock)).unwrap();
+        initialize(&db, &ids).unwrap();
+        db.conn().unwrap().execute_batch(sql).unwrap();
+        drop(db);
+
+        let db = Db::open(&path, clock).unwrap();
+        initialize(&db, &ids).unwrap();
+        db.now_millis()
+    }
+
+    fn item_dated(id: &str, date: i64) -> String {
+        format!(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             SELECT '{id}', id, 1, {date}, '{id}', '' FROM pages LIMIT 1;"
+        )
+    }
+
+    // 起動した端末は、DBのいちばん後の日付より後の日付を付ける。下の時計がそれより遅れていても同じ。
+    #[test]
+    fn a_database_starts_its_clock_after_the_latest_date_it_holds() {
+        assert_eq!(first_date_after_a_start_with(""), NOW + 1);
+        assert_eq!(
+            first_date_after_a_start_with(&item_dated("i1", NOW + 5_000)),
+            NOW + 5_001
+        );
+    }
+
+    // いちばん後の日付は、項目、ページ、消した項目、定義、消した定義のどこにあっても読む。
+    #[test]
+    fn the_latest_date_is_read_from_every_table_that_holds_dates() {
+        let page = format!(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) \
+             VALUES ('p1', 'd/', 'a', 'doc', 1, {});",
+            NOW + 5_000
+        );
+        let deleted_item = format!(
+            "INSERT INTO deleted_items (id, deleted_date) VALUES ('i1', {});",
+            NOW + 5_000
+        );
+        let definition = format!(
+            "INSERT INTO property_definitions (key, value_type, modified) \
+             VALUES ('owner', 'text', {});",
+            NOW + 5_000
+        );
+        let deleted_definition = format!(
+            "INSERT INTO deleted_property_definitions (key, deleted_date) VALUES ('owner', {});",
+            NOW + 5_000
+        );
+
+        for sql in [page, deleted_item, definition, deleted_definition] {
+            assert_eq!(first_date_after_a_start_with(&sql), NOW + 5_001, "{sql}");
+        }
+    }
+
+    // 上限（起動したときの今 + 10分）ちょうどの日付からは始める。それより後の日付は除く。
+    #[test]
+    fn a_start_takes_a_date_at_the_limit_and_leaves_out_a_date_past_it() {
+        let limit = NOW + RISE_LIMIT_MILLIS;
+
+        assert_eq!(
+            first_date_after_a_start_with(&item_dated("i1", limit)),
+            limit + 1
+        );
+        assert_eq!(
+            first_date_after_a_start_with(&item_dated("i1", limit + 1)),
+            NOW + 1
+        );
+    }
+
+    // 上限より後の日付があっても、上限の内でいちばん後の日付から始める。
+    #[test]
+    fn a_start_takes_the_latest_date_inside_the_limit_when_a_later_one_is_past_it() {
+        let sql = item_dated("i1", NOW + 86_400_000) + &item_dated("i2", NOW + 5_000);
+
+        assert_eq!(first_date_after_a_start_with(&sql), NOW + 5_001);
+    }
+
+    // どの表でも、上限より後の日付は除く。
+    #[test]
+    fn a_date_past_the_limit_is_left_out_in_every_table() {
+        let far = NOW + 86_400_000;
+        let sql = format!(
+            "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) \
+                 VALUES ('p1', 'd/', 'a', 'doc', 1, {far});
+             INSERT INTO deleted_items (id, deleted_date) VALUES ('i1', {far});
+             INSERT INTO property_definitions (key, value_type, modified) \
+                 VALUES ('owner', 'text', {far});
+             INSERT INTO deleted_property_definitions (key, deleted_date) VALUES ('rank', {far});"
+        );
+
+        assert_eq!(first_date_after_a_start_with(&sql), NOW + 1);
+    }
+
     fn add_page_with_file(conn: &Connection, id: &str, dir_path: &str, name: &str) {
         conn.execute(
             "INSERT INTO pages (id, dir_path, name, type, created_date, modified_date) \
@@ -700,11 +860,14 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 7. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 8. The index of
+    /// version 9 goes. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
+        conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
+            .unwrap();
         if version < 7 {
             conn.execute_batch(
                 "ALTER TABLE property_definitions DROP COLUMN modified;
