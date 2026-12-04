@@ -220,3 +220,70 @@ fn click_back_and_outside() -> Scenario {
         IN_ORDER,
     )
 }
+
+/// Every scenario of the tests above, with its bound: what a branch with a fix is measured by.
+fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
+    vec![
+        ("letters only", two(letters("xyz"), &[], IN_ORDER), None),
+        (
+            "x Enter y",
+            two(vec![Letter('x'), Enter, Letter('y')], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x Down y",
+            two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x click b, a",
+            two(vec![Letter('x'), Click("b"), Click("a")], &[], IN_ORDER),
+            None,
+        ),
+        ("x click b, a, outside", click_back_and_outside(), None),
+        (
+            "x Down, refused",
+            two(vec![Letter('x'), Down], &["UpdateItem"], IN_ORDER),
+            None,
+        ),
+        (
+            "x Down undo",
+            two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER),
+            None,
+        ),
+        (
+            "move Enter y",
+            two(vec![MoveDown, Enter, Letter('y')], &[], IN_ORDER),
+            Some(100),
+        ),
+        (
+            "move undo y",
+            two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER),
+            Some(20),
+        ),
+    ]
+}
+
+// 筋書きごとに、見つかった穴と、最初の回と、並べた数と時間を出す。直しのブランチを測るのに使う。
+#[test]
+#[ignore = "prints; run with --ignored --nocapture"]
+fn print_the_holes_of_every_scenario() {
+    for (name, case, seeds) in every_scenario() {
+        let start = std::time::Instant::now();
+        let found = match seeds {
+            None => every_order(&case, 20_000),
+            Some(n) => seeded(&case, 1, n),
+        };
+        let firsts: Vec<String> = (found.first.iter())
+            .map(|(cause, (at, _))| format!("{cause} at {at}"))
+            .collect();
+        println!(
+            "SCENARIO {name} | {} {} | {:?} | {}",
+            if seeds.is_some() { "seeds" } else { "orders" },
+            found.runs,
+            start.elapsed(),
+            firsts.join(", ")
+        );
+        println!("{}", found.report());
+    }
+}

@@ -464,6 +464,7 @@ impl World {
                     UiOp::FocusEditor {
                         item_id,
                         replay_keys,
+                        ..
                     } => {
                         self.orders_given += 1;
                         let numbers = self.number() - self.numbers_before;
