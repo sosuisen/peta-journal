@@ -20,6 +20,7 @@ use crate::infrastructure::persistence::{ItemRepository, PageRepository, Propert
 
 use super::export_queue_repository::{ExportQueueRepository, BATCH};
 use super::file_sync_state::FileSyncStateRepository;
+use super::path_mapper::ConflictSide;
 use super::{page_link_converter, path_mapper};
 
 pub struct MarkdownExportService {
@@ -384,7 +385,11 @@ pub fn format_instant(millis: i64) -> String {
 /// not written over when this fails.
 fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let backup = file.with_file_name(path_mapper::conflict_file_name(name, &ts));
+    let backup = file.with_file_name(path_mapper::conflict_file_name(
+        name,
+        ConflictSide::Remote,
+        &ts,
+    ));
     std::fs::copy(file, &backup)?;
     tracing::warn!(
         "{} was not taken in; kept it as {} and wrote the page over it",
