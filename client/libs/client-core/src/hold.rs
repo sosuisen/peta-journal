@@ -212,7 +212,6 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
         | ApiOp::OpenExportFolder { page_id }
         | ApiOp::GetChildPages { parent_id: page_id } => ids.push(page_id),
         ApiOp::UpdateItem { item_id, .. }
-        | ApiOp::PasteText { item_id, .. }
         | ApiOp::StashItem { item_id, .. }
         | ApiOp::CycleTask { item_id }
         | ApiOp::UpsertItemProperty { item_id, .. }
@@ -243,18 +242,6 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
             ids.extend(item_ids.iter_mut());
             ids.push(target_page_id);
             ids.extend(position_id(position));
-        }
-        ApiOp::MergeItems {
-            item_id, into_id, ..
-        } => {
-            ids.push(item_id);
-            ids.push(into_id);
-        }
-        ApiOp::SplitItem {
-            item_id, root_id, ..
-        } => {
-            ids.push(item_id);
-            ids.extend(root_id.as_mut());
         }
         ApiOp::SetTransclusion {
             item_id,

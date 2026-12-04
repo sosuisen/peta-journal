@@ -91,17 +91,6 @@ fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
             .iter()
             .map(|b| (item_ids.first().map_or("", String::as_str), b.as_str()))
             .collect(),
-        ApiOp::MergeItems {
-            item_id,
-            into_id,
-            body,
-            into_body,
-        } => body
-            .iter()
-            .map(|b| (item_id.as_str(), b.as_str()))
-            .chain(into_body.iter().map(|b| (into_id.as_str(), b.as_str())))
-            .collect(),
-        ApiOp::SplitItem { item_id, body, .. } => vec![(item_id, body)],
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
@@ -143,21 +132,6 @@ mod body_check_tests {
         check_sent_bodies(&update("# Title\nText"));
     }
 
-    fn split(body: &str) -> ApiOp {
-        ApiOp::SplitItem {
-            item_id: "a".into(),
-            root_id: None,
-            body: body.into(),
-            cursor: 0,
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "unclosed")]
-    fn a_split_body_that_is_not_closed_fails_the_test() {
-        check_sent_bodies(&split("```\ncode"));
-    }
-
     #[test]
     fn a_sent_body_of_one_closed_block_passes() {
         check_sent_bodies(&update("Text\n\\\nMore"));
@@ -179,9 +153,6 @@ pub fn op_name(op: &ApiOp) -> &'static str {
         ApiOp::MoveItems { .. } => "MoveItems",
         ApiOp::DeletePage { .. } => "DeletePage",
         ApiOp::DeleteItems { .. } => "DeleteItems",
-        ApiOp::MergeItems { .. } => "MergeItems",
-        ApiOp::PasteText { .. } => "PasteText",
-        ApiOp::SplitItem { .. } => "SplitItem",
         ApiOp::StashItem { .. } => "StashItem",
         ApiOp::ApplyBatch { .. } => "ApplyBatch",
         ApiOp::CycleTask { .. } => "CycleTask",
@@ -343,10 +314,6 @@ impl FakeApi {
                 ApiOutput::Items(created.into_iter().collect())
             }
             ApiOp::DeletePage { .. } | ApiOp::AnswerConfirm { .. } => ApiOutput::Done,
-            // The core joins two items itself, and sends a batch (ADR 098)
-            ApiOp::MergeItems { .. } => panic!("the core sends no merge of items"),
-            // The core cuts a paste into items itself, and sends a batch (ADR 098)
-            ApiOp::PasteText { .. } => panic!("the core sends no paste of text"),
             ApiOp::ApplyBatch { ops } => {
                 let mut written: Vec<Item> = Vec::new();
                 let mut names = BTreeMap::new();
@@ -622,8 +589,6 @@ impl FakeApi {
             }),
             ApiOp::BrowseFolder => ApiOutput::Folder(FolderChoice::default()),
             ApiOp::OpenExportFolder { .. } => ApiOutput::Done,
-            // The core splits an item itself, and sends a batch (ADR 098)
-            ApiOp::SplitItem { .. } => panic!("the core sends no split of an item"),
             ApiOp::GetMostRecentJournalBefore { .. }
             | ApiOp::GetMostRecentWeeklyJournalBefore { .. } => {
                 ApiOutput::JournalBefore(JournalBefore::default())

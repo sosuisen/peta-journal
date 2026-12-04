@@ -8,7 +8,7 @@ use client_api_embedded::{EmbeddedJournal, EventQueue};
 use client_core::effects::{ApiOp, ApiOutput, ApiResult, SseEvent};
 use client_core::model::{
     BacklinkEntry, BatchOpInput, Batched, DocPage, Item, ItemPosition, JournalBefore, Page,
-    PasteMode, Pasted, PropertyDefinition, SearchResult, ServerConfig, Split, Stashed,
+    PropertyDefinition, SearchResult, ServerConfig, Stashed,
 };
 use client_core::rest::ClientId;
 use journal_core::assembly::{CoreHost, CoreSettings, JournalCore};
@@ -360,9 +360,9 @@ fn a_property_is_defined_set_on_a_page_and_an_item_removed_and_undefined() {
 
 // ---- items ----
 
-// 項目は、書き換え、字下げ、分割、結合ができる。
+// 項目は、書き換えと字下げができる。
 #[test]
-fn an_item_is_updated_shifted_split_and_merged() {
+fn an_item_is_updated_and_shifted() {
     let f = Fixture::new();
     let page = f.doc("Outline", "").page.id;
     let first = f.item(&page, "first").id;
@@ -387,34 +387,11 @@ fn an_item_is_updated_shifted_split_and_merged() {
         Items
     );
     assert_eq!(outline(&shifted), ["2:second"]);
-
-    let split = expect!(
-        f.call(ApiOp::SplitItem {
-            item_id: first.clone(),
-            root_id: None,
-            body: "one two".into(),
-            cursor: 3,
-        }),
-        Split
-    );
-    assert_eq!(split.item.body.trim(), "one");
-    assert_eq!(split.created.body.trim(), "two");
-
-    let merged = expect!(
-        f.call(ApiOp::MergeItems {
-            item_id: split.created.id,
-            into_id: first,
-            body: None,
-            into_body: None,
-        }),
-        Item
-    );
-    assert!(merged.body.contains("one") && merged.body.contains("two"));
 }
 
-// 項目は、タスクにでき、貼り付けとスタッシュができ、まとめて書き換えられる。
+// 項目は、タスクにでき、スタッシュができ、まとめて書き換えられる。
 #[test]
-fn an_item_takes_a_task_state_a_paste_a_stash_and_a_batch() {
+fn an_item_takes_a_task_state_a_stash_and_a_batch() {
     let f = Fixture::new();
     let page = f.doc("Work", "").page.id;
     let item = f.item(&page, "write").id;
@@ -427,18 +404,6 @@ fn an_item_takes_a_task_state_a_paste_a_stash_and_a_batch() {
         Item
     );
     assert!(task.types.contains(&"task".to_string()), "{task:?}");
-
-    let pasted = expect!(
-        f.call(ApiOp::PasteText {
-            item_id: item.clone(),
-            body: "write".into(),
-            cursor: 5,
-            text: " a\n\nb".into(),
-            mode: PasteMode::Flat,
-        }),
-        Pasted
-    );
-    assert_eq!(pasted.items.len(), 2, "{pasted:?}");
 
     let stashed = expect!(
         f.call(ApiOp::StashItem {
@@ -1173,7 +1138,7 @@ fn the_journal_before_a_day_is_read_with_every_field_but_the_ast_and_the_parent(
     );
 }
 
-// 貼り付け、分割、一括、スタッシュの答えは、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
+// 一括とスタッシュの答えは、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
 fn what_a_change_of_items_came_to_is_read_with_every_field_but_the_ast_and_the_parent() {
     let f = Fixture::new();
@@ -1181,27 +1146,6 @@ fn what_a_change_of_items_came_to_is_read_with_every_field_but_the_ast_and_the_p
     let (journal, by) = (&f.core.journal, f.by());
     let id = &items[1].id;
 
-    let pasted = written(
-        journal
-            .paste(
-                id,
-                serde_json::from_value(
-                    json!({ "body": "one", "cursor": 3, "text": "a\nb", "mode": "flat" }),
-                )
-                .unwrap(),
-                &by,
-            )
-            .unwrap(),
-    );
-    let split = written(
-        journal
-            .split(
-                id,
-                serde_json::from_value(json!({ "body": "onea", "cursor": 2 })).unwrap(),
-                &by,
-            )
-            .unwrap(),
-    );
     let batched = written(
         journal
             .apply_batch(
@@ -1219,11 +1163,6 @@ fn what_a_change_of_items_came_to_is_read_with_every_field_but_the_ast_and_the_p
             .unwrap(),
     );
 
-    assert_eq!(drift::<Pasted>(&pasted), unread_of_items(".items[]"));
-    assert_eq!(
-        drift::<Split>(&split),
-        [unread_of_items(".created"), unread_of_items(".item")].concat()
-    );
     assert_eq!(drift::<Batched>(&batched), unread_of_items(".items[]"));
     assert_eq!(
         drift::<Stashed>(&stashed),

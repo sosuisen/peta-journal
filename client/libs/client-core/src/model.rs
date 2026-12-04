@@ -177,7 +177,7 @@ pub use journal_api_types::ItemPosition;
 /// One operation of a batch, as the server reads it (ADR 081).
 pub use journal_api_types::BatchOpInput;
 
-/// How a pasted text is read. The names are the ones the server reads.
+/// How a pasted text is read. The core cuts it into items (ADR 098).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PasteMode {
@@ -189,21 +189,10 @@ pub enum PasteMode {
     Raw,
 }
 
-impl PasteMode {
-    /// The name the server reads.
-    pub fn as_api(&self) -> &'static str {
-        match self {
-            PasteMode::Auto => "auto",
-            PasteMode::Flat => "flat",
-            PasteMode::Raw => "raw",
-        }
-    }
-}
-
 /// A file the server saved. The server and the client share the type (ADR 082).
 pub use journal_api_types::Uploaded;
 
-/// What a paste came to on the server. The server and the client share the type (ADR 082).
+/// What a paste came to. The core makes it (ADR 098); the type is shared with the server crate (ADR 082).
 pub use journal_api_types::Pasted;
 
 /// What a batch came to on the server. The server and the client share the type (ADR 082).
@@ -211,9 +200,6 @@ pub use journal_api_types::Batched;
 
 /// What sending an item to the stash came to on the server. The server and the client share the type (ADR 082).
 pub use journal_api_types::Stashed;
-
-/// What a split came to on the server. The server and the client share the type (ADR 082).
-pub use journal_api_types::Split;
 
 /// Where the cursor goes after a paste. The server and the client share the type (ADR 082).
 pub use journal_api_types::PasteCursor;

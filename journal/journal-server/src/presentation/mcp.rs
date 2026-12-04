@@ -21,14 +21,13 @@ use crate::presentation::date_format::DateFormat;
 use crate::presentation::rest::sync;
 use crate::state::{blocking, SharedState};
 use journal_api_types::{
-    AddPropertyDefinitionInput, BatchInput, DemotePageInput, FlatMarkdownInput,
-    GetOrCreateDocInput, MergeItemsInput, MoveToJournalInput, PasteInput, ShiftLevelsInput,
-    SplitInput, StashInput, UpdatePageInput,
+    AddPropertyDefinitionInput, BatchInput, DemotePageInput, GetOrCreateDocInput,
+    MoveToJournalInput, ShiftLevelsInput, StashInput, UpdatePageInput,
 };
 use journal_core::dto::ItemFields;
 use journal_core::journal::{
     ChangedBy, CreateItemInput, ItemIdsInput, MoveItemsInput, NarrowPage, PropertyInput,
-    TransclusionInput, TreeMarkdownInput, UpdateConfigInput, UpdateItemInput,
+    TransclusionInput, UpdateConfigInput, UpdateItemInput,
 };
 
 /// The answer of an operation of the journal (ADR 029), as the JSON a tool gives back.
@@ -487,14 +486,6 @@ impl JournalMcp {
         dated(&r, dates)
     }
 
-    #[tool(description = "Convert tree markdown (indented list format) to flat markdown.")]
-    async fn import_tree_markdown(
-        &self,
-        Parameters(input): Parameters<TreeMarkdownInput>,
-    ) -> Result<CallToolResult, McpError> {
-        ok(answer_json(&self.state.journal.import_tree_markdown(input)))
-    }
-
     // ---- pages ----
 
     #[tool(description = "Get a page and its items by page ID")]
@@ -672,42 +663,6 @@ impl JournalMcp {
     // ---- more of the items (the operations of an editor) ----
 
     #[tool(
-        description = "Paste text into an item at a cursor. Text of several items (Flat Markdown or a Markdown list) becomes several items. Returns the items written and where the cursor is afterwards."
-    )]
-    async fn paste_text(
-        &self,
-        Parameters(Dated { args: a, dates }): Parameters<Dated<OfItem<PasteInput>>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.paste(&a.item_id, a.input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Split an item in two at a cursor, as Enter in an editor does. The text before the cursor stays, the rest goes to a new item below."
-    )]
-    async fn split_item(
-        &self,
-        Parameters(Dated { args: a, dates }): Parameters<Dated<OfItem<SplitInput>>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.split(&a.item_id, a.input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Merge an item into another, as Backspace at the start of an item does. The text of the item is added to the end of the other, and the item goes away."
-    )]
-    async fn merge_items(
-        &self,
-        Parameters(Dated { args: input, dates }): Parameters<Dated<MergeItemsInput>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.merge_items(input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
         description = "Move an item with its children to the stash page. Returns the heading it went under and the items that moved."
     )]
     async fn stash_item(
@@ -778,18 +733,6 @@ impl JournalMcp {
         })
         .await?;
         dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Parse Flat Markdown into its items: the level, the ID, the properties and the body of each. Nothing is saved."
-    )]
-    async fn parse_flat_markdown(
-        &self,
-        Parameters(input): Parameters<FlatMarkdownInput>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.parse_flat_markdown(input)).await?;
-        ok(answer_json(&r))
     }
 
     // ---- more of the pages ----
