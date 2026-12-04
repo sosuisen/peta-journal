@@ -15,6 +15,7 @@ use crate::domain::model::{Item, Page};
 use crate::domain::property_key::PropertyKey;
 use crate::domain::search::SearchIndex;
 use crate::error::AppError;
+use crate::infrastructure::persistence::item_repository::Deletion;
 use crate::infrastructure::persistence::property_repository::list_values;
 use crate::infrastructure::persistence::{ItemRepository, PropertyRepository};
 
@@ -37,7 +38,8 @@ pub struct MergeResult {
     pub needs_write_back: bool,
     /// The page now holds a change that no file holds yet, so it is newer than the file.
     pub changed_here: bool,
-    /// A change in the file that was not seen here lost, so the file is worth keeping.
+    /// A change in the file that was not seen here lost, to a later change here or to the
+    /// deletion of its item here, so the file is worth keeping.
     pub file_lost: bool,
     /// The items of the page as they were before the merge, when a change made here and not
     /// written to a file yet lost to the file, so the page as it was is worth keeping.
@@ -360,7 +362,7 @@ impl ItemMerger {
                     self.ids.generate_item_id()
                 }
             };
-            let deleted_date = ItemRepository::deleted_date_in(tx, &id)?;
+            let deletion = ItemRepository::deletion_in(tx, &id)?;
             seen.insert(id.clone());
             // The file holds relative Markdown links; the app stores wikilinks and hashtags
             let body = page_link_converter::to_wikilinks(&pi.body, page_rel_path);
@@ -376,7 +378,7 @@ impl ItemMerger {
                 parsed: pi,
                 id,
                 of_another_page,
-                deleted_date,
+                deletion,
                 body,
                 transclude,
             });
@@ -488,8 +490,8 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
-    /// When the user deleted the item here, if so.
-    deleted_date: Option<i64>,
+    /// The record of the user deleting the item here, if so.
+    deletion: Option<Deletion>,
     body: String,
     transclude: Option<Hmtid>,
 }
@@ -596,9 +598,12 @@ fn plan_merge<'a>(
             }
             None if by_item
                 && ((is_copy && fi.body.is_empty())
-                    || fi.deleted_date.is_some_and(|date| date >= stamp)
+                    || deleted_since(fi, stamp)
                     || (fi.of_another_page && facts.file_modified < page_modified)) =>
             {
+                // The user deleted the item without seeing this edit, so the file is worth
+                // keeping
+                file_lost |= deleted_since(fi, stamp) && edited_before_deletion(fi);
                 differs_from_file = true;
             }
             _ => {
@@ -649,6 +654,21 @@ fn plan_merge<'a>(
         file_lost,
         lost_here,
     }
+}
+
+/// The user deleted the item here at the date of the item in the file or after it, so the
+/// item does not come back.
+fn deleted_since(fi: &FileItem, stamp: i64) -> bool {
+    fi.deletion.is_some_and(|deletion| deletion.date >= stamp)
+}
+
+/// The item in the file is dated after the item the user deleted here was: the file holds
+/// an edit of another device. Only the date of the item itself tells; the date of its file
+/// moves with every other item. A deletion recorded without the date of the item tells
+/// nothing either.
+fn edited_before_deletion(fi: &FileItem) -> bool {
+    let deleted_at = fi.deletion.and_then(|deletion| deletion.item_date);
+    matches!((fi.parsed.modified, deleted_at), (Some(date), Some(at)) if date > at)
 }
 
 /// The fields of the item itself match; the properties and the index are not looked at.

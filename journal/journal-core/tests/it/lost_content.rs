@@ -194,3 +194,159 @@ fn an_item_dated_past_the_limit_by_the_other_device_leaves_no_copy_when_replaced
     assert_eq!(a.bodies(&page), ["x again from B", "y"]);
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }
+
+/// The file without the dates of its items, as a server wrote it before the items had dates
+fn without_item_dates(file: &str) -> String {
+    let dates = regex::Regex::new(r#" modified="[^"]*""#).unwrap();
+    dates.replace_all(file, "").into_owned()
+}
+
+// この端末で消した項目を、相手が知らずに編集していた。届いたファイルの編集は断るが、そのファイルはconflict-remoteに残る。
+#[test]
+fn an_edit_of_an_item_deleted_here_is_refused_and_kept_as_a_remote_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    b.write(&y, "y from B");
+    a.acts_after(&b);
+    a.delete(&y);
+    a.deliver(&b, PAGE);
+
+    assert_eq!(a.sync(PAGE), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    let copies = a.remote_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(copies[0].contains("a.conflict-remote-"), "{copies:?}");
+    assert!(text_of(&copies[0]).contains("y from B"));
+    assert!(a.local_copies().is_empty());
+    // The copy does not bring the item back: it goes on the other device too
+    b.receive(&a, PAGE);
+    assert_eq!(b.bodies(&page), ["x"]);
+}
+
+// 消した項目を、消す前のまま持つファイルが届いても、失うものがないので、控えはできない。
+#[test]
+fn a_file_that_holds_a_deleted_item_as_it_was_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    a.delete(&y);
+
+    a.receive(&b, PAGE);
+    // Also when the other device changed another item meanwhile
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x from B"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// 相手の編集を取り込んでから消した項目は、その編集を持つファイルがまた届いても、控えにならない。
+#[test]
+fn an_edit_taken_in_before_the_deletion_leaves_no_copy_when_its_file_comes_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    b.write(&y, "y from B");
+    a.receive(&b, PAGE);
+    a.acts_after(&b);
+    a.delete(&y);
+    b.write(&x, "x from B");
+
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x from B"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// 消したときの項目の日付を記録していない削除（古い版のサーバーでした削除）は、編集と見分けられないので、今までどおり控えを作らない。
+#[test]
+fn a_deletion_recorded_without_the_date_of_the_item_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    b.write(&y, "y from B");
+    a.acts_after(&b);
+    a.delete(&y);
+    let conn = a.core.db.conn().unwrap();
+    conn.execute("UPDATE deleted_items SET item_modified_date = NULL", [])
+        .unwrap();
+    drop(conn);
+
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// 項目に日付のないファイル（古い版のサーバーが書いたファイル）の項目は、編集と見分けられないので、控えを作らない。
+#[test]
+fn a_deleted_item_without_a_date_in_the_file_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    b.write(&y, "y from B");
+    let file_of_b = without_item_dates(&b.file(PAGE));
+    a.acts_after(&b);
+    a.delete(&y);
+    std::fs::write(a.root.join(PAGE), file_of_b).unwrap();
+
+    assert_eq!(a.sync(PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// Dropboxのconflicted copyが、この端末で消した項目の編集を持つときも、そのコピーはconflict-remoteに残る。
+#[test]
+fn an_edit_of_a_deleted_item_in_a_conflicted_copy_is_kept_as_a_remote_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    b.write(&y, "y from B");
+    a.acts_after(&b);
+    a.delete(&y);
+    a.export();
+    let copy = "docs/d/a (PC's conflicted copy 2026-12-04).md";
+    std::fs::write(a.root.join(copy), b.file(PAGE)).unwrap();
+
+    assert_eq!(a.sync(copy), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    let copies = a.remote_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(text_of(&copies[0]).contains("y from B"));
+}
+
+// 1回の取り込みで、この端末の後の編集に負ける項目と、この端末の削除に断られる編集があっても、届いたファイルの控えは1つである。
+#[test]
+fn one_import_with_an_edit_that_loses_and_an_edit_that_is_refused_keeps_one_remote_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    b.write(&x, "x from B");
+    b.write(&y, "y from B");
+    a.acts_after(&b);
+    a.write(&x, "x from A");
+    a.delete(&y);
+    a.export();
+    a.deliver(&b, PAGE);
+
+    assert_eq!(a.sync(PAGE), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x from A"]);
+    let copies = a.conflicts();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    let copy = text_of(&copies[0]);
+    assert!(copy.contains("x from B") && copy.contains("y from B"));
+}
+
+// 消したあとの相手の編集は、今までどおり項目を戻す。失うものがないので、控えはできない。
+#[test]
+fn an_edit_after_the_deletion_brings_the_item_back_and_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    a.delete(&y);
+    b.acts_after(&a);
+    b.write(&y, "y from B");
+
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x", "y from B"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
