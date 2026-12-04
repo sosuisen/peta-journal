@@ -1,6 +1,7 @@
 package com.sosuisha.petajournal.screen
 
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 /**
  * The part of a pad of four arrows that a touch at ([x], [y]) falls on. The pad is [width] wide and
@@ -21,3 +22,22 @@ internal fun aim(x: Float, y: Float, width: Float, height: Float): Arrow? {
 
 /** How far the middle of a pad reaches from its centre, in halves of the pad. */
 private const val MIDDLE = 1f / 3
+
+/**
+ * What a touch on [arrow] does until it ends, when the coroutine is cancelled: [act] once, and
+ * again and again once the touch is held.
+ */
+internal suspend fun hold(arrow: Arrow, act: (Arrow) -> Unit) {
+    act(arrow)
+    delay(HOLD_MS)
+    while (true) {
+        act(arrow)
+        delay(REPEAT_MS)
+    }
+}
+
+/** How long a touch is held before an arrow of a pad repeats. */
+private const val HOLD_MS = 400L
+
+/** How often an arrow of a pad repeats while the touch is held. */
+private const val REPEAT_MS = 100L
