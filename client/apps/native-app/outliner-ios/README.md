@@ -250,21 +250,29 @@ builds the app and its tests once, `shard` runs the tests of one shard on what w
 floor. A test that fails runs once more, in its shard. The CI runs five shards, each in a job
 of its own (`PETA_IOS_SHARD`, `PETA_IOS_SHARDS`); `shards.mjs` splits the tests (#1524).
 
-The job `outliner-ios` of `scripts/checks.mjs` runs `generate.sh`, the format check,
-`coverage.sh` and the tests of `swift-shared`. The job is beta (ADR 092): neither the hook before
-a pull request nor the CI runs it, on a change of this module or of any other. So a change of
-the core or of `swift-shared` may break this module unseen, and it shows when you change the
-module next.
+The job `outliner-ios` of `scripts/checks.mjs` runs `generate.sh`, the format check, the test of
+`shards.mjs`, `coverage.sh build` and the tests of `swift-shared`. The jobs `outliner-ios-shard`
+and `outliner-ios-coverage` go on with it: they run `coverage.sh shard` and `coverage.sh report`.
+The hook before a pull request and the CI pick these jobs when this module or what it uses
+changes (ADR 100). The hook runs the job `outliner-ios` and leaves the tests in the simulator and
+their coverage to the CI: in one stage, they take 15 to 20 minutes on a Mac (#1586). The CI runs
+them all, in five shards.
 
-When you change this module, run the job by hand, and write the result in the pull request:
-the required `ci` check does not show it. In the CI, `gh workflow run CI --ref <branch> -f
-ios_only=true` runs it, after the jobs `client-native-bridge-apple` and
-`client-shell-embedded-apple`, which hand it their `dist/` as artifacts.
+By hand, the whole job runs in one stage:
 
 ```
 node scripts/checks.mjs run outliner-ios
 ```
 
+To run it in stages of a few minutes each, in the same split as the CI (#1558):
+
+```
+node scripts/checks.mjs publish outliner-ios
+node scripts/checks.mjs run outliner-ios --alone
+node scripts/checks.mjs run outliner-ios-shard --shard 0    # and so on, to 4
+node scripts/checks.mjs run outliner-ios-coverage
+```
+
 On Windows or Linux, this runs the steps on your Mac. Without a Mac that can run the simulator,
-start the CI by hand with `ios_only=true`: it runs this job alone on a macOS runner of GitHub
-(`gh workflow run CI --ref <branch> -f ios_only=true`).
+start the CI by hand with `ios_only=true`: it runs the jobs of this module alone on macOS runners
+of GitHub (`gh workflow run CI --ref <branch> -f ios_only=true`).

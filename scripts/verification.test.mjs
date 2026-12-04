@@ -720,6 +720,8 @@ test('a step for the ci only is skipped only by the hook', async () => {
 //   そのカバレッジの3つの段は、エミュレーターで画面のテストを回すので、フックには重い（開発者が決めた、2026-11-28、#1205）。
 //   CIでは、作る段、シャードごとに端末のテストを回す段、まとめて9割を見る段が、それぞれのジョブで回る（#1333）。
 //   outliner-androidがソースからブリッジを作っていた段は、client-native-bridge-androidの公開の段になった（#1495）。
+// - outliner-iosの、シミュレーターでテストを回す段と、そのカバレッジをまとめる段（開発者が決めた、2026-12-04、#1586）。
+//   シャードを1つの段で回すと15〜20分かかり、フックには重い。整形、生成、テストのビルド、swift-sharedのテストは、フックに残る。
 test('only the steps that the developer agreed to leave to the ci are for the ci only', () => {
   const ciOnly = Object.entries(JOBS).flatMap(([job, { steps }]) => steps.filter((s) => s.ciOnly).map((s) => `${job}: ${s.run}`));
   assert.deepEqual(ciOnly, [
@@ -733,6 +735,8 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-react-e2e: npm run e2e',
     // The coverage of atlas.js counts what the e2e tests ran, so it goes with them (#1310)
     'outliner-react-e2e: node atlas-coverage.mjs',
+    'outliner-ios-shard: ./coverage.sh shard',
+    'outliner-ios-coverage: ./coverage.sh report',
     'client-native-bridge-android: rm -rf dist/android',
     'client-native-bridge-android: cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android',
     'client-shell-embedded-android: rm -rf dist/android',
@@ -742,6 +746,14 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-android: node coverage.mjs build',
     'outliner-android-device: node coverage.mjs device',
     'outliner-android-coverage: node coverage.mjs report',
+  ]);
+  const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
+  assert.deepEqual(kept('outliner-ios'), [
+    './generate.sh',
+    './swift-format.sh --check',
+    'node --test shards.test.mjs',
+    './coverage.sh build',
+    'swift test',
   ]);
 });
 
