@@ -52,8 +52,10 @@ type Hook = Box<dyn FnOnce() + Send>;
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// The export recorded that it writes the file, and has not written it yet. The delete of
-    /// a page removed its files, and not their records yet.
+    /// The export of a page that moved deleted the file at the old path, and not its record
+    /// yet. The delete of a page removed its files, and not their records yet.
+    OldFileGone,
+    /// The export recorded that it writes the file, and has not written it yet.
     BeforeWrite,
     /// The export wrote the file, and has not recorded its size and time yet.
     AfterWrite,
@@ -279,6 +281,7 @@ impl MarkdownExportService {
         for stale in self.file_sync_state.find_by_page_id(page_id)? {
             if stale.rel_path != rel_path {
                 delete_quietly(&root.join(&stale.rel_path));
+                self.reach(Step::OldFileGone);
                 self.file_sync_state.delete_by_path(&stale.rel_path)?;
             }
         }
@@ -406,7 +409,7 @@ impl MarkdownExportService {
                 }
             }
         }
-        self.reach(Step::BeforeWrite);
+        self.reach(Step::OldFileGone);
         if let Err(e) = self.file_sync_state.delete_by_page_id(&page.id) {
             tracing::warn!("Failed to delete file sync state of page {}: {e}", page.id);
         }

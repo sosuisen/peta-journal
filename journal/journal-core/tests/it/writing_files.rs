@@ -74,14 +74,36 @@ impl Device {
     /// Writes the file of the page and stops at `step`, as a device that is switched off
     /// there; then starts again
     fn stopped_while_writing(self, page: &hmtid::Hmtid, step: Step) -> Device {
+        let export = self.core.export.clone();
+        let page = page.clone();
+        self.stopped_at(step, move || {
+            export.export_page(&page).unwrap();
+        })
+    }
+
+    /// Runs `change` and stops at `step` of it, as a device that is switched off there; then
+    /// starts again
+    fn stopped_at(self, step: Step, change: impl FnOnce() + Send + 'static) -> Device {
         self.core
             .export
             .at_next(step, || panic!("the device stops here"));
-        let export = self.core.export.clone();
-        let page = page.clone();
-        let stopped = std::thread::spawn(move || export.export_page(&page)).join();
-        assert!(stopped.is_err(), "the write did not stop");
+        let stopped = std::thread::spawn(change).join();
+        assert!(stopped.is_err(), "the change did not stop");
         self.started_again()
+    }
+
+    /// Renames the page to `b`, in the same folder
+    fn rename_to_b(&self, page: &hmtid::Hmtid) {
+        self.core
+            .journal
+            .update_page(
+                page.as_str(),
+                Some("b"),
+                Some("d/"),
+                false,
+                &by_the_client(),
+            )
+            .unwrap();
     }
 
     fn holds(&self, rel_path: &str, body: &str) -> bool {
@@ -160,17 +182,8 @@ fn a_page_whose_file_moves_to_its_new_name_is_not_offered_for_deletion() {
     let page = a.doc("a");
     a.add(&page, "x");
     a.core.export.export_page(&page).unwrap();
-    a.core
-        .journal
-        .update_page(
-            page.as_str(),
-            Some("b"),
-            Some("d/"),
-            false,
-            &by_the_client(),
-        )
-        .unwrap();
-    let scan = a.folder_scan_at(Step::BeforeWrite);
+    a.rename_to_b(&page);
+    let scan = a.folder_scan_at(Step::OldFileGone);
 
     a.core.export.export_page(&page).unwrap();
 
@@ -187,7 +200,7 @@ fn a_page_being_deleted_is_not_offered_for_deletion_again() {
     let page = a.doc("a");
     a.add(&page, "x");
     a.core.export.export_page(&page).unwrap();
-    let scan = a.folder_scan_at(Step::BeforeWrite);
+    let scan = a.folder_scan_at(Step::OldFileGone);
 
     a.core.page_service.delete_page(&page).unwrap();
 
@@ -242,6 +255,72 @@ fn a_device_that_stopped_before_a_file_was_written_again_keeps_its_items_and_wri
     assert_eq!(a.bodies(&page), ["x", "y"]);
     a.export();
     assert!(a.holds(PAGE, "y"));
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// 書き直す前に止まった端末は、止まっている間に外から届いたファイルを、ほかの端末のファイルと同じく項目ごとに取り込む。控えにして上書きしない。
+#[test]
+fn a_file_from_elsewhere_that_came_while_the_device_was_stopped_is_taken_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+    let edited = std::fs::read_to_string(a.root.join(PAGE))
+        .unwrap()
+        .replace("\nx\n", "\nx edited elsewhere\n");
+    std::fs::write(a.root.join(PAGE), edited).unwrap();
+    a.scan();
+    a.export();
+
+    assert_eq!(a.bodies(&page), ["x edited elsewhere", "y"]);
+    assert!(a.holds(PAGE, "x edited elsewhere") && a.holds(PAGE, "y"));
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// 名前を変えたページの古いファイルを消した直後に止まった端末は、次の走査で、そのページを消すかを尋ねない。新しい名前のファイルを書く。
+#[test]
+fn a_device_that_stopped_while_it_moved_a_file_to_a_new_name_writes_it_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.rename_to_b(&page);
+
+    let a = a.stopped_while_writing(&page, Step::OldFileGone);
+
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    a.export();
+    assert!(a.holds("docs/d/b.md", "x"));
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// 消したページのファイルを消した直後に止まった端末は、次の走査で、そのページを消すかを尋ねない。ページの記録も残らない。
+#[test]
+fn a_device_that_stopped_while_it_deleted_a_page_does_not_ask_about_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    let pages = a.core.page_service.clone();
+    let deleted = page.clone();
+
+    let a = a.stopped_at(Step::OldFileGone, move || {
+        pages.delete_page(&deleted).unwrap();
+    });
+
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    assert!(a
+        .core
+        .file_sync_state
+        .find_by_page_id(&page)
+        .unwrap()
+        .is_empty());
 }
 
 // 最初のファイルを書いた直後に止まった端末は、次の走査でそのファイルをページそのものとして取り込まない。書いたあとに足した項目は残る。
@@ -265,6 +344,29 @@ fn a_device_that_stopped_right_after_the_first_file_was_written_keeps_the_items_
     assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
     a.export();
     assert!(a.holds(PAGE, "added meanwhile"));
+}
+
+// 書き直した直後に止まった端末が、次の走査で自分のファイルを取り込んでも、書いたあとにここで消した項目は戻らない（ADR 006）。
+#[test]
+fn an_item_deleted_here_after_the_write_does_not_come_back_from_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "z");
+    let items = a.core.item_service.clone();
+    a.core.export.at_next(Step::AfterWrite, move || {
+        items.delete_item(&y).unwrap();
+    });
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x", "z"]);
+    a.export();
+    assert!(!a.holds(PAGE, "y"));
 }
 
 // 書き直した直後に止まった端末は、次の走査で自分のファイルを取り込んでも、項目を失わない。
