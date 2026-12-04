@@ -752,31 +752,39 @@ fn move_examples() -> Vec<Value> {
     vec![down, up, enter, join]
 }
 
+/// The parts of the examples, as the file holds them.
+struct Races {
+    told: Value,
+    focus: Value,
+    renamed: Value,
+    moves: Value,
+}
+
 /// The examples, as the file holds them.
-fn races() -> (Value, Value, Value, Value) {
-    (
-        Value::Array(told_examples()),
-        Value::Array(focus_examples()),
-        Value::Array(renamed_examples()),
-        Value::Array(move_examples()),
-    )
+fn races() -> Races {
+    Races {
+        told: Value::Array(told_examples()),
+        focus: Value::Array(focus_examples()),
+        renamed: Value::Array(renamed_examples()),
+        moves: Value::Array(move_examples()),
+    }
 }
 
 // 例のファイルの`told`と`focus`と`renamed`と`move`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
 #[test]
 fn the_race_examples_are_current() {
-    let (told, focus, renamed, moves) = races();
-    is_current(&races_file(), "told", told).unwrap();
-    is_current(&races_file(), "focus", focus).unwrap();
-    is_current(&races_file(), "renamed", renamed).unwrap();
-    is_current(&races_file(), "move", moves).unwrap();
+    let races = races();
+    is_current(&races_file(), "told", races.told).unwrap();
+    is_current(&races_file(), "focus", races.focus).unwrap();
+    is_current(&races_file(), "renamed", races.renamed).unwrap();
+    is_current(&races_file(), "move", races.moves).unwrap();
 }
 
 // 例のidは、節の中で重ならない。シェルは、回した例をidで数える。
 #[test]
 fn the_race_examples_have_ids_of_their_own() {
-    let (told, focus, renamed, moves) = races();
-    for part in [told, focus, renamed, moves] {
+    let races = races();
+    for part in [races.told, races.focus, races.renamed, races.moves] {
         let examples = part.as_array().unwrap();
         let ids: BTreeSet<&str> = examples
             .iter()
@@ -801,7 +809,7 @@ fn steps(part: &Value, id: &str) -> Vec<Value> {
 // 打った本文より古い行が届くと、シェルは入力欄を書き換えない。番号を伝えたあとの行で書き換える。
 #[test]
 fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
-    let (told, _, _, _) = races();
+    let told = races().told;
 
     let rows: Vec<(Value, Value)> = steps(&told, "a-row-behind-the-typed-body-keeps-the-field")
         .iter()
@@ -821,7 +829,7 @@ fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
 // 項目が行から消えて戻ると、シェルもコアも番号を捨てる。シェルが1から数え直しても、打った本文より古い行は番号0なので、入力欄を書き換えない（#1607）。
 #[test]
 fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
-    let (told, _, _, _) = races();
+    let told = races().told;
 
     let rows: Vec<(Value, Value)> = steps(
         &told,
@@ -844,7 +852,7 @@ fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
 // コアが自分で本文を変えると、番号は変わらず、シェルはコアの本文で入力欄を書き換える。
 #[test]
 fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
-    let (told, _, _, _) = races();
+    let told = races().told;
 
     let last = steps(
         &told,
@@ -862,7 +870,7 @@ fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
 // 預けたキーは、入力欄がキーボードを取ったあとの注文で戻り、その注文に答えるまで、コアは預かり続ける。
 #[test]
 fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
-    let (_, focus, _, _) = races();
+    let focus = races().focus;
 
     let steps = steps(&focus, "keys-held-before-the-keyboard-come-back-after-it");
 
@@ -892,7 +900,7 @@ fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
 // 預かりが終わったあと、シェルがまだ知らずに預けたキーは、捨てられず、編集中の項目への注文で戻る（#1610）。
 #[test]
 fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
-    let (_, focus, _, _) = races();
+    let focus = races().focus;
 
     let steps = steps(
         &focus,
@@ -917,7 +925,7 @@ fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
 // 新しいidになった直後に、シェルが古いidで本文を伝えても、コアは新しいidに保存し、その行は伝えた番号を持つ（#1612）。
 #[test]
 fn a_body_told_with_the_old_id_is_saved_and_told_on_the_new_id() {
-    let (_, _, renamed, _) = races();
+    let renamed = races().renamed;
 
     let steps = steps(&renamed, "a-body-told-with-the-old-id-goes-to-the-new-id");
 
@@ -931,7 +939,7 @@ fn a_body_told_with_the_old_id_is_saved_and_told_on_the_new_id() {
 
 /// The field that the shell must end with in the example `id` of the part `move`.
 fn end_of_move(id: &str) -> Value {
-    let (_, _, _, moves) = races();
+    let moves = races().moves;
     steps(&moves, id).last().unwrap()["end"].clone()
 }
 
@@ -969,7 +977,7 @@ fn a_key_after_backspace_goes_to_the_join() {
 // サーバーが分割を断ると、預かったキーは、Enterを押した項目の、押した所への注文で戻る。シェルは、入力欄がキーボードを取ってからキーを入れて答える（ADR 104、3a）。
 #[test]
 fn keys_held_for_a_refused_split_come_back_where_enter_was() {
-    let (_, focus, _, _) = races();
+    let focus = races().focus;
 
     let steps = steps(
         &focus,
