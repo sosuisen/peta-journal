@@ -194,8 +194,15 @@ pub fn run_waits(root: &Path, rules: &Path, shell: &str) -> Result<Vec<waits::Pr
     for folder in &shell_waits.tests {
         test_files(&root.join(folder), language, &mut files)?;
     }
+    let ignored = ignored_by_git(root, &shell_waits.tests)?;
     let mut found = BTreeMap::new();
     for file in files {
+        if ignored
+            .iter()
+            .any(|path| file.strip_prefix(root).unwrap_or(&file).starts_with(path))
+        {
+            continue;
+        }
         let n = waits::count(&read(&file)?, language);
         // With `/` on Windows too, as the rules write it
         let path: Vec<_> = file
@@ -207,6 +214,40 @@ pub fn run_waits(root: &Path, rules: &Path, shell: &str) -> Result<Vec<waits::Pr
         found.insert(PathBuf::from(path.join("/")), n);
     }
     Ok(waits::check(&found, &shell_waits.allowed))
+}
+
+/// The files and folders under `folders` of the git repository at `root` that git ignores, as
+/// `.gitignore` says, relative to `root`. They are no tests of the shell: the packages that a
+/// test folder installs (`node_modules`) and what a build makes there. A folder that git ignores
+/// as a whole comes once. Git is asked, so that `.gitignore` stays the one list of them.
+fn ignored_by_git(root: &Path, folders: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            "--",
+        ])
+        .args(folders)
+        .output()
+        .map_err(|e| format!("git ls-files in {}: {e}", root.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git ls-files in {}: {}",
+            root.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(|path| PathBuf::from(path.trim_end_matches('/')))
+        .collect())
 }
 
 /// Adds every source or test of `language` under `folder` to `into`. A folder that is not there

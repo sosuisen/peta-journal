@@ -240,6 +240,16 @@ fn waits_toml() -> String {
     )
 }
 
+/// Makes the folder a git repository, as the real one is: `waits` asks git which files it ignores.
+fn git_init(root: &Path) {
+    let done = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(done.success());
+}
+
 fn run_waits(root: &Path) -> Output {
     shell_check(&[
         "waits",
@@ -255,6 +265,7 @@ fn run_waits(root: &Path) -> Output {
 #[test]
 fn waits_prints_a_file_with_a_new_time_wait_and_exits_with_1() {
     let root = repository("waits-more", "send(.start)\n", &waits_toml());
+    git_init(root.path());
     let wait = "try await Task.sleep(nanoseconds: 1)\n";
     write(&root.path().join("app/Tests/Screen.swift"), &wait.repeat(2));
     write(&root.path().join("app/Tests/Sub/New.swift"), wait);
@@ -272,6 +283,7 @@ fn waits_prints_a_file_with_a_new_time_wait_and_exits_with_1() {
 #[test]
 fn waits_prints_nothing_and_exits_with_0_when_every_wait_is_allowed() {
     let root = repository("waits-clean", "send(.start)\n", &waits_toml());
+    git_init(root.path());
     let wait = "usleep(100)\n";
     write(&root.path().join("app/Tests/Screen.swift"), &wait.repeat(2));
     write(&root.path().join("app/Tests/Plain.swift"), "waitFor(x)\n");
@@ -280,6 +292,44 @@ fn waits_prints_nothing_and_exits_with_0_when_every_wait_is_allowed() {
 
     assert_eq!(stdout(&output), "");
     assert_eq!(output.status.code(), Some(0));
+}
+
+// waitsは、gitが無視するファイルを数えない。e2eのnode_modulesのように、テストのフォルダの中に入れた依存物の待ちは、シェルの画面のテストではない。
+#[test]
+fn waits_counts_no_file_that_git_ignores() {
+    let root = repository("waits-ignored", "send(.start)\n", &waits_toml());
+    let wait = "try await Task.sleep(nanoseconds: 1)\n";
+    write(&root.path().join("app/Tests/Screen.swift"), &wait.repeat(2));
+    write(
+        &root.path().join(".gitignore"),
+        "node_modules/\n*.generated.swift\n",
+    );
+    write(
+        &root.path().join("app/Tests/node_modules/lib/Lib.swift"),
+        wait,
+    );
+    write(&root.path().join("app/Tests/Made.generated.swift"), wait);
+    git_init(root.path());
+
+    let output = run_waits(root.path());
+
+    assert_eq!(stdout(&output), "");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+// gitのリポジトリの外では、waitsはどのファイルを無視するかを知らず、終了コード2で終わる。
+#[test]
+fn waits_exits_with_2_outside_a_git_repository() {
+    let root = repository("waits-no-git", "send(.start)\n", &waits_toml());
+    write(
+        &root.path().join("app/Tests/Screen.swift"),
+        "usleep(1)\nusleep(1)\n",
+    );
+
+    let output = run_waits(root.path());
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("git ls-files"));
 }
 
 // ルールに[waits]がないシェルや、ないフォルダを名指すルールでは、waitsは終了コード2で終わる。

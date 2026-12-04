@@ -174,6 +174,9 @@ in Swift; `Thread.sleep(`, `SystemClock.sleep(`, `delay(` and `.postDelayed(` in
 A name must not follow another name or a `.`, so `usleep(` is no `sleep(` and
 `test.setTimeout(` is no `setTimeout(`. The comments go first, as for S2. A wait through a
 function of the tests, such as a fixed `Settle`, counts once, where the function calls the wait.
+The files that git ignores are not read, as the packages that `npm ci` puts in
+`e2e/node_modules`: git is asked (`git ls-files --ignored`), so `.gitignore` is the one list of
+them, and the check runs in a git repository.
 
 `tests/repository.rs` runs the check on every shell with screen tests, in the `cargo test` of
 `client/`. The Emacs shell has no `[waits]` yet. To run it by hand:
