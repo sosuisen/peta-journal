@@ -310,6 +310,17 @@ public final class Shell: ObservableObject {
         return keys
     }
 
+    /// The field of the item took the keyboard. The keys that the core held for it go in, with
+    /// `insert` for the letters and `press` for Enter and Backspace, and then its orders are
+    /// answered (`KeyRelay.taken`, ADR 104, decisions 2 and 3). The letters before the first
+    /// other key go in at once; the keys pressed, and the answer, wait for the next turn of the
+    /// main queue, as a field takes the keyboard while the screen is drawn.
+    public func keyboardTaken(
+        _ itemId: String, insert: @escaping (String) -> Void, press: @escaping (DeferredKey) -> Void
+    ) {
+        relay.taken(itemId, insert: insert, press: press) { DispatchQueue.main.async(execute: $0) }
+    }
+
     /// The orders of the core to put the keyboard in a field, answered once the field of their
     /// item has it. Not shown on an answer: a field takes the keyboard while the screen is drawn.
     /// The core asks for a render after the answer, which comes a turn of the main queue later.
