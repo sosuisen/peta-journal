@@ -95,6 +95,13 @@ impl Db {
         self.clock.now_millis()
     }
 
+    /// Shows the clock of the journal a date read from the data of another device, so that
+    /// what this device changes from now on is dated after it (ADR 105). Every way that
+    /// takes dates in from a file calls this. A date too far ahead is ignored.
+    pub fn sees(&self, date: i64) {
+        self.clock.sees(date);
+    }
+
     fn connect(&self) -> anyhow::Result<Connection> {
         let conn = Connection::open_with_flags(
             &self.path,
