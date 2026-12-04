@@ -207,9 +207,10 @@ final class Editor: NSObject, NSTextViewDelegate {
         return true
     }
 
-    /// The view took the keyboard for an order of the core: the order is answered at once, and the
-    /// keys that the core held are typed into the view (ADR 104, decision 2). A key typed next
-    /// reads whether the core still holds, so the answer does not wait.
+    /// The view took the keyboard for an order of the core, once the screen carried the order out
+    /// (`putCursor`): the keys that the core held are typed into the view, and then the order is
+    /// answered (ADR 104, decision 2). This is the one way that puts the keys of an order in;
+    /// any other answer drops them.
     private func keyboardTaken(by view: ItemTextView) {
         let keys = shell.keyboardTaken(itemId)
         guard !keys.isEmpty else { return }
