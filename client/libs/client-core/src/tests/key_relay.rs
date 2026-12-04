@@ -137,22 +137,6 @@ fn the_answer_to_an_order_that_a_later_move_overtook_does_not_end_the_hold() {
     assert!(!h.view().outline.key_relay_holding);
 }
 
-// 注文の項目の編集が、欄がキーボードを取らないまま終わると、コアは預かるのをやめる。注文のあとに預けたキーは、どこにも渡らない。
-#[test]
-fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
-    let mut h = harness();
-    enter(&mut h, "a", 5);
-    h.send(Event::KeyHeld(key("x")));
-
-    h.send(Event::EditFinished {
-        item_id: "inserted1".into(),
-    });
-    h.take_focus();
-
-    assert!(!h.view().outline.key_relay_holding);
-    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
-}
-
 // 預かりが終わったあとに預けたキーは、編集中の項目への注文で戻る。シェルは、預かりが終わったことを次の描き直しで知るためである（#1610）。
 #[test]
 fn a_key_held_after_the_hold_ended_comes_back_with_an_order_to_the_edited_item() {
@@ -314,4 +298,6 @@ fn the_keys_held_when_the_edit_of_the_ordered_item_ends_come_back_where_the_hold
         replayed(&h).last(),
         Some(&(Some("a".to_string()), vec!["x".to_string()]))
     );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
 }
