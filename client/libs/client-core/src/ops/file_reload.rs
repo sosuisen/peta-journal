@@ -224,10 +224,9 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
 
 /// The server answered the making of the typed item `lost_id` with the new item `made`: the
 /// item here takes its id, in its place, with its typing, its marks, its focus, the hold of keys
-/// that began in it and its undo
-/// history. The calls held for its page take the new id and go (ADR 104). When the server
-/// refused it, the item stays as it is, the held calls that name it are dropped, and the next
-/// reading of the page makes it again.
+/// that began in it and its undo history. The calls held for its page take the new id and go
+/// (ADR 104). When the server refused it, the item stays as it is, the held calls that name it
+/// are dropped, and the next reading of the page makes it again.
 pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> Cmd {
     model
         .calls
