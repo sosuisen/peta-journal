@@ -238,6 +238,17 @@ public final class Shell: ObservableObject {
         return keys
     }
 
+    /// The editor of the item took the keyboard: it became the first responder, or had it
+    /// already. The keys that the core held for it go in, with `insert` for the letters and
+    /// `press` for the other keys, and then its orders are answered (`KeyRelay.taken`). The
+    /// screen may be drawn now: the keys pressed, and the answer, wait for the next turn of the
+    /// main queue (PR #826).
+    public func keyboardTaken(
+        _ itemId: String, insert: @escaping (String) -> Void, press: @escaping (DeferredKey) -> Void
+    ) {
+        relay.taken(itemId, insert: insert, press: press) { DispatchQueue.main.async(execute: $0) }
+    }
+
     /// The editor of the item lost the keyboard, or cannot take it. An order for it is answered:
     /// no editor takes the keyboard for it now, and the keys held for it are for no item.
     public func keyboardLost(_ itemId: String) {
