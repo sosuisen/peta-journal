@@ -338,8 +338,21 @@ final class OutlineScreenTests: XCTestCase {
 
         second.doCommand(by: #selector(NSResponder.moveUp(_:)))
 
-        try await waitUntil("the cursor is in the first item") { self.focused === self.editors()[0] }
+        try await waitUntil("the cursor is in the first item", { self.focused === self.editors()[0] }, more: moved)
         XCTAssertEqual(focused?.selectedRange(), NSRange(location: 3, length: 0))
+    }
+
+    /// What the test of an arrow across items saw: it failed now and then in the CI (#1575).
+    private func moved() -> String {
+        let editors = editors()
+        let focused = editors.firstIndex { $0 === self.focused }.map(String.init) ?? "none"
+        let outline = shell.view.outline
+        let rows = outline.rows.map { "\($0.item.body)\($0.isEditing ? " (edited)" : "")" }
+        return "rows: \(rows), the core focuses: \(outline.focusedItemId.map { id in outline.rows.firstIndex { $0.item.id == id }.map(String.init) ?? id } ?? "none"), "
+            + "the order: \(String(describing: outline.focusOrder)), ready: \(String(describing: shell.readyOrder)), "
+            + "the core holds keys: \(shell.holdsKeys), an order waits: \(shell.waitsForTheKeyboard), "
+            + "the editor with the cursor: \(focused), its selection: \(String(describing: self.focused?.selectedRange())), "
+            + "in the editors: \(editors.map(\.string))"
     }
 
     // Command+Enterは、項目をタスクにし、押すたびに状態を進める。Control+Enterも同じである。
