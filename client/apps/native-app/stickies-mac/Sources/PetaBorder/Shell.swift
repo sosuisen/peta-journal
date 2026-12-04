@@ -183,6 +183,20 @@ public final class Shell: ObservableObject {
         typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: told.next(for: itemId)))
     }
 
+    /// The text put into the field of the item a moment ago, which took the number `told` then
+    /// (`nextTold`). The core closes an opening just typed (ADR 057), and saves the body a
+    /// moment later.
+    public func typed(_ body: String, into itemId: String, cursor: Int, told number: UInt64) {
+        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: number))
+    }
+
+    /// The number of the next body of the item, for text that goes into its field now and to the
+    /// core a moment later: no row of the core writes the field over it until the core has it
+    /// (ADR 104, decision 1).
+    public func nextTold(for itemId: String) -> UInt64 {
+        told.next(for: itemId)
+    }
+
     /// True while the core moves the edit to another item, as after Enter until the item is
     /// split. What is typed then is for the item the edit moves to, not for the editor that
     /// still has the cursor.
