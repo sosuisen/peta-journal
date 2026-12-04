@@ -19,7 +19,9 @@ pub struct KeyRelay {
     /// The orders to focus an editor that the shell has not answered yet.
     unanswered: usize,
     /// True once the edit started to move to another editor after the last order: the keys
-    /// held are for the editor it moves to, and come with the order of that editor.
+    /// held are for the editor it moves to, and come with the order of that editor. The end of
+    /// the hold leaves it as it is: it is read only at an answer, and the order of that answer
+    /// set it anew.
     moved: bool,
 }
 
@@ -75,7 +77,6 @@ impl KeyRelay {
     /// Stops holding and returns the keys in the order they were pressed.
     pub fn release(&mut self) -> Vec<DeferredKey> {
         self.unanswered = 0;
-        self.moved = false;
         self.held.take().unwrap_or_default()
     }
 }
