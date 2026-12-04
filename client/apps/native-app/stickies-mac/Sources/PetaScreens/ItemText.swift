@@ -211,6 +211,11 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// keys that the core held are typed into the view (ADR 104, decision 2). A key typed next
     /// reads whether the core still holds, so the answer does not wait.
     private func keyboardTaken(by view: ItemTextView) {
+        // A later order for this item, while the view keeps the keyboard, is answered here too
+        shell.onKeyboardOrder = { [weak self, weak view] item in
+            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
+            keyboardTaken(by: view)
+        }
         let keys = shell.keyboardTaken(itemId)
         guard !keys.isEmpty else { return }
         // The letters before the first other key go in at once. The core may hold on after the

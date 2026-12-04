@@ -453,7 +453,7 @@ final class ShellTests: XCTestCase {
         shell.onKeyboardOrder = { asked.append($0) }
 
         let x = DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
-        shell.handle([Request(id: 4242, effect: .ui(.focusEditor(itemId: first, keys: [x])))])
+        shell.handle([Request(id: 4242, effect: .ui(.focusEditor(itemId: first, replayKeys: [x])))])
 
         XCTAssertEqual(asked, [first])
         XCTAssertEqual(shell.readyOrder, ready, "the address came with no number")
