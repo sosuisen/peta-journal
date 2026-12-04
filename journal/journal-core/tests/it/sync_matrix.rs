@@ -22,8 +22,14 @@
 //!   and needs no such file. This holds while the clocks are less than the limit apart:
 //!   past it, a device ignores the dates of the other, and an edit can look older than the
 //!   item it edits (ADR 105, decision 4, "the cases case ウ misses").
+//! - Every case: a device keeps a copy of its own page (`.conflict-local-`) only when a
+//!   change of the case lost: a text, or the move of an item whose text the other device
+//!   changed at the same time. This holds inside the limit, like the rule before: past it, a device behind
+//!   takes in items with dates it ignores, and once its clock has passed those dates, they
+//!   count as changed here and not written yet, so a later file that changes them leaves a
+//!   copy with nothing lost.
 //!
-//! Changes at the same time are held to the last two rules only: one of them loses, and
+//! Changes at the same time are held to the last three rules only: one of them loses, and
 //! which one follows the clocks (ADR 105, "what is not fixed").
 //!
 //! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
@@ -336,6 +342,11 @@ fn is_not_kept(case: &Case) -> bool {
     let move_is_second = matches!(case.second, Change::MoveToPageB(_));
     listed && move_is_second == second_is_later
 }
+
+/// The pairs in which one device moves an item within its page and the other changes the
+/// text of that item. At the same time, the later of the two takes the whole item, so the
+/// move is lost when the text is the later: no text is gone, and the page as it was is kept
+const MOVE_AND_TEXT: [&str; 2] = ["move/body same-item", "body/move same-item"];
 
 /// The first change wrote a text that the second change replaces or deletes: in an ordered
 /// case the second device took the text in before, so its user saw it
@@ -652,6 +663,8 @@ struct End {
     b: String,
     /// The backups of conflicts in the folder of each device
     backups: [usize; 2],
+    /// The backups among them that are copies of the page of the device itself
+    local_backups: usize,
     /// The conflicted copies no device took in
     copies_left: usize,
     /// The changes a device refused
@@ -764,6 +777,8 @@ fn run(case: &Case) -> End {
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
         ],
+        local_backups: count_files(&w.a, ".conflict-local-")
+            + count_files(&w.b, ".conflict-local-"),
         copies_left: count_files(&w.a, "conflicted copy") + count_files(&w.b, "conflicted copy"),
         refused: refused.join("; "),
         missing: [&w.a, &w.b].map(|d| d.core.file_sync_state.find_missing().map_or(0, |m| m.len())),
@@ -784,7 +799,7 @@ fn skews() -> Vec<i64> {
 fn print(case: &Case, end: &End) {
     if std::env::var("JOURNAL_TEST_MATRIX_PRINT").is_ok() {
         println!(
-            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}",
+            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{}",
             case.pair,
             if case.ordered {
                 "ordered"
@@ -804,6 +819,7 @@ fn print(case: &Case, end: &End) {
             end.missing[0],
             end.missing[1],
             end.gone,
+            end.local_backups,
         );
     }
 }
@@ -840,6 +856,17 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
             end.gone,
             end.a,
             end.b
+        ));
+    }
+    let text_lost = end
+        .gone
+        .iter()
+        .any(|(mark, _)| !(seen_and_replaced && mark == "1"));
+    let move_lost = !case.ordered && MOVE_AND_TEXT.contains(&case.pair);
+    if inside_the_limit && end.local_backups > 0 && !text_lost && !move_lost {
+        broken.push(format!(
+            "{case}: a device keeps a copy of its own page, and nothing is lost\n  A: {}\n  B: {}",
+            end.a, end.b
         ));
     }
     if case.ordered && case.skew > 0 && inside_the_limit {
