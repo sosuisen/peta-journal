@@ -123,3 +123,24 @@ test = "client/apps/native-app/stickies-win/PetaBorder.Tests/ToldBodiesTests.cs"
 
 [common.focus-races]
 test = "client/apps/native-app/stickies-win/PetaBorder.Tests/FocusOrdersTests.cs"
+
+# The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
+# state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
+[waits]
+tests = ["client/apps/native-app/stickies-win/PetaScreens.Tests"]
+
+[[waits.allowed]]
+reason = "the 10 ms between two looks of a wait for a state (Until, the clipboard, the long page)"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/Screen.cs" = 2, "client/apps/native-app/stickies-win/PetaScreens.Tests/TypingSpeedTests.cs" = 1 }
+
+[[waits.allowed]]
+reason = "100 ms at the end of TwoItems in Screen.cs, for something WinUI sends late that no state shows yet, #1609"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/Screen.cs" = 1 }
+
+[[waits.allowed]]
+reason = "5 ms between two keys of the speed test, for the render request of the core, as a user types"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/TypingSpeedTests.cs" = 1 }
+
+[[waits.allowed]]
+reason = "1 s after a sticky closes during a held drag, to show that the scroll timer does no harm; no state tells a step that did not come"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/OutlineScreenTests.cs" = 1 }
