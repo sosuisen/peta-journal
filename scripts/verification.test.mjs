@@ -477,6 +477,19 @@ test('each xcodebuild coverage script fails under the floor and measures the agr
   }
 });
 
+// outliner-iosのシャードは、テストの前にシミュレーターを温める。作ったアプリを入れて一度起動し、終えてから回す。新しいシミュレーターでは、プロセスの最初のテストの待ちが、始めの費用で10秒の上限を超えることがあった（#1176、#1553）。テストと待ちの上限は変えない。
+test('each shard of outliner-ios warms the simulator with the app once before the tests', () => {
+  const text = read('client/apps/native-app/outliner-ios/coverage.sh');
+  const shard = text.match(/\nshard\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  const warmAt = shard.indexOf('\n    warm\n');
+  assert.ok(warmAt > shard.indexOf('xcrun simctl bootstatus "$device"'), shard);
+  assert.ok(warmAt < shard.indexOf('xcodebuild test-without-building'), shard);
+  const warm = text.match(/\nwarm\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(warm, /xcrun simctl install "\$device" "?build\/Build\/Products\/Debug-iphonesimulator\/PetaJournal\.app"?/);
+  assert.match(warm, /xcrun simctl launch "\$device" com\.sosuisha\.petajournal/);
+  assert.match(warm, /xcrun simctl terminate "\$device" com\.sosuisha\.petajournal/);
+});
+
 // Gradleのカバレッジのタスクは、9割未満で失敗し、了解したフォルダーを、JVMのテストと端末のテストの両方で測る。
 test('each gradle coverage task fails under the floor and measures the agreed folder with both kinds of tests', () => {
   for (const [script, expected] of Object.entries(GRADLE)) {
