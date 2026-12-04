@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use hmtid::Hmtid;
 use parking_lot::Mutex;
 
 use crate::application::config_service::ConfigService;
 use crate::application::flat_markdown_serializer;
+use crate::clock::Wait;
 use crate::domain::model::{Item, Page};
 use crate::error::AppError;
 use crate::infrastructure::files::{delete_quietly, write_atomic};
@@ -34,9 +34,9 @@ pub struct MarkdownExportService {
     processing: AtomicBool,
     warned_dir_unavailable: AtomicBool,
     /// How long a page waits for the import of its file before the file is written over.
-    overwrite_wait: Duration,
+    overwrite_wait: Wait,
     /// The pages that wait for the import of their file, and since when.
-    waiting: Mutex<BTreeMap<Hmtid, Instant>>,
+    waiting: Mutex<BTreeMap<Hmtid, i64>>,
 }
 
 impl MarkdownExportService {
@@ -47,7 +47,7 @@ impl MarkdownExportService {
         pages: PageRepository,
         items: ItemRepository,
         properties: PropertyRepository,
-        overwrite_wait: Duration,
+        overwrite_wait: Wait,
     ) -> MarkdownExportService {
         MarkdownExportService {
             config,
@@ -195,12 +195,9 @@ impl MarkdownExportService {
         }
 
         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
-            let since = *self
-                .waiting
-                .lock()
-                .entry(page_id.clone())
-                .or_insert_with(Instant::now);
-            if since.elapsed() < self.overwrite_wait {
+            let now = self.overwrite_wait.now();
+            let since = *self.waiting.lock().entry(page_id.clone()).or_insert(now);
+            if !self.overwrite_wait.is_over(since) {
                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
                 self.queue_export(page_id);
                 return Ok(());

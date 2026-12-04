@@ -21,11 +21,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
 use crate::application::page_service::PageService;
+use crate::clock::Wait;
 use crate::domain::model::Page;
 use crate::error::AppError;
 
@@ -58,9 +58,10 @@ pub trait ImportEvents: Send + Sync {
 }
 
 /// A file that waits, with the file of the same page and when it began to wait.
-struct Wait {
+struct WaitingFile {
     other: String,
-    since: Instant,
+    /// By the clock of the device, in milliseconds since 1970
+    since: i64,
 }
 
 pub struct MarkdownImportService {
@@ -76,9 +77,9 @@ pub struct MarkdownImportService {
     /// Takes in `settings/properties.json`, which holds the definitions of the user keys
     definitions: Arc<DefinitionsFileService>,
     /// How long a file waits for the file of the same page to go before it is a copy.
-    copy_wait: Duration,
+    copy_wait: Wait,
     /// The files that wait, by path. They are lost on a restart; the scan brings them again.
-    waiting: Mutex<BTreeMap<String, Wait>>,
+    waiting: Mutex<BTreeMap<String, WaitingFile>>,
     /// The items that show a source item not taken in yet, with that source. They are lost on
     /// a restart; the scan brings their files again only when they change, so the item keeps
     /// the body it had and shows no source.
@@ -103,7 +104,7 @@ impl MarkdownImportService {
         events: Arc<dyn ImportEvents>,
         page_service: Arc<PageService>,
         definitions: Arc<DefinitionsFileService>,
-        copy_wait: Duration,
+        copy_wait: Wait,
     ) -> MarkdownImportService {
         MarkdownImportService {
             parser,
@@ -365,7 +366,8 @@ impl MarkdownImportService {
         let now = self.file_sync_state.db().now_millis();
 
         let since = self.waiting.lock().get(rel_path).map(|w| w.since);
-        let copy_allowed = since.unwrap_or_else(Instant::now).elapsed() >= self.copy_wait;
+        let waits_since = since.unwrap_or_else(|| self.copy_wait.now());
+        let copy_allowed = self.copy_wait.is_over(waits_since);
         let matched =
             self.page_matcher
                 .match_file(root, rel_path, loc, fm, file_modified, copy_allowed)?;
@@ -385,9 +387,9 @@ impl MarkdownImportService {
                 }
                 self.waiting.lock().insert(
                     rel_path.to_string(),
-                    Wait {
+                    WaitingFile {
                         other,
-                        since: since.unwrap_or_else(Instant::now),
+                        since: waits_since,
                     },
                 );
                 return Ok(Outcome::Waiting);

@@ -20,7 +20,7 @@ use crate::application::journal_service::JournalService;
 use crate::application::markdown_parser::MarkdownParser;
 use crate::application::page_service::PageService;
 use crate::application::startup;
-use crate::clock::Clock;
+use crate::clock::{Clock, Wait};
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::search::SearchIndex;
 use crate::dto::ItemDtoAssembler;
@@ -103,6 +103,7 @@ impl JournalCore {
     pub fn build(settings: &CoreSettings, host: CoreHost) -> anyhow::Result<JournalCore> {
         let messages = Arc::new(ClientMessages::new(host.events));
         let ids = Arc::new(IdGenerator::new(Arc::clone(&host.clock)));
+        let clock = Arc::clone(&host.clock);
         let db = Arc::new(Db::open(&settings.db_path, host.clock)?);
         database_initializer::initialize(&db, &ids)?;
 
@@ -128,7 +129,7 @@ impl JournalCore {
             pages.clone(),
             items.clone(),
             properties.clone(),
-            settings.export_overwrite_wait,
+            Wait::new(Arc::clone(&clock), settings.export_overwrite_wait),
         ));
         let page_service = Arc::new(PageService::new(
             pages.clone(),
@@ -147,6 +148,7 @@ impl JournalCore {
             properties.clone(),
             Arc::clone(&ids),
             Arc::clone(&page_service),
+            Arc::clone(&clock),
         ));
         let journal_service = Arc::new(JournalService::new(
             pages.clone(),
@@ -190,7 +192,7 @@ impl JournalCore {
             messages.clone(),
             Arc::clone(&page_service),
             Arc::clone(&definitions_file),
-            settings.import_copy_wait,
+            Wait::new(clock, settings.import_copy_wait),
         ));
         let reconcile = Arc::new(MarkdownReconcileService::new(
             settings.import_enabled,

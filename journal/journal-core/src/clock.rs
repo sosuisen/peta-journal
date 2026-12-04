@@ -11,10 +11,37 @@
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub trait Clock: Debug + Send + Sync {
     /// The time now, in milliseconds since 1970 (UTC).
     fn now_millis(&self) -> i64;
+}
+
+/// A time to wait, measured by a clock given: the clock of the device in an app, and a clock
+/// that a test moves on in a test. A clock of the system that was set back makes a wait
+/// longer, and one set ahead makes it shorter.
+#[derive(Debug, Clone)]
+pub struct Wait {
+    clock: Arc<dyn Clock>,
+    time: Duration,
+}
+
+impl Wait {
+    pub fn new(clock: Arc<dyn Clock>, time: Duration) -> Wait {
+        Wait { clock, time }
+    }
+
+    /// The time now by the clock of the wait, to keep as the start of a wait.
+    pub fn now(&self) -> i64 {
+        self.clock.now_millis()
+    }
+
+    /// Whether the time to wait has passed since the start given, a time `now` gave.
+    pub fn is_over(&self, since: i64) -> bool {
+        let passed = self.now().saturating_sub(since);
+        u128::try_from(passed).is_ok_and(|passed| passed >= self.time.as_millis())
+    }
 }
 
 /// The clock of the system.
@@ -122,6 +149,41 @@ impl Clock for SteppedClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 待ちは、待つ時間がちょうど過ぎたときに終わる。
+    #[test]
+    fn a_wait_is_over_once_its_time_has_passed_by_its_clock() {
+        let clock = Arc::new(SteppedClock::stopped_at(1_000));
+        let wait = Wait::new(clock.clone(), Duration::from_millis(300));
+        let since = wait.now();
+        assert_eq!(since, 1_000);
+
+        clock.advance(299);
+        assert!(!wait.is_over(since));
+        clock.advance(1);
+        assert!(wait.is_over(since));
+        clock.advance(1);
+        assert!(wait.is_over(since));
+    }
+
+    // 時計が戻ったときは、待ちは終わらない。待つ時間が0でも同じである。
+    #[test]
+    fn a_wait_is_not_over_when_the_clock_went_back() {
+        let clock = Arc::new(SteppedClock::stopped_at(1_000));
+        let since = 1_000;
+        clock.advance(-1);
+
+        assert!(!Wait::new(clock.clone(), Duration::from_millis(1)).is_over(since));
+        assert!(!Wait::new(clock, Duration::ZERO).is_over(since));
+    }
+
+    // 待つ時間が0のときは、すぐ終わる。
+    #[test]
+    fn a_wait_of_no_time_is_over_at_once() {
+        let wait = Wait::new(Arc::new(SteppedClock::stopped_at(1_000)), Duration::ZERO);
+
+        assert!(wait.is_over(wait.now()));
+    }
 
     // 進めた時計は、進めた分だけシステムの時計より先の時刻を返す。
     #[test]

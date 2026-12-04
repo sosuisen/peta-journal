@@ -1,6 +1,7 @@
 //! Tasks: the cycle of their states, the day they are planned for, and the lists of them by
 //! type.
 
+use journal_core::clock::SteppedClock;
 use serde_json::{json, Value};
 
 use crate::common::items::{answer, has_type, id};
@@ -63,6 +64,24 @@ fn cycle_task_goes_through_task_running_done_and_back_to_normal() {
     assert!(!has_type(&normal, "task"));
     assert!(!has_property(&normal, "begin"));
     assert!(!has_property(&normal, "end"));
+}
+
+// beginとendの時刻は、渡した時計の時刻を秒まで書いたものである。
+#[test]
+fn the_begin_and_the_end_of_a_task_are_the_time_of_the_clock_given_in_seconds() {
+    // 2030-03-17T17:46:40.999Z
+    let notes = Core::with_clock(SteppedClock::stopped_at(1_900_000_000_999));
+    let page = notes.new_doc_page("clock-task");
+    let item = id(&notes.fill(&page, &["buy milk"])[0]);
+    notes.cycle(&item);
+
+    let running = notes.cycle(&item);
+    notes.clock.advance(61_000);
+    let done = notes.cycle(&item);
+
+    assert_eq!(running["properties"]["begin"], "2030-03-17T17:46:40Z");
+    assert_eq!(done["properties"]["begin"], "2030-03-17T17:46:40Z");
+    assert_eq!(done["properties"]["end"], "2030-03-17T17:47:41Z");
 }
 
 // 日のジャーナルの項目をタスクにすると、同じ要求で、その日が予定日（plan）になる。
