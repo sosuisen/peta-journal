@@ -13,7 +13,7 @@ use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::infrastructure::export::reconcile_service::{Gone, ScanSummary};
 use parking_lot::Mutex;
 
-use crate::common::devices::{two_devices, two_devices_made, Device};
+use crate::common::devices::{two_devices, Device};
 use crate::common::pages::by_the_client;
 
 const PAGE: &str = "docs/d/a.md";
@@ -699,9 +699,9 @@ fn a_missing_file_whose_page_cannot_be_written_stays_missing_since_it_went() {
 
 // ---- The old file of a renamed page ----
 
-// 名前を変えたページの古いファイルに、ほかの端末の変更が届いていて、まだ取り込んでいなければ、書き出しは古いファイルを消さずに待つ。取り込んだあとの書き出しは、その変更を新しい名前のファイルに書く（#1707）。
+// 名前を変えたページの古いファイルに、ほかの端末の変更が届いていて、まだ取り込んでいなければ、書き出しは、古いファイルを消す前に、その控えを残す。取り込みを待たないのは、古いファイルを取り込むと、ページがその名前へ戻り、改名が取り消されるためである（#1707）。
 #[test]
-fn a_change_from_elsewhere_in_the_old_file_of_a_renamed_page_is_taken_in_before_the_file_goes() {
+fn the_old_file_of_a_renamed_page_with_a_change_not_taken_in_is_kept_as_a_backup() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     let page = a.page_in("d/", "a").unwrap();
@@ -710,36 +710,28 @@ fn a_change_from_elsewhere_in_the_old_file_of_a_renamed_page_is_taken_in_before_
     a.rename_to_b(&page);
 
     a.export();
-    a.sync(PAGE);
-    a.export();
-
-    assert!(
-        a.bodies(&page).contains(&"from b".to_string()),
-        "{:?}",
-        a.bodies(&page)
-    );
-    assert!(a.holds("docs/d/b.md", "from b"));
-    assert!(!a.root.join(PAGE).exists());
-}
-
-// 取り込みを待たない端末は、名前を変えたページの古いファイルに、取り込んでいない変更があれば、消す前に、その控えを残す（#1707）。
-#[test]
-fn the_old_file_of_a_renamed_page_with_a_change_not_taken_in_is_kept_as_a_backup_by_a_device_that_does_not_wait(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let (a, b) = two_devices_made(dir.path(), Device::not_waiting, Device::new);
-    let page = a.page_in("d/", "a").unwrap();
-    b.add(&page, "from b");
-    a.deliver(&b, PAGE);
-    a.rename_to_b(&page);
-
-    a.export();
 
     assert!(!a.root.join(PAGE).exists());
+    assert!(a.root.join("docs/d/b.md").exists());
     let kept: Vec<_> = a
         .conflicts()
         .into_iter()
         .filter(|c| std::fs::read_to_string(c).is_ok_and(|f| f.contains("from b")))
         .collect();
     assert_eq!(kept.len(), 1, "{:?}", a.conflicts());
+}
+
+// 名前を変えたページの古いファイルが、記録のとおりなら、書き出しは控えを作らずに消す。
+#[test]
+fn the_old_file_of_a_renamed_page_as_it_was_written_goes_without_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.rename_to_b(&page);
+
+    a.export();
+
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.root.join("docs/d/b.md").exists());
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }

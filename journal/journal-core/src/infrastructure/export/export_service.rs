@@ -303,7 +303,14 @@ impl MarkdownExportService {
         // check of the file on disk, as it may wait for the database
         self.file_sync_state.mark_writing(&rel_path, page_id)?;
         for old in stale {
-            delete_quietly(&root.join(&old.rel_path));
+            let old_path = root.join(&old.rel_path);
+            // A change in the old file that was not taken in is kept, as a file written over is
+            // (ADR 105, decision 4), and not waited for: the import would read the old file as
+            // the page moved back there, and undo the rename (#1707)
+            if self.has_changes_not_taken_in(&old_path, &old.rel_path, &markdown)? {
+                backup_before_overwrite(&old_path, &page.name)?;
+            }
+            delete_quietly(&old_path);
             self.reach(Step::OldFileGone);
             self.file_sync_state.delete_by_path(&old.rel_path)?;
         }
