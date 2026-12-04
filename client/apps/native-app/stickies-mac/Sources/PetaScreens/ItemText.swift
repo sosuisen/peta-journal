@@ -156,6 +156,8 @@ final class Editor: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? ItemTextView, !view.hasMarkedText() else { return }
+        // The body with the letters goes now, with a later number
+        untold = nil
         shell.typed(view.string, into: itemId, cursor: view.selectedRange().location)
     }
 
@@ -169,6 +171,7 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// Tells the shell a key that the text view named, with the text and the cursor as they
     /// are now.
     func pressed(_ key: EditorKey, in view: ItemTextView) -> Bool {
+        tellTheLetters()
         let lines = [.up, .down, .selectUp, .selectDown].contains(key)
         return shell.pressed(.named(itemId: itemId, key: key, editor: view.state(measuringLines: lines)))
     }
@@ -177,7 +180,8 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// lines are not measured: Up and Down that the core does not take here come back from
     /// AppKit as `moveUp:` and `moveDown:`, which measure them.
     func pressed(_ chord: Chord, in view: ItemTextView) -> Bool {
-        shell.pressed(.inEditor(itemId: itemId, chord: chord, editor: view.state(measuringLines: false)))
+        tellTheLetters()
+        return shell.pressed(.inEditor(itemId: itemId, chord: chord, editor: view.state(measuringLines: false)))
     }
 
     /// The user pasted: the core pastes the text of the clipboard at the cursor.
@@ -188,6 +192,7 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// Text typed while the core moves the edit to another item. The core holds each letter,
     /// and gives them to the editor that takes the cursor next.
     func typedElsewhere(_ text: String) -> Bool {
+        tellTheLetters()
         guard shell.holdsKeys else { return false }
         for letter in text { shell.hold(HeldKeys.letter(letter)) }
         return true
@@ -196,21 +201,66 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// A key that is not a letter, pressed while the core moves the edit to another item. The
     /// core holds it with the letters, in the order they were pressed.
     func pressedElsewhere(_ key: DeferredKey) -> Bool {
-        guard shell.holdsKeys else { return false }
+        tellTheLetters()
+        guard !replaying, shell.holdsKeys else { return false }
         shell.hold(key)
         return true
     }
 
-    /// Types the keys that the core held into the view, which took the cursor. Not while the
-    /// screen is drawn: a letter changes what the screen draws.
-    private func replayHeldKeys(into view: ItemTextView) {
-        let keys = shell.takeKeysToReplay()
-        guard !keys.isEmpty else { return }
-        // A played Enter splits the item again: the keys after it are held again, and come to
-        // the editor of the item after it
-        DispatchQueue.main.async {
-            for key in keys { HeldKeys.play(key, into: view) }
+    /// The view took the keyboard for an order of the core. The keys that the core held go in:
+    /// the letters into the view, the other keys to the core as pressed here, and then the order
+    /// is answered (ADR 104, decisions 2 and 3). The letters before the first other key go in at
+    /// once; the rest waits for the next turn of the main queue, as the screen may be drawn now
+    /// (`KeyRelay.taken`).
+    private func keyboardTaken(by view: ItemTextView) {
+        // A later order for this item, while the view keeps the keyboard, is answered here too
+        shell.onKeyboardOrder = { [weak self, weak view] item in
+            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
+            keyboardTaken(by: view)
         }
+        shell.keyboardTaken(
+            itemId,
+            insert: { [weak self, weak view] letters in
+                guard let self, let view else { return }
+                put(letters, into: view)
+            },
+            press: { [weak self, weak view] key in
+                guard let self, let view else { return }
+                tellTheLetters()
+                // Given back by the core, the key is pressed here, and not held again
+                replaying = true
+                HeldKeys.play(key, into: view)
+                replaying = false
+            })
+        // The core hears of the letters put in at once a turn later, as of any change to the
+        // text: not while the screen is drawn
+        DispatchQueue.main.async { [weak self] in self?.tellTheLetters() }
+    }
+
+    /// True while a key that the core gave back is pressed in the view.
+    private var replaying = false
+
+    /// Puts `letters` into the view at its cursor, and not through the keyboard, which the core
+    /// may hold. The body takes its number now, and the core is told of it a moment later
+    /// (`tellTheLetters`).
+    private func put(_ letters: String, into view: ItemTextView) {
+        let chosen = view.selectedRange()
+        view.textStorage?.replaceCharacters(
+            in: chosen, with: NSAttributedString(string: letters, attributes: view.typingAttributes))
+        view.setSelectedRange(NSRange(location: chosen.location + (letters as NSString).length, length: 0))
+        view.invalidateIntrinsicContentSize()
+        untold = (view, shell.nextTold(for: itemId))
+    }
+
+    /// The text that letters were put into, and its number, until the core is told of it.
+    private var untold: (view: ItemTextView, told: UInt64)?
+
+    /// Tells the core the letters put into the view, before any key that comes after them: a key
+    /// that reached the core first, as an Enter that splits the item, would go without them.
+    private func tellTheLetters() {
+        guard let (view, told) = untold else { return }
+        untold = nil
+        shell.typed(view.string, into: itemId, cursor: view.selectedRange().location, told: told)
     }
 
     /// The mouse went down on the text view: a drag from it may select items.
@@ -221,6 +271,7 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// The cursor left the text view: the edit of the item is over.
     func lostCursor() {
         shell.finishEditing(itemId)
+        shell.keyboardLost(itemId)
         // The core may have ended the edit before, while the cursor was still here. Then
         // nothing changes for the row now, and it would go on to show Markdown
         texts.redraw()
@@ -262,7 +313,11 @@ final class Editor: NSObject, NSTextViewDelegate {
         guard asked != nil || ordered != nil else { return }
         guard let window = view.window else {
             // The editor of a new item is not in its window yet when the order comes with it
-            guard tries > 0 else { return }
+            guard tries > 0 else {
+                // It never came: no editor takes the keyboard for the order
+                if ordered != nil { shell.keyboardLost(itemId) }
+                return
+            }
             DispatchQueue.main.async { [self] in
                 putCursor(in: view, request: request, order: order, tries: tries - 1)
             }
@@ -271,13 +326,16 @@ final class Editor: NSObject, NSTextViewDelegate {
         if let asked { cursors.request = asked.seq }
         if let ordered { cursors.order = ordered.number }
         // A cursor in an editor would end the selection
-        guard !shell.view.outline.selectionMode else { return }
+        guard !shell.view.outline.selectionMode else {
+            if ordered != nil { shell.keyboardLost(itemId) }
+            return
+        }
         window.makeFirstResponder(view)
         if let cursor = asked?.cursor {
             let place = Int(utf16OfChars(text: view.string, chars: cursor))
             view.setSelectedRange(NSRange(location: place, length: 0))
         }
-        replayHeldKeys(into: view)
+        if window.firstResponder === view { keyboardTaken(by: view) }
     }
 }
 
