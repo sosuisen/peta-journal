@@ -369,6 +369,20 @@ final class ShellTests: JournalTestCase {
         waitUntil("the core no longer holds") { !self.shell.holdsKeys }
     }
 
+    // 注文には、その項目の欄がキーボードを取ったときだけ答える。ほかの項目の欄が取っても答えず、コアは預かり続ける（ADR 104 の決定2）。
+    func testAnOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() throws {
+        try pressEnterAtTheEndOfFirst()
+        waitForTheOrderOfTheNewItem()
+
+        XCTAssertEqual(shell.keyboardTaken(id(of: "first")), [])
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+        XCTAssertTrue(shell.holdsKeys)
+
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
+        XCTAssertFalse(shell.waitsForTheKeyboard)
+        XCTAssertFalse(shell.holdsKeys)
+    }
+
     // 欄が最後の注文に答えると、預かりはすぐに終わる。そのあとすぐに打った文字は、捨てられずに欄へ入る。
     func testTheHoldingEndsAsSoonAsTheFieldAnswersTheLastOrder() throws {
         try pressEnterAtTheEndOfFirst()
