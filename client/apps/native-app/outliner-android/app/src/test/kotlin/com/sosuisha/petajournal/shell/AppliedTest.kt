@@ -77,6 +77,7 @@ class AppliedTest {
             showBullet = true,
             effectiveZoom = 1.0,
             suggestionsVisible = false,
+            told = 0uL,
         )
 
     private fun ids(rows: List<Row>) = rows.map { it.item.id }

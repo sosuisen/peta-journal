@@ -487,7 +487,7 @@ fn typing_in_an_editor_changes_the_body_of_its_row() {
 
     let changes = screen
         .bridge
-        .typed(r#"{"Typed":{"item_id":"a","body":"typed text","cursor":10}}"#)
+        .typed(r#"{"Typed":{"item_id":"a","body":"typed text","cursor":10,"told":0}}"#)
         .unwrap();
 
     assert!(changes.contains("typed text"), "{changes}");

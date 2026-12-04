@@ -156,14 +156,14 @@ class Shell(
     }
 
     /** The user changed the Markdown of the item. The core saves it a moment later. */
-    fun type(itemId: String, body: String) = typed(Typing.Changed(itemId, body))
+    fun type(itemId: String, body: String) = typed(Typing.Changed(itemId, body, 0uL))
 
     /**
      * The user typed into the item, and the cursor is [cursor] UTF-16 units into [body]. The core
      * closes an opening just typed (ADR 057), and saves the body a moment later.
      */
     fun type(itemId: String, body: String, cursor: Int) =
-        typed(Typing.Typed(itemId, body, cursor.coerceAtLeast(0).toULong()))
+        typed(Typing.Typed(itemId, body, cursor.coerceAtLeast(0).toULong(), 0uL))
 
     /**
      * Told when the keyboard composes a word in an item. The core does not hear of the word until

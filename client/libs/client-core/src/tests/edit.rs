@@ -626,6 +626,7 @@ fn typing_an_opening_closes_it() {
         body: "[[".into(),
         cursor: 2,
         now_ms: 0,
+        told: 0,
     });
     assert_eq!(h.model.state.get_item_by_id("a").unwrap().body, "[[]]");
 }
@@ -640,6 +641,7 @@ fn deleting_back_to_an_opening_does_not_close_it() {
         body: "[[".into(),
         cursor: 2,
         now_ms: 0,
+        told: 0,
     });
     assert_eq!(h.model.state.get_item_by_id("a").unwrap().body, "[[");
 }
@@ -654,6 +656,7 @@ fn typing_told_after_the_same_body_closes_the_opening() {
         body: "[[".into(),
         cursor: 2,
         now_ms: 0,
+        told: 0,
     });
     assert_eq!(h.model.state.get_item_by_id("a").unwrap().body, "[[]]");
 }
@@ -677,6 +680,7 @@ fn what_is_typed_is_saved_as_a_change_of_the_body() {
         body: "plain".into(),
         cursor: 5,
         now_ms: 0,
+        told: 0,
     });
     assert_eq!(h.model.state.get_item_by_id("a").unwrap().body, "plain");
     assert!(h.model.edits.dirty_item_ids.contains("a"));
@@ -737,6 +741,7 @@ fn an_opening_typed_into_a_transclusion_root_is_closed_in_its_row() {
         body: "memo[[".into(),
         cursor: 6,
         now_ms: 0,
+        told: 0,
     });
     assert_eq!(shown_body(&h, "root"), "memo[[]]");
 }

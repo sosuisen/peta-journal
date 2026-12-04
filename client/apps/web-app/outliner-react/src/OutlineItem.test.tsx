@@ -343,7 +343,9 @@ describe('the menu of an item', () => {
     choose('Cut');
 
     expect(writes).toEqual(['one', 'a', 'one']);
-    expect(wasm.typings).toEqual([{ kind: 'Changed', item_id: 'a', body: '' }]);
+    expect(wasm.typings).toEqual([
+      { kind: 'Changed', item_id: 'a', body: '', told: 0n },
+    ]);
   });
 
   // ほかの項目は、それぞれの操作をコアに頼み、メニューを閉じる。
@@ -920,7 +922,7 @@ describe('typing in the editor', () => {
     type(editor, 'a', 'insertText');
 
     expect(wasm.typings).toEqual([
-      { kind: 'Typed', item_id: 'a', body: '👍a', cursor: 3n },
+      { kind: 'Typed', item_id: 'a', body: '👍a', cursor: 3n, told: 0n },
     ]);
     expect(wasm.events).toEqual([
       {
@@ -953,7 +955,7 @@ describe('typing in the editor', () => {
     type(editor, '!', 'insertFromPaste');
 
     expect(wasm.typings).toEqual([
-      { kind: 'Changed', item_id: 'a', body: 'one!' },
+      { kind: 'Changed', item_id: 'a', body: 'one!', told: 0n },
     ]);
   });
 });
@@ -1036,7 +1038,7 @@ describe('the keys of the editor', () => {
     expect(dropped).toBe(true);
     expect(editor.value).toBe('one\n');
     expect(wasm.typings).toEqual([
-      { kind: 'Changed', item_id: 'a', body: 'one\n' },
+      { kind: 'Changed', item_id: 'a', body: 'one\n', told: 0n },
     ]);
     expect(wasm.presses).toEqual([]);
   });

@@ -60,13 +60,14 @@ mod tests {
         );
 
         let typing: Typing =
-            read(r#"{"Typed":{"item_id":"i1","body":"日本語","cursor":3}}"#).unwrap();
+            read(r#"{"Typed":{"item_id":"i1","body":"日本語","cursor":3,"told":0}}"#).unwrap();
         assert_eq!(
             typing,
             Typing::Typed {
                 item_id: "i1".into(),
                 body: "日本語".into(),
                 cursor: 3,
+                told: 0,
             }
         );
 

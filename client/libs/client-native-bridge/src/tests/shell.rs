@@ -848,6 +848,7 @@ fn what_the_shell_hands_as_typed_is_saved_by_the_core() {
         item_id: "a".into(),
         body: "typed into a".into(),
         cursor: 12,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -881,6 +882,7 @@ fn closing_the_shell_saves_the_body_waiting_to_be_saved() {
         item_id: "a".into(),
         body: "typed slowly into a".into(),
         cursor: 19,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -906,6 +908,7 @@ fn closing_the_shell_saves_the_body_that_waits_for_the_auto_save_with_no_editor_
         item_id: "a".into(),
         body: "typed slowly with no editor".into(),
         cursor: 27,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -932,6 +935,7 @@ fn closing_again_saves_what_was_typed_after_the_first_close() {
         item_id: "a".into(),
         body: "typed slowly after a close".into(),
         cursor: 26,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -961,6 +965,7 @@ fn closing_the_shell_waits_for_the_save_that_was_sent_before_it() {
         item_id: "a".into(),
         body: "typed slowly before the edit ended".into(),
         cursor: 34,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -989,6 +994,7 @@ fn closing_returns_at_the_limit_when_the_server_never_answers() {
         item_id: "a".into(),
         body: "never saved".into(),
         cursor: 11,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -1131,6 +1137,7 @@ fn the_screen_a_shell_makes_from_the_changes_is_that_of_the_core() {
     let typing = Typing::Changed {
         item_id: "a".into(),
         body: "typed into a".into(),
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();
@@ -1181,6 +1188,7 @@ fn a_typed_body_comes_as_an_update_of_its_row() {
     let typing = Typing::Changed {
         item_id: "a".into(),
         body: "typed into a".into(),
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();

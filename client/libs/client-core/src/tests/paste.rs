@@ -756,6 +756,7 @@ fn the_link_goes_where_the_cursor_is_after_typing_while_the_image_uploads() {
         body: "abXY|cd".into(),
         cursor: 4,
         now_ms: now,
+        told: 0,
     });
 
     h.release_held();
@@ -779,6 +780,7 @@ fn typing_in_another_item_while_the_image_uploads_leaves_the_place_of_the_link()
         body: "zz".into(),
         cursor: 1,
         now_ms: now,
+        told: 0,
     });
 
     h.release_held();
@@ -822,6 +824,7 @@ fn a_failed_upload_does_not_move_the_link_of_a_later_one() {
         body: "abXY|cd".into(),
         cursor: 4,
         now_ms: now,
+        told: 0,
     });
     h.hold("UploadAsset");
     paste_image(&mut h, "a", 2);

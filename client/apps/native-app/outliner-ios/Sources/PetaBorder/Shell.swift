@@ -161,13 +161,13 @@ public final class Shell: ObservableObject {
 
     /// The user changed the Markdown of the item. The core saves it a moment later.
     public func type(_ itemId: String, _ body: String) {
-        typed(.changed(itemId: itemId, body: body))
+        typed(.changed(itemId: itemId, body: body, told: 0))
     }
 
     /// The user typed into the item, and the cursor is `cursor` UTF-16 units into `body`. The
     /// core closes an opening just typed (ADR 057), and saves the body a moment later.
     public func type(_ itemId: String, _ body: String, cursor: Int) {
-        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0))))
+        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: 0))
     }
 
     /// The core adds the time, and counts the cursor in its own characters.

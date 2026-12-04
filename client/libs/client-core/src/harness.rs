@@ -1003,6 +1003,7 @@ pub fn typed(h: &mut Harness, item_id: &str, body: &str) {
         item_id: item_id.into(),
         body: body.into(),
         now_ms: now,
+        told: 0,
     });
 }
 

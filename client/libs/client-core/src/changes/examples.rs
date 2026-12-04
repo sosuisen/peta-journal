@@ -124,5 +124,6 @@ fn row<B: BodyModel>(id: &str, body: &str) -> Row<B> {
         effective_zoom: 1.0,
         date_header: None,
         suggestions_visible: false,
+        told: 0,
     }
 }

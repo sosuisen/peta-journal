@@ -812,6 +812,7 @@ describe('the dialog of a text', () => {
       item_id: 'atlas-dialog',
       body: '👍[[',
       cursor: 4n,
+      told: 0n,
     });
     expect([input().value, input().selectionStart]).toEqual(['👍[[]]', 4]);
   });
@@ -831,7 +832,7 @@ describe('the dialog of a text', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(opened).toEqual([
-      { kind: 'Changed', item_id: 'atlas-dialog', body: 'start' },
+      { kind: 'Changed', item_id: 'atlas-dialog', body: 'start', told: 0n },
     ]);
     expect(wasm.events).toEqual([
       { kind: 'EditFinished', item_id: 'atlas-dialog' },

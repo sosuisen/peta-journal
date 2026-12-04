@@ -241,7 +241,7 @@ public sealed partial class Shell : IDisposable
         });
 
     /// <summary>The user changed the text of the item. The core saves it a moment later.</summary>
-    public void Typed(string body, string itemId) => Typed(new Typing.Changed(itemId, body));
+    public void Typed(string body, string itemId) => Typed(new Typing.Changed(itemId, body, 0));
 
     /// <summary>
     /// The user typed into the item, and the cursor is <paramref name="cursor"/> UTF-16 units into
@@ -249,7 +249,7 @@ public sealed partial class Shell : IDisposable
     /// body a moment later.
     /// </summary>
     public void Typed(string body, string itemId, int cursor) =>
-        Typed(new Typing.Typed(itemId, body, (ulong)Math.Max(cursor, 0)));
+        Typed(new Typing.Typed(itemId, body, (ulong)Math.Max(cursor, 0), 0));
 
     /// <summary>The core adds the time, and counts the cursor in its own characters.</summary>
     private void Typed(Typing typing)

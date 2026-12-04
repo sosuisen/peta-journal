@@ -107,8 +107,8 @@ describe('the replay of the held keys', () => {
       ['xaby', 3, 3],
     ]);
     expect(wasm.typings).toEqual([
-      { kind: 'Changed', item_id: 'a', body: 'xaby' },
-      { kind: 'Changed', item_id: 'a', body: 'aby' },
+      { kind: 'Changed', item_id: 'a', body: 'xaby', told: 0n },
+      { kind: 'Changed', item_id: 'a', body: 'aby', told: 0n },
     ]);
     expect(el.selectionStart).toBe(0);
   });
