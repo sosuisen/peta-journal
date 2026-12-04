@@ -289,7 +289,6 @@ fn every_body_of_a_request_goes_with_backslash_lines() {
             position: ItemPosition::Last,
             level: 1,
             body: body(),
-            id: None,
         },
         ApiOp::MoveItems {
             item_ids: vec!["a".into()],

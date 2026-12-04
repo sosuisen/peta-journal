@@ -171,7 +171,8 @@ fn the_server_makes_the_id_of_a_new_item_even_when_the_request_has_one() {
         .unwrap();
 
     assert_ne!(created.item.item.id, made_up);
-    assert_eq!(notes.outline_of(&page), vs(&["1:mine"]));
+    // A new page has one empty item
+    assert_eq!(notes.outline_of(&page), vs(&["1:", "1:mine"]));
 }
 
 // タスクの接頭辞で始まる本文で作った項目はタスクであり、本文に接頭辞は残らない。

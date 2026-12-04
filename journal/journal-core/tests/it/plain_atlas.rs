@@ -17,7 +17,7 @@ impl Device {
         let item = self
             .core
             .item_service
-            .create_item(&self.atlas_id(), &ItemPosition::Last, level, body, None)
+            .create_item(&self.atlas_id(), &ItemPosition::Last, level, body)
             .unwrap();
         let conn = self.core.items.db().conn().unwrap();
         for (key, value) in props {

@@ -125,12 +125,10 @@ pub struct CreateItemInput {
     pub position: Option<ItemPosition>,
     /// Indentation level (1-based)
     pub level: i32,
-    /// Markdown body text
+    /// Markdown body text: one top-level block. A blank line between two paragraphs is
+    /// written as a line of one backslash. The journal makes the id of the item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    /// The ID the client made for the item. The journal makes one when it is empty.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -20,7 +20,7 @@ fn device_with_a_tag(dir: &Path) -> Device {
     let page = a.doc("a");
     a.core
         .item_service
-        .create_item(&page, &ItemPosition::Last, 1, "x #sample", None)
+        .create_item(&page, &ItemPosition::Last, 1, "x #sample")
         .unwrap();
     a.export();
     a

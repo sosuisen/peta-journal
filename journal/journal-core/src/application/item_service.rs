@@ -239,20 +239,19 @@ impl ItemService {
         }
     }
 
-    /// Creates a new item on the specified page.
+    /// Creates a new item on the specified page. The id is made here: only the server makes
+    /// ids (ADR 098).
     pub fn create_item(
         &self,
         page_id: &Hmtid,
         position: &ItemPosition,
         level: i32,
         body: &str,
-        client_id: Option<Hmtid>,
     ) -> Result<Item, AppError> {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         let mut effects = AfterCommit::default();
-        let item =
-            self.create_item_in(&tx, page_id, position, level, body, client_id, &mut effects)?;
+        let item = self.create_item_in(&tx, page_id, position, level, body, None, &mut effects)?;
         tx.commit()?;
         self.finish(effects);
         Ok(item)

@@ -53,12 +53,12 @@ pub enum ApiOp {
         title: String,
         dir_path: String,
     },
+    /// Makes an item. The server gives it its id (ADR 098)
     CreateItem {
         page_id: String,
         position: ItemPosition,
         level: i32,
         body: String,
-        id: Option<String>,
     },
     UpdateItem {
         item_id: String,
@@ -671,7 +671,6 @@ impl<Event: Send + 'static> Api<Event> {
         position: ItemPosition,
         level: i32,
         body: &str,
-        id: Option<String>,
     ) -> ApiResult<Item> {
         expect_output!(
             self.call(ApiOp::CreateItem {
@@ -679,7 +678,6 @@ impl<Event: Send + 'static> Api<Event> {
                 position,
                 level,
                 body: body.into(),
-                id
             })
             .await,
             Item

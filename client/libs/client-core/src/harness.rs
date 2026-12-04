@@ -81,7 +81,7 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
 /// core sends its items in a batch.
 fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
     match op {
-        ApiOp::CreateItem { id, body, .. } => vec![(id.as_deref().unwrap_or("(new)"), body)],
+        ApiOp::CreateItem { body, .. } => vec![("(new)", body)],
         ApiOp::UpdateItem { item_id, body, .. } | ApiOp::StashItem { item_id, body } => body
             .iter()
             .map(|b| (item_id.as_str(), b.as_str()))
@@ -264,14 +264,10 @@ impl FakeApi {
                 page_id,
                 level,
                 body,
-                id,
                 ..
             } => {
                 self.created += 1;
-                let new_id = id
-                    .clone()
-                    .filter(|i| !i.is_empty())
-                    .unwrap_or_else(|| format!("new{}", self.created));
+                let new_id = format!("new{}", self.created);
                 let mut item = plain_item(&new_id, *level, body);
                 item.page_id = page_id.clone();
                 item.idx = format!("created{}", self.created);
@@ -972,7 +968,7 @@ pub fn item(id: &str, level: i32, body: &str) -> Item {
 }
 
 /// The create calls as `(page, position, level, body, id)`.
-pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String, Option<String>)> {
+pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String)> {
     api.calls
         .iter()
         .filter_map(|op| match op {
@@ -981,14 +977,7 @@ pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String, Option<S
                 position,
                 level,
                 body,
-                id,
-            } => Some((
-                page_id.clone(),
-                position.to_string(),
-                *level,
-                body.clone(),
-                id.clone(),
-            )),
+            } => Some((page_id.clone(), position.to_string(), *level, body.clone())),
             _ => None,
         })
         .collect()

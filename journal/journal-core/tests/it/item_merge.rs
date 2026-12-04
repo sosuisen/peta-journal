@@ -19,7 +19,7 @@ impl Device {
     fn add(&self, page_id: &Hmtid, body: &str) -> Hmtid {
         self.core
             .item_service
-            .create_item(page_id, &ItemPosition::Last, 1, body, None)
+            .create_item(page_id, &ItemPosition::Last, 1, body)
             .unwrap()
             .id
     }
@@ -603,7 +603,7 @@ fn a_kept_item_stays_in_its_place_when_the_file_takes_the_index_of_another() {
         .replace("idx=\"swap\"", &format!("idx=\"{idx_y}\""));
     a.core
         .item_service
-        .create_item(&page, &ItemPosition::First, 1, "z", None)
+        .create_item(&page, &ItemPosition::First, 1, "z")
         .unwrap();
     std::fs::write(a.root.join(PAGE), swapped).unwrap();
 
@@ -1168,7 +1168,7 @@ fn a_version_of_the_same_page_made_on_the_other_device_adds_items_and_no_empty_l
     let made_on_b = b.doc("n");
     b.core
         .item_service
-        .create_item(&made_on_b, &ItemPosition::Last, 1, "", None)
+        .create_item(&made_on_b, &ItemPosition::Last, 1, "")
         .unwrap();
     b.add(&made_on_b, "from B");
     let copy = b.file("docs/d/n.md");

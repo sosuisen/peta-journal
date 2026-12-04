@@ -218,7 +218,6 @@ fn creating_an_item_posts_its_position_and_answers_the_item() {
         position: ItemPosition::after("a"),
         level: 2,
         body: "本文".into(),
-        id: None,
     });
     assert_eq!(
         (rest.request.method, rest.request.path.as_str()),

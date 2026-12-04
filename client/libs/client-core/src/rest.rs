@@ -302,7 +302,6 @@ pub fn rest_call(op: ApiOp) -> Option<RestCall> {
             position,
             level,
             body,
-            id,
         } => call(
             routes::CREATE_ITEM,
             &[],
@@ -311,7 +310,6 @@ pub fn rest_call(op: ApiOp) -> Option<RestCall> {
                 position: Some(position.clone()),
                 level,
                 body: Some(body),
-                id,
             }),
             item,
         ),

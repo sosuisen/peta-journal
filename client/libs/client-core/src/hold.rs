@@ -229,14 +229,10 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
             ids.extend(position_id(position));
         }
         ApiOp::CreateItem {
-            page_id,
-            position,
-            id,
-            ..
+            page_id, position, ..
         } => {
             ids.push(page_id);
             ids.extend(position_id(position));
-            ids.extend(id.as_mut());
         }
         ApiOp::MoveItems {
             item_ids,
@@ -375,7 +371,6 @@ mod tests {
             position: ItemPosition::after(id),
             level: 1,
             body: String::new(),
-            id: None,
         }
     }
 
