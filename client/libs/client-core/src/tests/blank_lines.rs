@@ -268,7 +268,7 @@ fn bodies_sent(op: &ApiOp) -> Vec<String> {
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
-                BatchOpInput::Create { body, .. }
+                BatchOpInput::Restore { body, .. }
                 | BatchOpInput::Insert { body, .. }
                 | BatchOpInput::Restore { body, .. } => Some(body.clone()),
                 BatchOpInput::Update { body, .. } => body.clone(),
@@ -289,7 +289,6 @@ fn every_body_of_a_request_goes_with_backslash_lines() {
             position: ItemPosition::Last,
             level: 1,
             body: body(),
-            id: None,
         },
         ApiOp::MoveItems {
             item_ids: vec!["a".into()],
@@ -316,7 +315,7 @@ fn every_body_of_a_request_goes_with_backslash_lines() {
         },
         ApiOp::ApplyBatch {
             ops: vec![
-                BatchOpInput::Create {
+                BatchOpInput::Restore {
                     id: "a".into(),
                     page_id: "notes".into(),
                     position: ItemPosition::Last,

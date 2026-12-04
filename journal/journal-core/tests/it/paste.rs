@@ -150,14 +150,15 @@ fn a_paste_in_auto_mode_reads_text_that_starts_with_a_dash_as_tree_markdown() {
 fn a_raw_paste_puts_the_text_into_the_body_as_it_is() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-paste-raw");
-    let rows = notes.fill(&page, &["ab"]);
+    let rows = notes.fill(&page, &[""]);
 
-    let pasted = notes.pasted(&id(&rows[0]), "ab", 1, "- X\n\nY", "raw");
+    // A loose list: one block, which `auto` would read as tree Markdown and split
+    let pasted = notes.pasted(&id(&rows[0]), "", 0, "- X\n\n- Y", "raw");
 
-    assert_eq!(notes.outline_of(&page), vs(&["1:a- X\n\nYb"]));
+    assert_eq!(notes.outline_of(&page), vs(&["1:- X\n\n- Y"]));
     assert_eq!(
         pasted["cursor"],
-        json!({ "itemId": id(&rows[0]), "position": 7 })
+        json!({ "itemId": id(&rows[0]), "position": 8 })
     );
 }
 
@@ -166,12 +167,12 @@ fn a_raw_paste_puts_the_text_into_the_body_as_it_is() {
 fn a_flat_paste_does_not_read_a_dash_as_tree_markdown() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-paste-flat");
-    let rows = notes.fill(&page, &["host"]);
+    let rows = notes.fill(&page, &[""]);
 
     let flat = "- A\n- B\n\n<!-- @@ -->\nC";
-    notes.pasted(&id(&rows[0]), "host", 4, flat, "flat");
+    notes.pasted(&id(&rows[0]), "", 0, flat, "flat");
 
-    assert_eq!(notes.outline_of(&page), vs(&["1:host- A\n- B", "2:C"]));
+    assert_eq!(notes.outline_of(&page), vs(&["1:- A\n- B", "2:C"]));
 }
 
 // `auto`では、ブロックの中に貼った文字列は分割されない。コードブロックでも、複数行の引用でも同じである。

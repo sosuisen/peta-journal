@@ -200,7 +200,7 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
         let (page, item) = (page_id.to_string(), lost.clone());
         cmds.push(run(move |api| async move {
             let made = (api.unheld())
-                .create_item(&page, position, item.level, &sent, None)
+                .create_item(&page, position, item.level, &sent)
                 .await;
             if let Err(e) = &made {
                 log_error(format!("Failed to make {} again: {e}", item.id));

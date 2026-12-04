@@ -34,8 +34,7 @@ impl UndoSyncs {
         self.sent += 1;
         for op in ops {
             let ids = match op {
-                BatchOpInput::Create { id, .. }
-                | BatchOpInput::Restore { id, .. }
+                BatchOpInput::Restore { id, .. }
                 | BatchOpInput::Update { id, .. }
                 | BatchOpInput::Delete { id } => std::slice::from_ref(id),
                 BatchOpInput::Move { ids, .. } => ids.as_slice(),
@@ -382,9 +381,10 @@ impl Batch {
         }
     }
 
-    /// Adds the making of an item the replay put back, with the id it had, at `position`.
-    fn push_create(&mut self, item: &Item, position: ItemPosition) {
-        self.ops.push(BatchOpInput::Create {
+    /// Adds the restore of an item the replay put back, with the id it had, at `position`.
+    /// The server deleted the item before, so it takes the id back (ADR 098).
+    fn push_restore(&mut self, item: &Item, position: ItemPosition) {
+        self.ops.push(BatchOpInput::Restore {
             id: item.id.clone(),
             page_id: item.page_id.clone(),
             position,
@@ -565,7 +565,7 @@ fn sync_to_server(
         }
         batch.push_move(model, moving.take());
         if put_back.contains(item.id.as_str()) {
-            batch.push_create(item, position_by_index(model.state.items(), item));
+            batch.push_restore(item, position_by_index(model.state.items(), item));
         } else if moved.contains(item.id.as_str()) {
             moving = Some((vec![item.id.clone()], item));
         }
@@ -584,7 +584,7 @@ fn sync_to_server(
     made_in_transclusions.sort_by(|a, b| a.idx.cmp(&b.idx));
     for (at, item) in made_in_transclusions.iter().enumerate() {
         let position = position_on_the_source_page(model, item, &made_in_transclusions[..at]);
-        batch.push_create(item, position);
+        batch.push_restore(item, position);
     }
     // The transclusion shows the source tree as the server has it now
     let read_again = !transcluded_runs.is_empty() || !made_in_transclusions.is_empty();

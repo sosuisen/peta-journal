@@ -33,23 +33,6 @@ fn parse_batch_op(
     names: &mut BatchNames,
 ) -> Result<BatchOp, AppError> {
     Ok(match input {
-        BatchOpInput::Create {
-            id,
-            page_id,
-            position,
-            level,
-            body,
-            transclude_item_id,
-            properties,
-        } => BatchOp::Create {
-            id: parse_id(&id)?,
-            page_id: parse_id(&page_id)?,
-            position: names.position(position)?,
-            level,
-            body,
-            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: keyed_properties(properties)?,
-        },
         BatchOpInput::Update {
             id,
             body,
@@ -382,17 +365,12 @@ impl Journal {
         by: &ChangedBy,
     ) -> Result<ItemAnswer, AppError> {
         let page_id = parse_id(required(input.page_id.as_deref(), "pageId")?)?;
-        let id = match input.id.as_deref() {
-            Some(s) if !s.is_empty() => Some(parse_id(s)?),
-            _ => None,
-        };
         let position = parse_position(input.position.clone())?;
         let item = self.services.item_service.create_item(
             &page_id,
             &position,
             input.level,
             input.body.as_deref().unwrap_or_default(),
-            id,
         )?;
         self.tell([&page_id], by);
         self.item_answer(&item)

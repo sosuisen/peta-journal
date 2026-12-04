@@ -940,7 +940,7 @@ fn redoing_a_paste_into_a_transclusion_root_makes_the_item_again_on_the_source_p
     let redo = &batch_calls(&h.api)[sent];
     assert!(
         redo.iter().any(|op| matches!(op,
-            BatchOpInput::Create { id, page_id, position, .. }
+            BatchOpInput::Restore { id, page_id, position, .. }
                 if id == "n1" && page_id == "src" && *position == ItemPosition::after("s"))),
         "{redo:?}"
     );
@@ -974,7 +974,7 @@ fn undoing_the_delete_of_a_source_item_makes_it_again_on_the_source_page() {
     let undo = &batch_calls(&h.api)[sent];
     assert!(
         undo.iter().any(|op| matches!(op,
-            BatchOpInput::Create { id, page_id, position, .. }
+            BatchOpInput::Restore { id, page_id, position, .. }
                 if id == "c" && page_id == "src" && *position == ItemPosition::after("s"))),
         "{undo:?}"
     );
@@ -1003,7 +1003,7 @@ fn redoing_a_paste_that_made_two_items_makes_each_after_the_one_above_it() {
     let made: Vec<_> = batch_calls(&h.api)[sent]
         .iter()
         .filter_map(|op| match op {
-            BatchOpInput::Create { id, position, .. } => Some((id.clone(), position.clone())),
+            BatchOpInput::Restore { id, position, .. } => Some((id.clone(), position.clone())),
             _ => None,
         })
         .collect();

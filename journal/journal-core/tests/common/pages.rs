@@ -131,7 +131,6 @@ impl Core {
                         position: Some(journal_api_types::ItemPosition::after(after)),
                         level,
                         body: Some(body.to_string()),
-                        id: None,
                     },
                     &by_the_client(),
                 )

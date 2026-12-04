@@ -127,7 +127,6 @@ fn an_edited_item_typed_into_that_the_server_lost_is_made_as_a_new_item_after_th
             "after:a".to_string(),
             2,
             "typed here".to_string(),
-            None
         )]
     );
 }

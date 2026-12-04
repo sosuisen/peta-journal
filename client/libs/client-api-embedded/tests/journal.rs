@@ -161,7 +161,6 @@ impl Fixture {
                 position: ItemPosition::Last,
                 level: 1,
                 body: body.into(),
-                id: None,
             }),
             Item
         )
@@ -892,7 +891,6 @@ fn an_operation_the_journal_refuses_is_answered_as_an_error() {
             position: ItemPosition::Last,
             level: 1,
             body: "lost".into(),
-            id: None,
         })
         .is_err());
     // No extension asked anything
