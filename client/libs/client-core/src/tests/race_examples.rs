@@ -995,3 +995,18 @@ fn keys_held_for_a_refused_split_come_back_where_enter_was() {
     assert!(steps.contains(&json!({"by": "shell", "insertKeys": ["x"]})));
     assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
 }
+
+/// The field that the shell must end with in the example `id` of the part `pressed`.
+fn end_of_pressed(id: &str) -> Value {
+    let pressed = races().pressed;
+    steps(&pressed, id).last().unwrap()["end"].clone()
+}
+
+// Enterの直後、コアのviewが届く前に打ったキーは、シェルが預け、新しい項目の先頭に入る。シェルは、Enterの番号以上の`pressed`を見るまで預ける（ADR 104 決定3、#1614）。
+#[test]
+fn a_key_before_the_view_after_enter_goes_to_the_new_item() {
+    assert_eq!(
+        end_of_pressed("a-key-before-the-view-after-enter-goes-to-the-new-item"),
+        json!({"item": "inserted1", "field": "x world", "cursor": 1})
+    );
+}
