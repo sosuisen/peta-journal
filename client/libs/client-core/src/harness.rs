@@ -76,9 +76,8 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
     }
 }
 
-/// The item bodies a request carries, as `(item, body)`. The body of a split is the body the
-/// editor has, which the server cuts at the cursor. A paste is no request of its own: the
-/// core sends its items in a batch.
+/// The item bodies a request carries, as `(item, body)`. A paste, a split and a merge are no
+/// requests of their own: the core sends their items in a batch (ADR 098).
 fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
     match op {
         ApiOp::CreateItem { body, .. } => vec![("(new)", body)],
