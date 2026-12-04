@@ -14,6 +14,11 @@ use crate::infrastructure::persistence::page_repository::parse;
 pub const SYNCED: &str = "synced";
 pub const MISSING: &str = "missing";
 
+/// The file time of a record whose file this device began to write and did not finish: it
+/// stopped in the middle (#1436). The record holds the hash of what was to be written; its
+/// size and `last_synced` are still those of the file before.
+pub const NOT_WRITTEN_YET: i64 = -1;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileSyncState {
     /// Path relative to the markdown directory, using '/' as separator.
@@ -39,6 +44,11 @@ pub struct FileSyncState {
 impl FileSyncState {
     pub fn is_missing(&self) -> bool {
         self.status == MISSING
+    }
+
+    /// This device began to write the file and did not finish (`NOT_WRITTEN_YET`).
+    pub fn is_being_written(&self) -> bool {
+        self.file_mtime == NOT_WRITTEN_YET
     }
 }
 
@@ -121,6 +131,53 @@ impl FileSyncStateRepository {
             ],
         )
         .with_context(|| format!("Failed to upsert file sync state: {rel_path}"))?;
+        Ok(())
+    }
+
+    /// Records that this device begins to write the file with the content of this hash. The
+    /// size and `last_synced` stay those of the file before, so a file is never taken as newer
+    /// than it is. Until the write ends and records the file (`upsert_synced`), the record
+    /// tells a device that stopped in the middle whether the write ended.
+    pub fn mark_writing(
+        &self,
+        rel_path: &str,
+        page_id: &Hmtid,
+        content_hash: &str,
+    ) -> Result<(), AppError> {
+        let now = self.db.now_millis();
+        let conn = self.db.conn()?;
+        conn.execute(
+            &format!(
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, 0, ?, 0, ?, 'synced', NULL) \
+                 ON CONFLICT(rel_path) DO UPDATE SET page_id=excluded.page_id, \
+                 content_hash=excluded.content_hash, file_mtime=excluded.file_mtime"
+            ),
+            params![rel_path, page_id.as_str(), content_hash, NOT_WRITTEN_YET, now],
+        )
+        .with_context(|| format!("Failed to mark {rel_path} as being written"))?;
+        Ok(())
+    }
+
+    /// Puts back a record as it was, every column.
+    pub fn restore(&self, state: &FileSyncState) -> Result<(), AppError> {
+        let conn = self.db.conn()?;
+        conn.execute(
+            &format!(
+                "INSERT OR REPLACE INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ),
+            params![
+                state.rel_path,
+                state.page_id.as_str(),
+                state.content_hash,
+                state.file_size,
+                state.file_mtime,
+                state.last_synced,
+                state.synced_at,
+                state.status,
+                state.missing_since
+            ],
+        )
+        .with_context(|| format!("Failed to put back the record of {}", state.rel_path))?;
         Ok(())
     }
 

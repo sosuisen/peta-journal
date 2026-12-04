@@ -23,10 +23,6 @@ use super::file_sync_state::{FileSyncState, FileSyncStateRepository};
 use super::path_mapper::ConflictSide;
 use super::{page_link_converter, path_mapper};
 
-/// The file time recorded before the file is written. No file has it, so a scan reads the
-/// file and finds the hash of this device's own write.
-const NOT_WRITTEN_YET: i64 = -1;
-
 pub struct MarkdownExportService {
     config: Arc<ConfigService>,
     export_queue: ExportQueueRepository,
@@ -74,6 +70,19 @@ pub struct FileGate {
 }
 
 impl FileGate {
+    /// Waits for the gate and holds it until the guard goes.
+    pub fn hold(&self) -> parking_lot::ReentrantMutexGuard<'_, ()> {
+        if let Some(held) = self.lock.try_lock() {
+            return held;
+        }
+        self.waiting
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let held = self.lock.lock();
+        self.waiting
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        held
+    }
+
     /// How many threads wait for the gate now.
     pub fn waiting(&self) -> usize {
         self.waiting.load(std::sync::atomic::Ordering::SeqCst)
@@ -138,6 +147,15 @@ impl MarkdownExportService {
 
     #[cfg(not(feature = "test-hooks"))]
     fn reach(&self, _step: Step) {}
+
+    /// Forgets what a test asked for at a step that this change does not reach.
+    #[cfg(feature = "test-hooks")]
+    fn skip(&self, step: Step) {
+        self.hooks.lock().retain(|(s, _)| *s != step);
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn skip(&self, _step: Step) {}
 
     pub fn queue_export(&self, page_id: &Hmtid) {
         if let Err(e) = self.export_queue.enqueue(page_id) {
@@ -245,6 +263,8 @@ impl MarkdownExportService {
         let root = self
             .markdown_root()
             .ok_or_else(|| AppError::internal("Markdown directory not available"))?;
+        // The file and its record change together: a scan sees them before or after
+        let _files = self.files.hold();
         let Some(page) = self.pages.find_by_id(page_id)? else {
             self.file_sync_state.delete_by_page_id(page_id)?;
             return Ok(());
@@ -265,19 +285,26 @@ impl MarkdownExportService {
         let file_path = root.join(&rel_path);
         let before = self.file_sync_state.find_by_path(&rel_path)?;
         if let Some(state) = &before {
-            if !state.is_missing() && hash == state.content_hash && file_path.exists() {
+            if !state.is_missing()
+                && !state.is_being_written()
+                && hash == state.content_hash
+                && file_path.exists()
+            {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
                 return Ok(());
             }
         }
 
+        // After a stop in the middle of a write no import comes for the file: it is kept as a
+        // backup at once, as it may be the file before or one from elsewhere
+        let stopped = before.as_ref().is_some_and(FileSyncState::is_being_written);
         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
             let since = *self
                 .waiting
                 .lock()
                 .entry(page_id.clone())
                 .or_insert_with(Instant::now);
-            if since.elapsed() < self.overwrite_wait {
+            if !stopped && since.elapsed() < self.overwrite_wait {
                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
                 self.queue_export(page_id);
                 return Ok(());
@@ -293,20 +320,14 @@ impl MarkdownExportService {
             .iter()
             .map(|i| i.modified_date)
             .fold(page.modified_date, i64::max);
-        // Recorded before the file is written: a scan that reads the file before the export
-        // is done takes it as this device's own write. Without the record it would take the
-        // file as one from elsewhere, and the first file of a page would drop the items added
-        // since it was made (#1436). The size and the time of the file come after the write
-        self.file_sync_state.upsert_synced(
-            &rel_path,
-            page_id,
-            &hash,
-            markdown.len() as i64,
-            NOT_WRITTEN_YET,
-            content_date,
-        )?;
+        // Marked before the file is written: a device that stops before the write ends finds
+        // the mark at its next scan. A file with this hash is its own write; any other file
+        // there is not taken in, and the page is written again (#1436)
+        self.file_sync_state
+            .mark_writing(&rel_path, page_id, &hash)?;
         self.reach(Step::BeforeWrite);
         if let Err(e) = write_atomic(&file_path, &markdown) {
+            self.skip(Step::AfterWrite);
             self.put_back(&rel_path, before.as_ref())?;
             // File locked by another process, write to alternate name
             let alt = file_path.with_file_name(format!("{}.conflict.md", page.name));
@@ -333,19 +354,12 @@ impl MarkdownExportService {
         Ok(())
     }
 
-    /// Puts the sync state of the file back as it was before a write that failed.
+    /// Puts the record of the file back as it was before a write that failed.
     fn put_back(&self, rel_path: &str, before: Option<&FileSyncState>) -> Result<(), AppError> {
-        let Some(s) = before else {
-            return self.file_sync_state.delete_by_path(rel_path);
-        };
-        self.file_sync_state.upsert_synced(
-            rel_path,
-            &s.page_id,
-            &s.content_hash,
-            s.file_size,
-            s.file_mtime,
-            s.last_synced,
-        )
+        match before {
+            Some(state) => self.file_sync_state.restore(state),
+            None => self.file_sync_state.delete_by_path(rel_path),
+        }
     }
 
     /// Whether the file has content that was neither written here nor taken in: it differs
@@ -382,6 +396,7 @@ impl MarkdownExportService {
 
     /// Removes the markdown file of a page that was deleted from the DB. Safe when the file is gone.
     pub fn delete_page_file(&self, page: &Page) {
+        let _files = self.files.hold();
         if let Some(root) = self.markdown_root() {
             delete_quietly(&root.join(path_mapper::to_rel_path_of(page)));
             if let Ok(states) = self.file_sync_state.find_by_page_id(&page.id) {

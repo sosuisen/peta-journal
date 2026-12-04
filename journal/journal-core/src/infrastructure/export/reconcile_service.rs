@@ -192,10 +192,27 @@ impl MarkdownReconcileService {
             self.search.flush();
         }
 
-        // Files we knew about that are no longer there
-        for state in states.values() {
+        // Files we knew about that are no longer there. Checked while no file is changing: an
+        // export that moves a file, or the delete of a page, ends before the record is read
+        // again here
+        let files = self.export.files().hold();
+        for known in states.values() {
+            let state = &match self.file_sync_state.find_by_path(&known.rel_path) {
+                Ok(Some(state)) => state,
+                Ok(None) => continue,
+                Err(e) => {
+                    tracing::warn!("Cannot read the record of {}: {e}", known.rel_path);
+                    continue;
+                }
+            };
             if root.join(&state.rel_path).exists() {
                 continue; // exists but ignored (e.g. renamed to .conflict)
+            }
+            if state.is_being_written() {
+                // The device stopped before it wrote the file: it is written again
+                self.export.queue_export(&state.page_id);
+                summary.exported += 1;
+                continue;
             }
             if self.moved_away(&root, state) {
                 // Left from a move taken in before the import dropped the old paths
@@ -213,6 +230,7 @@ impl MarkdownReconcileService {
             }
             summary.new_missing += 1;
         }
+        drop(files);
 
         // Pages that never got a file (fresh install, or created while the folder was unavailable)
         if let Ok(all_pages) = self.pages.find_all() {
