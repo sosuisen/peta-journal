@@ -646,9 +646,16 @@ final class ShellTests: XCTestCase {
         let (first, second) = (shell.view.outline.rows[0].item.id, shell.view.outline.rows[1].item.id)
         shell.typed("second", into: second)
         shell.startEditing(first)
+        // As on the screen: the editor of the item before loses the cursor
+        shell.keyboardLost(second)
 
         XCTAssertTrue(press(shell, .down, in: first, editor("first", cursor: 0), holding: [.shift, .option]))
-        try await waitUntil("the first item is below") { self.bodies(shell) == ["second", "first"] }
+        // The core ends a move once the editor of the item answers that it has the keyboard, as the
+        // editor on the screen does (ADR 104, decision 2)
+        try await waitUntil("the first item is below") {
+            _ = shell.keyboardTaken(first)
+            return self.bodies(shell) == ["second", "first"] && !shell.waitsForTheKeyboard
+        }
         XCTAssertTrue(press(shell, .up, in: first, editor("first", cursor: 0), holding: [.shift, .option]))
         try await waitUntil("the first item is on top again") { self.bodies(shell) == ["first", "second"] }
     }
