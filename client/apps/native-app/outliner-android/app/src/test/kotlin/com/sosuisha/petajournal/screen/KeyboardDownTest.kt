@@ -55,4 +55,16 @@ class KeyboardDownTest {
 
         assertTrue(down.moved(source = 900, target = 0, editing = true))
     }
+
+    // 道具で終えた編集のキーボードが下がり始める前に次の編集が始まっても、そのキーボードは次の編集を終えない。
+    @Test
+    fun the_keyboard_of_an_edit_that_ended_does_not_end_the_next_that_started_before_it_moved() {
+        down.moved(source = 0, target = 900, editing = true)
+        down.moved(source = 900, target = 900, editing = true)
+        // The tool hides the keyboard, and the next edit starts before the keyboard has moved
+        down.editEnded()
+        down.editStarted()
+
+        assertFalse(down.moved(source = 900, target = 0, editing = true))
+    }
 }
