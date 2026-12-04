@@ -11,7 +11,6 @@ internal sealed class WindowMessages : IDisposable
 {
     public const uint LeftDown = Native.WmNcLeftButtonDown;
     public const uint LeftDoubleClick = Native.WmNcLeftButtonDoubleClick;
-    public const uint RightDown = 0x00A4;
     public const uint RightUp = Native.WmNcRightButtonUp;
 
     /// <summary>The id of this subclass beside the one of the app (1).</summary>

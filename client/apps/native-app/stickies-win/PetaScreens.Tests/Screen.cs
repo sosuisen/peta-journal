@@ -417,22 +417,33 @@ internal sealed class Screen : IAsyncDisposable
             );
             return;
         }
-        var (down, up) = right
-            ? (WindowMessages.RightDown, WindowMessages.RightUp)
-            : (WindowMessages.LeftDown, WindowMessages.LeftDown);
-        UserInput.ButtonDown(right);
+        if (right)
+        {
+            // Why no wait for the press: the window of the sticky is not told of the right
+            // button going down in the title bar (the CI waited for it in vain, #1609). It is
+            // told when the button comes up, and the sticky shows its menu then
+            UserInput.ButtonDown(right: true);
+            UserInput.ButtonUp(right: true);
+            await Until("the title bar got the right button up", () =>
+                messages.Got(WindowMessages.RightUp)
+            );
+            return;
+        }
+        UserInput.ButtonDown();
         try
         {
-            await Until("the title bar got the button down", () => messages.Got(down));
+            await Until("the title bar got the button down", () =>
+                messages.Got(WindowMessages.LeftDown)
+            );
         }
         finally
         {
-            UserInput.ButtonUp(right);
+            UserInput.ButtonUp();
         }
         // Windows takes the left button up while it waits in the press for a move of the
         // window: the press is done then
         await Until("the title bar got the button up", () =>
-            right ? messages.Got(up) : messages.Done(up)
+            messages.Done(WindowMessages.LeftDown)
         );
     }
 
@@ -842,7 +853,10 @@ internal sealed class Screen : IAsyncDisposable
             Mark("sent");
             await Until(
                 $"item {item} has the cursor",
-                () => Focused == item,
+                // Why the hold too: the core holds the keys until the editor took the
+                // keyboard, and the shell sees that it stopped only at the next draw. A key
+                // pressed before that went to the core, which threw it away (#1610)
+                () => Focused == item && !Shell.View.Outline.KeyRelayHolding,
                 () =>
                     $"item saw=[{string.Join(", ", seen)}] "
                     + $"editor visible={editor.Visibility == Visibility.Visible}"
@@ -921,6 +935,7 @@ internal sealed class Screen : IAsyncDisposable
             && Rows[1].IsEditing
             && Shell.View.Outline.FocusedItemId == Rows[1].Item.Id
             && Focused == 1
+            && !Shell.View.Outline.KeyRelayHolding
         );
         await Until("the editor of the first item has told that it lost the cursor", () => lost);
     }
