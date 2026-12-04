@@ -152,3 +152,35 @@ fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
     assert!(!h.view().outline.key_relay_holding);
     assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
 }
+
+// 預かりが終わったあとに預けたキーは、編集中の項目への注文で戻る。シェルは、預かりが終わったことを次の描き直しで知るためである（#1610）。
+#[test]
+fn a_key_held_after_the_hold_ended_comes_back_with_an_order_to_the_edited_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.take_focus();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(h.view().outline.key_relay_holding);
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 編集中の項目がないときに預けたキーは、どこにも渡らず、コアは預からない。キーを受け取る欄がないためである。
+#[test]
+fn a_key_held_with_no_item_edited_goes_nowhere() {
+    let mut h = harness();
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(!h.view().outline.key_relay_holding);
+    assert!(replayed(&h).is_empty());
+}
