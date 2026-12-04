@@ -69,6 +69,20 @@ class KeyboardDownTest {
         assertFalse(down.moved(source = 900, target = 0, editing = true))
     }
 
+    // 検索欄のキーボードの下で始めた編集を道具で終え、キーボードが下がり始める前に次の編集が始まっても、そのキーボードは次の編集を終えない。
+    @Test
+    fun the_keyboard_that_the_search_gave_to_an_edit_that_ended_does_not_end_the_next() {
+        down.searchFocused()
+        down.moved(source = 0, target = 900, editing = false)
+        down.moved(source = 900, target = 900, editing = false)
+        down.editStarted()
+        // The tool hides the keyboard, and the next edit starts before the keyboard has moved
+        down.editEnded()
+        down.editStarted()
+
+        assertFalse(down.moved(source = 900, target = 0, editing = true))
+    }
+
     // 編集の間に検索欄に触れて編集が終わり、キーボードが上がったまま次の編集が始まると、その編集はキーボードが下がると終わる。
     @Test
     fun an_edit_begun_under_the_keyboard_that_the_search_took_from_an_edit_ends_when_it_goes_down() {
