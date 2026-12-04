@@ -212,7 +212,7 @@ final class KeyRelayTests: XCTestCase {
 
         XCTAssertEqual(log, ["insert x"])
         XCTAssertTrue(relay.waits)
-        next.forEach { $0() }
+        for step in next { step() }
         XCTAssertEqual(log, ["insert x", "press Enter", "shell answer 1"])
         XCTAssertFalse(relay.waits)
     }
@@ -227,7 +227,7 @@ final class KeyRelayTests: XCTestCase {
             later: { next.append($0) })
 
         XCTAssertTrue(relay.typed("y"))
-        next.forEach { $0() }
+        for step in next { step() }
 
         XCTAssertEqual(log, ["insert x", "shell keyHeld y", "press Enter", "shell answer 1"])
     }
