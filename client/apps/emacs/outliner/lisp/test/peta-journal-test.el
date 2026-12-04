@@ -1883,6 +1883,17 @@ LINE is the text of a line of the rows with one reset, read as
                      ("typed" :id "a" :cursor 3)
                      ("typed" :id "a" :cursor 4))))))
 
+;; 打った文字を伝えるときも、その項目の次の番号を付ける。直前の本文とは別の番号である（ADR 104）。
+(ert-deftest peta-journal-what-was-typed-has-the-next-number-of-its-item ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 ""))
+    (peta-journal-test--goto "a" 0)
+    (peta-journal-test--type "[")
+    (should (equal (mapcar (lambda (line) (cons (car line) (plist-get (cdr line) :told)))
+                           (cl-remove-if-not (lambda (line)
+                                               (member (car line) '("body_changed" "typed")))
+                                             peta-journal-test--sent))
+                   '(("body_changed" . 1) ("typed" . 2))))))
+
 ;;;; The color of what was typed
 
 (defun peta-journal-test--body-has-no-color-p (id)
