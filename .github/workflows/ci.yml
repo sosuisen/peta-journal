@@ -663,6 +663,7 @@ jobs:
         with:
           name: outliner-ios-shard-${{ matrix.shard }}
           path: client/apps/native-app/outliner-ios/build/shards
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
       # The tests that passed only on the rerun, for the issues job of main (#1524)
@@ -671,6 +672,7 @@ jobs:
         with:
           name: reruns-outliner-ios-${{ matrix.shard }}
           path: client/apps/native-app/outliner-ios/build/shards/shard-${{ matrix.shard }}/reruns.txt
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
 
@@ -874,6 +876,7 @@ jobs:
         with:
           name: outliner-android-device-${{ matrix.shard }}
           path: client/apps/native-app/outliner-android/app/build/device-tests
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
       # The tests that passed only on the second try, for the issues job of main (#1524)
@@ -882,6 +885,7 @@ jobs:
         with:
           name: reruns-outliner-android-${{ matrix.shard }}
           path: client/apps/native-app/outliner-android/app/build/device-tests/shard-${{ matrix.shard }}/reruns.txt
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
       # The log of the emulator
@@ -890,6 +894,7 @@ jobs:
         with:
           name: outliner-android-emulator-${{ matrix.shard }}
           path: client/apps/native-app/outliner-android/build/emulator-*.log
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
 
