@@ -76,7 +76,12 @@ public sealed class TypingSpeedTests
         _ = core.Changes();
         for (var n = 1; n <= Keys; n++)
         {
-            var typing = new Typing.Typed(first, new string('a', n), (ulong)n, 0).BincodeSerialize();
+            var typing = new Typing.Typed(
+                first,
+                new string('a', n),
+                (ulong)n,
+                0
+            ).BincodeSerialize();
             events.Add(Timed(() => core.Typed(typing)));
             byte[] changes = [];
             changed.Add(Timed(() => changes = core.Changes()));

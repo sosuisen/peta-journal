@@ -128,7 +128,7 @@ final class TypingSpeedTests: XCTestCase {
         _ = try border.changes()
         for n in 0..<Self.keys {
             let body = String(repeating: "a", count: n + 1)
-            events.append(try timed { try border.send(.bodyChanged(itemId: first, body: body, nowMs: 0)) })
+            events.append(try timed { try border.send(.bodyChanged(itemId: first, body: body, nowMs: 0, told: 0)) })
             changes.append(try timed { _ = try border.changes() })
         }
         report("event into the core", events)
