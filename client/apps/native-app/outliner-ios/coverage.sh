@@ -112,6 +112,38 @@ warm() {
     echo "Warmed the simulator with the app in $waited s"
 }
 
+# Writes how busy the simulator is to the file $1, a line about every 2 s: the seconds since it
+# started, the CPU of the processes of the simulators (the children of launchd_sim, in % of one
+# core, as ps counts it), and the idle CPU of the Mac in %. It waits for nothing and changes
+# nothing. A new simulator runs jobs of its own after it starts, as widgets and wallpapers, and on
+# an 8 GB Mac they took the whole machine while the first tests ran (#1584). The lines tell
+# whether the runners show that too, before any wait is decided
+watch_busy() {
+    start=$(date +%s)
+    while :; do
+        sims=$(ps -Ao pid=,comm= | awk '$2 ~ /launchd_sim$/ { print $1 }' | tr '\n' ' ')
+        cpu=$(ps -Ao ppid=,pcpu= | awk -v sims=" $sims" 'index(sims, " " $1 " ") { s += $2 } END { printf "%d", s }')
+        # The second line of iostat is the last second; the first counts from the start of the Mac
+        idle=$(iostat -C -w 1 -c 2 | tail -n 1 | awk '{ print $(NF - 3) }')
+        echo "$(($(date +%s) - start)) $cpu $idle" >>"$1"
+        sleep 1
+    done
+}
+
+# Says, from the lines of watch_busy in $1, how busy the simulator was when the tests began, and
+# when its processes first used less than half a core. The first test of the shard and its time
+# are in the log $2
+busy() {
+    awk 'NR == 1 { printf "After warm, the processes of the simulator used %d%% CPU, and the Mac was %d%% idle\n", $2, $3 }
+        !found && $2 < 50 { found = 1; at = $1 }
+        { last = $1 }
+        END {
+            if (found) printf "They used less than 50%% CPU %d s after warm\n", at
+            else printf "They used 50%% CPU or more for all the %d s watched\n", last
+        }' "$1"
+    grep -m 1 -E "Test Case .*(passed|failed) \(" "$2" | sed 's/^/The first test of the shard: /' || :
+}
+
 shard() {
     simulator
     # The simulator starts while the rest gets ready: it takes minutes on a new runner
@@ -143,11 +175,17 @@ shard() {
     for arg in $args; do set -- "$@" "$arg"; done
     xcrun simctl bootstatus "$device" >/dev/null
     warm
+    watch_busy "$dir/busy.log" &
+    watcher=$!
     # A Mac that goes to sleep stops the simulator, and the tests then wait in vain
-    if ! caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
+    tested=0
+    caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
         -destination "platform=iOS Simulator,name=$device" -enableCodeCoverage YES \
         -resultBundlePath "$dir/coverage.xcresult" -retry-tests-on-failure -test-iterations 2 \
-        "$@" >"$dir/coverage.log" 2>&1; then
+        "$@" >"$dir/coverage.log" 2>&1 || tested=$?
+    kill "$watcher" 2>/dev/null || :
+    busy "$dir/busy.log" "$dir/coverage.log"
+    if [ "$tested" != 0 ]; then
         failures "$dir/coverage.log"
         results "$dir" && node shards.mjs result "$dir" "$dir/tests.json" || true
         echo "The tests failed. The whole log is in $here/$dir/coverage.log" >&2

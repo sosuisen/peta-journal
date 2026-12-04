@@ -106,6 +106,7 @@ fn a_file_not_taken_in_yet_is_not_written_over() {
     b.deliver(&a, "docs/d/a.md");
 
     // B changes the page before it takes in the file that came
+    b.acts_after(&a);
     b.edit(&page, "from B");
     b.export();
     assert!(b.on_disk("docs/d/a.md").contains("from A"));
@@ -135,6 +136,8 @@ fn a_file_not_taken_in_after_the_wait_is_kept_as_a_backup_and_written_over() {
     assert!(b.on_disk("docs/d/a.md").contains("from B"));
     let backups = b.conflicts();
     assert_eq!(backups.len(), 1);
+    // A copy of the file on the side of the folder says so in its name
+    assert!(backups[0].contains("a.conflict-remote-"), "{backups:?}");
     assert!(std::fs::read_to_string(&backups[0])
         .unwrap()
         .contains("from A"));

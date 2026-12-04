@@ -169,7 +169,7 @@ fn a_newer_definition_from_another_device_replaces_the_older_one() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     a.define("score_n", "number", true);
-    time_passes(&[&a, &b]);
+    b.acts_after(&a);
     b.define("score_n", "number", false);
 
     a.receive(&b, DEFINITIONS_FILE);
@@ -183,7 +183,7 @@ fn an_older_definition_from_another_device_leaves_the_newer_one_and_the_file_is_
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     b.define("score_n", "number", true);
-    time_passes(&[&a, &b]);
+    a.acts_after(&b);
     a.define("score_n", "number", false);
     let a_wrote = a.written("score_n");
 
@@ -357,7 +357,7 @@ fn taking_in_the_definitions_leaves_the_pages_and_their_files_alone() {
         .unwrap()
         .unwrap()
         .modified_date;
-    time_passes(&[&a, &b]);
+    b.acts_after(&a);
     b.define("score_n", "number", false);
 
     a.receive(&b, DEFINITIONS_FILE);

@@ -25,9 +25,9 @@ pub struct Device {
     pub clock: Arc<SteppedClock>,
 }
 
-/// A moment passes on the devices: what they change next is dated later than what they
-/// changed before. Two devices take the newer of two dates, so a test that tells which
-/// change was the later one says so with this.
+/// A moment passes on the devices: what each changes next is dated later than what it
+/// changed before. It moves every clock by the same time, so it does not tell which of two
+/// devices acts later; `acts_after` does.
 pub fn time_passes(devices: &[&Device]) {
     for device in devices {
         device.clock.advance(5);
@@ -35,6 +35,18 @@ pub fn time_passes(devices: &[&Device]) {
 }
 
 impl Device {
+    /// The device acts after the other: what it changes next is dated later than all that
+    /// the other device dated so far, however far apart the clocks of the two are. Two
+    /// devices take the newer of two dates, so a test that tells which device changed later
+    /// says so with this.
+    pub fn acts_after(&self, other: &Device) {
+        let theirs = other.core.db.now_millis();
+        let mine = self.core.db.now_millis();
+        if mine <= theirs {
+            self.clock.advance(theirs - mine + 1);
+        }
+    }
+
     pub fn new(dir: &Path) -> Device {
         Device::with(dir, WAIT)
     }

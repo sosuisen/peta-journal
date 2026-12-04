@@ -70,19 +70,35 @@ internal static class UserInput
     }
 
     /// <summary>
-    /// Clicks the left button at the place on the screen, in pixels, with the keys held down.
-    /// The window sees each step before the next: the mouse comes, the button goes down, and
-    /// it comes up. A click without these pauses is not seen as a tap. A right click shows a
-    /// menu.
+    /// Puts the mouse at the place on the screen, in pixels. The window does not hear this
+    /// move: a click there tells the window where it is.
     /// </summary>
-    public static async Task Click(int x, int y, Held held = Held.None, bool right = false)
+    public static void Place(int x, int y)
     {
         if (!SetCursorPos(x, y))
             throw new InvalidOperationException("Windows did not move the mouse");
-        await Task.Delay(Pause);
-        var modifiers = Modifiers(held);
-        foreach (var modifier in modifiers)
+    }
+
+    /// <summary>Presses the keys that are held down with a click.</summary>
+    public static void HoldDown(Held held)
+    {
+        foreach (var modifier in Modifiers(held))
             Send(modifier, '\0', 0);
+    }
+
+    /// <summary>Lets go of the keys that were held down with a click.</summary>
+    public static void LetGo(Held held)
+    {
+        foreach (var modifier in Modifiers(held).Reverse())
+            Send(modifier, '\0', KeyUp);
+    }
+
+    /// <summary>
+    /// Presses the left button, or the right one, where the mouse is. Before the button
+    /// comes up, the window has to hear it go down: else no tap comes, and a right click shows
+    /// no menu.
+    /// </summary>
+    public static void ButtonDown(bool right = false) =>
         Send(
             new Input
             {
@@ -90,7 +106,9 @@ internal static class UserInput
                 Mouse = new MouseInput { Flags = right ? RightDown : LeftDown },
             }
         );
-        await Task.Delay(Pause);
+
+    /// <summary>Lets the left button, or the right one, come up where the mouse is.</summary>
+    public static void ButtonUp(bool right = false) =>
         Send(
             new Input
             {
@@ -98,20 +116,13 @@ internal static class UserInput
                 Mouse = new MouseInput { Flags = right ? RightUp : LeftUp },
             }
         );
-        foreach (var modifier in modifiers.Reverse())
-            Send(modifier, '\0', KeyUp);
-        await Task.Delay(Pause);
-    }
 
     /// <summary>
-    /// Clicks twice with the left button at the place on the screen. The four presses go to
-    /// Windows at once: a pause after the first press would start a move of the window.
+    /// Clicks twice with the left button where the mouse is. The four presses go to Windows at
+    /// once: a wait after the first press would start a move of the window.
     /// </summary>
-    public static async Task DoubleClick(int x, int y)
+    public static void DoubleClick()
     {
-        if (!SetCursorPos(x, y))
-            throw new InvalidOperationException("Windows did not move the mouse");
-        await Task.Delay(Pause);
         foreach (var flags in new[] { LeftDown, LeftUp, LeftDown, LeftUp })
             Send(
                 new Input
@@ -120,52 +131,6 @@ internal static class UserInput
                     Mouse = new MouseInput { Flags = flags },
                 }
             );
-        await Task.Delay(Pause);
-    }
-
-    /// <summary>
-    /// Presses the left button at <paramref name="from"/>, moves the mouse to
-    /// <paramref name="to"/> in steps, and lets the button go there. The window sees each
-    /// step. <paramref name="held"/> runs while the button is still down.
-    /// </summary>
-    public static async Task Drag((int X, int Y) from, (int X, int Y) to, Func<Task>? held)
-    {
-        MoveTo(from.X, from.Y);
-        await Task.Delay(Pause);
-        Send(
-            new Input
-            {
-                Type = 0,
-                Mouse = new MouseInput { Flags = LeftDown },
-            }
-        );
-        // A button that stays down after a failed test holds the mouse of the whole desktop
-        try
-        {
-            await Task.Delay(Pause);
-            const int steps = 10;
-            for (var step = 1; step <= steps; step++)
-            {
-                MoveTo(
-                    from.X + (to.X - from.X) * step / steps,
-                    from.Y + (to.Y - from.Y) * step / steps
-                );
-                await Task.Delay(Pause);
-            }
-            if (held is not null)
-                await held();
-        }
-        finally
-        {
-            Send(
-                new Input
-                {
-                    Type = 0,
-                    Mouse = new MouseInput { Flags = LeftUp },
-                }
-            );
-        }
-        await Task.Delay(Pause);
     }
 
     /// <summary>
@@ -216,8 +181,6 @@ internal static class UserInput
                 Mouse = new MouseInput { Flags = Move },
             }
         );
-
-    private const int Pause = 30;
 
     private const uint Move = 0x0001;
 

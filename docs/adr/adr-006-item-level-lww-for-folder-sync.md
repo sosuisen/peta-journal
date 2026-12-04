@@ -4,6 +4,10 @@
 
 Accepted
 
+注（2026-12-05）：悪い結果の1つ目（2台の時計のずれで、古い編集が新しい編集に勝つ）は、ADR 105で、互いを見ない同時の編集などの場合に狭める。
+悪い結果の2つ目の後半（負けた編集は、取り込みで失うと判定したときだけ`.conflict`に残る）には、ADR 105の決定4で、この端末のDBの項目が負けるときと、この端末の`deleted_items`の記録が相手の編集を断るときが加わる。
+`.conflict`のファイルの名前は、ADR 105の決定4で、`名前.conflict-local-yyyyMMdd-HHmmss.md`と`名前.conflict-remote-yyyyMMdd-HHmmss.md`に変わる。
+
 ## Context
 
 PetaJournalは、Markdownファイルのフォルダを介して複数のPCを同期する。同期はDropboxなどのクラウドフォルダに任せる。サーバー間の通信はなく、トランザクションもない。各PCが受け取れるのは、フォルダに届いたファイルだけである。

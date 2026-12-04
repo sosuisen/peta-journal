@@ -599,13 +599,15 @@ fn a_server_without_an_event_stream_is_not_connected() {
     assert!(!emacs.heard.iter().any(connected), "{:?}", emacs.heard);
 }
 
-// サーバーが保存に答えなくても、シェルは5秒で終わる。
+// サーバーが保存に答えなくても、シェルは決められた時間で終わる。製品では5秒で、ここでは短くする。
 #[test]
 fn the_shell_ends_after_a_limit_when_the_server_does_not_answer_the_save() {
+    let limit = Duration::from_millis(500);
     let server = Server::start();
     server.has_page(&[item("a", "first")]);
     server.never_answers("PUT", "/api/items/a");
-    let mut emacs = Emacs::opens_notes(&server);
+    let mut emacs = Emacs::starts_the_shell(&[&server.address, &limit.as_millis().to_string()]);
+    emacs.sends(&json!({ "type": "start", "url": "/pages/notes" }));
     emacs.waits_for_rows(&["first"]);
     emacs.sends(&json!({ "type": "edit_requested", "id": "a", "cursor": 5 }));
     emacs.sends(&json!({ "type": "body_changed", "id": "a", "body": "first typed", "told": 1 }));
@@ -615,10 +617,20 @@ fn the_shell_ends_after_a_limit_when_the_server_does_not_answer_the_save() {
 
     assert_eq!(code, Some(0));
     assert_eq!(server.seen("PUT", "/api/items/a").len(), 1);
-    // The limit is 5 seconds: the shell waited for the answer, and not for ever
-    assert!(
-        closed.elapsed() >= Duration::from_secs(4),
-        "{:?}",
-        closed.elapsed()
-    );
+    // The shell waited for the answer up to its limit, and not for ever
+    let waited = closed.elapsed();
+    assert!(waited >= limit * 4 / 5, "{waited:?}");
+    // Not the 5 seconds of the product either: the limit is the one given
+    assert!(waited < limit * 6, "{waited:?}");
+}
+
+// 終わるまでの時間が数でないと、シェルは始まらず、理由を言う。
+#[test]
+fn the_shell_does_not_start_with_a_limit_that_is_not_a_number() {
+    let emacs = Emacs::starts_the_shell(&["http://127.0.0.1:1", "soon"]);
+
+    let (code, errors) = emacs.goes_away();
+
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("soon"), "{errors}");
 }
