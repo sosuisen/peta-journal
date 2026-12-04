@@ -161,6 +161,34 @@ export const KINDS = {
 };
 export const PASSES = ['build', 'test'];
 
+// The counts of the kinds of the steps, in the order of KINDS, such as `準備1、テスト3`
+function kindsOf(steps) {
+  return Object.keys(KINDS)
+    .map((kind) => [KINDS[kind], steps.filter((s) => s.does === kind).length])
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => `${label}${n}`)
+    .join('、');
+}
+
+// The line of the hook for a job that did not fail, from what `runJob` gave: how many of its steps
+// ran on this machine, of what kinds, and how many it left to the CI (#1648). A job passes only
+// when a step that builds or tests its code ran (`PASSES`). The publish stages of other modules
+// are counted apart, as they are not steps of the job
+export function reportOf(name, { ran, skipped }) {
+  const own = skipped.filter((s) => !s.publish);
+  const published = skipped.filter((s) => s.publish);
+  const all = ran.length + own.length;
+  const passed = ran.some((s) => PASSES.includes(s.does));
+  const what = (steps) => (steps.length === 0 ? '' : `（${kindsOf(steps)}）`);
+  const parts = [`${name}: ${passed ? '通りました。' : '通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。'}`];
+  if (ran.length === 0) parts.push(`${all}段のどれも回していません。`);
+  else if (own.length === 0) parts.push(`${all}段${what(ran)}をすべて回しました。`);
+  else parts.push(`${all}段のうち${ran.length}段${what(ran)}を回しました。`);
+  if (own.length > 0) parts.push(`残りの${own.length}段${what(own)}は、CIが回します。`);
+  if (published.length > 0) parts.push(`ほかのモジュールの公開の段${published.length}段${what(published)}も、CIが回します。`);
+  return parts.join('');
+}
+
 export const JOBS = {
   // The settings of the checks themselves: the coverage floors, the files left out, the jobs of the
   // CI and the hook (scripts/verification.test.mjs). Any file can change them, and the run is short:
@@ -889,7 +917,8 @@ export function streamed(program, args, options, log) {
 }
 
 // Runs the steps of a job. `log` gets the output as it comes. Resolves to
-// { failed: {step, tail} | undefined, skipped: [{step, why}], remote: [step] }
+// { failed: {step, tail} | undefined, ran: [{step, does}], skipped: [{step, why, does, publish}], remote: [step] }
+// A skipped publish stage of another module has `publish: true`
 // The steps that this OS cannot run and `remote` can run are run there, with the whole job: the
 // other machine runs the job by its own list of checks, from its first step. `remote` lists them.
 // With `screen: false`, a step that touches the screen is skipped too. With `ciOnly: false`, a
@@ -904,18 +933,19 @@ export async function runJob(
   const here = await runHere(name, { root, strict, alone, shard, screen, ciOnly, published, log });
   // A publish stage skipped here has no `of`: no other machine runs it
   const forRemote = (s) => remote && s.of !== undefined && commandOf(s.of, remote.platform) !== undefined;
-  const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
+  const result = { failed: here.failed, ran: here.ran, skipped: here.skipped.map(({ step, why, does, publish }) => ({ step, why, does, publish })), remote: [] };
   if (here.failed || !here.skipped.some(forRemote)) return result;
   log(`\n### ${name}（${remote.platform}）\n`);
   const there = await remote.runJob(name, { log });
   if (there.unreachable) {
-    result.skipped = here.skipped.map((s) => ({ step: s.step, why: forRemote(s) ? `${s.why}。${there.unreachable}` : s.why }));
+    result.skipped = result.skipped.map((s, i) => ({ ...s, why: forRemote(here.skipped[i]) ? `${s.why}。${there.unreachable}` : s.why }));
     return result;
   }
   if (there.failed) return { ...result, failed: { step: `${there.failed.step}（${remote.platform}）`, tail: there.failed.tail } };
   const left = new Set(there.skipped.map((s) => s.step));
   return {
     failed: undefined,
+    ran: result.ran,
     skipped: result.skipped.filter((s) => left.has(s.step)),
     remote: here.skipped.filter((s) => !left.has(s.step)).map((s) => s.step),
   };
@@ -927,10 +957,11 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = stepEnv();
   const skipped = [];
+  const ran = [];
   // A wrong number would run a part of the tests as if it were the shard
   if (shard !== undefined && !(job.shards && Number.isInteger(shard) && shard >= 0 && shard < job.shards.count)) {
     const why = job.shards ? `シャードは0から${job.shards.count - 1}まで` : 'シャードのないジョブ';
-    return { failed: { step: `--shard ${shard}`, tail: why }, skipped };
+    return { failed: { step: `--shard ${shard}`, tail: why }, ran, skipped };
   }
   // Out of the CI, and unless it runs alone, the jobs that go on with this one run here, after it
   const steps = [job, ...(alone ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
@@ -939,13 +970,13 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
   for (const step of steps) {
     const left = leftOut(step, { screen, ciOnly });
     if (left) {
-      skipped.push({ step: step.run, why: left, of: step });
+      skipped.push({ step: step.run, why: left, does: step.does, of: step });
       continue;
     }
     const why = otherOs(step);
     if (why) {
-      if (strict) return { failed: { step: step.run, tail: why }, skipped };
-      skipped.push({ step: step.run, why, of: step });
+      if (strict) return { failed: { step: step.run, tail: why }, ran, skipped };
+      skipped.push({ step: step.run, why, does: step.does, of: step });
       continue;
     }
     // Before the first step that runs here, the publish stages of what the job uses (ADR 101). The
@@ -953,13 +984,14 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
     if (!strict) {
       const publish = await publishFor([name], { root, screen, ciOnly, published, log, env });
       skipped.push(...publish.skipped);
-      if (publish.failed) return { failed: publish.failed, skipped };
+      if (publish.failed) return { failed: publish.failed, ran, skipped };
     }
     published.add(name);
     const failed = await runStep(step, { root, env, log });
-    if (failed) return { failed, skipped };
+    if (failed) return { failed, ran, skipped };
+    ran.push({ step: step.run, does: step.does });
   }
-  return { failed: undefined, skipped };
+  return { failed: undefined, ran, skipped };
 }
 
 // Runs the publish stages of the modules that the jobs use (ADR 101), each once in `published`.
@@ -978,7 +1010,7 @@ export async function publishFor(
     for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
       const why = leftOut(owned, { screen, ciOnly }) ?? otherOs(owned);
       if (why) {
-        skipped.push({ step: `${publisher}: ${owned.run}`, why });
+        skipped.push({ step: `${publisher}: ${owned.run}`, why, does: owned.does, publish: true });
         continue;
       }
       const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });

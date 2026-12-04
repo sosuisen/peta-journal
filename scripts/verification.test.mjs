@@ -2072,14 +2072,14 @@ test('the hook skips a publish stage for the ci only, and names it', async () =>
   const dir = tempFolder('peta-publish-skip-');
   const out = join(dir, 'out.txt');
   const write = (word) => `node -e "require('fs').appendFileSync(process.argv[1], '${word} ')" "${out}"`;
-  JOBS['test-bridge'] = { dir: 'scripts', modules: [], steps: [{ publish: true, ciOnly: true, run: write('publish') }] };
+  JOBS['test-bridge'] = { dir: 'scripts', modules: [], steps: [{ does: 'prepare', publish: true, ciOnly: true, run: write('publish') }] };
   JOBS['test-shell'] = { dir: '.', modules: [], uses: ['scripts/checks.mjs'], steps: [{ run: write('shell') }] };
   const written = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
   try {
     const hook = await runJob('test-shell', { log: () => {}, published: new Set(), screen: false });
     assert.equal(hook.failed, undefined);
     assert.equal(written(), 'shell ');
-    assert.deepEqual(hook.skipped, [{ step: `test-bridge: ${write('publish')}`, why: 'CIが回すので、フックは回さない' }]);
+    assert.deepEqual(hook.skipped, [{ step: `test-bridge: ${write('publish')}`, why: 'CIが回すので、フックは回さない', does: 'prepare', publish: true }]);
     writeFileSync(out, '');
     assert.equal((await runJob('test-shell', { log: () => {}, published: new Set() })).failed, undefined);
     assert.equal(written(), 'publish shell ');
