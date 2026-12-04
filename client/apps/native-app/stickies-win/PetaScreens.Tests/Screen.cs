@@ -169,6 +169,7 @@ internal sealed class Screen : IAsyncDisposable
         try
         {
             await open(screen);
+            screen.Watch();
             screen.ToFront();
             return screen;
         }
@@ -194,6 +195,46 @@ internal sealed class Screen : IAsyncDisposable
     /// <summary>Where the focus went while the test ran, the last moves last.</summary>
     private readonly List<string> moves = [];
 
+    /// <summary>
+    /// What happened, and when: what the core shows of the selection and the edit, the keys
+    /// pressed and the moves of the focus. Why: a selection made by Shift+Up was gone again in
+    /// the CI, and the report told only how the screen looked at the end.
+    /// </summary>
+    private readonly List<string> timeline = [];
+
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+
+    private string lastLook = "";
+
+    private void Note(string what) => timeline.Add($"{what}@{clock.ElapsedMilliseconds}ms");
+
+    /// <summary>Notes what the core shows each time it changes, from now until the end.</summary>
+    private void Watch()
+    {
+        var shell = Shell;
+        void Changed() => NoteLook(shell);
+        shell.ViewChanged += Changed;
+        untie.Add(() => shell.ViewChanged -= Changed);
+        NoteLook(shell);
+    }
+
+    private void NoteLook(Shell shell)
+    {
+        var outline = shell.View.Outline;
+        string Body(string id) =>
+            outline.Rows.FirstOrDefault(row => row.Item.Id == id)?.Item.Body ?? id;
+        var look =
+            $"selecting={outline.SelectionMode} "
+            + $"core focus={(outline.FocusedItemId is { } focused ? Body(focused) : "none")} "
+            + $"editing=[{string.Join(",", outline.Rows.Where(row => row.IsEditing).Select(row => row.Item.Body))}] "
+            + $"selected=[{string.Join(",", outline.Rows.Where(row => row.IsSelected).Select(row => row.Item.Body))}] "
+            + $"rows=[{string.Join("|", outline.Rows.Select(row => row.Item.Body))}]";
+        if (look == lastLook)
+            return;
+        lastLook = look;
+        Note(look);
+    }
+
     private void FocusMoved(object? sender, FocusManagerGotFocusEventArgs e)
     {
         var view = e.NewFocusedElement as DependencyObject;
@@ -203,6 +244,7 @@ internal sealed class Screen : IAsyncDisposable
             ? Rows.FirstOrDefault(row => row.Item.Id == id)?.Item.Body ?? id
             : null;
         moves.Add($"{e.NewFocusedElement?.GetType().Name}{(item is null ? "" : $"({item})")}");
+        Note($"focus to {moves[^1]}");
     }
 
     /// <summary>The screen of the test that runs now. A wait that fails tells how it looks.</summary>
@@ -263,7 +305,8 @@ internal sealed class Screen : IAsyncDisposable
             + $"cursor={Focused?.ToString(CultureInfo.InvariantCulture) ?? "none"} views={Items().Count} "
             + $"rows=[{string.Join(" | ", rows)}] selecting={Shell.View.Outline.SelectionMode} "
             + $"focus moves=[{string.Join(" > ", moves.TakeLast(12))}] "
-            + Orders();
+            + Orders()
+            + $"\ntimeline=[{string.Join(", ", timeline.TakeLast(16))}]";
     }
 
     /// <summary>
@@ -563,21 +606,50 @@ internal sealed class Screen : IAsyncDisposable
         var handler = new PointerEventHandler((_, _) => heard = true);
         element.AddHandler(UIElement.PointerEnteredEvent, handler, true);
         element.AddHandler(UIElement.PointerMovedEvent, handler, true);
+        // Why: the element of a menu heard no move in the CI, with the mouse on it (#1301).
+        // These tell whether the tree of the menu heard any pointer at all, and where the
+        // mouse was right after each move
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var tree = new List<string>();
+        var root = element.XamlRoot?.Content;
+        var anywhere = new PointerEventHandler(
+            (_, e) =>
+            {
+                if (tree.Count < 8)
+                    tree.Add(
+                        $"{e.OriginalSource?.GetType().Name} {e.Pointer.PointerDeviceType}@{clock.ElapsedMilliseconds}ms"
+                    );
+            }
+        );
+        root?.AddHandler(UIElement.PointerEnteredEvent, anywhere, true);
+        root?.AddHandler(UIElement.PointerMovedEvent, anywhere, true);
+        var after = new List<string>();
+        void MoveTo(int x, int y)
+        {
+            UserInput.MoveTo(x, y);
+            GetCursorPos(out var mouse);
+            after.Add($"{mouse.X},{mouse.Y}@{clock.ElapsedMilliseconds}ms");
+        }
         try
         {
             // Why from beside it: Windows may not tell of a move to where the mouse already is
-            UserInput.MoveTo(target.X, target.Y + 1);
-            UserInput.MoveTo(target.X, target.Y);
+            MoveTo(target.X, target.Y + 1);
+            MoveTo(target.X, target.Y);
             await Until(
                 "the element has heard the mouse",
                 () => heard,
-                () => AtPlace(element, sticky, target)
+                () =>
+                    $"{AtPlace(element, sticky, target)} {Hearing(element)} "
+                    + $"mouse after the moves=[{string.Join(", ", after)}] "
+                    + $"its tree heard=[{string.Join(", ", tree)}] (root {root?.GetType().Name ?? "none"})"
             );
         }
         finally
         {
             element.RemoveHandler(UIElement.PointerEnteredEvent, handler);
             element.RemoveHandler(UIElement.PointerMovedEvent, handler);
+            root?.RemoveHandler(UIElement.PointerEnteredEvent, anywhere);
+            root?.RemoveHandler(UIElement.PointerMovedEvent, anywhere);
         }
     }
 
@@ -627,6 +699,27 @@ internal sealed class Screen : IAsyncDisposable
     }
 
     /// <summary>What is at the place on the screen, for a wait that fails.</summary>
+    /// <summary>
+    /// Whether the element can hear the mouse now: it is in the tree, shown, enabled and hit,
+    /// what has the pointer captured, and which window is in front and has the mouse captured.
+    /// </summary>
+    private static string Hearing(FrameworkElement element)
+    {
+        string Kind(IntPtr window)
+        {
+            if (window == IntPtr.Zero)
+                return "none";
+            var name = new char[256];
+            var length = GetClassName(window, name, name.Length);
+            return (length > 0 ? new string(name, 0, length) : "unknown")
+                + (OfThisApp(window) ? " of this app" : " of another app");
+        }
+        var enabled = (element as Control)?.IsEnabled.ToString() ?? "-";
+        return $"loaded={element.IsLoaded} visible={element.Visibility} enabled={enabled} "
+            + $"hit test={element.IsHitTestVisible} captures={element.PointerCaptures?.Count ?? 0} "
+            + $"in front={Kind(GetForegroundWindow())} captured by={Kind(GetCapture())}";
+    }
+
     private static string AtPlace(
         FrameworkElement element,
         StickyWindow sticky,
@@ -1131,7 +1224,11 @@ internal sealed class Screen : IAsyncDisposable
     }
 
     /// <summary>Presses the key in the window in front.</summary>
-    public static void Press(VirtualKey key, Held held = Held.None) => UserInput.Press(key, held);
+    public static void Press(VirtualKey key, Held held = Held.None)
+    {
+        current?.Note($"pressed {(held == Held.None ? "" : $"{held}+")}{key}");
+        UserInput.Press(key, held);
+    }
 
     private static IntPtr Handle(StickyWindow window) =>
         WinRT.Interop.WindowNative.GetWindowHandle(window);
@@ -1183,6 +1280,9 @@ internal sealed class Screen : IAsyncDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetCapture();
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
