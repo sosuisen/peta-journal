@@ -151,6 +151,37 @@ The `skipped` folders of the rules of a shell are not read, though they are unde
 They hold what is not the shell's own code, such as the types generated from the core, which
 name every kind.
 
+## The time waits of the screen tests
+
+A screen test that waits a fixed time (`Task.Delay`, `Thread.sleep`, `usleep`,
+`waitForTimeout`, ...) is slow on a fast machine and fails on a slow one. It should wait until
+the screen is in the state it expects (issue 1602, proposal 3 of the study of issue 1262).
+
+`[waits]` of the rules of a shell names the folders of its screen tests as `tests`, and lists
+the time waits that they hold today in groups, `[[waits.allowed]]`, each with its `reason` in
+one line and the number of its waits in each file (`waits`, by the path from the root). The
+check counts the waits in each file and prints a line for each file where the count is not the
+sum of its groups:
+
+- `new time wait: <file>: <n> waits, <m> allowed`: a wait came in. Wait for a state instead.
+- `fewer time waits: <file>: ...; lower the count`: a wait went out. Lower its count, so that
+  it does not come back.
+
+The waits are calls, chosen by the `language` of the rules: `Task.Delay(` and `Thread.Sleep(`
+in C#; `Task.sleep(`, `Thread.sleep(`, `usleep(`, `sleep(`, `.asyncAfter(` and `.run(until:`
+in Swift; `Thread.sleep(`, `SystemClock.sleep(`, `delay(` and `.postDelayed(` in Kotlin;
+`.waitForTimeout(` and `setTimeout(` in TypeScript; `thread::sleep(` and `time::sleep(` in Rust.
+A name must not follow another name or a `.`, so `usleep(` is no `sleep(` and
+`test.setTimeout(` is no `setTimeout(`. The comments go first, as for S2. A wait through a
+function of the tests, such as a fixed `Settle`, counts once, where the function calls the wait.
+
+`tests/repository.rs` runs the check on every shell with screen tests, in the `cargo test` of
+`client/`. The Emacs shell has no `[waits]` yet. To run it by hand:
+
+```
+cargo run -q -p shell-check -- waits stickies-win
+```
+
 ## The common tests
 
 `rules/core.toml` names the common tests under `[common]`, each with the file of its examples

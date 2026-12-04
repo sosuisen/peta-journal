@@ -1,4 +1,4 @@
-//! `shell-check <s1|s2|common> <shell or boundary> [--root <repository>] [--rules <folder>]`
+//! `shell-check <s1|s2|common|waits> <shell or boundary> [--root <repository>] [--rules <folder>]`
 //!
 //! Prints what the check found. The exit code is 0 when it found nothing, 1 when it found
 //! something, and 2 when it could not run.
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "usage: shell-check <s1|s2|common> <shell or boundary> [--root <repository>] [--rules <folder>]";
+    "usage: shell-check <s1|s2|common|waits> <shell or boundary> [--root <repository>] [--rules <folder>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -56,6 +56,10 @@ fn run(args: &[String]) -> Result<bool, String> {
             missing.chain(unknown).collect()
         }
         "common" => shell_check::run_common(&root, &rules, shell)?
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        "waits" => shell_check::run_waits(&root, &rules, shell)?
             .iter()
             .map(ToString::to_string)
             .collect(),

@@ -117,3 +117,16 @@ pending = 1566
 
 [common.focus-races]
 pending = 1566
+
+# The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
+# state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
+[waits]
+tests = ["client/apps/native-app/outliner-android/app/src/androidTest"]
+
+[[waits.allowed]]
+reason = "the 20 ms between two looks of a wait for a state"
+waits = { "client/apps/native-app/outliner-android/app/src/androidTest/kotlin/com/sosuisha/petajournal/JournalModelTest.kt" = 1 }
+
+[[waits.allowed]]
+reason = "a word composed all the time, for twice the wait after a change; the test checks that no sync starts"
+waits = { "client/apps/native-app/outliner-android/app/src/androidTest/kotlin/com/sosuisha/petajournal/screen/SyncAfterEditTest.kt" = 1 }

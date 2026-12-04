@@ -124,3 +124,36 @@ pending = 1566
 
 [common.focus-races]
 pending = 1566
+
+# The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
+# state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
+[waits]
+tests = ["client/apps/native-app/stickies-win/PetaScreens.Tests"]
+
+[[waits.allowed]]
+reason = "a pause of 30 ms after each step of an input in UserInput.cs, so that WinUI sees each step, issue 1262"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/UserInput.cs" = 9 }
+
+[[waits.allowed]]
+reason = "the 10 ms between two looks of a wait for a state (Until, the clipboard, the long page)"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/Screen.cs" = 2, "client/apps/native-app/stickies-win/PetaScreens.Tests/TypingSpeedTests.cs" = 1 }
+
+[[waits.allowed]]
+reason = "Settle in Screen.cs: 100 ms for the focus events that WinUI sends late, issue 1262"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/Screen.cs" = 1 }
+
+[[waits.allowed]]
+reason = "50 ms for the windows to close on a later turn of the UI thread, at the end of a test"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/Screen.cs" = 1 }
+
+[[waits.allowed]]
+reason = "5 ms between two keys of the speed test, for the render request of the core, as a user types"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/TypingSpeedTests.cs" = 1 }
+
+[[waits.allowed]]
+reason = "100 ms after a window is moved or minimized, which WinUI tells late"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/StickyDeskTests.cs" = 5 }
+
+[[waits.allowed]]
+reason = "a fixed time after the search box opens or a dialog closes, or for the steps of a scroll after the window closes"
+waits = { "client/apps/native-app/stickies-win/PetaScreens.Tests/OutlineScreenTests.cs" = 4 }

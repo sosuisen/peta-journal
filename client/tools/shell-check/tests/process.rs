@@ -231,6 +231,71 @@ fn common_prints_what_it_found_and_exits_with_1() {
     assert_eq!(clean.status.code(), Some(0));
 }
 
+/// The rules of the Swift shell, whose screen tests under `app/Tests` may wait on time twice in
+/// `Screen.swift`.
+fn waits_toml() -> String {
+    format!(
+        "{SHELL_TOML}\n[waits]\ntests = [\"app/Tests\"]\n\n[[waits.allowed]]\n\
+         reason = \"a pause after each input\"\nwaits = {{ \"app/Tests/Screen.swift\" = 2 }}\n"
+    )
+}
+
+fn run_waits(root: &Path) -> Output {
+    shell_check(&[
+        "waits",
+        "shell",
+        "--root",
+        root.to_str().unwrap(),
+        "--rules",
+        root.join("rules").to_str().unwrap(),
+    ])
+}
+
+// waitsは、画面のテストで許された数より多い時間の待ちをファイルごとに出力し、終了コードは1である。サブフォルダのテストも読まれる。
+#[test]
+fn waits_prints_a_file_with_a_new_time_wait_and_exits_with_1() {
+    let root = repository("waits-more", "send(.start)\n", &waits_toml());
+    let wait = "try await Task.sleep(nanoseconds: 1)\n";
+    write(&root.path().join("app/Tests/Screen.swift"), &wait.repeat(2));
+    write(&root.path().join("app/Tests/Sub/New.swift"), wait);
+
+    let output = run_waits(root.path());
+
+    assert_eq!(
+        stdout(&output),
+        "new time wait: app/Tests/Sub/New.swift: 1 waits, 0 allowed\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+// waitsは、許された待ちだけなら何も出力せず0で終わる。
+#[test]
+fn waits_prints_nothing_and_exits_with_0_when_every_wait_is_allowed() {
+    let root = repository("waits-clean", "send(.start)\n", &waits_toml());
+    let wait = "usleep(100)\n";
+    write(&root.path().join("app/Tests/Screen.swift"), &wait.repeat(2));
+    write(&root.path().join("app/Tests/Plain.swift"), "waitFor(x)\n");
+
+    let output = run_waits(root.path());
+
+    assert_eq!(stdout(&output), "");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+// ルールに[waits]がないシェルや、ないフォルダを名指すルールでは、waitsは終了コード2で終わる。
+#[test]
+fn waits_exits_with_2_without_waits_in_the_rules_or_the_folder_of_the_tests() {
+    let no_waits = repository("waits-none", "send(.start)\n", SHELL_TOML);
+    let no_folder = repository("waits-no-folder", "send(.start)\n", &waits_toml());
+
+    let none = run_waits(no_waits.path());
+    let missing = run_waits(no_folder.path());
+
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("has no [waits]"));
+    assert_eq!(missing.status.code(), Some(2));
+}
+
 const S1_CORE_TOML: &str = "[client_core]\n\"client_core::Event\" = \"the events of the shell\"\n";
 
 const S1_BRIDGE_TOML: &str = "core = \"client_core\"\nsources = [\"bridge/src\"]\n\n\
