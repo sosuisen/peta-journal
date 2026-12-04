@@ -9,7 +9,8 @@
 # The steps, each after the one before; without one, all three:
 #   build   builds the app and the tests once, with the counting of the lines (build-for-testing)
 #   shard   runs the tests of one shard (shards.mjs) on what build built (test-without-building).
-#           PETA_IOS_SHARD of PETA_IOS_SHARDS; without them, one shard with every test
+#           PETA_IOS_SHARD of PETA_IOS_SHARDS; without them, one shard with every test. It
+#           starts the app once before, to warm the simulator (#1176)
 #   boot    only starts the simulator, and does not wait for it: the CI starts it first
 #   report  checks that the shards together ran each test once, merges what they counted, and
 #           fails under the floor
@@ -92,6 +93,24 @@ build() {
     echo "$(wc -l <build/Build/Products/tests.txt | tr -d ' ') tests"
 }
 
+# Starts the app once in the simulator, with a journal of its own, and ends it when the core has
+# made the journal. On a new simulator, the first test of a run waited longer than its limit for
+# what a first start costs: the sync of DownloadWhileEditingTests (#1176, #1553). The tests and
+# their limits stay as they are
+warm() {
+    journal=$(mktemp -d)
+    xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/PetaJournal.app
+    SIMCTL_CHILD_PETA_ROOT="$journal" xcrun simctl launch "$device" com.sosuisha.petajournal >/dev/null
+    waited=0
+    while [ ! -d "$journal/data" ] && [ "$waited" -lt 60 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    xcrun simctl terminate "$device" com.sosuisha.petajournal
+    rm -rf "$journal"
+    echo "Warmed the simulator with the app in $waited s"
+}
+
 shard() {
     simulator
     # The simulator starts while the rest gets ready: it takes minutes on a new runner
@@ -122,6 +141,7 @@ shard() {
     set --
     for arg in $args; do set -- "$@" "$arg"; done
     xcrun simctl bootstatus "$device" >/dev/null
+    warm
     # A Mac that goes to sleep stops the simulator, and the tests then wait in vain
     if ! caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
         -destination "platform=iOS Simulator,name=$device" -enableCodeCoverage YES \
