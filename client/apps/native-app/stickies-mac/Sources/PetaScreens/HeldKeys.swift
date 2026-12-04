@@ -22,6 +22,11 @@ enum HeldKeys {
         DeferredKey(key: String(letter), code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
     }
 
+    /// Whether the core holds the key as a letter, and not as a key such as Enter.
+    static func isLetter(_ key: DeferredKey) -> Bool {
+        key.code.isEmpty
+    }
+
     /// A key of the keyboard that is not a letter, or nil for a letter: letters reach the text
     /// view as text, which may first be composed by the input method.
     static func of(_ event: NSEvent) -> DeferredKey? {
