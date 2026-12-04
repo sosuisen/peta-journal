@@ -501,3 +501,43 @@ fn the_keys_held_when_a_played_key_moves_the_edit_on_come_with_the_order_of_the_
     h.take_focus();
     assert!(!h.view().outline.key_relay_holding);
 }
+
+// 預かり中に別の項目をクリックし、キーがその項目への注文で返ったあとに、前の注文の答えが遅れて届いても、その答えはキーを前の項目へ渡さない。コアは、どの注文の答えかを見分ける（ADR 087）。
+#[test]
+fn a_late_answer_to_an_order_before_a_click_sends_no_key_to_the_item_of_that_order() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("p")));
+    // The user clicks b; the field of inserted1 never took the keyboard and loses the edit
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    h.send(Event::EditFinished {
+        item_id: "inserted1".into(),
+    });
+    let b = Some("b".to_string());
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(b.clone(), vec!["p".to_string()]))
+    );
+    h.send(Event::KeyHeld(key("q")));
+
+    // The shell answers the order to inserted1 as well, after the order to b
+    h.take_focus_of_the_oldest_order();
+
+    assert!(
+        replayed(&h)
+            .iter()
+            .skip(1)
+            .all(|(item_id, _)| *item_id == b),
+        "no order after the click goes to inserted1: {:?}",
+        replayed(&h)
+    );
+    h.take_focus();
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(b.clone(), vec!["q".to_string()]))
+    );
+    assert_eq!(h.model.state.focused_item_id(), Some("b"));
+}
