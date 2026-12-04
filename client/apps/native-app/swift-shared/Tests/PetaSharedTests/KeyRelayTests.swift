@@ -198,6 +198,38 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertEqual(log, ["insert xy", "press Enter", "shell answer 1"])
     }
 
+    // 名前のあるキーより前の文字は、入力欄がキーボードを取ったときにすぐ入る。名前のあるキーを押すことと答えは、次の番に回る。画面を描く間に、コアの見せるものを変えないためである（PR #826）。
+    func testTheLettersGoInAtOnceAndTheNamedKeysAndTheAnswerComeInTheNextTurn() {
+        holding = true
+        _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Enter")])
+        var next: [() -> Void] = []
+
+        relay.taken(
+            "b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") },
+            later: { next.append($0) })
+
+        XCTAssertEqual(log, ["insert x"])
+        XCTAssertTrue(relay.waits)
+        next.forEach { $0() }
+        XCTAssertEqual(log, ["insert x", "press Enter", "shell answer 1"])
+        XCTAssertFalse(relay.waits)
+    }
+
+    // その1番の間に打ったキーは、コアが預かる。注文の名前のあるキーより後ろに打ったキーなので、注文のキーの後ろに並ぶ。
+    func testAKeyTypedBeforeTheNextTurnIsHeldByTheCoreBehindTheKeysOfTheOrder() {
+        holding = true
+        _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Enter")])
+        var next: [() -> Void] = []
+        relay.taken(
+            "b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") },
+            later: { next.append($0) })
+
+        XCTAssertTrue(relay.typed("y"))
+        next.forEach { $0() }
+
+        XCTAssertEqual(log, ["insert x", "shell keyHeld y", "press Enter", "shell answer 1"])
+    }
+
     // 押したキーの後ろのキーは、押したあとにコアが預かっていれば、コアに預ける。押したキーが、編集をほかの項目へ移したためである。
     func testTheKeysBehindAPressedKeyGoToTheCoreWhileItHolds() {
         holding = true
