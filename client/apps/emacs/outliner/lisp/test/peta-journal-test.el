@@ -1940,6 +1940,17 @@ sends a row."
     (should (equal (peta-journal-test--shown) "• saved
 "))))
 
+;; 別のページを開くと、番号を捨てる。戻ったページの項目は、行の`told`から数える（ADR 104）。
+(ert-deftest peta-journal-another-page-forgets-the-numbers ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "w")) "other")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :told 7)) "page")
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
+
 ;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
 (ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
   (let ((examples (peta-journal-test--told-examples))
