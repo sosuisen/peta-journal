@@ -128,13 +128,14 @@ fn closing_from_the_entrance_saves_the_body_waiting_to_be_saved() {
         .any(|line| line.starts_with("PUT /api/items/a ")));
 }
 
-// 読めないバイト列は、イベントとしても答えとしても、エラーの文として返る。
+// 読めないバイト列は、イベントとしても、番号を付けたキーとしても、答えとしても、エラーの文として返る。
 #[test]
 fn bytes_that_cannot_be_read_come_back_as_an_error() {
     let (address, _seen) = start_server();
     let core = PetaCore::new(address, Arc::new(Kept::default()));
 
     assert!(core.update(&[0xff; 3]).is_err());
+    assert!(core.press_numbered(&[0xff; 3], 1).is_err());
     assert!(core.resolve(9_999, &[]).is_err());
 }
 
