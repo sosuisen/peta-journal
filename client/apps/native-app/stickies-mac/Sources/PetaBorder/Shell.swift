@@ -255,11 +255,6 @@ public final class Shell: ObservableObject {
         relay.lost(itemId)
     }
 
-    /// The core ordered the cursor into the editor of the item. The editor answers at once
-    /// (`keyboardTaken`) when it is the first responder now: it becomes the first responder no
-    /// more. The editor that took the keyboard last sets it, by a click or by an order.
-    public var onKeyboardOrder: (String) -> Void = { _ in }
-
     /// True while an order of the core to put the cursor in an editor waits for its answer.
     public var waitsForTheKeyboard: Bool { relay.waits }
 
@@ -364,14 +359,12 @@ public final class Shell: ObservableObject {
         // here: no render request has to come with the order
         // The editor of the item answers, once it has the keyboard (`keyboardTaken`): it carries
         // out the order when it is drawn, even when it has the keyboard already
-        // The editor that has the keyboard now answers an order for its item at once: it takes
-        // the keyboard no more. The screen is asked, and not what the relay last heard: an editor
-        // clicked into took the keyboard with no order. Not left to the number of the order
-        // either, which an address that comes with no number (`leave_the_edit`, #1700) does not
-        // move
+        // Not answered here, even for the editor that has the keyboard: its text is drawn anew
+        // only with the screen, and keys put in before would go into the text before the order
+        // (as the body that a join made). An address with no number is answered by no editor:
+        // the core gives every address with its number (#1700, PR #1701)
         for order in cursors {
-            _ = relay.ordered(order.id, item: order.itemId, keys: order.keys)
-            if let item = order.itemId { onKeyboardOrder(item) }
+            relay.ordered(order.id, item: order.itemId, keys: order.keys)
         }
         if !cursors.isEmpty {
             ordersGiven += UInt64(cursors.count)

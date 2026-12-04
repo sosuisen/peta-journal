@@ -59,8 +59,8 @@ public final class KeyRelay {
     }
 
     /// The core ordered the field of `item` to take the keyboard, with the number `id`, and gave
-    /// `keys` to play into it. True when that field has the keyboard already: it becomes the first
-    /// responder no more, so it should call `taken` by itself. An order for no item is answered at
+    /// `keys` to play into it. The field answers it with `taken` once the screen carried the
+    /// order out, also when it had the keyboard already. An order for no item is answered at
     /// once: no field takes the keyboard for it.
     ///
     /// An order for another item that waits is answered now: the newer order took its place, and
@@ -68,14 +68,13 @@ public final class KeyRelay {
     /// stickies-win drops them, so that a named key does not act in another item. This is for
     /// now: where they go is the developer's to decide (ADR 104, 3a says that the core drops no
     /// key it held).
-    public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) -> Bool {
+    public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) {
         guard let item else {
             answer(id)
-            return false
+            return
         }
         for other in Set(unanswered.map(\.item)) where other != item { lost(other) }
         unanswered.append(Order(id: id, item: item, keys: keys))
-        return keyboardIn == item
     }
 
     /// The rows of the view are now those of `items`. An order for an item that is no longer

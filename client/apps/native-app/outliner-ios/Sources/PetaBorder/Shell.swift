@@ -539,7 +539,7 @@ public final class Shell: ObservableObject {
             // The row that is edited takes the keyboard by itself when it is drawn, a moment
             // later: the field answers then (`keyboardTaken`). The core holds the keys typed
             // meanwhile, and waits for the answer before it ends a move or a split
-            _ = relay.ordered(id, item: itemId, keys: keys)
+            relay.ordered(id, item: itemId, keys: keys)
             show()
             // The field may have the keyboard already: the drawing before the order asked it to
             // take it, or it kept it, as after a move of its item. No field takes the keyboard
