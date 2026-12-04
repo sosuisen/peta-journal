@@ -35,6 +35,7 @@ mod plain_atlas;
 mod properties;
 mod search;
 mod stash;
+mod sync_matrix;
 mod tasks;
 mod transclusion;
 mod two_blocks;

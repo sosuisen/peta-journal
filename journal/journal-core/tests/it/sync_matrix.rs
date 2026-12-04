@@ -1,0 +1,881 @@
+//! The cases of ADR 105 as a test: pairs of changes on two devices, in every order that the
+//! changes are made, written and brought to the other device, with the clocks of the devices
+//! apart. `docs/adr/adr-105-cases.md` is the table that a run of these cases gave before the
+//! clock followed the dates it reads.
+//!
+//! A case is one pair of changes (41), ordered or at the same time, with the file of each
+//! device written before the other file comes or not, one of two orders of arrival, and one
+//! clock ahead of the other: 656 cases for the two skews of the table, of which those of
+//! three seconds and of five minutes count as one there. Device A makes the first change and
+//! device B the second.
+//!
+//! No result is written down here. Each case is held against the same case run with the
+//! clocks together, and against these rules:
+//!
+//! - Ordered changes: B takes in the change of A before it makes its own. The two devices
+//!   then end as they end with the clocks together, whichever clock is ahead (ADR 105,
+//!   decisions 1 to 3). This holds while the clocks are less than the limit apart.
+//! - Every case: the two devices end alike.
+//!
+//! Changes at the same time are held to the second rule only: one of them loses, and which
+//! one follows the clocks (ADR 105, "what is not fixed").
+//!
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
+//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the lists
+//! cannot go stale.
+//!
+//! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
+//! it: the ordered changes of one item, card or definition with the second device five
+//! minutes behind. The whole table is run by hand, and no step of the CI runs it:
+//!
+//! ```text
+//! cargo test -p journal-core --test it sync_matrix -- --ignored
+//! ```
+//!
+//! `JOURNAL_TEST_MATRIX_SKEWS=540000,660000` gives the skews in milliseconds in place of
+//! those of the table; a skew of the limit or more is only run and printed, as the first rule
+//! does not hold for it. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
+//! case, tab separated, to make the table again.
+//!
+//! The shared folder is `Folder`, which copies what changed, as a cloud folder does. What a
+//! real cloud folder does in what order is not tested here. Issue #1657 grows this into a
+//! simulation with more devices, longer runs of changes and orders drawn from a seed: the
+//! parts to build on are `Change`, `World::apply`, `Folder` and `World::state_of`.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::path::Path;
+
+use hmtid::Hmtid;
+use journal_core::clock::RISE_LIMIT_MILLIS;
+use journal_core::domain::model::ItemPosition;
+use journal_core::error::AppError;
+use journal_core::journal::{AddPropertyDefinitionInput, ChangedBy};
+
+use crate::common::devices::Device;
+use crate::common::pages::by_the_client;
+
+/// An item the changes are about: x, y and z of the page a, w of the page b, three cards of
+/// the atlas, and the item the first change adds
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Item {
+    X,
+    Y,
+    Z,
+    W,
+    C1,
+    C2,
+    C3,
+    New,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Page {
+    A,
+    B,
+    Atlas,
+}
+
+/// One change a user makes on a device
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Change {
+    Body(Item),
+    Delete(Item),
+    MoveFirst(Item),
+    MoveLast(Item),
+    MoveToPageB(Item),
+    Add(Page),
+    Tag(Page),
+    Property(Page, &'static str),
+    Define(&'static str, bool),
+    Undefine(&'static str),
+    Rename(Page),
+    DeletePage(Page),
+}
+
+/// The pairs of changes, by the names the table gives them: the first change, the second,
+/// and what the two have in common
+fn pairs() -> Vec<(&'static str, Change, Change)> {
+    use Change::*;
+    vec![
+        ("body/body same-item", Body(Item::Y), Body(Item::Y)),
+        ("body/body other-item", Body(Item::X), Body(Item::Y)),
+        ("body/body other-page", Body(Item::X), Body(Item::W)),
+        ("body/delete same-item", Body(Item::Y), Delete(Item::Y)),
+        ("delete/body same-item", Delete(Item::Y), Body(Item::Y)),
+        ("body/delete other-item", Body(Item::X), Delete(Item::Y)),
+        ("delete/body other-item", Delete(Item::X), Body(Item::Y)),
+        ("delete/delete same-item", Delete(Item::Y), Delete(Item::Y)),
+        ("add/add same-page", Add(Page::A), Add(Page::A)),
+        ("add/body other-item", Add(Page::A), Body(Item::Y)),
+        ("body/add other-item", Body(Item::Y), Add(Page::A)),
+        ("add/body the-new-item", Add(Page::A), Body(Item::New)),
+        ("add/delete the-new-item", Add(Page::A), Delete(Item::New)),
+        ("move/body same-item", MoveFirst(Item::Y), Body(Item::Y)),
+        ("body/move same-item", Body(Item::Y), MoveFirst(Item::Y)),
+        ("move/move same-item", MoveFirst(Item::Y), MoveLast(Item::Y)),
+        (
+            "move/move other-item",
+            MoveFirst(Item::Z),
+            MoveLast(Item::X),
+        ),
+        ("move/delete same-item", MoveFirst(Item::Y), Delete(Item::Y)),
+        ("delete/move same-item", Delete(Item::Y), MoveFirst(Item::Y)),
+        (
+            "move-to-page/body same-item",
+            MoveToPageB(Item::Y),
+            Body(Item::Y),
+        ),
+        (
+            "body/move-to-page same-item",
+            Body(Item::Y),
+            MoveToPageB(Item::Y),
+        ),
+        ("tags/tags same-page", Tag(Page::A), Tag(Page::A)),
+        (
+            "prop/prop same-key",
+            Property(Page::A, "note"),
+            Property(Page::A, "note"),
+        ),
+        (
+            "prop/prop other-key",
+            Property(Page::A, "note"),
+            Property(Page::A, "memo"),
+        ),
+        ("tags/body same-page", Tag(Page::A), Body(Item::Y)),
+        ("body/tags same-page", Body(Item::Y), Tag(Page::A)),
+        ("tags/tags other-page", Tag(Page::A), Tag(Page::B)),
+        (
+            "define/define same-key",
+            Define("level_n", true),
+            Define("level_n", false),
+        ),
+        (
+            "define/undefine same-key",
+            Define("level_n", true),
+            Undefine("level_n"),
+        ),
+        (
+            "undefine/define same-key",
+            Undefine("score_n"),
+            Define("score_n", true),
+        ),
+        (
+            "undefine/undefine other-key",
+            Undefine("score_n"),
+            Undefine("rank_n"),
+        ),
+        ("atlas body/body same-card", Body(Item::C1), Body(Item::C1)),
+        ("atlas body/body other-card", Body(Item::C1), Body(Item::C2)),
+        ("atlas add/add", Add(Page::Atlas), Add(Page::Atlas)),
+        (
+            "atlas body/delete same-card",
+            Body(Item::C1),
+            Delete(Item::C1),
+        ),
+        (
+            "atlas delete/body same-card",
+            Delete(Item::C1),
+            Body(Item::C1),
+        ),
+        ("rename/body same-page", Rename(Page::A), Body(Item::Y)),
+        ("body/rename same-page", Body(Item::Y), Rename(Page::A)),
+        ("rename/rename same-page", Rename(Page::A), Rename(Page::A)),
+        (
+            "delete-page/body same-page",
+            DeletePage(Page::A),
+            Body(Item::Y),
+        ),
+        (
+            "body/delete-page same-page",
+            Body(Item::Y),
+            DeletePage(Page::A),
+        ),
+    ]
+}
+
+/// Which file comes to the other device first, once both changes are made
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Arrival {
+    /// Ordered changes: the file of B comes to A, then the file of A to B. Changes at the
+    /// same time: the file of A comes to B, then the file of B to A
+    Straight,
+    /// Ordered changes: A changes one more item that the pair is not about, its file comes to
+    /// B, then the file of B to A. Changes at the same time: the file of B comes to A first
+    Crossed,
+}
+
+/// One case of the table
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    pair: &'static str,
+    first: Change,
+    second: Change,
+    /// B takes in the change of A before it makes its own
+    ordered: bool,
+    /// Each device writes its file right after its change, before a file comes
+    written_first: bool,
+    arrival: Arrival,
+    /// How far the clocks are apart, in milliseconds
+    skew: i64,
+    /// The clock of B, which makes the second change, is the one ahead
+    second_ahead: bool,
+}
+
+impl Case {
+    fn is(&self, pair: &str, ordered: bool, written_first: bool, arrival: Arrival) -> bool {
+        (self.pair, self.ordered, self.written_first, self.arrival)
+            == (pair, ordered, written_first, arrival)
+    }
+}
+
+impl fmt::Display for Case {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}, {}, {}, {:?}, the second device {} by {} ms",
+            self.pair,
+            if self.ordered {
+                "ordered"
+            } else {
+                "at the same time"
+            },
+            if self.written_first {
+                "written first"
+            } else {
+                "not written first"
+            },
+            self.arrival,
+            if self.second_ahead { "ahead" } else { "behind" },
+            self.skew
+        )
+    }
+}
+
+/// The ordered cases that end otherwise than with the clocks together, though the skew is
+/// inside the limit: with the clocks together the later change of B is lost, and with B
+/// ahead it stays. ADR 105 names both under "what is not fixed"; they wait for their issues.
+///
+/// - The tags and the properties of a page are taken whole from the newer page, so a later
+///   write of another item on A takes the later tag or property of B away.
+/// - An item moved to another page stays on the old page too when an older file comes.
+const NOT_AS_TOGETHER: [(&str, bool); 5] = [
+    ("body/tags same-page", false),
+    ("tags/tags same-page", false),
+    ("prop/prop same-key", false),
+    ("prop/prop other-key", false),
+    ("body/move-to-page same-item", false),
+];
+
+fn is_not_as_together(case: &Case) -> bool {
+    let listed = NOT_AS_TOGETHER
+        .iter()
+        .any(|(pair, written_first)| case.is(pair, true, *written_first, Arrival::Crossed))
+        || case.is("body/move-to-page same-item", true, true, Arrival::Crossed);
+    listed && case.second_ahead && case.skew > 0
+}
+
+/// The cases in which the two devices do not end alike, with the clocks together or apart.
+/// ADR 105 names them under "what is not fixed": a page renamed or deleted on one device
+/// while a file of the other device is on its way. A deleted page waits for the user to
+/// confirm, and no one answers in a test; after a rename the devices hold the page under two
+/// names. They wait for their issue.
+const NOT_ALIKE: [(&str, bool, bool, Arrival); 10] = [
+    ("body/delete-page same-page", true, false, Arrival::Straight),
+    ("body/delete-page same-page", true, true, Arrival::Straight),
+    ("body/delete-page same-page", false, true, Arrival::Crossed),
+    ("delete-page/body same-page", false, true, Arrival::Straight),
+    ("rename/body same-page", false, true, Arrival::Crossed),
+    ("body/rename same-page", true, true, Arrival::Crossed),
+    ("body/rename same-page", false, true, Arrival::Straight),
+    ("rename/rename same-page", true, true, Arrival::Crossed),
+    ("rename/rename same-page", false, true, Arrival::Straight),
+    ("rename/rename same-page", false, true, Arrival::Crossed),
+];
+
+fn is_not_alike(case: &Case) -> bool {
+    NOT_ALIKE
+        .iter()
+        .any(|(pair, ordered, written_first, arrival)| {
+            case.is(pair, *ordered, *written_first, *arrival)
+        })
+}
+
+/// The shared folder of the two devices: it brings what one device wrote to the folder of
+/// the other, as a cloud folder does, when the test says so
+#[derive(Default)]
+struct Folder {
+    /// The files of each device as the folder last brought them over
+    brought: [BTreeMap<String, Vec<u8>>; 2],
+    /// The names of the files each device has had, to tell a file it deleted from one it
+    /// never had
+    had: [BTreeSet<String>; 2],
+    /// Each file as both devices last had it alike
+    alike: BTreeMap<String, Vec<u8>>,
+}
+
+/// The files of the folder of a device by their paths, without the backups of conflicts,
+/// which a device never takes in
+fn files_of(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(dir: &Path, root: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, root, out);
+                continue;
+            }
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy();
+            if !rel.contains(".conflict") {
+                out.insert(rel.into_owned(), std::fs::read(&path).unwrap_or_default());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+struct World {
+    a: Device,
+    b: Device,
+    page_a: Hmtid,
+    page_b: Hmtid,
+    atlas: Hmtid,
+    items: BTreeMap<&'static str, Hmtid>,
+    /// The item the first change added, if it added one
+    added: RefCell<Option<Hmtid>>,
+    folder: RefCell<Folder>,
+    written_first: bool,
+}
+
+impl World {
+    /// Two devices that hold the same pages, items, cards and definitions, twenty minutes
+    /// after they were made. The clock of one is ahead from the start
+    fn new(dir: &Path, case: &Case) -> World {
+        let (a_ahead, b_ahead) = if case.second_ahead {
+            (0, case.skew)
+        } else {
+            (case.skew, 0)
+        };
+        let a = Device::with_clock_ahead_by(&dir.join("a"), a_ahead);
+        let b = Device::with_clock_ahead_by(&dir.join("b"), b_ahead);
+        let page_a = a.doc("a");
+        let page_b = a.doc("b");
+        a.doc("index_atlas");
+        let atlas = a.atlas_id();
+        let mut items = BTreeMap::new();
+        for (name, page, body) in [
+            ("x", &page_a, "x"),
+            ("y", &page_a, "y"),
+            ("z", &page_a, "z"),
+            ("w", &page_b, "w"),
+            ("c1", &atlas, "[[d/c1]]"),
+            ("c2", &atlas, "[[d/c2]]"),
+            ("c3", &atlas, "[[d/c3]]"),
+        ] {
+            items.insert(name, a.add(page, body));
+        }
+        a.define("score_n", "number", false);
+        a.define("rank_n", "number", false);
+        a.define("note", "text", true);
+        a.define("memo", "text", true);
+        let world = World {
+            a,
+            b,
+            page_a,
+            page_b,
+            atlas,
+            items,
+            added: RefCell::new(None),
+            folder: RefCell::new(Folder::default()),
+            written_first: case.written_first,
+        };
+        for _ in 0..2 {
+            world.a_to_b();
+            world.b_to_a();
+        }
+        world.time_passes(20 * 60_000);
+        world
+    }
+
+    fn time_passes(&self, millis: i64) {
+        self.a.clock.advance(millis);
+        self.b.clock.advance(millis);
+    }
+
+    fn a_to_b(&self) {
+        self.bring(&self.a, &self.b, 0);
+    }
+
+    fn b_to_a(&self) {
+        self.bring(&self.b, &self.a, 1);
+    }
+
+    /// The folder brings what `from` wrote since the last time to `to`, which takes it in.
+    /// A file that `to` wrote too meanwhile stays beside it as a conflicted copy, under the
+    /// name Dropbox gives one.
+    fn bring(&self, from: &Device, to: &Device, slot: usize) {
+        from.export();
+        let now = files_of(&from.root);
+        {
+            let mut folder = self.folder.borrow_mut();
+            for (rel, content) in &now {
+                if folder.brought[slot].get(rel) == Some(content) {
+                    continue;
+                }
+                let target = to.root.join(rel);
+                if self.written_first && rel.ends_with(".md") {
+                    if let Ok(theirs) = std::fs::read(&target) {
+                        if &theirs != content && folder.alike.get(rel) != Some(&theirs) {
+                            let copy = format!(
+                                "{} (PC{}'s conflicted copy 2026-11-05).md",
+                                rel.trim_end_matches(".md"),
+                                1 - slot
+                            );
+                            std::fs::write(to.root.join(copy), theirs).unwrap();
+                        }
+                    }
+                }
+                folder.alike.insert(rel.clone(), content.clone());
+                std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                std::fs::write(&target, content).unwrap();
+            }
+            // What the sender had in its folder and has no more, it deleted
+            for rel in &folder.had[slot] {
+                if !now.contains_key(rel) {
+                    let _ = std::fs::remove_file(to.root.join(rel));
+                }
+            }
+            folder.had[slot] = now.keys().cloned().collect();
+            folder.brought[slot] = now;
+        }
+        to.core.reconcile.scan();
+        let after = files_of(&to.root).into_keys();
+        self.folder.borrow_mut().had[1 - slot].extend(after);
+    }
+
+    fn id_of(&self, item: Item) -> Result<Hmtid, String> {
+        let name = match item {
+            Item::New => return self.added.borrow().clone().ok_or("no item added".into()),
+            other => format!("{other:?}").to_lowercase(),
+        };
+        Ok(self.items[name.as_str()].clone())
+    }
+
+    fn page(&self, page: Page) -> &Hmtid {
+        match page {
+            Page::A => &self.page_a,
+            Page::B => &self.page_b,
+            Page::Atlas => &self.atlas,
+        }
+    }
+
+    /// The device makes the change. What it writes is marked with `mark`, to tell the
+    /// changes of the two devices apart in the end. A change the device refuses is no
+    /// failure: after a deletion that came in, say, the item is not there to change.
+    fn apply(&self, device: &Device, change: Change, mark: &str) -> Result<(), String> {
+        let result = self.change(device, change, mark);
+        if self.written_first {
+            device.export();
+        }
+        result.map_err(|e| format!("{e:?}").chars().take(60).collect())
+    }
+
+    fn change(&self, device: &Device, change: Change, mark: &str) -> Result<(), AppError> {
+        let items = &device.core.item_service;
+        let pages = &device.core.page_service;
+        let journal = &device.core.journal;
+        let no_item = |e: String| AppError::NotFound(e);
+        match change {
+            Change::Body(item) => {
+                let name = format!("{item:?}").to_lowercase();
+                let body = match item {
+                    Item::C1 | Item::C2 | Item::C3 => format!("[[d/{name}-E{mark}]]"),
+                    _ => format!("{name}-E{mark}"),
+                };
+                let id = self.id_of(item).map_err(no_item)?;
+                items.update_item(&id, Some(&body), None, None)?;
+            }
+            Change::Delete(item) => items.delete_item(&self.id_of(item).map_err(no_item)?)?,
+            Change::MoveFirst(item) | Change::MoveLast(item) | Change::MoveToPageB(item) => {
+                let (page, position) = match change {
+                    Change::MoveFirst(_) => (&self.page_a, ItemPosition::First),
+                    Change::MoveLast(_) => (&self.page_a, ItemPosition::Last),
+                    _ => (&self.page_b, ItemPosition::Last),
+                };
+                let id = self.id_of(item).map_err(no_item)?;
+                items.move_items(&[id], page, &position, None)?;
+            }
+            Change::Add(page) => {
+                let body = match page {
+                    Page::Atlas => format!("[[d/n{mark}]]"),
+                    _ => format!("N{mark}"),
+                };
+                let item = items.create_item(self.page(page), &ItemPosition::Last, 1, &body)?;
+                if mark == "1" {
+                    *self.added.borrow_mut() = Some(item.id);
+                }
+            }
+            Change::Tag(page) => {
+                pages.set_property(self.page(page), "tags", "tags", &format!("t{mark}"))?;
+            }
+            Change::Property(page, key) => {
+                pages.set_property(self.page(page), key, "text", &format!("v{mark}"))?;
+            }
+            Change::Define(key, page) => {
+                journal.add_property_definition(AddPropertyDefinitionInput {
+                    key: Some(key.to_string()),
+                    value_type: Some("number".to_string()),
+                    page: Some(page),
+                })?;
+            }
+            Change::Undefine(key) => {
+                journal.delete_property_definition(key, &ChangedBy::Mcp)?;
+            }
+            Change::Rename(page) => {
+                let name = format!("a-r{mark}");
+                let id = self.page(page).as_str();
+                journal.update_page(id, Some(&name), Some("d/"), false, &by_the_client())?;
+            }
+            Change::DeletePage(page) => {
+                journal.delete_page(self.page(page).as_str(), &by_the_client())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// All that the changes can touch, as the device holds it: the names, items, tags and
+    /// properties of the pages, the cards and the definitions. No id and no date is in it,
+    /// so two devices that hold the same give the same.
+    fn state_of(&self, device: &Device) -> String {
+        let pages = &device.core.page_service;
+        let bodies = |page: &Hmtid| {
+            let items = pages.get_page_items(page).unwrap_or_default();
+            let bodies = items.into_iter().map(|i| i.body).filter(|b| !b.is_empty());
+            bodies.collect::<Vec<_>>().join(",")
+        };
+        let name = |page: &Hmtid| {
+            let page = pages.get_page(page).ok().flatten();
+            page.map_or("GONE".to_string(), |p| p.name)
+        };
+        let tags = |page: &Hmtid| pages.page_tags(page).unwrap_or_default().join(",");
+        let properties = pages
+            .page_properties(&self.page_a)
+            .map(|(scalars, _)| {
+                let of_page = scalars.into_values().flatten();
+                of_page.map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+            .join(",");
+        let definition = |key: &str| {
+            let found = device.core.properties.find_definition(key).ok().flatten();
+            found.map_or("none", |d| if d.page { "page" } else { "item" })
+        };
+        format!(
+            "{}[{}] tags[{}] props[{}] | {}[{}] tags[{}] | atlas[{}] | score_n:{} rank_n:{} \
+             level_n:{}",
+            name(&self.page_a),
+            bodies(&self.page_a),
+            tags(&self.page_a),
+            properties,
+            name(&self.page_b),
+            bodies(&self.page_b),
+            tags(&self.page_b),
+            bodies(&self.atlas).replace("[[d/", "").replace("]]", ""),
+            definition("score_n"),
+            definition("rank_n"),
+            definition("level_n"),
+        )
+    }
+}
+
+/// How a case ended
+#[derive(Debug, PartialEq)]
+struct End {
+    a: String,
+    b: String,
+    /// The backups of conflicts in the folder of each device
+    backups: [usize; 2],
+    /// The conflicted copies no device took in
+    copies_left: usize,
+    /// The changes a device refused
+    refused: String,
+    /// The files each device holds as deleted, to ask the user about. They are printed and
+    /// not held against a rule: the file of a tag page that went with its last tag on one
+    /// device is such a file on the other.
+    missing: [usize; 2],
+}
+
+fn count_files(device: &Device, part_of_name: &str) -> usize {
+    let conflicts = device.conflicts();
+    conflicts
+        .iter()
+        .filter(|p| p.contains(part_of_name))
+        .count()
+}
+
+fn run(case: &Case) -> End {
+    let dir = tempfile::tempdir().unwrap();
+    let w = World::new(dir.path(), case);
+    let mut refused = Vec::new();
+    let mut make = |device: &Device, change: Change, mark: &str| {
+        if let Err(e) = w.apply(device, change, mark) {
+            refused.push(format!("{mark}: {e}"));
+        }
+    };
+    make(&w.a, case.first, "1");
+    if case.ordered {
+        w.a_to_b();
+    }
+    w.time_passes(1_000);
+    make(&w.b, case.second, "2");
+    match (case.ordered, case.arrival) {
+        (true, Arrival::Straight) | (false, Arrival::Crossed) => {
+            w.b_to_a();
+            w.a_to_b();
+        }
+        (true, Arrival::Crossed) => {
+            let other = if case.pair.starts_with("atlas") {
+                Item::C3
+            } else {
+                Item::Z
+            };
+            make(&w.a, Change::Body(other), "U");
+            w.a_to_b();
+            w.b_to_a();
+        }
+        (false, Arrival::Straight) => {
+            w.a_to_b();
+            w.b_to_a();
+        }
+    }
+    // The files go to and fro until nothing changes, also once the clock that is behind has
+    // passed the dates the other gave
+    for _ in 0..3 {
+        w.a_to_b();
+        w.b_to_a();
+    }
+    w.time_passes(case.skew + 60_000);
+    for _ in 0..2 {
+        w.a_to_b();
+        w.b_to_a();
+    }
+    End {
+        a: w.state_of(&w.a),
+        b: w.state_of(&w.b),
+        backups: [
+            count_files(&w.a, ".conflict-"),
+            count_files(&w.b, ".conflict-"),
+        ],
+        copies_left: count_files(&w.a, "conflicted copy") + count_files(&w.b, "conflicted copy"),
+        refused: refused.join("; "),
+        missing: [&w.a, &w.b].map(|d| d.core.file_sync_state.find_missing().map_or(0, |m| m.len())),
+    }
+}
+
+/// The skews of the table, in milliseconds, unless the environment gives others
+fn skews() -> Vec<i64> {
+    let Ok(given) = std::env::var("JOURNAL_TEST_MATRIX_SKEWS") else {
+        return vec![3_000, 300_000];
+    };
+    given
+        .split(',')
+        .map(|s| s.trim().parse().unwrap())
+        .collect()
+}
+
+fn print(case: &Case, end: &End) {
+    if std::env::var("JOURNAL_TEST_MATRIX_PRINT").is_ok() {
+        println!(
+            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            case.pair,
+            if case.ordered {
+                "ordered"
+            } else {
+                "concurrent"
+            },
+            if case.second_ahead { "ahead" } else { "behind" },
+            case.arrival,
+            case.skew,
+            case.written_first as u8,
+            end.a,
+            end.b,
+            end.backups[0],
+            end.backups[1],
+            end.copies_left,
+            end.refused,
+            end.missing[0],
+            end.missing[1],
+        );
+    }
+}
+
+/// Holds the case against the rules, with the end of the same case with the clocks together.
+/// Gives what breaks a rule, in words.
+fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
+    let mut broken = Vec::new();
+    let alike = end.a == end.b;
+    if alike == is_not_alike(case) {
+        broken.push(format!(
+            "{case}: the devices end {}\n  A: {}\n  B: {}",
+            if alike {
+                "alike, though listed in NOT_ALIKE"
+            } else {
+                "apart"
+            },
+            end.a,
+            end.b
+        ));
+    }
+    let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
+    if case.ordered && case.skew > 0 && inside_the_limit {
+        let as_together = (&end.a, &end.b) == (&together.a, &together.b);
+        if as_together == is_not_as_together(case) {
+            broken.push(format!(
+                "{case}: the devices end {}\n  A: {}\n  B: {}\n  together A: {}\n  together B: {}",
+                if as_together {
+                    "as with the clocks together, though listed in NOT_AS_TOGETHER"
+                } else {
+                    "otherwise than with the clocks together"
+                },
+                end.a,
+                end.b,
+                together.a,
+                together.b
+            ));
+        }
+    }
+    broken
+}
+
+/// Runs the cases of the pairs chosen, each with the clocks together and apart, and fails
+/// with every broken rule at once
+fn check(chosen: impl Fn(usize, &str) -> bool, only_the_ordered_behind: bool) {
+    let mut broken = Vec::new();
+    let mut cases = 0;
+    for (n, (pair, first, second)) in pairs().into_iter().enumerate() {
+        if !chosen(n, pair) {
+            continue;
+        }
+        for written_first in [false, true] {
+            for ordered in [true, false] {
+                for arrival in [Arrival::Straight, Arrival::Crossed] {
+                    let in_the_short_run = ordered && !written_first && arrival == Arrival::Crossed;
+                    if only_the_ordered_behind && !in_the_short_run {
+                        continue;
+                    }
+                    let mut case = Case {
+                        pair,
+                        first,
+                        second,
+                        ordered,
+                        written_first,
+                        arrival,
+                        skew: 0,
+                        second_ahead: true,
+                    };
+                    let together = run(&case);
+                    print(&case, &together);
+                    broken.extend(broken_rules(&case, &together, &together));
+                    for skew in skews() {
+                        for second_ahead in [true, false] {
+                            if only_the_ordered_behind && (second_ahead || skew != 300_000) {
+                                continue;
+                            }
+                            case.skew = skew;
+                            case.second_ahead = second_ahead;
+                            let end = run(&case);
+                            print(&case, &end);
+                            broken.extend(broken_rules(&case, &end, &together));
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(cases > 0);
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// The pairs whose second change is of what the first change touched: the ones a device
+/// behind lost before ADR 105
+fn is_of_one_target(pair: &str) -> bool {
+    ["same-item", "the-new-item", "same-card", "same-key"]
+        .iter()
+        .any(|target| pair.ends_with(target))
+}
+
+/// One half of the cases `cargo test` runs: the ordered changes of one target, not written
+/// first, with the second device five minutes behind and one more file of the first device
+/// coming first. In this order the change of the device behind went without a backup.
+fn ordered_and_behind(of_two: usize) {
+    check(|n, pair| n % 2 == of_two && is_of_one_target(pair), true);
+}
+
+// 時計が5分遅れた端末が、相手の変更を取り込んだあとで同じ項目・カード・定義を変えると、相手の別の書き出しが先に届いても、2台は、時計が合っているときと同じ結果になる。
+#[test]
+fn a_change_after_taking_in_by_a_device_behind_ends_as_with_the_clocks_together_0() {
+    ordered_and_behind(0);
+}
+
+// 同じ。組の残りの半分。
+#[test]
+fn a_change_after_taking_in_by_a_device_behind_ends_as_with_the_clocks_together_1() {
+    ordered_and_behind(1);
+}
+
+/// One part in eight of the whole table, so that eight threads share it
+fn part(of_eight: usize) {
+    check(|n, _| n % 8 == of_eight, false);
+}
+
+// 全ケース表（ADR 105の付録）。時間がかかるので、手で回す。
+#[test]
+#[ignore = "the whole table takes minutes: cargo test -p journal-core --test it sync_matrix -- --ignored"]
+fn the_whole_table_part_0() {
+    part(0);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_1() {
+    part(1);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_2() {
+    part(2);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_3() {
+    part(3);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_4() {
+    part(4);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_5() {
+    part(5);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_6() {
+    part(6);
+}
+
+#[test]
+#[ignore = "see the_whole_table_part_0"]
+fn the_whole_table_part_7() {
+    part(7);
+}

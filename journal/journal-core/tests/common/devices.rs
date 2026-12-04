@@ -77,6 +77,15 @@ impl Device {
         Device::with_clock(dir, WAIT, clock)
     }
 
+    /// A device whose clock is ahead of the clock of the system by the milliseconds given,
+    /// or behind it when the number is negative, from its first date on. Two devices made
+    /// with different numbers have clocks that far apart (ADR 105)
+    pub fn with_clock_ahead_by(dir: &Path, millis: i64) -> Device {
+        let clock = SteppedClock::default();
+        clock.advance(millis);
+        Device::with_clock(dir, WAIT, clock)
+    }
+
     fn with(dir: &Path, wait: Duration) -> Device {
         Device::with_clock(dir, wait, SteppedClock::default())
     }
