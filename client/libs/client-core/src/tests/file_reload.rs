@@ -251,6 +251,21 @@ fn closing_while_the_new_item_is_made_saves_to_the_new_id_after_the_answer() {
     );
 }
 
+// 作成の答えを待つ間にアプリを閉じると、閉じてよいと伝えるのは、待たせた保存が新しいidで送られ、その答えが来たあとである（#1418、ADR 104）。
+#[test]
+fn closing_while_the_new_item_is_made_may_close_after_the_held_save_is_answered() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::Closing);
+    assert_eq!(h.closes, 0);
+
+    h.release_held();
+    assert_eq!(h.closes, 1);
+}
+
 // サーバーが作成を断ったら、項目は古いidのまま、打ちかけの文と編集を残す。次の読み直しで、もう一度新しい項目として作られる。
 #[test]
 fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
