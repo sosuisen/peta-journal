@@ -37,6 +37,8 @@ pub struct MarkdownExportService {
     overwrite_wait: Duration,
     /// The pages that wait for the import of their file, and since when.
     waiting: Mutex<BTreeMap<Hmtid, Instant>>,
+    /// What runs once, right after the next file is written (`after_next_write`).
+    after_next_write: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl MarkdownExportService {
@@ -60,7 +62,14 @@ impl MarkdownExportService {
             warned_dir_unavailable: AtomicBool::new(false),
             overwrite_wait,
             waiting: Mutex::new(BTreeMap::new()),
+            after_next_write: Mutex::new(None),
         }
+    }
+
+    /// Runs `then` once, right after the next file is written and before the export is done
+    /// with it. A test takes the folder in at that moment, as a scan of the folder may (#1436).
+    pub fn after_next_write(&self, then: impl FnOnce() + Send + 'static) {
+        *self.after_next_write.lock() = Some(Box::new(then));
     }
 
     pub fn queue_export(&self, page_id: &Hmtid) {
@@ -222,6 +231,10 @@ impl MarkdownExportService {
             );
             std::fs::write(&alt, &markdown)?;
             return Ok(());
+        }
+        let then = self.after_next_write.lock().take();
+        if let Some(then) = then {
+            then();
         }
 
         let meta = std::fs::metadata(&file_path)?;

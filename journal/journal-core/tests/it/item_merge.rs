@@ -317,6 +317,29 @@ fn an_item_added_after_the_file_was_written_stays_and_reaches_the_other_device()
     assert_eq!(b.bodies(&page), ["x from A", "y", "z from B"]);
 }
 
+// ページの最初のファイルを書いている間に足した項目は、その間にフォルダーの走査がファイルを取り込んでも残る（#1436）。
+#[test]
+fn an_item_added_while_the_first_file_is_written_stays_when_a_scan_takes_the_file_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let items = a.core.item_service.clone();
+    let import = a.core.import.clone();
+    let root = a.root.clone();
+    let added_to = page.clone();
+    a.core.export.after_next_write(move || {
+        items
+            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
+            .unwrap();
+        import.sync_file(&root, PAGE);
+    });
+
+    a.core.export.export_page(&page).unwrap();
+
+    assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
+}
+
 // ここより新しいファイルにあれば、ここに無い項目は足される。
 #[test]
 fn an_item_only_in_a_newer_file_is_added() {
