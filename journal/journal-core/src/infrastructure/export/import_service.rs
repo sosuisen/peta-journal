@@ -8,7 +8,8 @@
 //!   new file before it takes the old one away. It comes in as the page moved once the old
 //!   file goes, or as a copy when the old file is still there after a while.
 //! - Last writer wins by `modified`, for each item; see `ItemMerger`. When a change in the file
-//!   that was not seen here loses, the file is backed up as `name.conflict-yyyyMMdd-HHmmss.md`.
+//!   that was not seen here loses, the file is backed up as
+//!   `name.conflict-remote-yyyyMMdd-HHmmss.md`.
 //! - The tags and the other properties of a page come from the front matter of a file newer
 //!   than the page. A device that got a page only from its file must hold them, or the file
 //!   loses them when that device writes it.
@@ -34,7 +35,7 @@ use super::file_sync_state::FileSyncStateRepository;
 use super::item_merger::{ItemMerger, MergeMode};
 use super::outline_parser::{OutlineMarkdownParser, ParseResult, ParsedItem};
 use super::page_matcher::{parse_instant, Matched, PageMatch, PageMatcher};
-use super::path_mapper::{self, PageLocation};
+use super::path_mapper::{self, ConflictSide, PageLocation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -553,7 +554,11 @@ impl MarkdownImportService {
     ) {
         let file = root.join(rel_path);
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let backup = file.with_file_name(path_mapper::conflict_file_name(&loc.name, &ts));
+        let backup = file.with_file_name(path_mapper::conflict_file_name(
+            &loc.name,
+            ConflictSide::Remote,
+            &ts,
+        ));
         match std::fs::write(&backup, content) {
             Ok(_) => tracing::warn!(
                 "{rel_path} lost to the database version; kept it as {}",
