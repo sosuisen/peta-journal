@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by ADR 106
+Accepted
 
 ## Context
 
