@@ -65,6 +65,7 @@ export function row(
     1,
     null,
     false,
+    0n,
   );
   return Object.assign(shown, changes);
 }
