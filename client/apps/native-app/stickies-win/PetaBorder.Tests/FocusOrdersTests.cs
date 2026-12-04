@@ -123,6 +123,23 @@ public sealed class FocusOrdersTests
         Assert.Equal([1U], answered);
     }
 
+    // 利用者のクリックでキーボードを持つ入力欄の項目に、キーつきの注文の宛先が先に届いても、その注文で入力欄がキーボードを取るまで、キーを入れず、答えない。窓は、注文と一緒に来た描き直しを当て、カーソルを置いてから、キーを入れる（ADR 104 の決定2と3、#1669 の見直し）。
+    [Fact]
+    public void An_order_for_the_field_the_user_clicked_waits_until_the_order_takes_the_keyboard()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        void Insert(IReadOnlyList<DeferredKey> keys) =>
+            events.AddRange(keys.Select(key => key.Key));
+        orders.KeyboardTaken("a", Insert);
+
+        orders.Given(7, "a", [Key("x")]);
+        Assert.Empty(events);
+
+        orders.KeyboardTaken("a", Insert);
+        Assert.Equal(["x", "answer 7"], events);
+    }
+
     // 入力欄がキーボードを取ったあとに、その項目への注文が届くと、預けたキーをその入力欄に入れてから、すぐに答える。窓は、注文の番号を、注文より先に受けて実行することがある（ADR 104、#1301）。
     [Fact]
     public void An_order_for_the_field_that_has_the_keyboard_is_answered_when_it_comes()
