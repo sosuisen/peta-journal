@@ -213,6 +213,11 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// once; the rest waits for the next turn of the main queue, as the screen may be drawn now
     /// (`KeyRelay.taken`).
     private func keyboardTaken(by view: ItemTextView) {
+        // A later order for this item, while the view keeps the keyboard, is answered here too
+        shell.onKeyboardOrder = { [weak self, weak view] item in
+            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
+            keyboardTaken(by: view)
+        }
         shell.keyboardTaken(
             itemId,
             insert: { [weak self, weak view] letters in

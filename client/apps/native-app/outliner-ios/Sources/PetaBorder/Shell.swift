@@ -510,7 +510,10 @@ public final class Shell: ObservableObject {
         // Not set when nothing changed: everything that watches the view would be drawn
         guard !changes.isEmpty else { return }
         view.apply(changes)
-        if !changes.rows.isEmpty { toldBodies.follow(view.outline.rows) }
+        if !changes.rows.isEmpty {
+            toldBodies.follow(view.outline.rows)
+            relay.shown(Set(view.outline.rows.map(\.item.id)))
+        }
     }
 
     private func handle(_ requests: [Request]) {

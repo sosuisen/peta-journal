@@ -61,13 +61,27 @@ public final class KeyRelay {
     /// `keys` to play into it. True when that field has the keyboard already: it becomes the first
     /// responder no more, so it should call `taken` by itself. An order for no item is answered at
     /// once: no field takes the keyboard for it.
+    ///
+    /// An order for another item that waits is answered now: the newer order took its place, and
+    /// the field of the older item takes the keyboard no more. Its keys go with the newer order,
+    /// as the core does not drop the keys it held (ADR 104, 3a).
     public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) -> Bool {
         guard let item else {
             answer(id)
             return false
         }
-        unanswered.append(Order(id: id, item: item, keys: keys))
+        let older = unanswered.filter { $0.item != item }
+        unanswered.removeAll { $0.item != item }
+        unanswered.append(Order(id: id, item: item, keys: older.flatMap(\.keys) + keys))
+        for order in older { answer(order.id) }
         return keyboardIn == item
+    }
+
+    /// The rows of the view are now those of `items`. An order for an item that is no longer
+    /// in them, gone in a reload or made anew under another id, is answered as when its field
+    /// lost the keyboard: no field takes the keyboard for it now.
+    public func shown(_ items: Set<String>) {
+        for item in Set(unanswered.map(\.item)) where !items.contains(item) { lost(item) }
     }
 
     /// Whether the field of `item` has the keyboard.
