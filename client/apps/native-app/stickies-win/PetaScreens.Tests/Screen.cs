@@ -277,8 +277,43 @@ internal sealed class Screen : IAsyncDisposable
         var request = outline.FocusRequest;
         return $"holding={outline.KeyRelayHolding} "
             + $"order={order?.Number.ToString(CultureInfo.InvariantCulture) ?? "none"}:{order?.ItemId} "
-            + $"request={request?.Seq.ToString(CultureInfo.InvariantCulture) ?? "none"}:{request?.ItemId}@{request?.Cursor}";
+            + $"request={request?.Seq.ToString(CultureInfo.InvariantCulture) ?? "none"}:{request?.ItemId}@{request?.Cursor} "
+            + Waiting();
     }
+
+    /// <summary>
+    /// What the shell has not done yet of the orders of the core (#1301): the orders that wait
+    /// for the keyboard, with their keys, and the last order and request that the window carried
+    /// out. Read from private fields: the app has no reason to show them.
+    /// </summary>
+    private string Waiting()
+    {
+        var orders = Private(Shell, "orders");
+        var waiting = orders is null
+            ? null
+            : Private(orders, "waiting") as System.Collections.IEnumerable;
+        var shown = waiting
+            ?.Cast<object>()
+            .Select(order =>
+                $"{Property(order, "Id")}:{Property(order, "ItemId")}[{string.Join(" ", ((IEnumerable<DeferredKey>?)Property(order, "Keys") ?? []).Select(key => key.Key))}]"
+            )
+            ?? [];
+        return $"waiting=[{string.Join(", ", shown)}] "
+            + $"window carried out order={Private(Window, "cursorOrder")} request={Private(Window, "cursorRequest")} "
+            + $"takes cursor={Private(Window, "takesCursor")} cursor waits={Private(Window, "cursorWaits")}";
+    }
+
+    private static object? Private(object owner, string name) =>
+        owner
+            .GetType()
+            .GetField(
+                name,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
+            )
+            ?.GetValue(owner);
+
+    private static object? Property(object owner, string name) =>
+        owner.GetType().GetProperty(name)?.GetValue(owner);
 
     /// <summary>Brings the first sticky to the front, where the keys of Windows go.</summary>
     public void ToFront() => BringToFront(Handle(Window));
