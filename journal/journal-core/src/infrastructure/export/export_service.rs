@@ -41,8 +41,43 @@ pub struct MarkdownExportService {
     overwrite_wait: Duration,
     /// The pages that wait for the import of their file, and since when.
     waiting: Mutex<BTreeMap<Hmtid, Instant>>,
-    /// What runs once, right after the next file is written (`after_next_write`).
-    after_next_write: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The files of the pages and their sync state, changed together (`files`).
+    files: FileGate,
+    /// What runs once at a step of the next change of a file (`at_next`).
+    #[cfg(feature = "test-hooks")]
+    hooks: Mutex<Vec<(Step, Hook)>>,
+}
+
+/// What a test runs at a step (`MarkdownExportService::at_next`).
+#[cfg(feature = "test-hooks")]
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// A step in the middle of a change of a file and its record, where a test runs something.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The export recorded that it writes the file, and has not written it yet. The delete of
+    /// a page removed its files, and not their records yet.
+    BeforeWrite,
+    /// The export wrote the file, and has not recorded its size and time yet.
+    AfterWrite,
+}
+
+/// One writer at a time for the files of the pages and their records in `file_sync_state`:
+/// the export, the import of a file and the scan for missing files. Reentrant, as an import
+/// writes the file of its page again on the same thread.
+#[derive(Default)]
+pub struct FileGate {
+    lock: parking_lot::ReentrantMutex<()>,
+    /// How many threads wait for the gate now; a test waits for a thread to be held here.
+    waiting: std::sync::atomic::AtomicUsize,
+}
+
+impl FileGate {
+    /// How many threads wait for the gate now.
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl MarkdownExportService {
@@ -66,15 +101,43 @@ impl MarkdownExportService {
             warned_dir_unavailable: AtomicBool::new(false),
             overwrite_wait,
             waiting: Mutex::new(BTreeMap::new()),
-            after_next_write: Mutex::new(None),
+            files: FileGate::default(),
+            #[cfg(feature = "test-hooks")]
+            hooks: Mutex::new(Vec::new()),
         }
     }
 
-    /// Runs `then` once, right after the next file is written and before the export is done
-    /// with it. A test takes the folder in at that moment, as a scan of the folder may (#1436).
-    pub fn after_next_write(&self, then: impl FnOnce() + Send + 'static) {
-        *self.after_next_write.lock() = Some(Box::new(then));
+    /// The gate of the files of the pages and their records.
+    pub fn files(&self) -> &FileGate {
+        &self.files
     }
+
+    /// Runs `then` once, at `step` of the next change of a file. A test takes the folder in
+    /// at that moment, as a scan may (#1436), or stops there, as a crash would.
+    /// Only for tests; ADR 106 plans seams for such orders (#1657), which replace this one.
+    #[cfg(feature = "test-hooks")]
+    pub fn at_next(&self, step: Step, then: impl FnOnce() + Send + 'static) {
+        self.hooks.lock().push((step, Box::new(then)));
+    }
+
+    /// Runs what a test asked for at this step, if anything.
+    #[cfg(feature = "test-hooks")]
+    fn reach(&self, step: Step) {
+        let due: Vec<_> = {
+            let mut hooks = self.hooks.lock();
+            let (due, later) = std::mem::take(&mut *hooks)
+                .into_iter()
+                .partition(|(s, _)| *s == step);
+            *hooks = later;
+            due
+        };
+        for (_, then) in due {
+            then();
+        }
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn reach(&self, _step: Step) {}
 
     pub fn queue_export(&self, page_id: &Hmtid) {
         if let Err(e) = self.export_queue.enqueue(page_id) {
@@ -242,6 +305,7 @@ impl MarkdownExportService {
             NOT_WRITTEN_YET,
             content_date,
         )?;
+        self.reach(Step::BeforeWrite);
         if let Err(e) = write_atomic(&file_path, &markdown) {
             self.put_back(&rel_path, before.as_ref())?;
             // File locked by another process, write to alternate name
@@ -254,11 +318,8 @@ impl MarkdownExportService {
             std::fs::write(&alt, &markdown)?;
             return Ok(());
         }
-        let then = self.after_next_write.lock().take();
-        if let Some(then) = then {
-            then();
-        }
 
+        self.reach(Step::AfterWrite);
         let meta = std::fs::metadata(&file_path)?;
         self.file_sync_state.upsert_synced(
             &rel_path,
@@ -329,6 +390,7 @@ impl MarkdownExportService {
                 }
             }
         }
+        self.reach(Step::BeforeWrite);
         if let Err(e) = self.file_sync_state.delete_by_page_id(&page.id) {
             tracing::warn!("Failed to delete file sync state of page {}: {e}", page.id);
         }

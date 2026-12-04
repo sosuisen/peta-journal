@@ -1,0 +1,338 @@
+//! A scan of the folder, or a stop of the device, in the middle of a change of the file of a
+//! page and of its record (#1436, #1689). A scan on another thread waits until the file and
+//! its record agree again; a device that stopped there finds out at its next scan which write
+//! did not end, and writes the page again.
+
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use journal_core::domain::model::ItemPosition;
+use journal_core::infrastructure::export::export_service::Step;
+use journal_core::infrastructure::export::import_service::Outcome;
+use journal_core::infrastructure::export::reconcile_service::ScanSummary;
+use parking_lot::Mutex;
+
+use crate::common::devices::Device;
+use crate::common::pages::by_the_client;
+
+const PAGE: &str = "docs/d/a.md";
+
+/// A thread that a step of a change of a file started
+type Started<T> = Arc<Mutex<Option<JoinHandle<T>>>>;
+
+impl Device {
+    /// At `step` of the next change of a file, starts `scan` on another thread, as the scan of
+    /// the server runs beside the export. The change goes on once the scan waits for it, or
+    /// is done; `join` waits for the scan.
+    fn scan_at<T: Send + 'static>(
+        &self,
+        step: Step,
+        scan: impl FnOnce() -> T + Send + 'static,
+    ) -> Started<T> {
+        let started: Started<T> = Arc::default();
+        let slot = started.clone();
+        let export = self.core.export.clone();
+        self.core.export.at_next(step, move || {
+            let scan = std::thread::spawn(scan);
+            let until = Instant::now() + Duration::from_secs(10);
+            while export.files().waiting() == 0 && !scan.is_finished() {
+                assert!(Instant::now() < until, "the scan neither waited nor ended");
+                std::thread::yield_now();
+            }
+            *slot.lock() = Some(scan);
+        });
+        started
+    }
+
+    /// The whole scan of the folder at `step` of the next change of a file
+    fn folder_scan_at(&self, step: Step) -> Started<ScanSummary> {
+        let reconcile = self.core.reconcile.clone();
+        self.scan_at(step, move || reconcile.scan())
+    }
+
+    /// The file of the page taken in at `step` of the next change of a file, as the watcher
+    /// does when it hears of the file
+    fn file_taken_in_at(&self, step: Step) -> Started<Outcome> {
+        let import = self.core.import.clone();
+        let root = self.root.clone();
+        self.scan_at(step, move || import.sync_file(&root, PAGE))
+    }
+
+    /// Adds an item dated long before the file of its page, as an item taken in from a
+    /// conflicted copy keeps the date it has in the copy
+    fn add_dated_long_ago(&self, page_id: &hmtid::Hmtid, body: &str) {
+        let id = self.add(page_id, body);
+        let conn = self.core.db.conn().unwrap();
+        conn.execute(
+            "UPDATE items SET modified_date = 1, created_date = 1 WHERE id = ?",
+            [id.as_str()],
+        )
+        .unwrap();
+    }
+
+    /// Writes the file of the page and stops at `step`, as a device that is switched off
+    /// there; then starts again
+    fn stopped_while_writing(self, page: &hmtid::Hmtid, step: Step) -> Device {
+        self.core
+            .export
+            .at_next(step, || panic!("the device stops here"));
+        let export = self.core.export.clone();
+        let page = page.clone();
+        let stopped = std::thread::spawn(move || export.export_page(&page)).join();
+        assert!(stopped.is_err(), "the write did not stop");
+        self.started_again()
+    }
+
+    fn holds(&self, rel_path: &str, body: &str) -> bool {
+        std::fs::read_to_string(self.root.join(rel_path)).is_ok_and(|f| f.contains(body))
+    }
+}
+
+fn join<T>(started: Started<T>) -> T {
+    let scan = started.lock().take().expect("the step was not reached");
+    scan.join().unwrap()
+}
+
+// ---- A scan while the file is written ----
+
+// ページの最初のファイルを書いている間に足した項目は、その間にフォルダーの走査がファイルを取り込んでも残る（#1436）。
+#[test]
+fn an_item_added_while_the_first_file_is_written_stays_when_a_scan_takes_the_file_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let items = a.core.item_service.clone();
+    let added_to = page.clone();
+    a.core.export.at_next(Step::AfterWrite, move || {
+        items
+            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
+            .unwrap();
+    });
+    let scan = a.file_taken_in_at(Step::AfterWrite);
+
+    a.core.export.export_page(&page).unwrap();
+    join(scan);
+
+    assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
+}
+
+// ファイルを書き直している間に走査が前のファイルを読んでも、前のファイルより古い日付の項目は消えない。
+#[test]
+fn an_item_dated_before_the_file_stays_when_a_scan_reads_the_file_while_it_is_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add_dated_long_ago(&page, "y");
+    let scan = a.file_taken_in_at(Step::BeforeWrite);
+
+    a.core.export.export_page(&page).unwrap();
+    join(scan);
+
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    assert!(a.holds(PAGE, "y"));
+}
+
+// ページの最初のファイルを書いている間に走査が来ても、そのページを消すかは尋ねない。
+#[test]
+fn a_page_whose_first_file_is_being_written_is_not_offered_for_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let scan = a.folder_scan_at(Step::BeforeWrite);
+
+    a.core.export.export_page(&page).unwrap();
+
+    assert_eq!(join(scan).new_missing, 0);
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    assert!(a.holds(PAGE, "x"));
+}
+
+// 名前を変えたページのファイルを書いている間に走査が来ても、そのページを消すかは尋ねない（#1689）。
+#[test]
+fn a_page_whose_file_moves_to_its_new_name_is_not_offered_for_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.core
+        .journal
+        .update_page(
+            page.as_str(),
+            Some("b"),
+            Some("d/"),
+            false,
+            &by_the_client(),
+        )
+        .unwrap();
+    let scan = a.folder_scan_at(Step::BeforeWrite);
+
+    a.core.export.export_page(&page).unwrap();
+
+    assert_eq!(join(scan).new_missing, 0);
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    assert!(a.holds("docs/d/b.md", "x"));
+}
+
+// 消したページのファイルを消している間に走査が来ても、そのページを消すかは尋ねない（#1689）。
+#[test]
+fn a_page_being_deleted_is_not_offered_for_deletion_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    let scan = a.folder_scan_at(Step::BeforeWrite);
+
+    a.core.page_service.delete_page(&page).unwrap();
+
+    assert_eq!(join(scan).new_missing, 0);
+
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// ---- A device that stopped while it wrote a file ----
+
+// 最初のファイルを書く前に止まった端末は、次の走査でそのページを消すかを尋ねず、ファイルを書く。
+#[test]
+fn a_device_that_stopped_before_the_first_file_was_written_writes_it_after_the_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    a.export();
+    assert!(a.holds(PAGE, "x"));
+}
+
+// 書き直す前に止まった端末は、次の走査で前のファイルを取り込まない。前のファイルより古い日付の項目も残り、ファイルに書かれる。
+#[test]
+fn a_device_that_stopped_before_a_file_was_written_again_keeps_its_items_and_writes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add_dated_long_ago(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    a.export();
+    assert!(a.holds(PAGE, "y"));
+}
+
+// 最初のファイルを書いた直後に止まった端末は、次の走査でそのファイルをページそのものとして取り込まない。書いたあとに足した項目は残る。
+#[test]
+fn a_device_that_stopped_right_after_the_first_file_was_written_keeps_the_items_added_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let items = a.core.item_service.clone();
+    let added_to = page.clone();
+    a.core.export.at_next(Step::AfterWrite, move || {
+        items
+            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
+            .unwrap();
+    });
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
+    a.export();
+    assert!(a.holds(PAGE, "added meanwhile"));
+}
+
+// 書き直した直後に止まった端末は、次の走査で自分のファイルを取り込んでも、項目を失わない。
+#[test]
+fn a_device_that_stopped_right_after_a_file_was_written_again_keeps_its_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add_dated_long_ago(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// ---- A write that fails ----
+
+// ページのファイルを書けなかったときは、そのファイルがあるとは記録しない。走査は、ページを消すかを尋ねない。
+// A folder that may not be written to; Windows has no such mode bits
+#[cfg(unix)]
+#[test]
+fn a_page_whose_file_cannot_be_written_is_not_offered_for_deletion() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let folder = a.root.join("docs/d");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    assert!(a.core.export.export_page(&page).is_err());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// ページのファイルを書き直せなかったときは、前のファイルが書いたままのものだと分かる。走査はそれを取り込まない。
+#[cfg(unix)]
+#[test]
+fn the_file_left_by_a_write_that_failed_is_not_taken_in_as_a_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+    let folder = a.root.join("docs/d");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    assert!(a.core.export.export_page(&page).is_err());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(a.sync(PAGE), Outcome::Unchanged);
+}
+
+// 消えたファイルのページを書けなかったときは、消えたという記録も、いつ消えたかも、前のまま残る。
+#[cfg(unix)]
+#[test]
+fn a_missing_file_whose_page_cannot_be_written_stays_missing_since_it_went() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    std::fs::remove_file(a.root.join(PAGE)).unwrap();
+    a.scan();
+    let before = a.core.file_sync_state.find_by_path(PAGE).unwrap();
+    let folder = a.root.join("docs/d");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let written = a.core.export.export_page(&page);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(written.is_err());
+    assert_eq!(a.core.file_sync_state.find_by_path(PAGE).unwrap(), before);
+}

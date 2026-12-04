@@ -16,7 +16,7 @@ const PAGE: &str = "docs/d/a.md";
 
 impl Device {
     /// Adds an item at the end of the page, as a new line in the app
-    fn add(&self, page_id: &Hmtid, body: &str) -> Hmtid {
+    pub(crate) fn add(&self, page_id: &Hmtid, body: &str) -> Hmtid {
         self.core
             .item_service
             .create_item(page_id, &ItemPosition::Last, 1, body)
@@ -59,7 +59,7 @@ impl Device {
             .collect()
     }
 
-    fn bodies(&self, page_id: &Hmtid) -> Vec<String> {
+    pub(crate) fn bodies(&self, page_id: &Hmtid) -> Vec<String> {
         self.core
             .page_service
             .get_page_items(page_id)
@@ -315,70 +315,6 @@ fn an_item_added_after_the_file_was_written_stays_and_reaches_the_other_device()
 
     assert_eq!(a.bodies(&page), ["x from A", "y", "z from B"]);
     assert_eq!(b.bodies(&page), ["x from A", "y", "z from B"]);
-}
-
-// ページの最初のファイルを書いている間に足した項目は、その間にフォルダーの走査がファイルを取り込んでも残る（#1436）。
-#[test]
-fn an_item_added_while_the_first_file_is_written_stays_when_a_scan_takes_the_file_in() {
-    let dir = tempfile::tempdir().unwrap();
-    let a = Device::new(dir.path());
-    let page = a.doc("a");
-    a.add(&page, "x");
-    let items = a.core.item_service.clone();
-    let import = a.core.import.clone();
-    let root = a.root.clone();
-    let added_to = page.clone();
-    a.core.export.after_next_write(move || {
-        items
-            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
-            .unwrap();
-        import.sync_file(&root, PAGE);
-    });
-
-    a.core.export.export_page(&page).unwrap();
-
-    assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
-}
-
-// ページのファイルを書けなかったときは、そのファイルがあるとは記録しない。走査は、ページを消すかを尋ねない。
-// A folder that may not be written to; Windows has no such mode bits
-#[cfg(unix)]
-#[test]
-fn a_page_whose_file_cannot_be_written_is_not_offered_for_deletion() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let a = Device::new(dir.path());
-    let page = a.doc("a");
-    a.add(&page, "x");
-    let folder = a.root.join("docs/d");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
-
-    assert!(a.core.export.export_page(&page).is_err());
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    assert!(!a.root.join(PAGE).exists());
-    assert!(a.missing().is_empty(), "{:?}", a.missing());
-}
-
-// ページのファイルを書き直せなかったときは、前のファイルが書いたままのものだと分かる。走査はそれを取り込まない。
-#[cfg(unix)]
-#[test]
-fn the_file_left_by_a_write_that_failed_is_not_taken_in_as_a_change() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let a = Device::new(dir.path());
-    let page = a.doc("a");
-    a.add(&page, "x");
-    a.core.export.export_page(&page).unwrap();
-    a.add(&page, "y");
-    let folder = a.root.join("docs/d");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
-
-    assert!(a.core.export.export_page(&page).is_err());
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    assert_eq!(a.sync(PAGE), Outcome::Unchanged);
 }
 
 // ここより新しいファイルにあれば、ここに無い項目は足される。
