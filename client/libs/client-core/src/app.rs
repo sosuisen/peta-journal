@@ -1052,6 +1052,7 @@ where
 /// Makes the commands of `event` with the calls of `model` at hand for [`run`].
 fn dispatch_with_calls(event: Event, model: &mut Model) -> Cmd {
     let before = CALLS.with(|c| c.replace(Some(model.calls.clone())));
+    let event = ops::renamed_ids::read_renamed(event, &model.edits.renamed);
     let cmd = dispatch(event, model);
     CALLS.with(|c| c.replace(before));
     cmd
@@ -1643,12 +1644,6 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
         EditorClosed { item_id } => {
-            let item_id = model
-                .edits
-                .renamed
-                .get(&item_id)
-                .cloned()
-                .unwrap_or(item_id);
             model.state.remove_editing_item(&item_id);
             done()
         }
