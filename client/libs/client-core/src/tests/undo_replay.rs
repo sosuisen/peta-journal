@@ -491,7 +491,7 @@ fn redo_of_a_create_makes_the_item_again_with_its_id_where_its_index_puts_it() {
     h.send(Event::Redo);
     assert_eq!(
         batch_calls(&h.api)[1],
-        [BatchOpInput::Create {
+        [BatchOpInput::Restore {
             id: "n".into(),
             page_id: "page1".into(),
             position: ItemPosition::after("a"),
@@ -621,7 +621,7 @@ fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_create() 
 
     h.send(Event::Undo);
 
-    let BatchOpInput::Create {
+    let BatchOpInput::Restore {
         transclude_item_id,
         properties,
         ..
@@ -634,7 +634,7 @@ fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_create() 
 }
 
 fn create_op(id: &str, after: &str, level: i32, body: &str) -> BatchOpInput {
-    BatchOpInput::Create {
+    BatchOpInput::Restore {
         id: id.into(),
         page_id: "page1".into(),
         position: ItemPosition::after(after),

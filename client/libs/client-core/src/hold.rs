@@ -290,14 +290,7 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
 
 fn batch_ids<'a>(op: &'a mut BatchOpInput, ids: &mut Vec<&'a mut String>) {
     match op {
-        BatchOpInput::Create {
-            id,
-            page_id,
-            position,
-            transclude_item_id,
-            ..
-        }
-        | BatchOpInput::Restore {
+        BatchOpInput::Restore {
             id,
             page_id,
             position,

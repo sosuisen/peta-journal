@@ -1267,7 +1267,7 @@ fn undo_and_redo_of_an_enter_make_the_item_again_where_it_was_after_the_server_r
     h.send(Event::Undo);
     h.send(Event::Redo);
 
-    let BatchOpInput::Create { position, .. } = &batches(&h)[2][0] else {
+    let BatchOpInput::Restore { position, .. } = &batches(&h)[2][0] else {
         panic!("not a create: {:?}", batches(&h));
     };
     assert_eq!(position, &ItemPosition::after("a"));

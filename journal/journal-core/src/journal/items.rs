@@ -33,23 +33,6 @@ fn parse_batch_op(
     names: &mut BatchNames,
 ) -> Result<BatchOp, AppError> {
     Ok(match input {
-        BatchOpInput::Create {
-            id,
-            page_id,
-            position,
-            level,
-            body,
-            transclude_item_id,
-            properties,
-        } => BatchOp::Create {
-            id: parse_id(&id)?,
-            page_id: parse_id(&page_id)?,
-            position: names.position(position)?,
-            level,
-            body,
-            transclude: transclude_item_id.as_deref().map(parse_id).transpose()?,
-            properties: keyed_properties(properties)?,
-        },
         BatchOpInput::Update {
             id,
             body,

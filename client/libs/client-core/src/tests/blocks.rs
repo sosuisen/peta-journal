@@ -305,7 +305,7 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
     assert_eq!(
         batch_calls(&h.api),
         [vec![
-            BatchOpInput::Create {
+            BatchOpInput::Restore {
                 id: "b".into(),
                 page_id: "page1".into(),
                 position: ItemPosition::after("a"),
@@ -365,7 +365,7 @@ fn the_undo_of_a_delete_in_a_transclusion_splits_the_body_below_the_item_made_ag
     }
     let batch = batch_calls(&h.api).remove(0);
     assert!(
-        matches!(&batch[0], BatchOpInput::Create { id, body, .. } if id == "sd" && body == "para")
+        matches!(&batch[0], BatchOpInput::Restore { id, body, .. } if id == "sd" && body == "para")
     );
     assert_eq!(batch[1..], [inserted]);
 }
@@ -446,7 +446,7 @@ fn the_items_that_an_undo_splits_off_are_undone_and_redone_with_it() {
     assert!(batches[1].contains(&deleted("b")) && batches[1].contains(&deleted("inserted2")));
     let made_again = |id: &str| {
         (batches[2].iter())
-            .any(|op| matches!(op, BatchOpInput::Create { id: made, .. } if made == id))
+            .any(|op| matches!(op, BatchOpInput::Restore { id: made, .. } if made == id))
     };
     assert!(made_again("b") && made_again("inserted2"));
     assert!(!inserts(&batches[1]) && !inserts(&batches[2]));

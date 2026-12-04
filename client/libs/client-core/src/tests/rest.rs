@@ -436,11 +436,11 @@ fn a_split_posts_the_body_and_the_cursor_and_answers_the_item_and_the_item_made(
     );
 }
 
-// バッチの作成は、トランスクルージョンの元とプロパティを、サーバーが読む名前と形で送る。プロパティの値は、文字列か文字列の並びである。
+// バッチの戻す操作は、トランスクルージョンの元とプロパティを、サーバーが読む名前と形で送る。プロパティの値は、文字列か文字列の並びである。
 #[test]
-fn a_batch_create_posts_its_transclusion_and_properties_as_the_server_reads_them() {
+fn a_batch_restore_posts_its_transclusion_and_properties_as_the_server_reads_them() {
     let rest = call(ApiOp::ApplyBatch {
-        ops: vec![BatchOpInput::Create {
+        ops: vec![BatchOpInput::Restore {
             id: id("n"),
             page_id: id("p"),
             position: ItemPosition::First,
@@ -460,7 +460,7 @@ fn a_batch_create_posts_its_transclusion_and_properties_as_the_server_reads_them
     assert_eq!(
         rest.request.body,
         Some(json!({ "ops": [
-            { "op": "create", "id": "n", "pageId": "p", "position": "first", "level": 1,
+            { "op": "restore", "id": "n", "pageId": "p", "position": "first", "level": 1,
               "body": "text", "transcludeItemId": "s",
               "properties": { "owners_list": ["ann"], "status": "done" } },
         ]}))
@@ -495,7 +495,7 @@ fn a_batch_posts_its_operations_as_the_json_the_server_reads_and_answers_the_ite
                 properties: Default::default(),
                 dropped_properties: Vec::new(),
             },
-            BatchOpInput::Create {
+            BatchOpInput::Restore {
                 id: id("n"),
                 page_id: id("p"),
                 position: ItemPosition::after("a"),
@@ -522,7 +522,7 @@ fn a_batch_posts_its_operations_as_the_json_the_server_reads_and_answers_the_ite
             { "op": "update", "id": "a", "body": "x", "level": 2, "collapsed": true,
               "task": { "task": true, "begin": "b" } },
             { "op": "update", "id": "s" },
-            { "op": "create", "id": "n", "pageId": "p", "position": "after:a", "level": 2,
+            { "op": "restore", "id": "n", "pageId": "p", "position": "after:a", "level": 2,
               "body": "new" },
             { "op": "move", "ids": ["m", "m1"], "pageId": "p", "position": "first" },
             { "op": "delete", "id": "d" },

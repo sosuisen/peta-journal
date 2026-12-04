@@ -105,9 +105,7 @@ fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
-                BatchOpInput::Create { id, body, .. } | BatchOpInput::Restore { id, body, .. } => {
-                    Some((id.as_str(), body.as_str()))
-                }
+                BatchOpInput::Restore { id, body, .. } => Some((id.as_str(), body.as_str())),
                 BatchOpInput::Insert { name, body, .. } => {
                     Some((name.as_deref().unwrap_or("(new)"), body.as_str()))
                 }
@@ -371,14 +369,7 @@ impl FakeApi {
                             }
                             item
                         }
-                        BatchOpInput::Create {
-                            id,
-                            page_id,
-                            level,
-                            body,
-                            ..
-                        }
-                        | BatchOpInput::Restore {
+                        BatchOpInput::Restore {
                             id,
                             page_id,
                             level,

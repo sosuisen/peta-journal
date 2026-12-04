@@ -332,7 +332,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Create a new item in a page. Use position to specify where: 'first' for page start, 'last' for page end, 'after:<id>' to insert after a specific item. In Flat Markdown, one block is one item: give each paragraph, heading or list an item of its own."
+        description = "Create a new item in a page. Use position to specify where: 'first' for page start, 'last' for page end, 'after:<id>' to insert after a specific item. The server makes the id of the item. In Flat Markdown, one block is one item: give each paragraph, heading or list an item of its own. A body of two blocks or more is refused; a blank line between two paragraphs of one block is written as a line of one backslash."
     )]
     async fn create_item(
         &self,
@@ -344,7 +344,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Update an existing item's body, level, or collapsed state. A field that is left out stays as it is. In Flat Markdown, one block is one item: a body holds one paragraph, heading or list."
+        description = "Update an existing item's body, level, or collapsed state. A field that is left out stays as it is. In Flat Markdown, one block is one item: a body holds one paragraph, heading or list. A body of two blocks or more is refused; a blank line between two paragraphs of one block is written as a line of one backslash."
     )]
     async fn update_item(
         &self,
@@ -720,7 +720,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Apply several operations on items in one transaction: all of them are done, or none. The ops are 'insert' (a new item; the server gives its id), 'update', 'move', 'delete', 'restore' (an item the server deleted, made again with its id) and 'create' (an item with an id the caller gives). An insert may have a name, '$' and then letters, digits, '_' or '-', valid only in this batch: a later op may write the name where an item id goes (after:<name>, the id of an update or delete, the ids of a move). The answer has the written items in 'items', and the id each name got in 'names'."
+        description = "Apply several operations on items in one transaction: all of them are done, or none. The ops are 'insert' (a new item; the server gives its id), 'update', 'move', 'delete' and 'restore' (an item the server deleted, made again with its id). Only the server makes ids, so no op makes an item with an id the caller gives. Every body is one Markdown block; a blank line between two paragraphs is a line of one backslash. An insert may have a name, '$' and then letters, digits, '_' or '-', valid only in this batch: a later op may write the name where an item id goes (after:<name>, the id of an update or delete, the ids of a move). The answer has the written items in 'items', and the id each name got in 'names'."
     )]
     async fn apply_batch(
         &self,

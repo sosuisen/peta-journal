@@ -107,8 +107,7 @@ pub struct MoveRequest<'a> {
 /// One operation of a batch.
 #[derive(Debug, Clone)]
 pub enum BatchOp {
-    /// Makes an item with the given id: the id a `create` of the request names, or the one
-    /// the server gave an `insert`.
+    /// Makes an item with the id the server gave an `insert` (ADR 098).
     Create {
         id: Hmtid,
         page_id: Hmtid,

@@ -611,26 +611,10 @@ impl<'de> Deserialize<'de> for ItemPosition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-/// One operation of a batch: 'insert', 'update', 'move', 'delete', 'restore' or 'create', named
-/// by `op`. A later operation may write the name of an insert where an item id goes.
+/// One operation of a batch: 'insert', 'update', 'move', 'delete' or 'restore', named by `op`.
+/// A later operation may write the name of an insert where an item id goes. Every body is one
+/// top-level block; a blank line between two paragraphs is a line of one backslash.
 pub enum BatchOpInput {
-    #[serde(rename_all = "camelCase")]
-    Create {
-        id: String,
-        page_id: String,
-        position: ItemPosition,
-        level: i32,
-        #[serde(default)]
-        body: String,
-        /// ID of the source item the item shows, as the undo of a deletion makes a
-        /// transclusion again
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        transclude_item_id: Option<String>,
-        /// The properties of the item, as the undo of a deletion makes them again. The tags
-        /// are left out: they come from the hashtags of the body
-        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-        properties: std::collections::BTreeMap<String, PropertyValue>,
-    },
     #[serde(rename_all = "camelCase")]
     Update {
         id: String,
@@ -995,12 +979,23 @@ mod tests {
         assert_eq!(serde_json::to_value(not_asked).unwrap(), json!({}));
     }
 
+    // 要求が名指ししたidで項目を作る操作は、バッチの操作として読めない。新しい項目のidは、サーバーだけが作るためである（ADR 098）。
+    #[test]
+    fn a_batch_op_that_creates_an_item_with_an_id_it_names_is_not_read() {
+        let create = json!({ "ops": [
+            { "op": "create", "id": "mine", "pageId": "p", "position": "last", "level": 1,
+              "body": "x" },
+        ]});
+
+        assert!(serde_json::from_value::<BatchInput>(create).is_err());
+    }
+
     // 書いた要求は、同じ値に読み戻される。
     #[test]
     fn a_written_request_is_read_back_as_it_was() {
         let batch = BatchInput {
             ops: vec![
-                BatchOpInput::Create {
+                BatchOpInput::Restore {
                     id: "i".into(),
                     page_id: "p".into(),
                     position: ItemPosition::Last,
@@ -1029,7 +1024,7 @@ mod tests {
         assert_eq!(
             written,
             json!({ "ops": [
-                { "op": "create", "id": "i", "pageId": "p", "position": "last", "level": 1,
+                { "op": "restore", "id": "i", "pageId": "p", "position": "last", "level": 1,
                   "body": "text" },
                 { "op": "update", "id": "i", "level": 2, "task": { "task": true },
                   "properties": { "side": "left" }, "droppedProperties": ["gone"] },

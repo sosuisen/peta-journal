@@ -213,7 +213,7 @@ pub fn split_replayed_bodies(
                 body: Some(body),
                 ..
             } => (id.clone(), body, None),
-            BatchOpInput::Create {
+            BatchOpInput::Restore {
                 id,
                 body,
                 level,
