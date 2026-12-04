@@ -157,6 +157,8 @@ export const KINDS = {
   check: '検査',
   build: 'ビルド',
   test: 'テスト',
+  // Adds up what tests that ran before it counted, and compares it with the floor: it tests no code
+  coverage: 'カバレッジの集計',
   tooling: '段の道具のテスト',
 };
 export const PASSES = ['build', 'test'];
@@ -174,17 +176,27 @@ function kindsOf(steps) {
 // ran on this machine, of what kinds, and how many it left to the CI (#1648). A job passes only
 // when a step that builds or tests its code ran (`PASSES`). The publish stages of other modules
 // are counted apart, as they are not steps of the job
-export function reportOf(name, { ran, skipped }) {
+export function reportOf(name, { ran: everything, skipped }) {
+  const ran = everything.filter((s) => !s.publish);
+  const publishedHere = everything.filter((s) => s.publish);
   const own = skipped.filter((s) => !s.publish);
   const published = skipped.filter((s) => s.publish);
   const all = ran.length + own.length;
   const passed = ran.some((s) => PASSES.includes(s.does));
-  const what = (steps) => (steps.length === 0 ? '' : `（${kindsOf(steps)}）`);
-  const parts = [`${name}: ${passed ? '通りました。' : '通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。'}`];
+  // A job such as atlas-web only copies its files into its dist/: there is nothing to pass
+  const nothingToPass = own.length === 0 && ran.length > 0 && ran.every((s) => s.does in KINDS && !PASSES.includes(s.does));
+  const what = (steps) => (kindsOf(steps) === '' ? '' : `（${kindsOf(steps)}）`);
+  const verdict = passed
+    ? '通りました。'
+    : nothingToPass
+      ? 'ビルドとテストの段はありません。'
+      : '通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。';
+  const parts = [`${name}: ${verdict}`];
   if (ran.length === 0) parts.push(`${all}段のどれも回していません。`);
   else if (own.length === 0) parts.push(`${all}段${what(ran)}をすべて回しました。`);
   else parts.push(`${all}段のうち${ran.length}段${what(ran)}を回しました。`);
   if (own.length > 0) parts.push(`残りの${own.length}段${what(own)}は、CIが回します。`);
+  if (publishedHere.length > 0) parts.push(`ほかのモジュールの公開の段${publishedHere.length}段${what(publishedHere)}を回しました。`);
   if (published.length > 0) parts.push(`ほかのモジュールの公開の段${published.length}段${what(published)}も、CIが回します。`);
   return parts.join('');
 }
@@ -418,7 +430,7 @@ export const JOBS = {
       { does: 'prepare', ciOnly: true, run: 'npx playwright install chromium' },
       { does: 'test', ciOnly: true, run: 'npm run e2e' },
       // What the e2e tests counted of atlas.js in Chromium, under 90% of its lines fails (#1310)
-      { does: 'test', ciOnly: true, run: 'node atlas-coverage.mjs' },
+      { does: 'coverage', ciOnly: true, run: 'node atlas-coverage.mjs' },
     ],
   },
   'memoview-win': {
@@ -638,7 +650,7 @@ export const JOBS = {
   // the lines covered. The files left out are in the comment of coverage.sh
   'outliner-ios-coverage': {
     dir: 'client/apps/native-app/outliner-ios',
-    steps: [{ does: 'test', os: 'darwin', ciOnly: true, run: './coverage.sh report' }],
+    steps: [{ does: 'coverage', os: 'darwin', ciOnly: true, run: './coverage.sh report' }],
   },
   // The outliner on Android, in Kotlin with Compose. The steps are shell scripts, so they are for
   // Linux, the OS of its runner in the CI. They need ANDROID_HOME, a JDK 21 and BoltFFI (README.md
@@ -714,7 +726,7 @@ export const JOBS = {
   // and fails below 90% of the lines covered (the coverage task of app/build.gradle.kts)
   'outliner-android-coverage': {
     dir: 'client/apps/native-app/outliner-android',
-    steps: [{ does: 'test', os: 'linux', ciOnly: true, run: 'node coverage.mjs report' }],
+    steps: [{ does: 'coverage', os: 'linux', ciOnly: true, run: 'node coverage.mjs report' }],
   },
 };
 
@@ -982,7 +994,7 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
     // Before the first step that runs here, the publish stages of what the job uses (ADR 101). The
     // CI hands their dist/ from the job that publishes it
     if (!strict) {
-      const publish = await publishFor([name], { root, screen, ciOnly, published, log, env });
+      const publish = await publishFor([name], { root, screen, ciOnly, published, log, env, ran });
       skipped.push(...publish.skipped);
       if (publish.failed) return { failed: publish.failed, ran, skipped };
     }
@@ -999,7 +1011,7 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
 // job is, and its dist/ may then be missing. Resolves to { failed, skipped } as `runJob` does
 export async function publishFor(
   names,
-  { root = ROOT, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s), env = stepEnv() } = {},
+  { root = ROOT, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s), env = stepEnv(), ran = [] } = {},
 ) {
   const unknown = names.find((name) => !JOBS[name]);
   if (unknown !== undefined) throw new Error(`unknown job: ${unknown}`);
@@ -1015,6 +1027,7 @@ export async function publishFor(
       }
       const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
       if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
+      ran.push({ step: `${publisher}: ${owned.run}`, does: owned.does, publish: true });
     }
   }
   return { failed: undefined, skipped };

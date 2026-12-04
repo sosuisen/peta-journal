@@ -305,7 +305,7 @@ export const jobsFor = (files) => touched(files).filter((name) => name === 'outl
   assert.deepEqual(
     answer.additionalContext.split('\n').filter((line) => line.startsWith('outliner-android: ')),
     [
-      'outliner-android: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のうち1段（段の道具のテスト1）を回しました。残りの5段（準備1、検査1、テスト3）は、CIが回します。ほかのモジュールの公開の段4段（準備2、ビルド2）も、CIが回します。',
+      'outliner-android: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のうち1段（段の道具のテスト1）を回しました。残りの5段（準備1、検査1、テスト2、カバレッジの集計1）は、CIが回します。ほかのモジュールの公開の段4段（準備2、ビルド2）も、CIが回します。',
     ],
   );
   assert.match(answer.additionalContext, /PRのCIが回し/);
@@ -356,7 +356,7 @@ export const jobsFor = () => touched(['rust-toolchain.toml']).filter((name) => [
   assert.doesNotMatch(answer.additionalContext, /通りました/);
   assert.deepEqual(
     lines.filter((line) => line.startsWith('outliner-react-e2e: ')),
-    ['outliner-react-e2e: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のどれも回していません。残りの6段（準備4、テスト2）は、CIが回します。'],
+    ['outliner-react-e2e: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のどれも回していません。残りの6段（準備4、テスト1、カバレッジの集計1）は、CIが回します。'],
   );
   const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
