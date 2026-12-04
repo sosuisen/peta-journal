@@ -56,6 +56,8 @@ struct Tools: View {
                     Tool(name: "Hide keyboard", icon: "hide_keyboard") {
                         // First: a field that only loses the keyboard may be one that the list
                         // took off the screen, and its edit goes on
+                        EditEvents.shared.tell(
+                            "the edit of \(EditEvents.named(target.item.body)) ended: the tool hid the keyboard")
                         shell.finish(itemId)
                         shell.select(itemId)
                         UIApplication.shared.sendAction(

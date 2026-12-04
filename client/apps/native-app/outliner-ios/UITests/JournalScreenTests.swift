@@ -26,6 +26,25 @@ final class JournalScreenTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// True while a failure is being told: what the screen shows is read for it, and a read
+    /// that fails is not told again.
+    private var telling = false
+
+    /// Every failure tells what the screen shows and what the app did, on its line: a failure
+    /// in a step of XCTest, as typing into a field that has gone, tells nothing else (#1533).
+    /// Not a warning, as of a thread that waits on a slower one: it comes while the app starts,
+    /// and reading the screen then made the tests of an image fail.
+    override func record(_ issue: XCTIssue) {
+        guard issue.isFailure, !telling, app != nil, !issue.compactDescription.contains("The screen:") else {
+            return super.record(issue)
+        }
+        telling = true
+        defer { telling = false }
+        var told = issue
+        told.compactDescription += " \(screen())"
+        super.record(told)
+    }
+
     // MARK: - Helpers
 
     /// Puts a page into the Markdown folder, as a download does.
@@ -98,7 +117,8 @@ final class JournalScreenTests: XCTestCase {
         return "The screen: the field \(field), the keyboard focus is on \(focus), "
             + "the keyboard is \(keyboard.exists ? "up at \(top(keyboard))" : "down"), the tools: \(tools), "
             + "the tool touched last: \(touched), "
-            + "selected: \(texts(selected)), the first texts: \(texts(app.staticTexts))"
+            + "selected: \(texts(selected)), the first texts: \(texts(app.staticTexts)), "
+            + "the app told: \(events)"
     }
 
     /// Starts the app on the page `notes`. A test of something else than the search does not
@@ -175,6 +195,12 @@ final class JournalScreenTests: XCTestCase {
 
     /// The Markdown in the field of the item that is edited.
     private var editedText: String { editor.value as? String ?? "" }
+
+    /// What the app recorded of the keyboard and the edit, the last events on one line (#1533).
+    private var events: String {
+        let events = app.otherElements["events"]
+        return events.exists ? events.value as? String ?? "" : "none told"
+    }
 
     /// Types where the cursor is, and waits until the field edits `text`: so the cursor was
     /// where `text` shows the letters.
@@ -1048,5 +1074,62 @@ final class JournalScreenTests: XCTestCase {
         cursor("down")
 
         typeAndSee("Y", after + "Y")
+    }
+
+    // MARK: - What the app tells a test of the screen
+
+    // 画面のテストは、アプリが記録したキーボードの出来事を読める。項目に触れると、その入力欄がキーボードを取ったと分かる。
+    func testATestOfTheScreenReadsThatTheFieldOfTheTouchedItemTookTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+
+        edit("first")
+
+        waitUntil("the app tells that the field took the keyboard") {
+            events.contains("the field of \"first\" took the keyboard")
+        }
+    }
+
+    // Enterで項目を分けるあいだは、見えない欄がキーボードを預かり、新しい項目の入力欄がそれを受け取ったと分かる。
+    func testATestOfTheScreenReadsThatTheKeeperHeldTheKeyboardUntilTheNewItemTookIt() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        editor.typeText("\n")
+
+        waitUntil("the keeper took the keyboard, then the field of the new item") {
+            let told = events
+            guard let kept = told.range(of: "the keeper took the keyboard") else { return false }
+            return told[kept.upperBound...].contains("the field of \"\" took the keyboard")
+        }
+    }
+
+    // キーボードを閉じる道具で編集を終えると、編集が終わった理由が分かる。
+    func testATestOfTheScreenReadsThatTheEditEndedByTheToolThatHidesTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        done()
+
+        waitUntil("the app tells why the edit ended") {
+            events.contains("the edit of \"first\" ended: the tool hid the keyboard")
+        }
+    }
+
+    // ほかの欄がキーボードを取ると、入力欄がキーボードを手放し、そのために編集が終わったと分かる。
+    func testATestOfTheScreenReadsThatTheEditEndedWhenTheFieldGaveUpTheKeyboard() throws {
+        try download("notes.md", "first\n")
+        openNotes()
+        edit("first")
+
+        search.tap()
+
+        waitUntil("the app tells that the field gave up the keyboard and the edit ended") {
+            let told = events
+            guard let gone = told.range(of: "the field of \"first\" gave up the keyboard") else { return false }
+            return told[gone.upperBound...].contains("the edit of \"first\" ended: the field lost the keyboard")
+        }
     }
 }

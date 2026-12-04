@@ -63,11 +63,16 @@ struct JournalScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { told in
             guard let frame = told.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             keyboard = covers(frame)
+            EditEvents.shared.tell("the keyboard covers \(Int(keyboard))")
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboard = 0
+            EditEvents.shared.tell("the keyboard goes down")
         }
-        .background { KeyboardKeeping().frame(width: 0, height: 0) }
+        .background {
+            KeyboardKeeping().frame(width: 0, height: 0)
+            if EditEvents.shared.records { EditEventsShown().frame(width: 0, height: 0) }
+        }
         .overlay { if let waiting { Waiting(words: waiting.0, part: waiting.1) } }
         .alert(
             shell.question?.text ?? "", isPresented: Binding(get: { shell.question != nil }, set: { _ in }),

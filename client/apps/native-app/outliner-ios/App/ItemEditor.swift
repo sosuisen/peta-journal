@@ -120,6 +120,9 @@ struct ItemEditor: UIViewRepresentable {
             fatalError("The field is made in code")
         }
 
+        /// The field, as the events of the edit name it: by the start of its text.
+        private var shown: String { EditEvents.named(text) }
+
         func takeTheKeyboard() {
             wanted = true
             if window != nil { becomeFirstResponder() }
@@ -128,6 +131,7 @@ struct ItemEditor: UIViewRepresentable {
         override func becomeFirstResponder() -> Bool {
             let got = super.becomeFirstResponder()
             if got { Field.holder = self }
+            if got { EditEvents.shared.tell("the field of \(shown) took the keyboard") }
             if got, let typist = delegate as? Typist { typist.tookTheKeyboard(self) }
             return got
         }
@@ -137,6 +141,7 @@ struct ItemEditor: UIViewRepresentable {
             let gone = super.resignFirstResponder()
             if gone, Field.holder === self { Field.holder = nil }
             if gone, had {
+                EditEvents.shared.tell("the field of \(shown) gave up the keyboard")
                 justLost = true
                 DispatchQueue.main.async { [weak self] in self?.justLost = false }
             }
@@ -212,6 +217,7 @@ struct ItemEditor: UIViewRepresentable {
             let typist = delegate as? Typist
             if next == nil, let typist, typist.edits, isFirstResponder || (justLost && UIResponder.withKeyboard == nil)
             {
+                EditEvents.shared.tell("the field of \(shown) left the screen with the keyboard")
                 typist.leaves(at: selectedRange.location)
                 KeyboardKeeper.onScreen?.keep(
                     typed: typist.keeperTyping(field: nil),
@@ -255,7 +261,11 @@ struct ItemEditor: UIViewRepresentable {
         /// No field took the keyboard after the field of this item left the screen. The edit
         /// of the item ends, when the core has not ended or moved it by itself.
         fileprivate func nobodyCame() {
-            if shell.view.outline.rows.first(where: \.isEditing)?.item.id == itemId { shell.finish(itemId) }
+            guard let edited = shell.view.outline.rows.first(where: \.isEditing), edited.item.id == itemId else {
+                return
+            }
+            EditEvents.shared.tell("the edit of \(EditEvents.named(edited.item.body)) ended: no field came back")
+            shell.finish(itemId)
         }
 
         init(shell: Shell) {
@@ -460,6 +470,7 @@ struct ItemEditor: UIViewRepresentable {
 
         func textViewDidEndEditing(_ field: UITextView) {
             let id = itemId
+            let text = field.text ?? ""
             // Not now: the field may lose the keyboard while the screen is drawn, and the
             // shell tells the screen of every change
             DispatchQueue.main.async { [shell] in
@@ -467,6 +478,7 @@ struct ItemEditor: UIViewRepresentable {
                 // back with the keyboard, or the keeper has the keyboard for it
                 if Field.holder != nil || KeyboardKeeper.onScreen?.isFirstResponder == true { return }
                 let edited = shell.view.outline.rows.contains { $0.isEditing && $0.item.id == id }
+                EditEvents.shared.tell("the edit of \(EditEvents.named(text)) ended: the field lost the keyboard")
                 shell.finish(id)
                 // The keyboard went down, as by a drag of the page: the item stays selected,
                 // so that the tools still act on it. Not when another field took the
@@ -572,7 +584,7 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
         self.typed = typed
         forget()
         turn += 1
-        becomeFirstResponder()
+        if becomeFirstResponder() { EditEvents.shared.tell("the keeper took the keyboard") }
         wait(turn, while: waiting, settled: settled)
     }
 
@@ -599,6 +611,7 @@ final class KeyboardKeeper: UITextView, UITextViewDelegate {
     private func giveUp(_ turn: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardKeeper.patience) { [weak self] in
             guard let self, self.turn == turn, self.isFirstResponder else { return }
+            EditEvents.shared.tell("the keeper gave up: no field took the keyboard")
             self.forget()
             self.resignFirstResponder()
             self.nobodyCame?()
