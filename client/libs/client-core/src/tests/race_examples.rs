@@ -1113,3 +1113,18 @@ fn a_key_before_the_view_after_an_arrow_goes_to_the_item_moved_to() {
         json!({"item": "b", "field": "body xof b", "cursor": 6})
     );
 }
+
+/// The field that the shell must end with in the example `id` of the part `reload`.
+fn end_of_reload(id: &str) -> Value {
+    let reload = races().reload;
+    steps(&reload, id).last().unwrap()["end"].clone()
+}
+
+// 打っていない編集中の項目の本文が、ファイルの読み直しで変わると、シェルは行の本文で入力欄を書き換える。カーソルは、利用者が動かした位置のままである（ADR 104 決定1、#1614）。
+#[test]
+fn a_reload_writes_the_untouched_field_and_keeps_the_cursor_of_the_user() {
+    assert_eq!(
+        end_of_reload("a-reload-writes-the-untouched-field-and-keeps-the-cursor"),
+        json!({"item": "a", "field": "hello big world", "cursor": 2})
+    );
+}
