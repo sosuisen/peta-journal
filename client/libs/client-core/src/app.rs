@@ -611,6 +611,12 @@ pub enum Event {
     },
     /// A key pressed while the relay holds keys for the next editor.
     KeyHeld(DeferredKey),
+    /// The core has taken the key press numbered `pressed`: the bridge sends it right after the
+    /// event of the key (`press_numbered`). The view shows the number, by which the shell knows
+    /// that the core has taken the key, and stops giving keys to the core (ADR 104, decision 3).
+    Pressed {
+        pressed: u64,
+    },
     /// The field of an editor that the core ordered focused took the keyboard (ADR 087).
     EditorFocused {
         item_id: Option<String>,
@@ -1231,6 +1237,9 @@ pub struct Model {
     pub undo: UndoStacks,
     pub selection: Selection,
     pub key_relay: KeyRelay,
+    /// The number of the last key press that the core took (ADR 104, decision 3). 0 while the
+    /// shell numbers none.
+    pub pressed: u64,
     pub edits: EditState,
     /// The calls to the server that wait for their answers.
     pub calls: Arc<Calls>,
@@ -1292,6 +1301,7 @@ impl Default for Model {
             undo: UndoStacks::default(),
             selection: Selection::default(),
             key_relay: KeyRelay::default(),
+            pressed: 0,
             edits: EditState::default(),
             calls: Arc::default(),
             move_in_progress: false,
@@ -1681,6 +1691,10 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         Stashed { stashed } => ops::action::show_stashed(model, *stashed),
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
         KeyHeld(key) => ops::edit::key_held(model, key),
+        Pressed { pressed } => {
+            model.pressed = pressed;
+            done()
+        }
         EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectionClickOutside => {
