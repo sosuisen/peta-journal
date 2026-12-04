@@ -395,7 +395,6 @@ public sealed partial class Shell : IDisposable
     {
         disposed = true;
         border.Dispose();
-        DeleteEmptiedFolders();
     }
 }
 

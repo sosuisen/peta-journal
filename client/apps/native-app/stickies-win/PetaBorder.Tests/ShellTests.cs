@@ -57,7 +57,7 @@ public sealed class ShellTests : IDisposable
     {
         shells.ForEach(shell => shell.Dispose());
         server.Dispose();
-        // The shell deletes the folder of a pasted file itself
+        // The bridge deletes the folder of a pasted file itself (ADR 103)
         folders
             .Where(Directory.Exists)
             .ToList()
@@ -885,9 +885,9 @@ public sealed class ShellTests : IDisposable
         main.WaitUntil("the file is deleted", () => !File.Exists(image));
     }
 
-    // 貼った画像のフォルダーは、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
+    // 貼った画像のフォルダーは、ファイルが保存されたあと残らない（ADR 103）。
     [Fact]
-    public void The_folder_of_a_pasted_image_is_gone_once_the_window_closes()
+    public void The_folder_of_a_pasted_image_is_gone_once_the_image_is_saved()
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
@@ -895,12 +895,10 @@ public sealed class ShellTests : IDisposable
         var folder = NewFolder();
         var image = Path.Combine(folder, "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
+
         shell.PasteImage(item, Editor("", 0), image);
-        main.WaitUntil("the file is deleted", () => !File.Exists(image));
 
-        shell.Dispose();
-
-        Assert.False(Directory.Exists(folder));
+        main.WaitUntil("the folder is deleted", () => !Directory.Exists(folder));
     }
 
     // 描かれた項目に落とした画像は、本文の末尾にリンクされる。
@@ -995,64 +993,22 @@ public sealed class ShellTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(image));
     }
 
-    // 窓を閉じなくても、次に画像を貼るときに、前に貼った画像のフォルダーが消える（#1440）。
+    // 落とした画像の写しのフォルダーも、写しが保存されたあと残らない（ADR 103）。
     [Fact]
-    public void The_folder_of_a_pasted_image_is_gone_when_the_next_image_is_pasted()
-    {
-        var shell = ShellWithPage();
-        var item = shell.View.Outline.Rows[0].Item.Id;
-        shell.StartEditing(item);
-        var first = NewFolder();
-        var image = Path.Combine(first, "sample.png");
-        File.WriteAllBytes(image, [1, 2, 3]);
-        shell.PasteImage(item, Editor("", 0), image);
-        main.WaitUntil("the file is deleted", () => !File.Exists(image));
-        var next = Path.Combine(NewFolder(), "sample.png");
-        File.WriteAllBytes(next, [4, 5, 6]);
-
-        shell.PasteImage(item, Editor("", 0), next);
-
-        Assert.False(Directory.Exists(first));
-    }
-
-    // coreが貼った画像のファイルを消せなかったときは、窓を閉じても、そのフォルダーとファイルは残る（#1440）。
-    [Fact]
-    public void The_folder_of_a_pasted_image_the_core_could_not_delete_stays()
-    {
-        var shell = ShellWithPage();
-        var item = shell.View.Outline.Rows[0].Item.Id;
-        shell.StartEditing(item);
-        var image = Path.Combine(NewFolder(), "sample.png");
-        File.WriteAllBytes(image, [1, 2, 3]);
-        // Open without FileShare.Delete: the core reads the file, but cannot delete it
-        using var held = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read);
-        shell.PasteImage(item, Editor("", 0), image);
-        main.WaitUntil("the item links the image", () =>
-            Bodies(shell) is [var body]
-            && body.StartsWith("![sample.png]", StringComparison.Ordinal)
-        );
-
-        shell.Dispose();
-
-        Assert.True(File.Exists(image));
-    }
-
-    // 落とした画像の写しのフォルダーも、coreがファイルを消したあと、窓を閉じると残らない（#1440）。
-    [Fact]
-    public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_window_closes()
+    public void The_folder_of_the_copy_of_a_dropped_image_is_gone_once_the_copy_is_saved()
     {
         var shell = ShellWithPage();
         var item = shell.View.Outline.Rows[0].Item.Id;
         var image = Path.Combine(NewFolder(), "sample.png");
         File.WriteAllBytes(image, [1, 2, 3]);
         var before = DroppedFolders();
+
         shell.DropImage(item, [image]);
-        // The core links the image after its copy is uploaded and deleted
+
         main.WaitUntil("the image is linked", () => Bodies(shell) is [var body] && body.Length > 0);
-
-        shell.Dispose();
-
-        Assert.Equal(before, DroppedFolders());
+        main.WaitUntil("the folder of the copy is deleted", () =>
+            DroppedFolders().SequenceEqual(before)
+        );
     }
 
     /// <summary>The folders of the copies of dropped files, in the folder for temporary files.</summary>

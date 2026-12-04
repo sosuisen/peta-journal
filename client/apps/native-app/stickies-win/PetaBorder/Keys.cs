@@ -68,7 +68,7 @@ public sealed partial class Shell
     /// <summary>
     /// The user pasted an image into the editor of an item. The shell wrote it to the file at
     /// <paramref name="path"/>, in a folder of its own. The core uploads the file, links it at
-    /// the cursor and then deletes it (ADR 071); the shell deletes the folder after that.
+    /// the cursor and then deletes it and its folder (ADR 071, ADR 103).
     /// </summary>
     public void PasteImage(string itemId, EditorState editor, string path)
     {
@@ -127,7 +127,7 @@ public sealed partial class Shell
 
     /// <summary>
     /// A copy of the file with the same name, in a folder of its own. The core deletes the file
-    /// it is given (ADR 071), and the file the user dropped must stay.
+    /// it is given and its folder (ADR 071, ADR 103), and the file the user dropped must stay.
     /// </summary>
     private static string CopyOf(string path)
     {
@@ -139,30 +139,13 @@ public sealed partial class Shell
         return copy;
     }
 
-    /// <summary>The files handed to the core, each in a folder of its own (#1440).</summary>
-    private readonly List<string> handed = [];
-
-    /// <summary>Hands the image <paramref name="file"/> to the core, to link it at <paramref name="cursor"/>.</summary>
-    private void Hand(string itemId, string file, ulong cursor)
-    {
-        // A window may stay open for days: the folders of the images before go now
-        DeleteEmptiedFolders();
-        handed.Add(file);
-        border.PasteImage(itemId, file, cursor);
-    }
-
     /// <summary>
-    /// Deletes the folder of each handed file that the core has deleted. The core deletes the
-    /// file only (ADR 071), and nobody else would delete the folder.
+    /// Hands the image <paramref name="file"/> to the core, to link it at <paramref name="cursor"/>.
+    /// The file must be alone in a folder of its own: the bridge deletes the folder with it
+    /// (ADR 103).
     /// </summary>
-    private void DeleteEmptiedFolders()
-    {
-        foreach (var file in handed.Where(file => !File.Exists(file)).ToList())
-        {
-            handed.Remove(file);
-            Directory.Delete(Path.GetDirectoryName(file)!);
-        }
-    }
+    private void Hand(string itemId, string file, ulong cursor) =>
+        border.PasteImage(itemId, file, cursor);
 
     /// <summary>Where the cursor is in the editor, in the characters that the core counts.</summary>
     private static ulong CursorOf(EditorState editor) =>

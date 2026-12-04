@@ -1096,6 +1096,50 @@ fn the_file_of_a_pasted_image_is_deleted_once_the_server_has_answered() {
     });
 }
 
+// 貼った画像の一時ファイルが入っていたフォルダーは、空になると消える。保存に失敗しても消える（ADR 103）。
+#[test]
+fn the_folder_of_a_pasted_image_is_deleted_once_it_is_empty() {
+    let screen = Screen::new();
+    let dir = tempfile::tempdir().unwrap();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let saved_folder = dir.path().join("saved");
+    let refused_folder = dir.path().join("refused");
+    std::fs::create_dir(&saved_folder).unwrap();
+    std::fs::create_dir(&refused_folder).unwrap();
+    let saved = saved_folder.join("pasted.png");
+    let refused = refused_folder.join("broken.png");
+    std::fs::write(&saved, b"drawing").unwrap();
+    std::fs::write(&refused, b"drawing").unwrap();
+
+    screen.shell.paste_image("a", &saved, 0);
+    screen.shell.paste_image("a", &refused, 0);
+
+    wait_until("both folders are deleted", || {
+        !saved_folder.exists() && !refused_folder.exists()
+    });
+}
+
+// 貼った画像の一時ファイルが入っていたフォルダーは、ほかのファイルがあれば残る（ADR 103）。
+#[test]
+fn the_folder_of_a_pasted_image_stays_while_it_holds_another_file() {
+    let screen = Screen::new();
+    let dir = tempfile::tempdir().unwrap();
+    screen.open_notes();
+    wait_until("the page is in the view", || {
+        screen.view().contains("the body of a")
+    });
+    let pasted = image_file(&dir, "pasted.png");
+    let other = image_file(&dir, "other.png");
+
+    screen.shell.paste_image("a", &pasted, 0);
+
+    wait_until("the pasted file is deleted", || !pasted.exists());
+    assert!(other.exists());
+}
+
 /// The ids of the rows a reset gives the shell.
 fn reset_ids(changes: &Changes) -> Vec<String> {
     match changes.rows.as_slice() {

@@ -177,7 +177,8 @@ impl Lanes {
     }
 
     /// Does one operation on the server. An upload names a file by the number the core knows
-    /// it by, and the server gets its path.
+    /// it by, and the server gets its path. After the upload, the file is deleted, and so is
+    /// its folder once empty: the shell puts each file in a folder of its own (ADR 103).
     fn perform<H: Host>(&self, host: &H, op: ApiOp) -> ApiResult<ApiOutput> {
         let ApiOp::UploadAsset { file } = op else {
             return host.call(op);
@@ -189,6 +190,11 @@ impl Lanes {
         let uploaded = host.upload(&path);
         // The file was only a way across: kept after a failure, it would never be deleted
         let _ = std::fs::remove_file(&path);
+        // The shell made the folder for this file alone (ADR 103). `remove_dir` fails while
+        // anything is left in it, so a folder that holds other files stays
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::remove_dir(folder);
+        }
         uploaded
     }
 
@@ -326,6 +332,9 @@ impl NativeShell {
 
     /// Pastes the image in the file at `path` into the item, at `cursor` in characters. The
     /// file is saved among the assets, and its link is pasted once it is there (ADR 071).
+    ///
+    /// The file must be alone in a folder that the shell made for it: once the server has
+    /// answered, the file is deleted, and so is that folder (ADR 103).
     pub fn paste_image(&self, item_id: &str, path: &Path, cursor: usize) {
         let file = self.router.routes.pasted.lock().unwrap().add(path);
         self.router.update(Event::PasteImage {
