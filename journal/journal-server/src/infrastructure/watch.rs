@@ -11,6 +11,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
 
 use super::now_millis;
+use crate::config::WatchTimes;
 use journal_core::domain::search::SearchIndex;
 
 use super::pending_delete_prompt::PendingDeletePrompt;
@@ -44,6 +45,7 @@ struct WatchState {
 pub struct MarkdownFolderWatcher {
     import_enabled: bool,
     debounce_ms: i64,
+    times: WatchTimes,
     export: Arc<MarkdownExportService>,
     import: Arc<dyn FileImport>,
     reconcile: Arc<MarkdownReconcileService>,
@@ -62,6 +64,7 @@ impl MarkdownFolderWatcher {
     pub fn new(
         import_enabled: bool,
         debounce_ms: u64,
+        times: WatchTimes,
         export: Arc<MarkdownExportService>,
         import: Arc<dyn FileImport>,
         reconcile: Arc<MarkdownReconcileService>,
@@ -72,6 +75,7 @@ impl MarkdownFolderWatcher {
         MarkdownFolderWatcher {
             import_enabled,
             debounce_ms: debounce_ms as i64,
+            times,
             export,
             import,
             reconcile,
@@ -87,8 +91,9 @@ impl MarkdownFolderWatcher {
         }
     }
 
-    /// Starts the periodic tasks: flushing debounced events every 500 ms and (re)attaching the
-    /// watcher every 15 s until the folder is configured and mounted.
+    /// Starts the periodic tasks: flushing debounced events (every 500 ms, unless the times say
+    /// otherwise) and (re)attaching the watcher (after 3 s, then every 15 s) until the folder
+    /// is configured and mounted.
     ///
     /// The tasks hold the watcher weakly and end once it is let go: a task that held it kept
     /// it, the folders it watched and the database open after the state of the server was let
@@ -98,9 +103,10 @@ impl MarkdownFolderWatcher {
             tracing::info!("Folder -> DB import is disabled (import.enabled=false)");
             return;
         }
+        let times = self.times;
         let me = Arc::downgrade(self);
         tokio::spawn(async move {
-            let mut flush = tokio::time::interval(std::time::Duration::from_millis(500));
+            let mut flush = tokio::time::interval(times.flush_every);
             loop {
                 flush.tick().await;
                 let Some(w) = me.upgrade() else { return };
@@ -109,8 +115,8 @@ impl MarkdownFolderWatcher {
         });
         let me = Arc::downgrade(self);
         tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            let mut ensure = tokio::time::interval(std::time::Duration::from_secs(15));
+            tokio::time::sleep(times.first_look_after).await;
+            let mut ensure = tokio::time::interval(times.look_every);
             loop {
                 ensure.tick().await;
                 let Some(w) = me.upgrade() else { return };

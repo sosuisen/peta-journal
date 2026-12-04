@@ -109,6 +109,7 @@ impl Folder {
         let watcher = Arc::new(MarkdownFolderWatcher::new(
             true,
             state.settings.import_debounce_ms,
+            state.settings.watch_times,
             Arc::clone(&state.export),
             import.clone(),
             Arc::clone(&state.reconcile),

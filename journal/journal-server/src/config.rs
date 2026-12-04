@@ -3,6 +3,7 @@
 //! (`PETAJOURNAL_DATA_DIR`, `PETAJOURNAL_PORT`, ...).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use journal_core::application::config_service::ConfigService;
@@ -144,6 +145,29 @@ pub enum AssetNamesStep {
     Revert,
 }
 
+/// When the folder watcher does its periodic work. The command line has no flag for these: a
+/// server runs with the usual times, and a test gives shorter ones so that it does not wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WatchTimes {
+    /// How often the files that have been quiet for the debounce time are taken in. A file
+    /// that failed to be read is tried again at this pace too
+    pub flush_every: Duration,
+    /// How long after its start the watcher first looks at the setting of the markdown folder
+    pub first_look_after: Duration,
+    /// How often the watcher looks at the setting after that, until the folder is watched
+    pub look_every: Duration,
+}
+
+impl Default for WatchTimes {
+    fn default() -> WatchTimes {
+        WatchTimes {
+            flush_every: Duration::from_millis(500),
+            first_look_after: Duration::from_secs(3),
+            look_every: Duration::from_secs(15),
+        }
+    }
+}
+
 /// The resolved settings used by the whole server.
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -158,6 +182,7 @@ pub struct Settings {
     pub export_interval_secs: u64,
     pub import_enabled: bool,
     pub import_debounce_ms: u64,
+    pub watch_times: WatchTimes,
     pub import_scan_interval_secs: u64,
     pub import_delete_prompt_cooldown_secs: u64,
     pub import_copy_wait_secs: u64,
@@ -238,6 +263,7 @@ impl Settings {
             export_interval_secs: cli.export_interval.max(1),
             import_enabled: cli.import_enabled,
             import_debounce_ms: cli.import_debounce_ms,
+            watch_times: WatchTimes::default(),
             import_scan_interval_secs: cli.import_scan_interval.max(1),
             import_delete_prompt_cooldown_secs: cli.import_delete_prompt_cooldown,
             import_copy_wait_secs: cli.import_copy_wait,
@@ -281,6 +307,7 @@ impl Settings {
             export_interval_secs: 1,
             import_enabled: true,
             import_debounce_ms: 2000,
+            watch_times: WatchTimes::default(),
             import_scan_interval_secs: 60,
             import_delete_prompt_cooldown_secs: 300,
             import_copy_wait_secs: 300,
@@ -406,6 +433,21 @@ mod tests {
 
         assert_eq!(throwaway.reach(), crate::listen::Reach::ThisMachine);
         assert_eq!(ordinary.reach(), crate::listen::Reach::Everywhere);
+    }
+
+    // フォルダーの監視の間隔は、指定しなくても決まっている。取り込みは0.5秒ごと、フォルダーの見直しは起動の3秒後と、そのあと15秒ごとである。
+    #[test]
+    fn the_watcher_flushes_every_half_second_and_looks_after_3_seconds_then_every_15() {
+        let from_cli = Settings::from_cli(Cli::parse_from(["journal-server"]));
+        let throwaway = Settings::under(std::path::Path::new("/tmp/e2e"), 0);
+
+        let usual = WatchTimes {
+            flush_every: Duration::from_millis(500),
+            first_look_after: Duration::from_secs(3),
+            look_every: Duration::from_secs(15),
+        };
+        assert_eq!(from_cli.watch_times, usual);
+        assert_eq!(throwaway.watch_times, usual);
     }
 
     // `--frontend-dir`で指定したフォルダが、画面のフォルダになる。
