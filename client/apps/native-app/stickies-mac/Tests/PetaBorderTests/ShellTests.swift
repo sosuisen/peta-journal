@@ -442,35 +442,18 @@ final class ShellTests: XCTestCase {
         }
     }
 
-    // 番号を進めずに届いた宛先（読み直しの leave_the_edit、#1700）でも、その項目の入力欄がキーボードを持っていれば、その入力欄が答える。番号の数がずれていても、注文は待ったままにならない。
-    func testAnAddressWithNoNumberForTheEditorWithTheKeyboardIsAnsweredByThatEditor() async throws {
+    // このシェルは、番号のない宛先には答えない。その注文の入力欄がキーボードを持っていても、画面がその注文を実行することはなく、注文は待ったままになる。コアが、どの宛先にも番号を付ける（#1700、PR #1701）。
+    func testAnAddressWithNoNumberIsAnsweredByNoEditor() async throws {
         let shell = try await shellWithPage()
         let first = shell.view.outline.rows[0].item.id
         // The editor of the item has the keyboard, as after an order before
         XCTAssertEqual(shell.keyboardTaken(first), [])
         let ready = shell.readyOrder
-        var asked: [String] = []
-        shell.onKeyboardOrder = { asked.append($0) }
 
         let x = DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
         shell.handle([Request(id: 4242, effect: .ui(.focusEditor(itemId: first, replayKeys: [x])))])
 
-        XCTAssertEqual(asked, [first])
         XCTAssertEqual(shell.readyOrder, ready, "the address came with no number")
-        XCTAssertTrue(shell.waitsForTheKeyboard)
-    }
-
-    // クリックでキーボードを取った入力欄（注文によらない）にも、番号のない宛先が来れば、その入力欄が答える。シェルは、KeyRelay の覚えではなく、本当にキーボードを持つ入力欄に尋ねる。
-    func testAnAddressWithNoNumberForAnEditorClickedIntoIsAskedOfTheScreen() async throws {
-        let shell = try await shellWithPage()
-        let first = shell.view.outline.rows[0].item.id
-        var asked: [String] = []
-        shell.onKeyboardOrder = { asked.append($0) }
-
-        let x = DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
-        shell.handle([Request(id: 4243, effect: .ui(.focusEditor(itemId: first, replayKeys: [x])))])
-
-        XCTAssertEqual(asked, [first])
         XCTAssertTrue(shell.waitsForTheKeyboard)
     }
 

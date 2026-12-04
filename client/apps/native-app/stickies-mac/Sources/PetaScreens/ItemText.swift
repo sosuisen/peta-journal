@@ -211,7 +211,6 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// keys that the core held are typed into the view (ADR 104, decision 2). A key typed next
     /// reads whether the core still holds, so the answer does not wait.
     private func keyboardTaken(by view: ItemTextView) {
-        answersOrders(in: view)
         let keys = shell.keyboardTaken(itemId)
         guard !keys.isEmpty else { return }
         // The letters before the first other key go in at once. The core may hold on after the
@@ -266,18 +265,8 @@ final class Editor: NSObject, NSTextViewDelegate {
         texts.redraw()
     }
 
-    /// An order of the core for this item, while the view has the keyboard, is answered by
-    /// this editor, which the screen asks (`Shell.onKeyboardOrder`).
-    private func answersOrders(in view: ItemTextView) {
-        shell.onKeyboardOrder = { [weak self, weak view] item in
-            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
-            keyboardTaken(by: view)
-        }
-    }
-
     /// The text view got the cursor, by a click or by an order of the core.
     func gotCursor(in view: ItemTextView) {
-        answersOrders(in: view)
         if !view.isMarkdown { view.showMarkdown(body, font: font) }
         // Only the user puts the cursor here while items are selected. The core ends the
         // selection then (ADR 057), and still names this item as the one with the cursor
