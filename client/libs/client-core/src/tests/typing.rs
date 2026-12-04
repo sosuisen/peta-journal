@@ -1,3 +1,5 @@
+use crate::app::Event;
+use crate::harness::{item, Harness};
 use crate::typing::{event_of, Typing};
 
 const NOW: u64 = 1_000;
@@ -47,4 +49,26 @@ fn a_cursor_beyond_the_body_is_at_its_end() {
     let event = event_of(typing, NOW);
 
     assert!(format!("{event:?}").contains("cursor: 2,"));
+}
+
+/// What the row of the item `id` shows as the last number the shell told.
+fn told_of(h: &Harness, id: &str) -> u64 {
+    let rows = h.view().outline.rows;
+    rows.iter().find(|row| row.item.id == id).unwrap().told
+}
+
+// 行のtoldは、シェルがその項目の本文に付けた最後の番号である。シェルは、これが自分の最後の番号と等しいときだけ、入力欄を行の本文で書き換える（ADR 104）。
+#[test]
+fn the_row_tells_the_last_number_the_shell_gave_the_body_of_the_item() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
+
+    h.send(Event::Typed {
+        item_id: "a".into(),
+        body: "ab".into(),
+        cursor: 2,
+        now_ms: NOW,
+        told: 2,
+    });
+
+    assert_eq!((told_of(&h, "a"), told_of(&h, "b")), (2, 0));
 }
