@@ -2386,6 +2386,7 @@ rule of encoding a name stays in one place."
     (setq peta-journal--seq 0
           peta-journal--ack 0
           peta-journal--holding nil
+          peta-journal--told nil
           peta-journal--page-path nil
           peta-journal--index-folder nil
           peta-journal--demote-name nil
