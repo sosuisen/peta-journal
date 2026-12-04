@@ -802,3 +802,26 @@ fn keys_held_when_an_overtaken_reading_finds_no_edit_and_no_origin_go_nowhere() 
     assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
     assert!(!h.view().outline.key_relay_holding);
 }
+
+// 新しいidを待つ項目でEnterを押し、預かり中にその項目が新しいidになったあとで、サーバーが分割を断ると、預かったキーは、その項目の、Enterを押した所に返る（ADR 104、3a、ADR 098）。
+#[test]
+fn keys_held_for_a_refused_split_of_an_item_given_a_new_id_come_back_where_enter_was_pressed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, ""), item("c", 1, "c")]);
+    crate::harness::typed(&mut h, "b", "typed here");
+    h.model.state.set_focused_item("b", Some(4));
+    h.focus_takes_time = true;
+    h.hold("CreateItem");
+    read_again(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);
+    enter(&mut h, "b", 3);
+    h.send(Event::KeyHeld(key("x")));
+    h.api.fail_next("ApplyBatch", "offline");
+
+    h.release_held();
+
+    assert_eq!(h.items_ids(), ["a", "new1", "c"]);
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("new1".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("new1".to_string(), Some(3))));
+}
