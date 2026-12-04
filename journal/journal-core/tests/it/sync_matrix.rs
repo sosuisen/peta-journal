@@ -255,24 +255,21 @@ impl fmt::Display for Case {
 
 /// The ordered cases that end otherwise than with the clocks together, though the skew is
 /// inside the limit: with the clocks together the later change of B is lost, and with B
-/// ahead it stays. ADR 105 names both under "what is not fixed". They are in #1661.
+/// ahead it stays. ADR 105 names them under "what is not fixed".
 ///
-/// - The tags and the properties of a page are taken whole from the newer page, so a later
-///   write of another item on A takes the later tag or property of B away.
-/// - An item moved to another page stays on the old page too when an older file comes.
-const NOT_AS_TOGETHER: [(&str, bool); 5] = [
+/// The tags and the properties of a page are taken whole from the newer page, so a later
+/// write of another item on A takes the later tag or property of B away (#1682).
+const NOT_AS_TOGETHER: [(&str, bool); 4] = [
     ("body/tags same-page", false),
     ("tags/tags same-page", false),
     ("prop/prop same-key", false),
     ("prop/prop other-key", false),
-    ("body/move-to-page same-item", false),
 ];
 
 fn is_not_as_together(case: &Case) -> bool {
     let listed = NOT_AS_TOGETHER
         .iter()
-        .any(|(pair, written_first)| case.is(pair, true, *written_first, Arrival::Crossed))
-        || case.is("body/move-to-page same-item", true, true, Arrival::Crossed);
+        .any(|(pair, written_first)| case.is(pair, true, *written_first, Arrival::Crossed));
     listed && case.second_ahead && case.skew > 0
 }
 
