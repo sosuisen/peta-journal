@@ -309,11 +309,12 @@ TLA+のようなモデル検査器は、今は使わない（ADR 106）。<br>
     <tr><td>シェルとコアの間のrace condition</td><td>入力欄とキーボードを持つシェルと、<code>client-core</code></td><td>利用者が打つ時期。コアの描き直しと注文（<code>FocusEditor</code>）がシェルに届く順。サーバーの答えの順</td><td>ADR 087、ADR 104</td></tr>
   </tbody>
 </table>
-<p>下の表の検証は、それぞれ別のものを確かめる（列「確かめるもの」）。<br>
-判断の部品や模型のシェルで確かめても、本物のシェルが決まりを守っているとは言えない。</p>
 <p>模型のシェルは、テストのコードの中に書く、シェルの小さな代わりである。<br>
 ADR 104の決まりどおりに動き、本物の<code>client-core</code>を相手に、テストの中で動く。<br>
 TLA+のモデルではない。</p>
+<p>下の表の行は、それぞれ別の検証で、確かめるもの（列「確かめるもの」）か中身が違う。<br>
+1つの検証が通っても、ほかの検証が通るとは言えない。<br>
+判断の部品や模型のシェルで確かめても、本物のシェルが決まりを守っているとは言えない。</p>
 <p class="legend"><span class="swatch ok" style="margin-left:0"></span>回る<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証</p>
 <table>
   <thead>
