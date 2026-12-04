@@ -495,26 +495,11 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
 /// After the hold ended, the key is handed back: the shell learns that the hold ended only at
 /// the next draw, and a key it held before that would be lost (#1610).
 pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
-    if model.key_relay.is_holding() {
-        model.key_relay.hold(key);
-        return done();
+    let edited = model.state.focused_item_id().map(str::to_string);
+    match model.key_relay.hold(key, edited.as_deref()) {
+        Some(item_id) => focus_editor(model, Some(item_id)),
+        None => done(),
     }
-    hand_back(model, vec![key])
-}
-
-/// Hands keys that the core may not keep back to the shell, in the order they were pressed:
-/// with an order to the editor of the edited item, and the core holds the keys after them
-/// until that order is answered, so that no later key overtakes them. With no item edited, no
-/// field can take them, and they go (#1613).
-pub fn hand_back(model: &mut Model, keys: Vec<DeferredKey>) -> Cmd {
-    let Some(item_id) = model.state.focused_item_id().map(str::to_string) else {
-        return done();
-    };
-    model.key_relay.hold_until_focus();
-    for key in keys {
-        model.key_relay.hold(key);
-    }
-    focus_editor(model, Some(item_id))
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were

@@ -30,11 +30,37 @@ impl KeyRelay {
         self.held.is_some()
     }
 
-    /// Keeps a key press for the next focused editor; does nothing when not holding.
-    pub fn hold(&mut self, key: DeferredKey) {
-        if let Some(held) = &mut self.held {
-            held.push(key);
+    /// Keeps a key press for the next focused editor. A key that comes when the core holds
+    /// none, such as one the shell held before it saw that the hold ended, is handed back to
+    /// the editor of `edited` (ADR 104, 3a). Returns the item to order the editor of, when
+    /// the key is handed back.
+    pub fn hold(&mut self, key: DeferredKey, edited: Option<&str>) -> Option<String> {
+        match &mut self.held {
+            Some(held) => {
+                held.push(key);
+                None
+            }
+            None => self.hand_back(edited, vec![key]),
         }
+    }
+
+    /// Hands keys back to the editor of `target`, the one place where the core does (ADR 104,
+    /// 3a). It holds them again, for the order to that editor to carry them, and the keys after
+    /// them wait behind them. Returns the item to order the editor of. With no target, the user
+    /// types in no field any more: the keys go, and the log tells so. It is the only place where
+    /// a held key goes.
+    pub fn hand_back(&mut self, target: Option<&str>, keys: Vec<DeferredKey>) -> Option<String> {
+        let Some(target) = target else {
+            if !keys.is_empty() {
+                crate::app::log_error(format!(
+                    "{} held keys went: no editor to hand them back to",
+                    keys.len()
+                ));
+            }
+            return None;
+        };
+        self.held.get_or_insert_with(Vec::new).extend(keys);
+        Some(target.to_string())
     }
 
     /// Returns the keys held so far, for the order to focus the next editor. It goes on holding
