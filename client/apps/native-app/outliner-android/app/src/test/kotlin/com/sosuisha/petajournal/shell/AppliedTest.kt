@@ -82,12 +82,12 @@ class AppliedTest {
 
     private fun ids(rows: List<Row>) = rows.map { it.item.id }
 
-    /** The outline panel, with `selectionMode` to tell one from another. */
-    private fun outline(selecting: Boolean) =
+    /** The outline panel, with `selectionMode` and `pressed` to tell one from another. */
+    private fun outline(selecting: Boolean, pressed: ULong = 0uL) =
         OutlinePanel(
             selectionMode = selecting,
             keyRelayHolding = false,
-            pressed = 0uL,
+            pressed = pressed,
             wiki = WikiView(suggestions = emptyList(), selectedIndex = 0u, x = 0.0, y = 0.0),
             scrolledFromTop = false,
         )
@@ -367,5 +367,21 @@ class AppliedTest {
 
         assertEquals(false, changed.outline.selectionMode)
         assertEquals(listOf("a", "b"), ids(changed.outline.rows))
+    }
+
+    // アウトラインのパネルが運ぶ押下の番号は、ビューに出る。シェルは、その番号で、コアがキーを取ったことを知る（ADR 104 決定3）。
+    @Test
+    fun the_outline_panel_carries_the_number_of_the_last_press() {
+        val view = firstView(Changes(emptyList(), everyPanel()))
+
+        val changed =
+            view.with(
+                Changes(
+                    emptyList(),
+                    listOf(Panel.Outline(outline(selecting = false, pressed = 7uL))),
+                ),
+            )
+
+        assertEquals(7uL, changed.outline.pressed)
     }
 }
