@@ -491,8 +491,7 @@ public sealed class OutlineScreenTests
         await screen.Edit(0);
 
         Screen.Press(VirtualKey.F, Held.Control);
-        await Screen.Until("the search box is open", () => screen.Window.Look.Searching);
-        await Task.Delay(100);
+        await Screen.Until("the search box has the cursor", screen.SearchBoxHasTheCursor);
         UserInput.Type("apple");
         await Screen.Until("the page is found", () =>
             screen.Shell.View.Search.Results.FirstOrDefault()?.Title == "apple-pie"
@@ -514,8 +513,7 @@ public sealed class OutlineScreenTests
         screen.Shell.Open("/pages/screen");
         await Screen.Until("the first page is shown again", () => screen.Shell.Title == "screen");
         await screen.Click(Screen.ButtonOf(screen.Window, "Search pages (Ctrl+F)"));
-        await Screen.Until("the search box is open", () => screen.Window.Look.Searching);
-        await Task.Delay(100);
+        await Screen.Until("the search box has the cursor", screen.SearchBoxHasTheCursor);
         UserInput.Type("apple");
         Border? found = null;
         await Screen.Until("the page is found", () =>
@@ -590,7 +588,9 @@ public sealed class OutlineScreenTests
             {
                 await Screen.Until("the list scrolls", () => scroller.VerticalOffset > 0);
                 screen.Window.Close();
-                // The steps of the scroll would come while the button is still down
+                // The steps of the scroll would come while the button is still down. A time,
+                // not a state: the test shows that nothing goes wrong while the timer of the
+                // scroll would go on, and nothing tells when such a step did not come
                 await Task.Delay(TimeSpan.FromSeconds(1));
             }
         );
@@ -624,8 +624,10 @@ public sealed class OutlineScreenTests
         await screen.DialogButton("Cancel");
         Screen.Press(VirtualKey.Enter);
 
-        await Screen.Until("the dialog is closed", () => !screen.Dialogs().Any());
-        await Task.Delay(300);
+        // The core takes the answer at once: a delete would be in the rows when the answer is in
+        await Screen.Until("the dialog is closed and answered", () =>
+            !screen.Dialogs().Any() && screen.Shell.Question is null
+        );
         Assert.AreEqual(source, screen.Rows[0].Item.Id);
         Assert.IsTrue(screen.SelectedAre("source"));
     }
