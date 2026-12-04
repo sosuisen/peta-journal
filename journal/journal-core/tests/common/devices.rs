@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use hmtid::Hmtid;
 use journal_core::assembly::JournalCore;
-use journal_core::clock::SteppedClock;
+use journal_core::clock::{Clock, SteppedClock};
 use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::journal::AddPropertyDefinitionInput;
 
@@ -40,8 +40,11 @@ impl Device {
     /// devices take the newer of two dates, so a test that tells which device changed later
     /// says so with this.
     pub fn acts_after(&self, other: &Device) {
+        // The clock under the dates moves, not the dates alone: the dates of a device that
+        // took in a later date are ahead of its clock (ADR 105), and stay where they are
+        // until its clock passes them.
         let theirs = other.core.db.now_millis();
-        let mine = self.core.db.now_millis();
+        let mine = self.clock.now_millis();
         if mine <= theirs {
             self.clock.advance(theirs - mine + 1);
         }
@@ -279,7 +282,11 @@ pub fn two_devices_made(
     for rel_path in ["docs/index.md", INDEX, "docs/d/a.md", ATLAS] {
         b.receive(&a, rel_path);
     }
-    a.clock.advance(a_ahead_millis());
+    // The clock that is ahead moves on. A clock put back would leave the dates of its
+    // device standing, as they never go back.
+    let ahead = a_ahead_millis();
+    a.clock.advance(ahead.max(0));
+    b.clock.advance((-ahead).max(0));
     (a, b)
 }
 

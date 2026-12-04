@@ -36,7 +36,7 @@ fn a_ahead_by(millis: i64) -> Devices {
     let x = a.add(&page, "x");
     let y = a.add(&page, "y");
     b.receive(&a, PAGE);
-    a.clock.advance(millis - a_ahead_millis());
+    put_a_ahead_by(millis, &a, &b);
     Devices {
         _dir: dir,
         a,
@@ -47,10 +47,23 @@ fn a_ahead_by(millis: i64) -> Devices {
     }
 }
 
+/// Puts the clock of A ahead of the clock of B by the milliseconds given. No clock goes back: the dates of a device never do.
+fn put_a_ahead_by(millis: i64, a: &Device, b: &Device) {
+    let more = millis - a_ahead_millis();
+    a.clock.advance(more.max(0));
+    b.clock.advance((-more).max(0));
+}
+
 impl Device {
     /// How far the dates the device gives are ahead of its own clock
     fn dates_ahead_by(&self) -> i64 {
         self.core.db.now_millis() - self.clock.now_millis()
+    }
+
+    /// Whether the dates of the device are no further ahead of its clock than they were at
+    /// the time given, when it had not read the dates yet that the test is about
+    fn dates_are_no_further_ahead_than(&self, before: i64) -> bool {
+        self.dates_ahead_by() < before.max(0) + 1_000
     }
 
     fn date_of(&self, item_id: &Hmtid) -> i64 {
@@ -176,7 +189,7 @@ fn an_edit_of_a_card_after_taking_in_the_edit_of_a_device_ahead_stays_on_both() 
         let atlas = a.atlas_id();
         let card = a.add(&atlas, "[[d/c1]]");
         b.receive(&a, ATLAS);
-        a.clock.advance(ahead - a_ahead_millis());
+        put_a_ahead_by(ahead, &a, &b);
         a.write(&card, "[[d/c1-from-a]]");
         b.receive(&a, ATLAS);
 
@@ -289,11 +302,12 @@ fn a_date_past_the_limit_does_not_move_the_dates_of_the_device_that_reads_it() {
     for ahead in [RISE_LIMIT_MILLIS + 60_000, 86_400_000, 365 * 86_400_000] {
         let d = a_ahead_by(ahead);
         d.a.write(&d.y, "y from A");
+        let before = d.b.dates_ahead_by();
 
         d.b.receive(&d.a, PAGE);
 
         assert_eq!(d.b.bodies(&d.page), ["x", "y from A"]);
-        assert!(d.b.dates_ahead_by() < 1_000, "{ahead}");
+        assert!(d.b.dates_are_no_further_ahead_than(before), "{ahead}");
     }
 }
 
@@ -302,11 +316,12 @@ fn a_date_past_the_limit_does_not_move_the_dates_of_the_device_that_reads_it() {
 fn a_date_of_a_definition_past_the_limit_does_not_move_the_dates_of_the_device() {
     let d = a_ahead_by(RISE_LIMIT_MILLIS + 60_000);
     d.a.define("level_n", "number", true);
+    let before = d.b.dates_ahead_by();
 
     d.b.receive(&d.a, DEFINITIONS_FILE);
 
     assert!(d.b.definition("level_n").is_some());
-    assert!(d.b.dates_ahead_by() < 1_000);
+    assert!(d.b.dates_are_no_further_ahead_than(before));
 }
 
 // 1つのファイルに上限の内の日付と外の日付があれば、内の日付だけを覚える。
@@ -379,10 +394,11 @@ fn a_restart_does_not_start_from_a_date_past_the_limit() {
     d.a.write(&d.y, "y from A");
     d.b.receive(&d.a, PAGE);
     assert_eq!(d.b.bodies(&d.page), ["x", "y from A"]);
+    let before = d.b.dates_ahead_by();
 
     let b = d.b.started_again();
 
-    assert!(b.dates_ahead_by() < 1_000);
+    assert!(b.dates_are_no_further_ahead_than(before));
 }
 
 // 手で書いた遠い未来の日付も、取り込んだ端末の日付を動かさない。
@@ -392,9 +408,10 @@ fn a_date_written_by_hand_far_ahead_does_not_move_the_dates_of_the_device() {
     let far = d.b.clock.now_millis() + 365 * 86_400_000;
     let file = dated(&d.a.file(PAGE).replace("\ny\n", "\ny by hand\n"), far);
     std::fs::write(d.b.root.join(PAGE), file).unwrap();
+    let before = d.b.dates_ahead_by();
 
     d.b.sync(PAGE);
 
     assert_eq!(d.b.bodies(&d.page), ["x", "y by hand"]);
-    assert!(d.b.dates_ahead_by() < 1_000);
+    assert!(d.b.dates_are_no_further_ahead_than(before));
 }
