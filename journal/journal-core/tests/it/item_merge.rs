@@ -818,6 +818,34 @@ fn a_line_with_the_id_of_an_item_of_another_page_leaves_that_item_alone() {
     assert_eq!(a.bodies(&other), ["foreign"]);
 }
 
+// 別のページの項目の行を、日付ごと写した行も新しい項目になり、元の項目は元のページに残る。
+#[test]
+fn a_line_copied_with_the_id_and_the_date_of_an_item_of_another_page_is_a_new_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b, page, _, _) = two_devices_with_items(dir.path());
+    let other = a.doc("other");
+    a.add(&other, "foreign");
+    let line = a
+        .file("docs/d/other.md")
+        .lines()
+        .find(|l| l.starts_with("<!-- @ "))
+        .unwrap()
+        .to_string();
+    let mut file = a.file(PAGE);
+    file.push_str(&format!(
+        "
+{line}
+foreign
+"
+    ));
+    std::fs::write(a.root.join(PAGE), file).unwrap();
+
+    a.sync(PAGE);
+
+    assert_eq!(a.bodies(&page), ["x", "y", "foreign"]);
+    assert_eq!(a.bodies(&other), ["foreign"]);
+}
+
 // トランスクルージョンの元の項目がもうあるページは、待たずに取り込まれ、クライアントにはページの変更が1回だけ知らされる。
 #[test]
 fn a_page_whose_transclusion_source_is_here_is_taken_in_without_waiting() {
