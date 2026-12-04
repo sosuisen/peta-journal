@@ -352,6 +352,50 @@
           }
         }
       ]
+    },
+    {
+      "id": "a-row-behind-the-typing-after-the-item-came-back-keeps-the-field",
+      "start": {
+        "field": "ab",
+        "item": "a",
+        "last": 0
+      },
+      "steps": [
+        {
+          "by": "user",
+          "field": "abc",
+          "last": 1,
+          "type": "abc"
+        },
+        {
+          "by": "core",
+          "field": "abc",
+          "overwrite": false,
+          "row": {
+            "body": "ab",
+            "item": "a",
+            "told": 0
+          }
+        },
+        {
+          "by": "shell",
+          "tell": {
+            "body": "abc",
+            "item": "a",
+            "told": 1
+          }
+        },
+        {
+          "by": "core",
+          "field": "abc",
+          "overwrite": true,
+          "row": {
+            "body": "abc",
+            "item": "a",
+            "told": 1
+          }
+        }
+      ]
     }
   ]
 }

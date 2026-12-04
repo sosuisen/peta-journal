@@ -99,6 +99,17 @@ impl ToldShell {
         }));
     }
 
+    /// The item leaves the rows and comes back, as a deletion and its undo do. The shell drops
+    /// its number then, and so does the core (#1607).
+    fn item_comes_back(&mut self) {
+        self.h.fire_timers();
+        self.h.send(Event::DeleteItem {
+            item_id: "a".into(),
+        });
+        self.h.send(Event::Undo);
+        self.last = 0;
+    }
+
     fn example(self, id: &str, start: Value) -> Value {
         json!({ "id": id, "start": start, "steps": self.steps })
     }
@@ -136,7 +147,21 @@ fn told_examples() -> Vec<Value> {
         start,
     );
 
-    vec![behind, last, undo]
+    // The item left the rows and came back before the start: the shell counts again from 1,
+    // and a row behind the typing has the number 0
+    let mut shell = ToldShell::new("ab", 1);
+    shell.item_comes_back();
+    let start = shell.start();
+    shell.user_types("abc");
+    shell.core_draws();
+    shell.shell_tells();
+    shell.core_draws();
+    let back = shell.example(
+        "a-row-behind-the-typing-after-the-item-came-back-keeps-the-field",
+        start,
+    );
+
+    vec![behind, last, undo, back]
 }
 
 /// A shell whose field takes the keyboard a moment after the core orders to focus it, driving
