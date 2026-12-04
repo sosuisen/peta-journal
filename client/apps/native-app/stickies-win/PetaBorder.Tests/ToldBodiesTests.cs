@@ -15,7 +15,13 @@ public sealed class ToldBodiesTests
     {
         for (var folder = Directory.GetParent(here); folder is not null; folder = folder.Parent)
         {
-            var file = Path.Combine(folder.FullName, "tools", "shell-check", "common", "races.json");
+            var file = Path.Combine(
+                folder.FullName,
+                "tools",
+                "shell-check",
+                "common",
+                "races.json"
+            );
             if (File.Exists(file))
                 return file;
         }
@@ -91,7 +97,12 @@ public sealed class ToldBodiesTests
         Assert.Equal(examples.Select(example => example.GetProperty("id").GetString()), ran);
     }
 
-    private static Row Row(string id, ulong told = 0) => new() { Item = new Item { Id = id }, Told = told };
+    private static Row Row(string id, ulong told = 0) =>
+        new()
+        {
+            Item = new Item { Id = id },
+            Told = told,
+        };
 
     // 行から消えた項目の番号は捨てられ、残った項目の番号は残る。
     [Fact]
@@ -106,5 +117,44 @@ public sealed class ToldBodiesTests
 
         Assert.Equal(0UL, numbers.Last("a"));
         Assert.Equal(1UL, numbers.Last("b"));
+    }
+
+    // 項目のidが変わると、番号は新しいidへ移る。
+    [Fact]
+    public void The_number_moves_to_the_new_id_of_an_item()
+    {
+        var numbers = new ToldBodies();
+        numbers.Follow([Row("a"), Row("lost"), Row("c")]);
+        numbers.Next("lost");
+        numbers.Next("lost");
+
+        numbers.Follow([Row("a"), Row("made", told: 2), Row("c")]);
+
+        Assert.Equal(0UL, numbers.Last("lost"));
+        Assert.Equal(2UL, numbers.Last("made"));
+    }
+
+    // 消えた項目の場所に来た別の項目は、0から始まる。
+    [Fact]
+    public void Another_item_in_the_place_of_one_that_went_starts_at_zero()
+    {
+        var numbers = new ToldBodies();
+        numbers.Follow([Row("a"), Row("b")]);
+        numbers.Next("b");
+
+        numbers.Follow([Row("a"), Row("new", told: 0)]);
+
+        Assert.Equal(0UL, numbers.Last("new"));
+        Assert.Equal(0UL, numbers.Last("b"));
+    }
+
+    // 変換中は、最後の番号の行でも入力欄を書き換えない。
+    [Fact]
+    public void A_word_being_composed_keeps_the_field_at_the_last_number()
+    {
+        var numbers = new ToldBodies();
+
+        Assert.False(numbers.MayOverwrite("a", 0, composing: true));
+        Assert.True(numbers.MayOverwrite("a", 0, composing: false));
     }
 }

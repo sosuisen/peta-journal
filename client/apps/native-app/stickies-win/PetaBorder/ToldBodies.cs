@@ -1,3 +1,5 @@
+using PetaTypes;
+
 namespace PetaBorder;
 
 /// <summary>
@@ -9,7 +11,10 @@ namespace PetaBorder;
 /// </summary>
 public sealed class ToldBodies
 {
-    private readonly Dictionary<string, ulong> last = [];
+    private Dictionary<string, ulong> last = [];
+
+    /// <summary>The ids of the rows, as <see cref="Follow"/> last saw them.</summary>
+    private List<string> shown = [];
 
     /// <summary>The last number given to a body of the item, 0 when none was.</summary>
     public ulong Last(string itemId) => last.GetValueOrDefault(itemId);
@@ -27,4 +32,32 @@ public sealed class ToldBodies
     /// </summary>
     public bool MayOverwrite(string itemId, ulong told, bool composing) =>
         !composing && told == Last(itemId);
+
+    /// <summary>
+    /// Follows the rows that the shell has now. The number of an item that left them goes. An
+    /// item that took a new id is in the place of the old one, with the number of the old one,
+    /// as the core moves it too: the number goes to the new id.
+    /// </summary>
+    public void Follow(IReadOnlyList<Row> rows)
+    {
+        var ids = rows.Select(row => row.Item.Id).ToList();
+        var before = shown.ToHashSet();
+        var now = ids.ToHashSet();
+        var kept = last.Where(number => now.Contains(number.Key)).ToDictionary();
+        for (var place = 0; place < shown.Count && place < rows.Count; place++)
+        {
+            var id = shown[place];
+            if (now.Contains(id) || !last.TryGetValue(id, out var number))
+                continue;
+            var row = rows[place];
+            if (
+                !before.Contains(row.Item.Id)
+                && !kept.ContainsKey(row.Item.Id)
+                && row.Told == number
+            )
+                kept[row.Item.Id] = number;
+        }
+        last = kept;
+        shown = ids;
+    }
 }
