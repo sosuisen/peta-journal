@@ -156,9 +156,9 @@ fn an_older_file_brings_its_edit_and_leaves_the_later_edit_of_another_item() {
 
     a.write(&x, "x from A");
     a.export();
-    // An edit on B in the same millisecond as the export on A dates B's file at the last
-    // sync of A, the date of a file edited by hand on A, which A takes as a conflict
-    time_passes(&[&a, &b]);
+    // An edit on B dated at the last sync of A or before is taken on A for a file edited by
+    // hand, as a conflict
+    b.acts_after(&a);
     b.write(&y, "y from B");
     assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
     assert_eq!(b.receive(&a, PAGE), Outcome::Imported);
@@ -191,6 +191,7 @@ fn the_later_edit_of_one_item_wins_on_both_devices() {
 
     a.write(&x, "x from A");
     a.export();
+    b.acts_after(&a);
     b.write(&x, "x from B");
     a.receive(&b, PAGE);
     b.receive(&a, PAGE);
@@ -206,6 +207,7 @@ fn a_file_whose_edit_loses_is_kept_as_a_backup() {
     let (a, b, page, x, _) = two_devices_with_items(dir.path());
     a.write(&x, "x from A");
     a.export();
+    b.acts_after(&a);
     b.write(&x, "x from B");
     b.deliver(&a, PAGE);
 
@@ -226,6 +228,7 @@ fn a_later_property_is_a_change_of_the_item_and_stays_against_an_older_file() {
     let (a, b, page, _, _) = two_devices_with_items(dir.path());
     a.edit(&page, "from A");
     a.export();
+    b.acts_after(&a);
     b.edit(&page, "from B");
     b.deliver(&a, PAGE);
 
@@ -364,6 +367,8 @@ fn items_added_on_two_devices_at_once_are_both_kept_on_both() {
     a.add(&page, "from A");
     b.add(&page, "from B");
     a.export();
+    // Only the date of the page in the front matter would differ otherwise
+    b.acts_after(&a);
 
     b.receive(&a, PAGE);
     a.receive(&b, PAGE);
@@ -490,6 +495,7 @@ fn an_item_edited_after_it_was_deleted_on_the_other_device_stays_on_both() {
     let (a, b, page, _, y) = two_devices_with_items(dir.path());
     a.delete(&y);
     a.export();
+    b.acts_after(&a);
     b.write(&y, "y from B");
 
     b.receive(&a, PAGE);
@@ -636,6 +642,7 @@ fn items_added_and_written_on_two_devices_are_both_kept_when_one_file_comes() {
     let (a, b, page, _, _) = two_devices_with_items(dir.path());
     a.add(&page, "from A");
     a.export();
+    b.acts_after(&a);
     b.add(&page, "from B");
     b.export();
 
@@ -657,6 +664,7 @@ fn an_item_moved_to_another_page_does_not_come_back_from_an_older_file() {
     let other = b.doc("other");
     a.write(&x, "x from A");
     a.export();
+    b.acts_after(&a);
     b.core
         .item_service
         .move_items(std::slice::from_ref(&y), &other, &ItemPosition::Last, None)
@@ -705,6 +713,7 @@ fn an_older_file_leaves_the_tags_of_the_page() {
     let (a, b, page, x, _) = two_devices_with_items(dir.path());
     a.write(&x, "x from A");
     a.export();
+    b.acts_after(&a);
     b.core
         .page_service
         .set_property(&page, "tags", "tags", "kept")
@@ -1092,7 +1101,7 @@ fn an_item_deleted_here_does_not_come_back_from_a_copy() {
     let (a, b, page, x, y) = two_devices_with_items(dir.path());
     b.write(&x, "x from B");
     let copy = b.file(PAGE);
-    time_passes(&[&a, &b]);
+    a.acts_after(&b);
     a.delete(&y);
 
     a.take_copy(&copy);
@@ -1106,7 +1115,7 @@ fn an_item_edited_after_it_was_deleted_here_comes_back_from_a_copy() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b, page, _, y) = two_devices_with_items(dir.path());
     a.delete(&y);
-    time_passes(&[&a, &b]);
+    b.acts_after(&a);
     b.write(&y, "y from B");
     let copy = b.file(PAGE);
 
@@ -1122,7 +1131,7 @@ fn an_edit_of_a_copy_that_loses_is_kept_as_a_conflict_backup() {
     let (a, b, page, x, _) = two_devices_with_items(dir.path());
     b.write(&x, "x from B");
     let copy = b.file(PAGE);
-    time_passes(&[&a, &b]);
+    a.acts_after(&b);
     a.write(&x, "x from A");
     a.export();
 
