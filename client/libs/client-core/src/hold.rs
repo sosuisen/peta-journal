@@ -84,8 +84,8 @@ impl Hold {
 
     /// The request `op` is to leave the core: the ticket it waits with, or the request back
     /// when it goes at once.
-    pub fn take(&mut self, op: ApiOp) -> Result<u64, ApiOp> {
-        let Some(page_id) = self.page_of(&op) else {
+    pub fn take(&mut self, mut op: ApiOp) -> Result<u64, ApiOp> {
+        let Some(page_id) = self.page_of(&mut op) else {
             return Err(op);
         };
         let waits = self
@@ -123,6 +123,7 @@ impl Hold {
         }
         let held = self.queue.remove(at).expect("the position was found above");
         self.wake_head_of(&held.page_id);
+        self.forget_settled_pages();
         match held.verdict {
             Verdict::Drop => Turn::Dropped,
             _ => Turn::Go(held.op),
@@ -153,10 +154,16 @@ impl Hold {
                 held.verdict = Verdict::Send;
             }
         }
-        if released {
-            self.pages.retain(|p| p.page_id != page_id);
-        }
         self.wake_head_of(&page_id);
+        self.forget_settled_pages();
+    }
+
+    /// Forgets the pages whose items have their ids and whose calls all left: a call that
+    /// comes while the held calls leave goes behind them.
+    fn forget_settled_pages(&mut self) {
+        let queue = &self.queue;
+        self.pages
+            .retain(|p| !p.lost_ids.is_empty() || queue.iter().any(|h| h.page_id == p.page_id));
     }
 
     fn wake_head_of(&mut self, page_id: &str) {
@@ -169,9 +176,8 @@ impl Hold {
 
     /// The held page that the request `op` is for: the page it names, or the page of an item
     /// it names.
-    fn page_of(&self, op: &ApiOp) -> Option<String> {
-        let mut op = op.clone();
-        let ids = ids_of(&mut op);
+    fn page_of(&self, op: &mut ApiOp) -> Option<String> {
+        let ids = ids_of(op);
         self.pages
             .iter()
             .find(|p| {
