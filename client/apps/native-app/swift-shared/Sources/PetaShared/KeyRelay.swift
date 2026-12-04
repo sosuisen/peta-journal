@@ -23,9 +23,6 @@ public final class KeyRelay {
     /// The orders not answered yet, the first first.
     private var unanswered: [Order] = []
 
-    /// The item whose field has the keyboard, or nil.
-    private var keyboardIn: String?
-
     public init(
         holding: @escaping () -> Bool, hold: @escaping (DeferredKey) -> Void, answer: @escaping (UInt32) -> Void
     ) {
@@ -85,14 +82,10 @@ public final class KeyRelay {
         for item in Set(unanswered.map(\.item)) where !items.contains(item) { lost(item) }
     }
 
-    /// Whether the field of `item` has the keyboard.
-    public func hasKeyboard(_ item: String) -> Bool { keyboardIn == item }
-
     /// The field of `item` took the keyboard. The keys of its orders go to `play`, and then the
     /// orders are answered: the core stops holding, or gives the keys held since with an order of
     /// its own.
     public func taken(_ item: String, play: ([DeferredKey]) -> Void) {
-        keyboardIn = item
         let orders = unanswered.filter { $0.item == item }
         guard !orders.isEmpty else { return }
         unanswered.removeAll { $0.item == item }
@@ -116,7 +109,6 @@ public final class KeyRelay {
         _ item: String, insert: @escaping (String) -> Void, press: @escaping (DeferredKey) -> Void,
         later: (@escaping () -> Void) -> Void
     ) {
-        keyboardIn = item
         let orders = unanswered.filter { $0.item == item }
         guard !orders.isEmpty else { return }
         unanswered.removeAll { $0.item == item }
@@ -166,7 +158,6 @@ public final class KeyRelay {
     /// The field of `item` lost the keyboard. An order for it that waits is answered: the field no
     /// longer takes the keyboard for it, and the keys held for it are for no field.
     public func lost(_ item: String) {
-        if keyboardIn == item { keyboardIn = nil }
         let orders = unanswered.filter { $0.item == item }
         unanswered.removeAll { $0.item == item }
         let keys = orders.flatMap(\.keys)

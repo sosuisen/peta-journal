@@ -168,8 +168,6 @@ final class KeyRelayTests: XCTestCase {
 
         XCTAssertEqual(log, ["shell answer 1"])
         XCTAssertFalse(relay.waits)
-        XCTAssertTrue(relay.hasKeyboard("b"))
-        XCTAssertFalse(relay.hasKeyboard("a"))
     }
 
     // コアが、キーボードを持つ入力欄の項目に、渡し直すキーだけを持つ注文を出すとき（#1630 の hand_back）も、キーを入れてから答える。
@@ -277,7 +275,6 @@ final class KeyRelayTests: XCTestCase {
         relay.taken("b") { _ in self.log.append("played") }
 
         XCTAssertEqual(log, ["shell answer 1"])
-        XCTAssertTrue(relay.hasKeyboard("b"))
     }
 
     // ほかの項目への新しい注文が来たら、待っていた注文には答え、そのキーは捨てる。stickies-win の FocusOrders と同じ、開発者が決めるまでの仮の形である。名前のあるキー（Enter など）が、ほかの項目で効かない。
@@ -322,13 +319,5 @@ final class KeyRelayTests: XCTestCase {
 
         XCTAssertEqual(log, [])
         XCTAssertTrue(relay.waits)
-    }
-
-    func testAnotherFieldLosingTheKeyboardKeepsTheOneThatHasIt() {
-        relay.taken("b") { _ in }
-
-        relay.lost("a")
-
-        XCTAssertTrue(relay.hasKeyboard("b"))
     }
 }

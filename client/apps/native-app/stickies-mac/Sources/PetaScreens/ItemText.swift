@@ -207,11 +207,12 @@ final class Editor: NSObject, NSTextViewDelegate {
         return true
     }
 
-    /// The view took the keyboard for an order of the core. The keys that the core held go in:
-    /// the letters into the view, the other keys to the core as pressed here, and then the order
-    /// is answered (ADR 104, decisions 2 and 3). The letters before the first other key go in at
-    /// once; the rest waits for the next turn of the main queue, as the screen may be drawn now
-    /// (`KeyRelay.taken`).
+    /// The view took the keyboard for an order of the core, once the screen carried the order out
+    /// (`putCursor`). The keys that the core held go in: the letters into the view, the other keys
+    /// to the core as pressed here, and then the order is answered (ADR 104, decisions 2 and 3).
+    /// The letters before the first other key go in at once; the rest waits for the next turn of
+    /// the main queue, as the screen may be drawn now (`KeyRelay.taken`). This is the one way that
+    /// puts the keys of an order in; any other answer drops them.
     private func keyboardTaken(by view: ItemTextView) {
         shell.keyboardTaken(
             itemId,
