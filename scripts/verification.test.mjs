@@ -1437,6 +1437,47 @@ test('a failed job on main opens an issue, once, with the right to write issues 
   assert.ok(!needs.split(',').map((s) => s.trim()).includes('issues'));
 });
 
+// 取り消されたジョブ（cancelled）と、走らなかったジョブ（skipped）は、落ちたと数えない。回の全体を取り消しても、本当に落ちたジョブのissueだけを開く。mainの回を手で取り消したとき、落ちていないジョブのissueが4つ開いた（#1634）。
+test('a cancelled run of main opens issues only for the jobs that really failed', () => {
+  // The run of #1634: the e2e of outliner-react failed, and then the run was cancelled by hand
+  const needs = {
+    plan: { result: 'success', outputs: { rust: '["journal","client","atlas"]' } },
+    guard: { result: 'success' },
+    rust: { result: 'success' },
+    'outliner-react-e2e': { result: 'failure' },
+    'client-native-bridge-apple': { result: 'cancelled' },
+    'client-shell-http-apple': { result: 'cancelled' },
+    'client-shell-embedded-apple': { result: 'cancelled' },
+    'outliner-ios': { result: 'skipped' },
+    'outliner-ios-shard': { result: 'skipped' },
+    'outliner-ios-coverage': { result: 'cancelled' },
+  };
+  assert.deepEqual(failedJobs(needs, []), ['outliner-react-e2e']);
+  const calls = [];
+  const gh = (args) => (calls.push(args), args[1] === 'list' ? '[]' : 'https://github.com/o/r/issues/7\n');
+  openIssues(failedJobs(needs, []), { gh, runUrl: 'https://example.test/run/1', sha: 'abc1234' });
+  assert.deepEqual(
+    calls.filter((args) => args[1] === 'create').map((args) => args[3]),
+    [issueTitle('outliner-react-e2e')],
+  );
+  // A run in which every job was cancelled opens none
+  assert.deepEqual(failedJobs({ guard: { result: 'cancelled' }, todo: { result: 'cancelled' }, 'stickies-win': { result: 'skipped' } }, []), []);
+});
+
+// matrixのrustが取り消されても、その中で本当に落ちたワークスペースは数える。ランのジョブの結果が、それを教える。落ちたものがなければ、何も数えない。
+test('a cancelled matrix counts only its workspaces that really failed', () => {
+  const needs = { plan: { result: 'success', outputs: { rust: '["journal","client","atlas"]' } }, rust: { result: 'cancelled' } };
+  const run = [
+    { name: 'journal', conclusion: 'failure' },
+    { name: 'client', conclusion: 'cancelled' },
+    { name: 'atlas', conclusion: 'skipped' },
+  ];
+  assert.deepEqual(failedJobs(needs, run), ['journal']);
+  assert.deepEqual(failedJobs(needs, run.slice(1)), []);
+  // Without the jobs of the run, nothing tells that a workspace failed
+  assert.deepEqual(failedJobs(needs, []), []);
+});
+
 // 題は、落ちたscripts/checks.mjsのジョブの名前にする。matrixのrustは、ランのジョブの表示名（ワークスペース）で分ける。シャードは、モジュールで1つにする（#1518）。
 test('the issues of main are named by the job of checks.mjs that failed, and an open one is not made again', () => {
   const needs = {
@@ -1457,9 +1498,11 @@ test('the issues of main are named by the job of checks.mjs that failed, and an 
     { name: 'client/apps/native-app/outliner-ios (shard 3)', conclusion: 'failure' },
     { name: 'ci', conclusion: 'failure' },
   ];
-  assert.deepEqual(failedJobs(needs, run), ['journal', 'atlas', 'stickies-win', 'guard', 'outliner-ios', 'outliner-android']);
+  // A cancelled job did not fail, and neither did a skipped one (#1634): guard, the atlas of the
+  // matrix and the shards of outliner-android open no issue
+  assert.deepEqual(failedJobs(needs, run), ['journal', 'stickies-win', 'outliner-ios']);
   // Without the jobs of the run, the matrix keeps the id of ci.yml, so that the failure is not lost
-  assert.deepEqual(failedJobs(needs, []), ['rust', 'stickies-win', 'guard', 'outliner-ios', 'outliner-android']);
+  assert.deepEqual(failedJobs(needs, []), ['rust', 'stickies-win', 'outliner-ios']);
   assert.equal(issueTitle('stickies-win'), 'CI on main: the job stickies-win failed');
   const calls = [];
   const gh = (args) => {
