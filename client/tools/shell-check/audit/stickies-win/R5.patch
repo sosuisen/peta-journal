@@ -1,0 +1,16 @@
+# audit #1644 R5. ADR 104 decision 3, 3a: do not hold again the keys the core gave back. Broken: replay them through the holding.
+# Apply on the stickies-win code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+index 79b9dd11b..78d0d2257 100644
+--- a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
++++ b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+@@ -637,6 +637,9 @@ internal sealed partial class RowView : Grid
+     {
+         foreach (var key in keys)
+         {
++            // audit #1644 R5: a key given back goes through the holding again
++            if (Shell.Hold(key))
++                continue;
+             if (Input.KeyOf(key) is not { } named)
+             {
+                 var at = editor.SelectionStart;

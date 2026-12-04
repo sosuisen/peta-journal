@@ -1,0 +1,15 @@
+# audit #1644 R2. ADR 104 decision 1: forget the numbers of the items gone from the rows. Broken: keep them.
+# Apply on the stickies-win code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-win/PetaBorder/Shell.cs b/client/apps/native-app/stickies-win/PetaBorder/Shell.cs
+index 0fd780dfd..15c544937 100644
+--- a/client/apps/native-app/stickies-win/PetaBorder/Shell.cs
++++ b/client/apps/native-app/stickies-win/PetaBorder/Shell.cs
+@@ -334,7 +334,7 @@ public sealed partial class Shell : IDisposable
+     {
+         var before = Title;
+         Applied.To(View, changes);
+-        told.Follow(View.Outline.Rows);
++        // audit #1644 R2: the numbers of gone items are kept
+         orders.Holding = View.Outline.KeyRelayHolding;
+         if (changes.Rows.Count > 0)
+             RowsChanged?.Invoke(changes.Rows);

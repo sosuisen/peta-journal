@@ -1,0 +1,15 @@
+# audit #1644 R6. ADR 104 decision 3: hold the keys typed while keyRelayHolding. Broken: put them into the field.
+# Apply on the stickies-win code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+index 79b9dd11b..580a6eb9b 100644
+--- a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
++++ b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+@@ -486,7 +486,7 @@ internal sealed partial class RowView : Grid
+         var held = Input.Held();
+         // The core moves the edit to another item: the key is for that item, and the core
+         // holds it until its editor takes the keyboard (ADR 087, ADR 104)
+-        if (Input.Deferred(e.Key, held) is { } key && Shell.Hold(key))
++        if (Input.Deferred(e.Key, held) is { } key && false && Shell.Hold(key)) // audit #1644 R6
+         {
+             e.Handled = true;
+             return;

@@ -1,0 +1,15 @@
+# audit #1644 R1. ADR 104 decision 1: overwrite the field only when told has the last number and no IME composition. Broken: always overwrite.
+# Apply on the stickies-win code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+index 79b9dd11b..57453c1c8 100644
+--- a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
++++ b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+@@ -453,7 +453,7 @@ internal sealed partial class RowView : Grid
+         // Text that is still being composed, or typed and not taken by the core yet, must not be
+         // lost to what the core has (ADR 104)
+         var another = editorOf != row.Item.Id;
+-        if ((another || Shell.MayOverwrite(row, composing)) && Markdown != row.Item.Body)
++        if (Markdown != row.Item.Body) // audit #1644 R1: always overwrite
+         {
+             var cursor = Math.Min(editor.SelectionStart, row.Item.Body.Length);
+             editor.Text = row.Item.Body.Replace('\n', '\r');

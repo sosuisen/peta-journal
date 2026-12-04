@@ -1,0 +1,16 @@
+# audit #1644 R4. ADR 104 decision 3: put the given-back keys in, then answer. Broken: answer, then put the keys in.
+# Apply on the stickies-win code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+index 79b9dd11b..77d334944 100644
+--- a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
++++ b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
+@@ -602,7 +602,8 @@ internal sealed partial class RowView : Grid
+     private void TookKeyboard()
+     {
+         if (model is { } row && editor.FocusState != FocusState.Unfocused)
+-            Shell.KeyboardTaken(row.Id, Play);
++            // audit #1644 R4: the keys go in after the answer
++            Shell.KeyboardTaken(row.Id, keys => DispatcherQueue.TryEnqueue(() => Play(keys)));
+     }
+ 
+     /// <summary>A key that the core did not take, as the text box does it.</summary>
