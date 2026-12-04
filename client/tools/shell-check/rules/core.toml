@@ -52,13 +52,15 @@ examples = "races.json"
 examples = "races.json"
 
 # S2: the kinds of `Event` that the core sends to itself. No shell sends them, so no shell
-# needs to name them. The reasons are of four kinds:
+# needs to name them. The reasons are of five kinds:
 #
 # - "answer": the core sends it when the journal server answers a request of the core.
 # - "timer": the core sends it when a timer that the core started ends.
 # - "step": the core sends it as the next step of another event.
 # - "request": the core sends it when the shell answers a request of the core, such as an
 #   effect that reads the clock. The shell answers through `resolve`, not with an `Event`.
+# - "press": the bridge sends it after the event of a key that the shell gave with a number
+#   (`press_numbered`, ADR 104 decision 3). The shell gives the number, not the `Event`.
 #
 # A kind is here only when the core makes it in its own code, and no shell has a reason to
 # make it.
@@ -117,6 +119,7 @@ PageReplaced = "answer: a page read again"
 PasteFailed = "answer: the server refused a paste"
 Pasted = "answer: the server did a paste"
 PastedPageReloaded = "answer: a page read again after a paste in a transclusion"
+Pressed = "press: the core took the key that the shell numbered"
 PreviousJournalsLoaded = "step: the load of the older journals ended"
 PropertyDefinitionAdded = "answer: the server accepted a new key"
 PropertyDefinitionRefused = "answer: the server refused a change of the definitions"
