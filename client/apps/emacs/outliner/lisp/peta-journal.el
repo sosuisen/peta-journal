@@ -1108,9 +1108,11 @@ every key counts on a line that starts with `<'."
                               (peta-journal--body-start (peta-journal--row-start (point)))))
               (skip-chars-forward " ")
               (eq (char-after) ?<)))
-    (peta-journal--send-and-wait "typed"
-                                 :id (peta-journal--item)
-                                 :cursor (peta-journal--cursor))))
+    (let ((id (peta-journal--item)))
+      (peta-journal--send-and-wait "typed"
+                                   :id id
+                                   :cursor (peta-journal--cursor)
+                                   :told (peta-journal--next-told id)))))
 
 (defun peta-journal--idle ()
   "End the edit while Emacs idles, so the core can take in changes from elsewhere."

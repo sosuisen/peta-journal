@@ -1879,9 +1879,9 @@ LINE is the text of a line of the rows with one reset, read as
     (peta-journal-test--goto "a" 0)
     (peta-journal-test--type "x[]`")
     (should (equal (peta-journal-test--sent-of "typed")
-                   '(("typed" :id "a" :cursor 2)
-                     ("typed" :id "a" :cursor 3)
-                     ("typed" :id "a" :cursor 4))))))
+                   '(("typed" :id "a" :cursor 2 :told 3)
+                     ("typed" :id "a" :cursor 3 :told 5)
+                     ("typed" :id "a" :cursor 4 :told 7))))))
 
 ;; 打った文字を伝えるときも、その項目の次の番号を付ける。直前の本文とは別の番号である（ADR 104）。
 (ert-deftest peta-journal-what-was-typed-has-the-next-number-of-its-item ()
