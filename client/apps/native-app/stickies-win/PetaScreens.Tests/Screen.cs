@@ -291,18 +291,24 @@ internal sealed class Screen : IAsyncDisposable
         var orders = Private(Shell, "orders");
         var waiting = orders is null
             ? null
-            : Private(orders, "waiting") as System.Collections.IEnumerable;
-        var shown = waiting
-            ?.Cast<object>()
-            .Select(order =>
-                $"{Property(order, "Id")}:{Property(order, "ItemId")}[{string.Join(" ", ((IEnumerable<DeferredKey>?)Property(order, "Keys") ?? []).Select(key => key.Key))}]"
-            )
-            ?? [];
-        return $"waiting=[{string.Join(", ", shown)}] "
+            : Private(orders, "waiting") as System.Collections.IList;
+        var shown = waiting is null
+            ? "?"
+            : string.Join(
+                ", ",
+                waiting
+                    .Cast<object>()
+                    .Select(order =>
+                        $"{Property(order, "Id")}:{Property(order, "ItemId")}[{string.Join(" ", ((Property(order, "Keys") as IEnumerable<DeferredKey>) ?? []).Select(key => key.Key))}]"
+                    )
+            );
+        return $"waiting=[{shown}] addresses={(orders is null ? "?" : Private(orders, "given"))} "
             + $"window carried out order={Private(Window, "cursorOrder")} request={Private(Window, "cursorRequest")} "
             + $"takes cursor={Private(Window, "takesCursor")} cursor waits={Private(Window, "cursorWaits")}";
     }
 
+    // A field or a property that is not there any more shows as "?": the report must not throw
+    // in place of the failure it tells of, nor show nothing as if the value were empty
     private static object? Private(object owner, string name) =>
         owner
             .GetType()
@@ -310,10 +316,12 @@ internal sealed class Screen : IAsyncDisposable
                 name,
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
             )
-            ?.GetValue(owner);
+            is { } field
+            ? field.GetValue(owner)
+            : "?";
 
     private static object? Property(object owner, string name) =>
-        owner.GetType().GetProperty(name)?.GetValue(owner);
+        owner.GetType().GetProperty(name) is { } property ? property.GetValue(owner) : "?";
 
     /// <summary>Brings the first sticky to the front, where the keys of Windows go.</summary>
     public void ToFront() => BringToFront(Handle(Window));
