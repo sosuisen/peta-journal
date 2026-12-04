@@ -279,5 +279,27 @@ pub fn two_devices_made(
     for rel_path in ["docs/index.md", INDEX, "docs/d/a.md", ATLAS] {
         b.receive(&a, rel_path);
     }
+    a.clock.advance(a_ahead_millis());
     (a, b)
+}
+
+/// The variable of the environment that puts the clocks of the two devices of every test
+/// apart, in milliseconds: the clock of A ahead of the clock of B, or behind it when the
+/// number is negative. It is for a run by hand that checks that no test needs the two clocks
+/// to agree (ADR 105):
+///
+/// ```text
+/// JOURNAL_TEST_A_AHEAD_MILLIS=3000 cargo test -p journal-core --test it
+/// ```
+pub const A_AHEAD_MILLIS: &str = "JOURNAL_TEST_A_AHEAD_MILLIS";
+
+/// How far `two_devices_made` puts the clock of A ahead of the clock of B: 0 unless
+/// `A_AHEAD_MILLIS` says otherwise
+pub fn a_ahead_millis() -> i64 {
+    let Ok(millis) = std::env::var(A_AHEAD_MILLIS) else {
+        return 0;
+    };
+    millis
+        .parse()
+        .unwrap_or_else(|e| panic!("{A_AHEAD_MILLIS}={millis}: {e}"))
 }

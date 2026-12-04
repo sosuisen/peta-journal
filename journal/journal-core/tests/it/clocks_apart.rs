@@ -8,7 +8,7 @@ use journal_core::clock::{Clock, RISE_LIMIT_MILLIS};
 use journal_core::infrastructure::export::definitions_file::DEFINITIONS_FILE;
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{two_devices, Device, ATLAS};
+use crate::common::devices::{a_ahead_millis, two_devices, Device, ATLAS};
 use crate::item_merge::dated;
 
 const PAGE: &str = "docs/d/a.md";
@@ -27,7 +27,8 @@ struct Devices {
 }
 
 /// Two devices that both hold the items x and y of the page a. The clock of A is then put
-/// ahead of the clock of B by the milliseconds given
+/// ahead of the clock of B by the milliseconds given, whatever a run by hand put them apart
+/// by
 fn a_ahead_by(millis: i64) -> Devices {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
@@ -35,7 +36,7 @@ fn a_ahead_by(millis: i64) -> Devices {
     let x = a.add(&page, "x");
     let y = a.add(&page, "y");
     b.receive(&a, PAGE);
-    a.clock.advance(millis);
+    a.clock.advance(millis - a_ahead_millis());
     Devices {
         _dir: dir,
         a,
@@ -175,7 +176,7 @@ fn an_edit_of_a_card_after_taking_in_the_edit_of_a_device_ahead_stays_on_both() 
         let atlas = a.atlas_id();
         let card = a.add(&atlas, "[[d/c1]]");
         b.receive(&a, ATLAS);
-        a.clock.advance(ahead);
+        a.clock.advance(ahead - a_ahead_millis());
         a.write(&card, "[[d/c1-from-a]]");
         b.receive(&a, ATLAS);
 
