@@ -1918,6 +1918,13 @@ sends a row."
         (peta-journal-test--change "page" (list :Update (list :at 0 :item row)))))
      (t (ert-fail (format "a step by %s" by))))))
 
+;; 番号を付けていない項目の行が届くと、その行の`told`を項目の最後の番号にする。次の本文は、その次の番号で送る。coreは番号を捨てないので、1から数え直すと、古い行が打った本文と同じ番号を持つためである（ADR 104）。
+(ert-deftest peta-journal-an-item-without-a-number-counts-on-from-its-row ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x" :told 4))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 5)))))
+
 ;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
 (ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
   (let ((examples (peta-journal-test--told-examples))
