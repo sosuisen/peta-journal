@@ -70,6 +70,22 @@ fn the_cursor_inside_the_new_body_stays_where_it_was() {
     assert_eq!(h.focus_cursor(), Some(1));
 }
 
+// 打っていない編集中の項目の本文が読み直しで変わっても、コアは入力欄を開き直さない。本文は行で届き、シェルが番号で比べて入力欄を書き換える。カーソルはシェルのまま（ADR 104 決定1、#1614）。
+#[test]
+fn a_changed_body_of_an_untouched_edit_comes_as_a_row_and_no_order() {
+    let mut h = Harness::with_items(vec![item("a", 1, "0123456789")]);
+    h.model.state.add_editing_item("a");
+    h.model.state.set_focused_item("a", Some(1));
+    let before = h.model.state.focus_request().cloned();
+    server_has(&mut h, vec![item("a", 1, "abc")]);
+
+    file_changed(&mut h);
+
+    assert_eq!(h.bodies(), ["a=abc"]);
+    assert_eq!(h.focused_editor_requests(), Vec::<Option<String>>::new());
+    assert_eq!(h.model.state.focus_request().cloned(), before);
+}
+
 // 打っている編集中の項目は、読み直しでも手元の本文を残す。
 #[test]
 fn an_edited_item_typed_into_keeps_its_typed_body() {
