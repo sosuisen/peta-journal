@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using PetaTypes;
 
 namespace PetaBorder.Tests;
 
@@ -88,5 +89,22 @@ public sealed class ToldBodiesTests
 
         Assert.NotEmpty(ran);
         Assert.Equal(examples.Select(example => example.GetProperty("id").GetString()), ran);
+    }
+
+    private static Row Row(string id, ulong told = 0) => new() { Item = new Item { Id = id }, Told = told };
+
+    // 行から消えた項目の番号は捨てられ、残った項目の番号は残る。
+    [Fact]
+    public void The_number_of_an_item_that_left_the_rows_goes()
+    {
+        var numbers = new ToldBodies();
+        numbers.Follow([Row("a"), Row("b")]);
+        numbers.Next("a");
+        numbers.Next("b");
+
+        numbers.Follow([Row("b", told: 1)]);
+
+        Assert.Equal(0UL, numbers.Last("a"));
+        Assert.Equal(1UL, numbers.Last("b"));
     }
 }
