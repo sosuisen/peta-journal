@@ -32,6 +32,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     use_one_value_column,
     add_definition_dates,
     make_callouts_note_alerts,
+    index_item_dates,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -114,6 +115,12 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         tx.commit()?;
     }
     Ok(())
+}
+
+/// Version 9: an index on the dates of the items, so that a start finds the latest date
+/// without reading every item (ADR 105).
+fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("CREATE INDEX idx_items_modified ON items(modified_date);")
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
