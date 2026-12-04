@@ -323,3 +323,41 @@ fn the_keys_held_for_a_join_whose_other_item_went_come_back_where_backspace_was_
     );
     assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
 }
+
+// 預かっている間に、ファイルの読み直しで新しい項目の本文が変わっても、コアは入力欄を開き直さない。預かったキーは、Enterで始めた注文のとおりに渡る（ADR 104 決定1、#1614）。
+#[test]
+fn keys_held_across_a_reload_come_with_the_orders_of_the_split() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+    h.api.answer_next(
+        "GetPageById",
+        Ok(crate::effects::ApiOutput::Page(
+            crate::model::PageWithItems {
+                items: vec![
+                    item("a", 1, "hello"),
+                    item("inserted1", 1, " world, changed"),
+                    item("b", 1, "body of b"),
+                ],
+                ..Default::default()
+            },
+        )),
+    );
+    h.send(Event::Sse(crate::effects::SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+    assert_eq!(h.bodies()[1], "inserted1= world, changed");
+    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
+
+    h.take_focus();
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h),
+        [
+            (Some("inserted1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec!["x".to_string()]),
+        ]
+    );
+    assert!(!h.view().outline.key_relay_holding);
+}
