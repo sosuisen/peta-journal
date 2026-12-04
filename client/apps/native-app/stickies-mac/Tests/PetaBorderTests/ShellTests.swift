@@ -422,12 +422,9 @@ final class ShellTests: XCTestCase {
         let second = try XCTUnwrap(shell.readyOrder?.itemId)
         shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
 
-        // No editor took the keyboard: the core goes on holding what is typed
-        let later = Date().addingTimeInterval(0.3)
-        while Date() < later {
-            Thread.sleep(forTimeInterval: 0.01)
-            shell.dayMayHaveChanged()
-        }
+        // No editor took the keyboard: the order is not answered, and the core goes on holding what
+        // is typed. Only an answer ends the holding
+        XCTAssertTrue(shell.waitsForTheKeyboard)
         XCTAssertTrue(shell.holdsKeys)
 
         // The key was held after the order: the core gives it with an order of its own, once the
