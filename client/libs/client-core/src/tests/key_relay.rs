@@ -301,3 +301,25 @@ fn the_keys_held_when_the_edit_of_the_ordered_item_ends_come_back_where_the_hold
     h.take_focus();
     assert!(!h.view().outline.key_relay_holding);
 }
+
+// 結合を確かめている間に結合の相手がなくなると、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_whose_other_item_went_come_back_where_backspace_was_pressed() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+    // Another client deleted the item above while the core asked the server
+    h.model.state.delete_item("a");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
