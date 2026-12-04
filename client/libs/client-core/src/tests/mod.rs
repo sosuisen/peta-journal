@@ -70,3 +70,6 @@ mod history;
 
 // ネイティブのシェルとの境界
 mod native_border;
+
+// 本物のコアを、模型のシェルと、届く順を入れ替えて回す（#1658）
+mod stand_in_shell;

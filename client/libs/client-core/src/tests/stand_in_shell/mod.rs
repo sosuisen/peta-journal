@@ -1,0 +1,192 @@
+//! The real core against a stand-in shell, in every order of the events of a small scenario,
+//! and in orders picked by seeds for longer ones (#1658, ADR 106 decision 2).
+//!
+//! See `README.md` in this folder for what is checked, how to run the long runs, and the holes
+//! of main that the runs find.
+//!
+//! Each test below lists the holes of main it finds, by the issue that tells of them. When a
+//! hole is fixed, the test fails: take the issue out of its list.
+
+mod driver;
+mod reference;
+mod world;
+
+use driver::{by_seed, every_order, seeded, Found, Scenario};
+use world::Act::{self, *};
+use world::Bounds;
+
+const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
+const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
+
+/// The user types faster than the auto-save, and the server gets and answers the requests in
+/// the order the core sent them.
+const IN_ORDER: Bounds = Bounds {
+    timers_at_the_end: true,
+    arrive_in_order: true,
+};
+
+/// As `IN_ORDER`, but the requests may reach the server in any order.
+const ANY_ORDER: Bounds = Bounds {
+    timers_at_the_end: true,
+    arrive_in_order: false,
+};
+
+fn two(acts: Vec<Act>, may_fail: &'static [&'static str], bounds: Bounds) -> Scenario {
+    Scenario {
+        items: TWO,
+        start: "a",
+        acts,
+        may_fail,
+        bounds,
+    }
+}
+
+fn letters(text: &str) -> Vec<Act> {
+    text.chars().map(Letter).collect()
+}
+
+/// Runs every order of the scenario, and checks that the runs end and that they find the holes
+/// `known` and no other.
+fn every_order_finds(case: &Scenario, limit: usize, known: &[&str]) -> Found {
+    let found = every_order(case, limit);
+    assert!(found.complete, "more than {limit} orders");
+    assert_eq!(found.causes(), known, "{}", found.report());
+    found
+}
+
+// 同じ種で回すと、届けた出来事も、コアの要求も、結果も、同じになる。
+#[test]
+fn the_same_seed_gives_the_same_run() {
+    let case = two(
+        vec![Letter('x'), MoveDown, Enter, Letter('y')],
+        &[],
+        ANY_ORDER,
+    );
+    for seed in 1..=10 {
+        assert_eq!(by_seed(&case, seed), by_seed(&case, seed), "seed {seed}");
+    }
+}
+
+// すべての順を2回並べると、同じ数の順と、同じ穴が、同じ回で見つかる。
+#[test]
+fn every_order_twice_gives_the_same_orders_and_holes() {
+    let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
+    let once = every_order(&case, 1_000);
+    let again = every_order(&case, 1_000);
+    assert_eq!(once.runs, again.runs);
+    assert_eq!(once.report(), again.report());
+}
+
+// 1つの項目に打つだけなら、どの順で届いても、どの決まりも破れない。
+#[test]
+fn typing_into_one_item_breaks_no_rule_in_any_order() {
+    let found = every_order_finds(&two(letters("xyz"), &[], IN_ORDER), 1_000, &[]);
+    assert!(found.runs > 10);
+}
+
+// Enterのあとに打った文字は、どの順で届いても、新しい項目に入る（mainでは#1610で落ちる）。
+#[test]
+fn letters_typed_after_enter_go_into_the_new_item_in_any_order() {
+    let case = two(vec![Letter('x'), Enter, Letter('y')], &[], IN_ORDER);
+    every_order_finds(&case, 2_000, &["#1610"]);
+}
+
+// 打った項目から下の矢印で出て打った文字は、どの順で届いても、下の項目に入る（mainでは#1610と#1670で落ちる）。
+#[test]
+fn letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order() {
+    let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
+    every_order_finds(&case, 1_000, &["#1610", "#1670"]);
+}
+
+// 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（mainでは#1695で落ちる）。
+#[test]
+fn an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order() {
+    let case = two(vec![Letter('x'), Click("b"), Click("a")], &[], IN_ORDER);
+    every_order_finds(&case, 2_000, &["#1695"]);
+}
+
+// 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。
+#[test]
+fn the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order() {
+    let case = two(vec![Letter('x'), Down], &["UpdateItem"], IN_ORDER);
+    every_order_finds(&case, 1_000, &["#1696"]);
+}
+
+// 打った項目を出て、その保存が届く前に取り消しても、サーバーは見えている本文を持つ（mainでは#1697で落ちる）。
+#[test]
+fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text() {
+    let case = two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER);
+    every_order_finds(&case, 1_000, &["#1697"]);
+}
+
+// 項目を動かす間に押したEnterと文字は、種で選んだどの順でも、新しい項目に入る（mainでは#1610と#1636で落ちる）。
+#[test]
+fn enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders() {
+    let case = two(vec![MoveDown, Enter, Letter('y')], &[], IN_ORDER);
+    let found = seeded(&case, 1, 100);
+    assert_eq!(found.causes(), ["#1610", "#1636"], "{}", found.report());
+}
+
+// 項目を動かして取り消す間の注文は、種で選んだどの順でも、viewの番号と組になる（mainでは#1700で落ちる）。
+#[test]
+fn every_order_to_focus_an_editor_comes_with_a_number_in_seeded_orders_of_a_move_and_an_undo() {
+    let case = two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER);
+    let found = seeded(&case, 1, 20);
+    assert_eq!(found.causes(), ["#1700"], "{}", found.report());
+}
+
+// 長い筋書きを、種で選んだ順で回すと、知っている穴と、報告した候補のほかは見つからない。
+#[test]
+#[ignore = "long: about a minute; run with --ignored"]
+fn long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones() {
+    const REPORTED: &[&str] = &["new: a late view moves the field", "new: saves overtake"];
+    let lists: Vec<Vec<Act>> = vec![
+        vec![Letter('x'), Enter, Letter('y'), Down, Letter('z')],
+        vec![Letter('x'), Up, Letter('y'), Enter, Letter('z')],
+        vec![Enter, Enter, Letter('y'), BackspaceAtStart, Letter('z')],
+        vec![
+            Letter('x'),
+            Click("c"),
+            Letter('y'),
+            Click("a"),
+            Letter('z'),
+        ],
+        vec![Letter('x'), MoveDown, Letter('y'), Up, Letter('z')],
+        vec![Letter('x'), Down, Undo, Letter('y'), Enter],
+    ];
+    let mut unknown = Vec::new();
+    for acts in lists {
+        for bounds in [IN_ORDER, ANY_ORDER, Bounds::default()] {
+            let case = Scenario {
+                items: THREE,
+                start: "b",
+                acts: acts.clone(),
+                may_fail: &[],
+                bounds,
+            };
+            let found = seeded(&case, 1, 1_500);
+            println!("{acts:?}: {:?}", found.causes());
+            for cause in found.causes() {
+                if cause.starts_with("new") && !REPORTED.contains(&cause) {
+                    unknown.push(found.report());
+                }
+            }
+        }
+    }
+    assert!(unknown.is_empty(), "{}", unknown.join("\n"));
+}
+
+// 項目の移動と取り消しのすべての順を、10万まで並べると、#1700が見つかる。
+#[test]
+#[ignore = "long: about 3 minutes; run with --ignored"]
+fn every_order_of_a_move_and_an_undo_up_to_a_hundred_thousand_finds_1700() {
+    let case = two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER);
+    let found = every_order(&case, 100_000);
+    println!(
+        "{} orders, complete {}: {:?}",
+        found.runs,
+        found.complete,
+        found.causes()
+    );
+    assert!(found.causes().contains(&"#1700"), "{}", found.report());
+}
