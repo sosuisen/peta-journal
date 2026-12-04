@@ -74,6 +74,14 @@ impl Device {
     /// Writes the file of the page and stops at `step`, as a device that is switched off
     /// there; then starts again
     fn stopped_while_writing(self, page: &hmtid::Hmtid, step: Step) -> Device {
+        // The queue gives the page up before it is written, as `process_export_queue` does
+        let conn = self.core.db.conn().unwrap();
+        conn.execute(
+            "DELETE FROM export_queue WHERE page_id = ?",
+            [page.as_str()],
+        )
+        .unwrap();
+        drop(conn);
         let export = self.core.export.clone();
         let page = page.clone();
         self.stopped_at(step, move || {
@@ -207,6 +215,21 @@ fn a_page_being_deleted_is_not_offered_for_deletion_again() {
     assert_eq!(join(scan).new_missing, 0);
 
     assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// 名前を変えたページを書く前に、古いファイルがよそで消されたら、走査はそのページを消すかを尋ねる。新しい名前のファイルも、書いている途中の印も、まだ無いためである。
+#[test]
+fn the_old_file_of_a_renamed_page_not_written_yet_that_goes_elsewhere_is_asked_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.rename_to_b(&page);
+
+    std::fs::remove_file(a.root.join(PAGE)).unwrap();
+
+    assert_eq!(a.missing(), [PAGE]);
 }
 
 // ---- A device that stopped while it wrote a file ----
