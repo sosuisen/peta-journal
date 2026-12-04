@@ -279,3 +279,25 @@ To write the file again after the core changed, run in `client/`:
 ```
 PETA_WRITE_EXAMPLES=1 cargo test -p client-core race_examples
 ```
+
+### What the race examples do not check
+
+A race example checks one thing: what the part of the shell decides, given the events in their
+order. In a native shell that part is small and only decides: `ToldBodies` for `told`, and
+`FocusOrders` (stickies-win) or `KeyRelay` (outliner-android, and the Swift shells with #1565) for
+`focus`. The test hands the steps to the part and reads what it answers. The web shell is the
+closest to its real code: its test runs the real `AskedOps` on a textarea of jsdom.
+
+A race example does not check these:
+
+- Whether the real code of the screen (the window, the view) calls the part at the right moment
+  and in the right order.
+- What the OS does: when a field really takes the keyboard, and when a key really arrives.
+- Anything the view does later, in another turn of its queue.
+
+So "the race examples pass" does not mean "the shell follows ADR 104". On stickies-mac, the part
+decided "put the keys into the field, then answer". The code of the view answered at once and put
+the keys in later. Every example passed, and the app was wrong (PR #1633).
+
+Today the screen tests of each shell cover this gap, and issue #1644 audits which rules of ADR 104
+the tests of each shell really guard. Issue #1645 lists the designs that would narrow the gap.
