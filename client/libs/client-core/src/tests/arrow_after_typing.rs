@@ -109,3 +109,16 @@ fn two_quick_arrows_from_a_typed_item_move_the_edit_two_items_down() {
     assert!(!h.model.state.is_editing("b"));
     assert!(!h.model.state.is_editing("a"));
 }
+
+// 打った項目から矢印で出て、その保存を待つ間に、下の項目の入力欄が外れると、下の項目の編集は終わる。
+#[test]
+fn the_edit_of_the_item_below_ends_when_its_field_is_left_while_the_item_above_is_saved() {
+    let mut h = harness(true);
+    arrow_down(&mut h);
+
+    h.send(Event::EditFinished {
+        item_id: "b".into(),
+    });
+
+    assert!(!h.model.state.is_editing("b"));
+}
