@@ -48,13 +48,14 @@ struct ItemEditor: UIViewRepresentable {
         let id = row.item.id
         // What the core holds now, and not the body of `row`: the list may draw the row with
         // what it took before the last letters were typed, and the field would lose them (#1530)
-        let body = shell.view.outline.rows.first { $0.item.id == id }?.item.body ?? row.item.body
+        let held = shell.view.outline.rows.first { $0.item.id == id } ?? row
+        let body = held.item.body
         typist.itemId = id
-        // What the core holds wins, as after an undo. Not while the keyboard composes a word:
-        // the core has not heard of that word yet, and the field would lose it
-        // Nor while the field tells the core of its text: the screen may be drawn in the
-        // middle of that, as while the page moves, with the text that the core held before
-        if !typist.telling, !typist.untold, field.markedTextRange == nil, field.text != body {
+        // What the core holds wins, as after an undo. Not while the field has text that the core
+        // has not taken yet (ADR 104, decision 1): a word that the keyboard composes, or letters
+        // told with a number that the row does not show yet, as while the page moves
+        let composing = field.markedTextRange != nil
+        if shell.mayOverwrite(id, told: held.told, composing: composing), field.text != body {
             let cursor = min(field.selectedRange.location, body.utf16.count)
             field.text = body
             field.selectedRange = NSRange(location: cursor, length: 0)
@@ -239,10 +240,6 @@ struct ItemEditor: UIViewRepresentable {
         var itemId = ""
         /// The focus request of the core that the field has followed.
         var answered: UInt64?
-        /// True while the field tells the core of its text.
-        fileprivate(set) var telling = false
-        /// True while the field has letters that the core has not heard of yet.
-        fileprivate(set) var untold = false
         /// False while the field has still to take the keyboard.
         var taken = true
 
@@ -359,15 +356,14 @@ struct ItemEditor: UIViewRepresentable {
                 field.text = ((field.text ?? "") as NSString).replacingCharacters(in: chosen, with: line)
                 field.selectedRange = NSRange(location: chosen.location + line.utf16.count, length: 0)
                 field.invalidateIntrinsicContentSize()
-                untold = true
             }
+            // The letters take their number now: no row of the core writes the field over them
+            // until the core has them
+            let told = line.isEmpty ? nil : shell.nextTold(for: itemId)
             // Not now: the field may take the keyboard while the screen is drawn
             DispatchQueue.main.async { [self] in
-                if !line.isEmpty {
-                    untold = false
-                    telling = true
-                    shell.type(itemId, field.text, cursor: field.selectedRange.location)
-                    telling = false
+                if let told {
+                    shell.type(itemId, field.text, cursor: field.selectedRange.location, told: told)
                 }
                 play(rest, into: field)
             }
@@ -465,9 +461,7 @@ struct ItemEditor: UIViewRepresentable {
             field.invalidateIntrinsicContentSize()
             // The core hears of a word that the keyboard composes once it is committed
             guard field.markedTextRange == nil else { return shell.composing() }
-            telling = true
             shell.type(itemId, field.text, cursor: field.selectedRange.location)
-            telling = false
         }
 
         func textViewDidEndEditing(_ field: UITextView) {
@@ -496,9 +490,7 @@ struct ItemEditor: UIViewRepresentable {
             if field.markedTextRange != nil {
                 // A word that the keyboard composes ends here, and the core has not heard of it
                 field.unmarkText()
-                telling = true
                 shell.type(itemId, field.text, cursor: field.selectedRange.location)
-                telling = false
             }
             let chosen = field.selectedRange
             if let place = Caret.moved(arrow, in: field, from: chosen) {
