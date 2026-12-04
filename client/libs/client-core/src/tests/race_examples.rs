@@ -170,21 +170,39 @@ struct FocusShell {
     h: Harness,
     /// How many orders to focus an editor the steps hold.
     orders: usize,
+    /// The last request to put the cursor in an editor that the steps tell.
+    cursor_seq: u64,
+    start: Value,
     steps: Vec<Value>,
 }
 
 impl FocusShell {
     /// Items `a` and `b`, `a` edited.
     fn new() -> FocusShell {
-        let mut h =
-            Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
-        h.model.state.add_editing_item("a");
+        FocusShell::with(&[("a", "hello world"), ("b", "body of b")], "a")
+    }
+
+    /// The items, with their bodies, `editing` edited.
+    fn with(items: &[(&str, &str)], editing: &str) -> FocusShell {
+        let mut h = Harness::with_items(items.iter().map(|(id, body)| item(id, 1, body)).collect());
+        h.model.state.add_editing_item(editing);
         h.focus_takes_time = true;
         FocusShell {
             h,
             orders: 0,
+            cursor_seq: 0,
+            start: json!({ "items": items, "editing": editing }),
             steps: Vec::new(),
         }
+    }
+
+    /// Something that the shell does not see happens: the user does what only the core hears
+    /// of, the server answers, or another client changes the page. The shell only writes it
+    /// down. Then the core sends what follows.
+    fn happens(&mut self, by: &str, does: &str, then: impl FnOnce(&mut Harness)) {
+        self.steps.push(json!({ "by": by, "does": does }));
+        then(&mut self.h);
+        self.core_sends();
     }
 
     /// What the core sends: the new orders to focus an editor, then whether it holds keys.
@@ -204,7 +222,19 @@ impl FocusShell {
                 _ => None,
             })
             .collect();
+        // Where the core puts the cursor in the editor of an order: the view model tells it,
+        // when it asks anew (ADR 104, 3a)
+        let request = self.h.model.state.focus_request().cloned();
         for order in &orders[self.orders..] {
+            let mut order = order.clone();
+            if let Some(request) = &request {
+                if request.seq != self.cursor_seq && order["item"] == json!(request.item_id) {
+                    if let Some(cursor) = request.cursor {
+                        order["cursor"] = json!(cursor);
+                    }
+                    self.cursor_seq = request.seq;
+                }
+            }
             self.steps
                 .push(json!({ "by": "core", "focusEditor": order }));
         }
@@ -307,11 +337,7 @@ impl FocusShell {
     }
 
     fn example(self, id: &str) -> Value {
-        json!({
-            "id": id,
-            "start": { "items": [["a", "hello world"], ["b", "body of b"]], "editing": "a" },
-            "steps": self.steps,
-        })
+        json!({ "id": id, "start": self.start, "steps": self.steps })
     }
 }
 
@@ -346,7 +372,95 @@ fn focus_examples() -> Vec<Value> {
     shell.os_gives_the_keyboard();
     let late = shell.example("a-key-held-after-the-hold-ended-comes-back-with-an-order");
 
-    vec![none, before, after, late]
+    let mut examples = vec![none, before, after, late];
+    examples.extend(handed_back_examples());
+    examples
+}
+
+/// The examples where the edit does not move after all, and the core hands the held keys back
+/// (ADR 104, 3a).
+fn handed_back_examples() -> Vec<Value> {
+    let backspace = |h: &mut Harness| {
+        h.send(Event::BackspaceAtStart {
+            item_id: "b".into(),
+        })
+    };
+    let pressed = "presses Backspace at the start of b";
+
+    let mut shell = FocusShell::new();
+    shell.h.hold("ApplyBatch");
+    shell.h.api.fail_next("ApplyBatch", "offline");
+    shell.user_presses_enter();
+    shell.user_presses_held("x");
+    shell.happens("server", "refuses the split", Harness::release_held);
+    shell.os_gives_the_keyboard();
+    let split = shell.example("keys-held-for-a-refused-split-come-back-where-enter-was");
+
+    let mut shell = FocusShell::with(&[("a", "hello world"), ("b", "body of b")], "b");
+    shell.h.hold("ApplyBatch");
+    shell.h.api.fail_next("ApplyBatch", "offline");
+    shell.happens("user", pressed, backspace);
+    shell.user_presses_held("x");
+    shell.happens("server", "refuses the join", Harness::release_held);
+    shell.os_gives_the_keyboard();
+    let join = shell.example("keys-held-for-a-refused-join-come-back-where-backspace-was");
+
+    let mut shell = FocusShell::new();
+    shell.h.hold("MoveItems");
+    shell.h.api.fail_next("MoveItems", "offline");
+    shell.happens("user", "moves a down", |h| {
+        h.send(Event::MoveDown {
+            item_id: "a".into(),
+        })
+    });
+    shell.user_presses_held("x");
+    shell.happens("server", "refuses the move", Harness::release_held);
+    shell.os_gives_the_keyboard();
+    let moved = shell.example("keys-held-for-a-refused-move-come-back-to-the-item");
+
+    let mut shell = FocusShell::with(&[("a", "hello world"), ("b", "body of b")], "b");
+    shell.h.confirm = false;
+    shell.h.api.answer_next(
+        "TranscludedItems",
+        Ok(crate::effects::ApiOutput::ItemIds(vec!["b".into()])),
+    );
+    shell.h.hold("TranscludedItems");
+    shell.happens("user", pressed, backspace);
+    shell.user_presses_held("x");
+    shell.happens(
+        "user",
+        "answers No to the question whether to join a transcluded item",
+        Harness::release_held,
+    );
+    shell.os_gives_the_keyboard();
+    let no = shell.example("keys-held-while-a-join-is-asked-come-back-at-a-no");
+
+    let mut shell = FocusShell::with(&[("a", "hello world"), ("b", "body of b")], "b");
+    shell.h.hold("TranscludedItems");
+    shell.happens("user", pressed, backspace);
+    shell.user_presses_held("x");
+    shell.happens("server", "tells that another client deleted a", |h| {
+        h.model.state.delete_item("a");
+        h.release_held();
+    });
+    shell.os_gives_the_keyboard();
+    let gone =
+        shell.example("keys-held-for-a-join-with-an-item-gone-come-back-where-backspace-was");
+
+    let mut shell = FocusShell::with(&[("a", "```"), ("b", "code")], "b");
+    shell.h.hold("TranscludedItems");
+    shell.happens("user", pressed, backspace);
+    shell.user_presses_held("x");
+    shell.happens(
+        "server",
+        "tells that no item is transcluded: the join would leave a block open",
+        Harness::release_held,
+    );
+    shell.os_gives_the_keyboard();
+    let unclosed =
+        shell.example("keys-held-for-a-join-into-an-open-block-come-back-where-backspace-was");
+
+    vec![split, join, moved, no, gone, unclosed]
 }
 
 /// The example where the shell tells a body with the old id of an item that the core has just
@@ -759,7 +873,7 @@ fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
     assert_eq!(
         orders,
         [
-            &json!({"item": "inserted1", "replayKeys": []}),
+            &json!({"item": "inserted1", "cursor": 0, "replayKeys": []}),
             &json!({"item": "inserted1", "replayKeys": ["x"]}),
         ]
     );
@@ -792,7 +906,7 @@ fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
     assert_eq!(
         orders,
         [
-            &json!({"item": "inserted1", "replayKeys": []}),
+            &json!({"item": "inserted1", "cursor": 0, "replayKeys": []}),
             &json!({"item": "inserted1", "replayKeys": ["x"]}),
         ]
     );
@@ -850,4 +964,26 @@ fn a_key_after_backspace_goes_to_the_join() {
         end_of_move("a-key-after-backspace-goes-to-the-joined-item"),
         json!({"item": "a", "field": "hello worldxbody of b", "cursor": 12})
     );
+}
+
+// サーバーが分割を断ると、預かったキーは、Enterを押した項目の、押した所への注文で戻る。シェルは、入力欄がキーボードを取ってからキーを入れて答える（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_refused_split_come_back_where_enter_was() {
+    let (_, focus, _, _) = races();
+
+    let steps = steps(
+        &focus,
+        "keys-held-for-a-refused-split-come-back-where-enter-was",
+    );
+
+    let orders: Vec<&Value> = steps
+        .iter()
+        .filter_map(|step| step.get("focusEditor"))
+        .collect();
+    assert_eq!(
+        orders,
+        [&json!({"item": "a", "cursor": 5, "replayKeys": ["x"]})]
+    );
+    assert!(steps.contains(&json!({"by": "shell", "insertKeys": ["x"]})));
+    assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
 }

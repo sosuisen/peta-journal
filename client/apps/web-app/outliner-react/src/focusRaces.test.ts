@@ -6,6 +6,7 @@ import { outline, shell } from './test/screens';
 type Step =
   | { by: 'user'; enter: { item: string; cursor: number } }
   | { by: 'user'; key: string }
+  | { by: 'user' | 'server'; does: string }
   | { by: 'core'; focusEditor: { item: string; replayKeys: string[] } }
   | { by: 'core'; keyRelayHolding: boolean }
   | { by: 'os'; keyboardTaken: boolean }
@@ -31,6 +32,9 @@ function lines(step: Step): string[] {
   }
   if ('key' in step) {
     return [`user key ${step.key}`];
+  }
+  if ('does' in step) {
+    return [`${step.by} ${step.does}`];
   }
   if ('focusEditor' in step) {
     const { item, replayKeys } = step.focusEditor;
@@ -116,6 +120,10 @@ test('the shell holds the keys in the core and answers a focus after its field t
         continue;
       }
       log.push(...lines(step));
+      if ('does' in step) {
+        // Only the core hears of it: what follows comes from the core
+        continue;
+      }
       if ('enter' in step) {
         const el = document.getElementById(
           `item-editor-${step.enter.item}`,

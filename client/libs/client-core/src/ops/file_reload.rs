@@ -108,7 +108,7 @@ pub fn leave_the_edit(model: &mut Model) -> Cmd {
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
         // No editor is focused: no answer would end the hold
-        model.key_relay.release();
+        model.key_relay.release(None);
         return done();
     }
     let focused = model.state.focused_item_id().map(str::to_string);
