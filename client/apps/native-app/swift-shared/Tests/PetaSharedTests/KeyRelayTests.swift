@@ -193,7 +193,9 @@ final class KeyRelayTests: XCTestCase {
         holding = true
         _ = relay.ordered(1, item: "b", keys: [key("x"), key("y"), KeyRelay.named("Enter")])
 
-        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+        relay.taken(
+            "b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") },
+            later: { $0() })
 
         XCTAssertEqual(log, ["insert xy", "press Enter", "shell answer 1"])
     }
@@ -235,7 +237,9 @@ final class KeyRelayTests: XCTestCase {
         holding = true
         _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Enter"), key("y"), key("z")])
 
-        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+        relay.taken(
+            "b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") },
+            later: { $0() })
 
         XCTAssertEqual(log, ["insert x", "press Enter", "shell keyHeld y", "shell keyHeld z", "shell answer 1"])
     }
@@ -244,7 +248,9 @@ final class KeyRelayTests: XCTestCase {
     func testTheKeysBehindAPressedKeyGoInWhenTheCoreHoldsNoMore() {
         _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Backspace"), key("y")])
 
-        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+        relay.taken(
+            "b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") },
+            later: { $0() })
 
         XCTAssertEqual(log, ["insert x", "press Backspace", "insert y", "shell answer 1"])
     }

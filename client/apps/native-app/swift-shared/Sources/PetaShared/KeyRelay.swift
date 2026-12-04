@@ -34,7 +34,11 @@ public final class KeyRelay {
     }
 
     /// True while an order waits for the field of its item to take the keyboard.
-    public var waits: Bool { !unanswered.isEmpty }
+    public var waits: Bool { !unanswered.isEmpty || answering > 0 }
+
+    /// How many takings of the keyboard play the keys of their orders, and answer them, a turn
+    /// later.
+    private var answering = 0
 
     /// The user typed `text` where the field would take it. True when the core holds it: each
     /// letter, and a line break as the key Enter. The field takes nothing then.
@@ -85,20 +89,48 @@ public final class KeyRelay {
     /// The field of `item` took the keyboard. The keys of its orders go in as they were typed:
     /// the letters into the field with `insert`, and each other key, as Enter, straight to the
     /// core with `press`. A key that the core gave back is not held again (ADR 104, decision 3).
-    /// A pressed key may move the edit to another item: while the core holds then, the keys
-    /// behind it are held, for the field of that item. The orders are answered last, once their
-    /// keys are in (decision 2): the core tells by then where the keys it still holds go.
-    public func taken(_ item: String, insert: (String) -> Void, press: (DeferredKey) -> Void) {
+    /// The orders are answered last, once their keys are in (decision 2): a pressed key may move
+    /// the edit, and the core reads at the answer where the keys it still holds go.
+    ///
+    /// The letters before the first other key go in at once: a keyboard reads the letters before
+    /// the cursor as the field takes it. The rest, and the answer, wait for `later`, a turn of
+    /// the main queue: the field may take the keyboard while the screen is drawn, and a pressed
+    /// key changes what the core shows (PR #826). The core holds a key typed meanwhile, behind
+    /// the keys of the order, as the order is not answered yet.
+    public func taken(
+        _ item: String, insert: @escaping (String) -> Void, press: @escaping (DeferredKey) -> Void,
+        later: (@escaping () -> Void) -> Void
+    ) {
         keyboardIn = item
         let orders = unanswered.filter { $0.item == item }
         guard !orders.isEmpty else { return }
         unanswered.removeAll { $0.item == item }
+        let keys = orders.flatMap(\.keys)
+        let letters = keys.prefix(while: KeyRelay.isLetter).map(\.key).joined()
+        let rest = Array(keys.drop(while: KeyRelay.isLetter))
+        if !letters.isEmpty { insert(letters) }
+        guard !rest.isEmpty else {
+            for order in orders { answer(order.id) }
+            return
+        }
+        answering += 1
+        later { [self] in
+            play(rest, insert: insert, press: press)
+            answering -= 1
+            for order in orders { answer(order.id) }
+        }
+    }
+
+    /// Plays keys that start with one that is not a letter. A pressed key may move the edit to
+    /// another item: while the core holds then, the keys behind it are held, for the field of
+    /// that item.
+    private func play(_ keys: [DeferredKey], insert: (String) -> Void, press: (DeferredKey) -> Void) {
         var letters = ""
         var pressed = false
-        for key in orders.flatMap(\.keys) {
+        for key in keys {
             if pressed && holding() {
                 hold(key)
-            } else if key.code.isEmpty {
+            } else if KeyRelay.isLetter(key) {
                 letters += key.key
             } else {
                 if !letters.isEmpty { insert(letters) }
@@ -108,7 +140,12 @@ public final class KeyRelay {
             }
         }
         if !letters.isEmpty { insert(letters) }
-        for order in orders { answer(order.id) }
+    }
+
+    /// Whether the core holds the key as a letter, which has no code, and not as a key such as
+    /// Enter.
+    public static func isLetter(_ key: DeferredKey) -> Bool {
+        key.code.isEmpty
     }
 
     /// The field of `item` lost the keyboard. An order for it that waits is answered: the field no
