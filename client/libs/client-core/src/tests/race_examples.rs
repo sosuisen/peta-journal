@@ -99,6 +99,17 @@ impl ToldShell {
         }));
     }
 
+    /// The item leaves the rows and comes back, as a deletion and its undo do. The shell drops
+    /// its number then, and so does the core (#1607).
+    fn item_comes_back(&mut self) {
+        self.h.fire_timers();
+        self.h.send(Event::DeleteItem {
+            item_id: "a".into(),
+        });
+        self.h.send(Event::Undo);
+        self.last = 0;
+    }
+
     fn example(self, id: &str, start: Value) -> Value {
         json!({ "id": id, "start": start, "steps": self.steps })
     }
@@ -136,7 +147,21 @@ fn told_examples() -> Vec<Value> {
         start,
     );
 
-    vec![behind, last, undo]
+    // The item left the rows and came back before the start: the shell counts again from 1,
+    // and a row behind the typing has the number 0
+    let mut shell = ToldShell::new("ab", 1);
+    shell.item_comes_back();
+    let start = shell.start();
+    shell.user_types("abc");
+    shell.core_draws();
+    shell.shell_tells();
+    shell.core_draws();
+    let back = shell.example(
+        "a-row-behind-the-typing-after-the-item-came-back-keeps-the-field",
+        start,
+    );
+
+    vec![behind, last, undo, back]
 }
 
 /// A shell whose field takes the keyboard a moment after the core orders to focus it, driving
@@ -382,6 +407,29 @@ fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
         [
             (json!({"item": "a", "body": "ab", "told": 2}), json!(false)),
             (json!({"item": "a", "body": "abc", "told": 3}), json!(true)),
+        ]
+    );
+}
+
+// 項目が行から消えて戻ると、シェルもコアも番号を捨てる。シェルが1から数え直しても、打った本文より古い行は番号0なので、入力欄を書き換えない（#1607）。
+#[test]
+fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
+    let (told, _) = races();
+
+    let rows: Vec<(Value, Value)> = steps(
+        &told,
+        "a-row-behind-the-typing-after-the-item-came-back-keeps-the-field",
+    )
+    .iter()
+    .filter(|step| step["by"] == "core")
+    .map(|step| (step["row"].clone(), step["overwrite"].clone()))
+    .collect();
+
+    assert_eq!(
+        rows,
+        [
+            (json!({"item": "a", "body": "ab", "told": 0}), json!(false)),
+            (json!({"item": "a", "body": "abc", "told": 1}), json!(true)),
         ]
     );
 }

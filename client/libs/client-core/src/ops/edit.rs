@@ -48,6 +48,23 @@ pub fn record_typing(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
 }
 
 /// Marks an item as needing a save on the next edit end, e.g. after a paste changed its body.
+/// Drops the numbers that the shell gave the bodies of the items that are not in the rows
+/// now, as after another page opened or an item was deleted. The shell drops its own numbers
+/// then too, and counts again from 1: a number kept here could be the same as a new one, and
+/// a row behind the typing would overwrite it (ADR 104, #1607).
+pub fn forget_told_of_hidden(model: &mut Model) {
+    if model.edits.told.is_empty() {
+        return;
+    }
+    let shown: std::collections::HashSet<&str> = model
+        .state
+        .visible_items()
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
+    model.edits.told.retain(|id, _| shown.contains(id.as_str()));
+}
+
 pub fn mark_dirty(model: &mut Model, item_id: &str) {
     model.edits.dirty_item_ids.insert(item_id.to_string());
 }
