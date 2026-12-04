@@ -610,22 +610,33 @@ internal sealed class Screen : IAsyncDisposable
         // These tell whether the tree of the menu heard any pointer at all, and where the
         // mouse was right after each move
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        // The tree of the element (that of a menu is its own) and the tree of the sticky: a
+        // move that went to the window under the menu is heard in the second
         var tree = new List<string>();
-        var root = element.XamlRoot?.Content;
-        var anywhere = new PointerEventHandler(
+        var under = new List<string>();
+        UIElement root = element;
+        while (VisualTreeHelper.GetParent(root) is UIElement parent)
+            root = parent;
+        var window = (UIElement)sticky.Content;
+        PointerEventHandler Hear(List<string> heard) =>
             (_, e) =>
             {
-                if (tree.Count < 8)
-                    tree.Add(
-                        $"{e.OriginalSource?.GetType().Name} {e.Pointer.PointerDeviceType}@{clock.ElapsedMilliseconds}ms"
-                    );
-            }
-        );
-        root?.AddHandler(UIElement.PointerEnteredEvent, anywhere, true);
-        root?.AddHandler(UIElement.PointerMovedEvent, anywhere, true);
+                if (heard.Count < 8)
+                    heard.Add($"{e.OriginalSource?.GetType().Name}@{clock.ElapsedMilliseconds}ms");
+            };
+        var inTree = Hear(tree);
+        var inWindow = Hear(under);
+        root.AddHandler(UIElement.PointerEnteredEvent, inTree, true);
+        root.AddHandler(UIElement.PointerMovedEvent, inTree, true);
+        if (window != root)
+        {
+            window.AddHandler(UIElement.PointerEnteredEvent, inWindow, true);
+            window.AddHandler(UIElement.PointerMovedEvent, inWindow, true);
+        }
         var after = new List<string>();
         void MoveTo(int x, int y)
         {
+            current?.Note($"moved to {x},{y}");
             UserInput.MoveTo(x, y);
             GetCursorPos(out var mouse);
             after.Add($"{mouse.X},{mouse.Y}@{clock.ElapsedMilliseconds}ms");
@@ -641,15 +652,18 @@ internal sealed class Screen : IAsyncDisposable
                 () =>
                     $"{AtPlace(element, sticky, target)} {Hearing(element)} "
                     + $"mouse after the moves=[{string.Join(", ", after)}] "
-                    + $"its tree heard=[{string.Join(", ", tree)}] (root {root?.GetType().Name ?? "none"})"
+                    + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
+                    + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
             );
         }
         finally
         {
             element.RemoveHandler(UIElement.PointerEnteredEvent, handler);
             element.RemoveHandler(UIElement.PointerMovedEvent, handler);
-            root?.RemoveHandler(UIElement.PointerEnteredEvent, anywhere);
-            root?.RemoveHandler(UIElement.PointerMovedEvent, anywhere);
+            root.RemoveHandler(UIElement.PointerEnteredEvent, inTree);
+            root.RemoveHandler(UIElement.PointerMovedEvent, inTree);
+            window.RemoveHandler(UIElement.PointerEnteredEvent, inWindow);
+            window.RemoveHandler(UIElement.PointerMovedEvent, inWindow);
         }
     }
 
