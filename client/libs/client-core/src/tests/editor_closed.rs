@@ -2,7 +2,9 @@
 //! unless an edit of the item began again while the save was on its way.
 
 use crate::app::{EditPlace, Event};
+use crate::effects::{ApiOutput, SseEvent};
 use crate::harness::{item, typed, Harness};
+use crate::model::PageWithItems;
 
 /// Two items, with "a" edited and typed into, as a click on it and a key would leave them.
 fn typed_into_a() -> Harness {
@@ -24,6 +26,19 @@ fn asked_to_edit(h: &Harness) -> Option<String> {
     h.view().outline.focus_request.map(|r| r.item_id)
 }
 
+// 打った項目aからbをクリックすると、aは保存が返るまで編集中で、保存が返るとaの編集は終わる。
+#[test]
+fn the_edit_of_the_item_left_ends_when_its_save_returns() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    assert!(h.model.state.is_editing("a"));
+    h.release_held();
+    assert_eq!(asked_to_edit(&h).as_deref(), Some("b"));
+    assert!(!h.model.state.is_editing("a"));
+    assert!(h.model.state.is_editing("b"));
+}
+
 // 打った項目aからbをクリックし、aの保存が返る前にaをクリックし直すと、保存が返ったあともaは編集中のままである。遅れて届く保存の答えは、そのあとに始まった編集を終えない。
 #[test]
 fn an_item_clicked_again_before_its_save_returns_stays_edited() {
@@ -35,4 +50,92 @@ fn an_item_clicked_again_before_its_save_returns_stays_edited() {
     assert_eq!(asked_to_edit(&h).as_deref(), Some("a"));
     assert!(h.model.state.is_editing("a"));
     assert!(!h.model.state.is_editing("b"));
+}
+
+// 打った項目aの入力欄が外れて保存が始まり、保存が返る前にaをクリックし直すと、保存が返ったあともaは編集中のままである。
+#[test]
+fn an_item_clicked_again_after_its_blur_and_before_its_save_returns_stays_edited() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    click(&mut h, "a");
+    h.release_held();
+    assert_eq!(asked_to_edit(&h).as_deref(), Some("a"));
+    assert!(h.model.state.is_editing("a"));
+}
+
+// 打った項目aの入力欄が外れ、遅れて保存が返ると、aの編集は終わる。そのあいだに、aでない編集欄が文を求められても同じである。
+#[test]
+fn a_late_save_after_a_blur_ends_the_edit_even_after_an_editor_that_is_no_item_was_asked() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    let now_ms = h.now_ms;
+    h.send(Event::Typed {
+        item_id: "atlas-dialog".into(),
+        body: "see [[".into(),
+        cursor: 6,
+        now_ms,
+        told: 0,
+    });
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+}
+
+// aをクリックし直したあと、保存が返る前にbへ戻ると、保存が返ったあとにaの編集の印は残らない。bは編集中である。
+#[test]
+fn an_item_clicked_again_and_left_again_before_its_save_returns_is_no_longer_edited() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    click(&mut h, "b");
+    h.release_held();
+    assert_eq!(asked_to_edit(&h).as_deref(), Some("b"));
+    assert!(!h.model.state.is_editing("a"));
+    assert!(h.model.state.is_editing("b"));
+}
+
+// aをクリックし直したあとで保存が失敗しても、aは編集中で、bは編集中でない。
+#[test]
+fn an_item_clicked_again_stays_edited_when_its_save_fails() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    h.api.fail_next("UpdateItem", "offline");
+    h.release_held();
+    assert_eq!(asked_to_edit(&h).as_deref(), Some("a"));
+    assert!(h.model.state.is_editing("a"));
+    assert!(!h.model.state.is_editing("b"));
+}
+
+// aをクリックし直したあと、保存が返る前に、ファイルの変更でaが消えると、編集は上の項目に移る。遅れて届く保存の答えは、その編集を終えない。
+#[test]
+fn a_late_save_of_an_item_that_went_meanwhile_leaves_the_edit_that_moved_on() {
+    let mut h = Harness::with_items(vec![item("b", 1, "body of b"), item("a", 1, "hello")]);
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    h.api.answer_next(
+        "GetPageById",
+        Ok(ApiOutput::Page(PageWithItems {
+            items: vec![item("b", 1, "body of b")],
+            ..Default::default()
+        })),
+    );
+    h.send(Event::Sse(SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+    h.release_held();
+    assert_eq!(h.bodies(), ["b=body of b"]);
+    assert_eq!(asked_to_edit(&h).as_deref(), Some("b"));
+    assert!(h.model.state.is_editing("b"));
+    assert!(!h.model.state.is_editing("a"));
 }
