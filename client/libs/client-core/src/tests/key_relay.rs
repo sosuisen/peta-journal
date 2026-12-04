@@ -541,3 +541,59 @@ fn a_late_answer_to_an_order_before_a_click_sends_no_key_to_the_item_of_that_ord
     );
     assert_eq!(h.model.state.focused_item_id(), Some("b"));
 }
+
+/// Items `a` and `b`, with the hold of an Enter in `a` given back to `b` by a click on `b`
+/// before the field of the new item took the keyboard: the order to the new item still waits
+/// for its answer, and `q` is held after the order that gives `p` back to `b`.
+fn harness_with_an_order_before_a_click() -> Harness {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("p")));
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    h.send(Event::EditFinished {
+        item_id: "inserted1".into(),
+    });
+    h.send(Event::KeyHeld(key("q")));
+    h
+}
+
+// クリックのあとの注文の答えが先に届き、前の注文の答えがそのあとに届いても、キーはクリックした項目に渡り、前の項目には渡らない。答えの順に頼らない（ADR 087）。
+#[test]
+fn a_late_answer_after_the_answer_to_the_order_after_a_click_sends_no_key_to_its_item() {
+    let mut h = harness_with_an_order_before_a_click();
+
+    h.take_focus_of_the_newest_order();
+    h.take_focus_of_the_oldest_order();
+    h.take_focus();
+
+    let b = Some("b".to_string());
+    assert!(
+        replayed(&h)
+            .iter()
+            .skip(1)
+            .all(|(item_id, _)| *item_id == b),
+        "no order after the click goes to inserted1: {:?}",
+        replayed(&h)
+    );
+    assert_eq!(replayed(&h).last(), Some(&(b, vec!["q".to_string()])));
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 前の注文に、シェルが答えないままでも、クリックのあとの注文の答えで、キーはクリックした項目に渡り、預かりは終わる。後の注文に置き換えられた注文に答えないシェルがあっても、預かりは残らない。
+#[test]
+fn the_hold_ends_at_the_answers_to_the_orders_after_a_click_when_an_older_order_is_never_answered()
+{
+    let mut h = harness_with_an_order_before_a_click();
+
+    h.take_focus_of_the_newest_order();
+    h.take_focus_of_the_newest_order();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["q".to_string()]))
+    );
+    assert!(!h.view().outline.key_relay_holding);
+}
