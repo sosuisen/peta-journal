@@ -36,7 +36,8 @@ final class AppliedTests: XCTestCase {
     private func outline(selecting: Bool) -> OutlinePanel {
         OutlinePanel(
             selectionMode: selecting, focusRequest: nil, focusOrder: nil, focusedItemId: nil, keyRelayHolding: false,
-            wiki: WikiView(itemId: nil, suggestions: [], selectedIndex: 0, x: 0, y: 0), scrolledFromTop: false)
+            pressed: 0, wiki: WikiView(itemId: nil, suggestions: [], selectedIndex: 0, x: 0, y: 0),
+            scrolledFromTop: false)
     }
 
     private func search(_ query: String) -> SearchPanel {

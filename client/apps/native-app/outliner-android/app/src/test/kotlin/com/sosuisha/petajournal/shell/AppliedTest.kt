@@ -87,6 +87,7 @@ class AppliedTest {
         OutlinePanel(
             selectionMode = selecting,
             keyRelayHolding = false,
+            pressed = 0uL,
             wiki = WikiView(suggestions = emptyList(), selectedIndex = 0u, x = 0.0, y = 0.0),
             scrolledFromTop = false,
         )
