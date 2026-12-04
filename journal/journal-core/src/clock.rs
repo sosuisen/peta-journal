@@ -28,7 +28,8 @@ impl Clock for SystemClock {
 }
 
 /// A clock that dates each change after the one before: it gives the time of the clock
-/// under it, or one millisecond after the last time it gave, whichever is later. Two
+/// under it, or one millisecond after the last time it gave or the latest date it was shown
+/// (`sees`), whichever is later. Two
 /// changes to one item within one millisecond then still get dates in the order they were
 /// made, as the item-by-item merge of two devices takes the newer date and takes the same
 /// date with another content as an edit by hand (ADR 006).
@@ -49,16 +50,24 @@ impl RisingClock {
 
 /// How far past the clock under it a rising clock follows a date it is shown, in
 /// milliseconds (ADR 105).
-pub const RISE_LIMIT_MILLIS: i64 = 0;
+pub const RISE_LIMIT_MILLIS: i64 = 10 * 60 * 1000;
 
 impl RisingClock {
     /// The latest date the clock follows when it is shown one.
     pub fn latest_followed(&self) -> i64 {
-        0
+        self.under.now_millis().saturating_add(RISE_LIMIT_MILLIS)
     }
 
-    /// Shows the clock a date read from the data of another device.
-    pub fn sees(&self, _date: i64) {}
+    /// Shows the clock a date read from the data of another device: the dates it gives from
+    /// now on are after that date. What this device changes after it took in the change of
+    /// another device is then the newer of the two, also when its own clock is behind. A
+    /// date later than `latest_followed` is ignored, so that one clock far ahead does not move
+    /// the dates of every device that reads its data.
+    pub fn sees(&self, date: i64) {
+        if date <= self.latest_followed() {
+            self.last.fetch_max(date, Ordering::SeqCst);
+        }
+    }
 }
 
 impl Clock for RisingClock {
