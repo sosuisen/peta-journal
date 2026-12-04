@@ -56,7 +56,7 @@ export class Server {
       const body = line.trimStart();
       const level = 1 + (line.length - body.length) / 2;
       const resp = await this.request.post(`${this.base}/api/items`, {
-        data: { pageId, position: `after:${after}`, level, body, id: '' },
+        data: { pageId, position: `after:${after}`, level, body },
       });
       expect(resp.ok()).toBe(true);
       after = (await resp.json()).item.id;

@@ -1,0 +1,125 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using PetaTypes;
+
+namespace PetaBorder.Tests;
+
+/// <summary>
+/// The orders of the core to put the cursor in an editor, and the keys that the core holds for
+/// them (ADR 104, decisions 2 and 3).
+/// </summary>
+public sealed class FocusOrdersTests
+{
+    private static DeferredKey Key(string key) => new() { Key = key, Code = "" };
+
+    /// <summary>The lines a step writes in the log: a key the shell inserts is a line of its own.</summary>
+    private static IEnumerable<string> Lines(JsonElement step)
+    {
+        var by = step.GetProperty("by").GetString();
+        if (step.TryGetProperty("enter", out var enter))
+            return
+            [
+                $"user enter {enter.GetProperty("item").GetString()} {enter.GetProperty("cursor").GetInt32()}",
+            ];
+        if (step.TryGetProperty("key", out var key))
+            return [$"user key {key.GetString()}"];
+        if (step.TryGetProperty("focusEditor", out var order))
+            return
+            [
+                $"core focusEditor {order.GetProperty("item").GetString()} [{string.Join(' ', Keys(order))}]",
+            ];
+        if (step.TryGetProperty("keyRelayHolding", out var holding))
+            return [$"core keyRelayHolding {holding.GetBoolean()}"];
+        if (step.TryGetProperty("keyboardTaken", out var taken))
+            return [$"os keyboardTaken {taken.GetBoolean()}"];
+        if (step.TryGetProperty("keyHeld", out var held))
+            return [$"shell keyHeld {held.GetString()}"];
+        if (step.TryGetProperty("insertKeys", out var inserted))
+            return inserted.EnumerateArray().Select(key => $"shell insert {key.GetString()}");
+        return [$"{by} answer {step.GetProperty("answer").GetString()}"];
+    }
+
+    private static IEnumerable<string> Keys(JsonElement order) =>
+        order.GetProperty("replayKeys").EnumerateArray().Select(key => key.GetString()!);
+
+    // races.json の focus の例（共通のテスト focus-races）を、すべて回す。シェルは、預かる間のキーをコアに預け、入力欄がキーボードを取ってから、注文のキーを入れて答える。
+    [Fact]
+    public void The_shell_holds_the_keys_in_the_core_and_answers_after_the_field_took_the_keyboard()
+    {
+        using var file = JsonDocument.Parse(File.ReadAllText(ToldBodiesTests.RacesFile()));
+        var examples = file.RootElement.GetProperty("focus").EnumerateArray().ToList();
+        List<string> ran = [];
+
+        foreach (var example in examples)
+        {
+            List<string> log = [];
+            var orders = new FocusOrders(
+                hold: key => log.Add($"shell keyHeld {key.Key}"),
+                answer: _ => log.Add("shell answer focusEditor")
+            );
+            var field = example.GetProperty("start").GetProperty("editing").GetString()!;
+            var number = 0U;
+            var steps = example.GetProperty("steps").EnumerateArray().ToList();
+
+            foreach (var step in steps.Where(step => step.GetProperty("by").GetString() != "shell"))
+            {
+                log.AddRange(Lines(step));
+                if (step.TryGetProperty("key", out var key))
+                {
+                    Assert.True(orders.Pressed(Key(key.GetString()!)));
+                }
+                else if (step.TryGetProperty("focusEditor", out var order))
+                {
+                    field = order.GetProperty("item").GetString()!;
+                    orders.Given(
+                        ++number,
+                        field,
+                        new ObservableCollection<DeferredKey>(Keys(order).Select(Key))
+                    );
+                }
+                else if (step.TryGetProperty("keyRelayHolding", out var holding))
+                {
+                    orders.Holding = holding.GetBoolean();
+                }
+                else if (step.TryGetProperty("keyboardTaken", out _))
+                {
+                    orders.KeyboardTaken(field, keys =>
+                        log.AddRange(keys.Select(key => $"shell insert {key.Key}"))
+                    );
+                }
+            }
+
+            Assert.Equal(steps.SelectMany(Lines), log);
+            ran.Add(example.GetProperty("id").GetString()!);
+        }
+
+        Assert.NotEmpty(ran);
+        Assert.Equal(examples.Select(example => example.GetProperty("id").GetString()), ran);
+    }
+
+    // コアが預かっていない間のキーは、預けず、入力欄に入る。
+    [Fact]
+    public void A_key_goes_to_the_field_while_the_core_holds_none()
+    {
+        List<string> held = [];
+        var orders = new FocusOrders(key => held.Add(key.Key), _ => { });
+
+        Assert.False(orders.Pressed(Key("x")));
+        Assert.Empty(held);
+    }
+
+    // ほかの項目の注文は、その項目の入力欄がキーボードを取るまで、答えられずに待つ。
+    [Fact]
+    public void An_order_for_another_item_waits_for_its_own_field()
+    {
+        List<uint> answered = [];
+        var orders = new FocusOrders(_ => { }, answered.Add);
+        orders.Given(1, "b", []);
+
+        orders.KeyboardTaken("a", _ => Assert.Fail("no keys for a"));
+        Assert.Empty(answered);
+
+        orders.KeyboardTaken("b", _ => { });
+        Assert.Equal([1U], answered);
+    }
+}

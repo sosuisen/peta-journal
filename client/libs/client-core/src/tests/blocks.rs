@@ -190,6 +190,46 @@ fn clicking_another_item_splits_the_body_of_the_one_left() {
     assert_eq!(h.model.edits.edit_handovers, 0);
 }
 
+// #1590より前に保存された、2つのブロックの本文を持つ項目は、何も打たずに編集を終えても、項目に分けて送られる（ADR 098）。分けないと、`.md`を読み直した端末とだけ並びが食い違う（#1454）。
+#[test]
+fn finishing_the_edit_of_a_stored_body_of_two_blocks_splits_it_without_typing() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para\n- item"), item("d", 1, "d")]);
+    h.model.state.add_editing_item("a");
+    finish(&mut h, "a");
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
+    );
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
+    assert!(!h.model.state.is_editing("a"));
+}
+
+// 何も打たずに別の項目をクリックして離れたときも、保存されていた2つのブロックの本文は項目に分けられ、編集はクリックした項目に移る。
+#[test]
+fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para\n- item"), item("d", 1, "d")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Markdown(0),
+    });
+    h.send(Event::EditRequested {
+        item_id: "d".into(),
+        place: EditPlace::Markdown(0),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
+    );
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
+    assert!(h.model.state.is_editing("d"));
+}
+
 // シェルが閉じると伝えたとき、エディタが閉じたあとも保存を待っている2つのブロックの本文は、項目に分けて送られる。
 #[test]
 fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
@@ -305,7 +345,7 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
     assert_eq!(
         batch_calls(&h.api),
         [vec![
-            BatchOpInput::Create {
+            BatchOpInput::Restore {
                 id: "b".into(),
                 page_id: "page1".into(),
                 position: ItemPosition::after("a"),
@@ -365,7 +405,7 @@ fn the_undo_of_a_delete_in_a_transclusion_splits_the_body_below_the_item_made_ag
     }
     let batch = batch_calls(&h.api).remove(0);
     assert!(
-        matches!(&batch[0], BatchOpInput::Create { id, body, .. } if id == "sd" && body == "para")
+        matches!(&batch[0], BatchOpInput::Restore { id, body, .. } if id == "sd" && body == "para")
     );
     assert_eq!(batch[1..], [inserted]);
 }
@@ -446,7 +486,7 @@ fn the_items_that_an_undo_splits_off_are_undone_and_redone_with_it() {
     assert!(batches[1].contains(&deleted("b")) && batches[1].contains(&deleted("inserted2")));
     let made_again = |id: &str| {
         (batches[2].iter())
-            .any(|op| matches!(op, BatchOpInput::Create { id: made, .. } if made == id))
+            .any(|op| matches!(op, BatchOpInput::Restore { id: made, .. } if made == id))
     };
     assert!(made_again("b") && made_again("inserted2"));
     assert!(!inserts(&batches[1]) && !inserts(&batches[2]));

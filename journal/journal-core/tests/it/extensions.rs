@@ -101,6 +101,16 @@ fn ext_core() -> Core {
                 peta.createItem({ position: 'last', level: 1, body: 'J ' + page.fileName });
             };",
         );
+        // Its second item has a heading and a paragraph: two blocks, which the server refuses
+        install(
+            config_dir,
+            "l-two-blocks",
+            "globalThis.onPageCreate = (page) => {
+                if (!page.fileName.startsWith('blocks-')) return;
+                peta.createItem({ position: 'last', level: 1, body: 'L1' });
+                peta.createItem({ position: 'last', level: 1, body: '# H\\nPara' });
+            };",
+        );
         // The old form, which ran in an iframe of the frontend: no main.js
         let old = config_dir.join("functions").join("k-iframe");
         std::fs::create_dir_all(&old).unwrap();
@@ -283,6 +293,16 @@ fn a_failed_extension_writes_nothing_and_the_others_still_run() {
     let created = notes.open_doc("broken-doc");
 
     assert_eq!(bodies(&created["items"]), vec![(1, "D1".to_string())]);
+}
+
+// 拡張が頼んだ項目の本文が2つ以上のブロックを持てば、その拡張は何も書かない。拡張は、自分で項目に分ける（ADR 098）。
+#[test]
+fn an_extension_that_asks_for_a_body_of_two_blocks_writes_nothing() {
+    let notes = ext_core();
+
+    let created = notes.open_doc("blocks-doc");
+
+    assert_eq!(bodies(&created["items"]), vec![(1, String::new())]);
 }
 
 // 別の日への移動が作ったジャーナルにも、拡張が頼んだ項目が入る。動かした項目のあとに入り、答えは動かした項目だけを持つ。

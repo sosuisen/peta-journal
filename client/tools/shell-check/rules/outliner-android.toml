@@ -44,7 +44,6 @@ GroupAtlasCards = "none: no atlas"
 IndexSortsRestored = "none: no index pages"
 ItemMouseEnter = "none: no drag selection; a touch selects an item, by ShiftSelect"
 JournalNav = "none: no header of a journal"
-KeyHeld = "not yet: the keys typed while the edit moves to another item are not held, see #1146"
 MakeAtlas = "none: no atlas"
 MoveAtlasCards = "none: no atlas"
 MovePageTag = "none: no properties of a page"
@@ -111,3 +110,9 @@ test = "client/apps/native-app/outliner-android/app/src/test/kotlin/com/sosuisha
 
 [common.border-emacs]
 excluded = "a native shell reads the border of client-native-bridge, not the JSON Lines of the Emacs shell"
+
+[common.told-races]
+test = "client/apps/native-app/outliner-android/app/src/test/kotlin/com/sosuisha/petajournal/shell/ToldBodiesTest.kt"
+
+[common.focus-races]
+test = "client/apps/native-app/outliner-android/app/src/test/kotlin/com/sosuisha/petajournal/shell/KeyRelayTest.kt"

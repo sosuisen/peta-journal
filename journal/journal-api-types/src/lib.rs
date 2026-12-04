@@ -125,12 +125,10 @@ pub struct CreateItemInput {
     pub position: Option<ItemPosition>,
     /// Indentation level (1-based)
     pub level: i32,
-    /// Markdown body text
+    /// Markdown body text: one top-level block. A blank line between two paragraphs is
+    /// written as a line of one backslash. The journal makes the id of the item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    /// The ID the client made for the item. The journal makes one when it is empty.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -312,7 +310,8 @@ pub struct TreeExport {
 // The answers below hold items or pages. The server writes them with its own item and page,
 // which have more fields; a client reads them with `Item` and `Page`, the default (ADR 082).
 
-/// What a paste came to on the server.
+/// What a paste came to: the item pasted into, the items made below it, and the cursor. The
+/// core makes it, since it cuts a paste into items itself (ADR 098).
 #[cfg_attr(feature = "facet", derive(facet::Facet))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pasted<I = Item> {
@@ -344,16 +343,6 @@ pub struct Stashed<I = Item> {
     pub created: bool,
     /// The moved items, as they are now.
     pub items: Vec<I>,
-}
-
-/// What a split came to on the server.
-#[cfg_attr(feature = "facet", derive(facet::Facet))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Split<I = Item> {
-    /// The item that was split, with the text it keeps.
-    pub item: I,
-    /// The item made beside it.
-    pub created: I,
 }
 
 /// `GET /api/journals/before` and `/weekly/before`. It does not cross the native border.
@@ -613,26 +602,10 @@ impl<'de> Deserialize<'de> for ItemPosition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-/// One operation of a batch: 'insert', 'update', 'move', 'delete', 'restore' or 'create', named
-/// by `op`. A later operation may write the name of an insert where an item id goes.
+/// One operation of a batch: 'insert', 'update', 'move', 'delete' or 'restore', named by `op`.
+/// A later operation may write the name of an insert where an item id goes. Every body is one
+/// top-level block; a blank line between two paragraphs is a line of one backslash.
 pub enum BatchOpInput {
-    #[serde(rename_all = "camelCase")]
-    Create {
-        id: String,
-        page_id: String,
-        position: ItemPosition,
-        level: i32,
-        #[serde(default)]
-        body: String,
-        /// ID of the source item the item shows, as the undo of a deletion makes a
-        /// transclusion again
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        transclude_item_id: Option<String>,
-        /// The properties of the item, as the undo of a deletion makes them again. The tags
-        /// are left out: they come from the hashtags of the body
-        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-        properties: std::collections::BTreeMap<String, PropertyValue>,
-    },
     #[serde(rename_all = "camelCase")]
     Update {
         id: String,
@@ -718,55 +691,6 @@ pub struct TaskStateInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct MergeItemsInput {
-    /// ID of the item that goes away. Its text is added to the other item.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_id: Option<String>,
-    /// ID of the item that takes the text
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub into_id: Option<String>,
-    /// The body an editor has now for the item that goes away, when it is not saved yet.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-    /// The same for the item that takes the text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub into_body: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct PasteInput {
-    /// The body of the item as it is now
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-    /// Where the text goes in the body, counted in Unicode code points
-    pub cursor: usize,
-    /// The text to paste
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    /// `auto`, `flat` or `raw`. No mode means `auto`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct SplitInput {
-    /// The body of the item as it is now
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-    /// Where the body is split, counted in Unicode code points
-    pub cursor: usize,
-    /// The transclusion that shows the item, for an item of another page shown below it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub root_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct StashInput {
@@ -793,24 +717,6 @@ pub struct TransclusionInput {
     /// ID of the source item to transclude
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_item_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct TreeMarkdownInput {
-    /// Tree markdown (an indented list)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tree_markdown: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct FlatMarkdownInput {
-    /// Flat Markdown: items separated by '<!-- @@ -->' marker lines
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub markdown: Option<String>,
 }
 
 // ---- settings ----
@@ -997,12 +903,23 @@ mod tests {
         assert_eq!(serde_json::to_value(not_asked).unwrap(), json!({}));
     }
 
+    // 要求が名指ししたidで項目を作る操作は、バッチの操作として読めない。新しい項目のidは、サーバーだけが作るためである（ADR 098）。
+    #[test]
+    fn a_batch_op_that_creates_an_item_with_an_id_it_names_is_not_read() {
+        let create = json!({ "ops": [
+            { "op": "create", "id": "mine", "pageId": "p", "position": "last", "level": 1,
+              "body": "x" },
+        ]});
+
+        assert!(serde_json::from_value::<BatchInput>(create).is_err());
+    }
+
     // 書いた要求は、同じ値に読み戻される。
     #[test]
     fn a_written_request_is_read_back_as_it_was() {
         let batch = BatchInput {
             ops: vec![
-                BatchOpInput::Create {
+                BatchOpInput::Restore {
                     id: "i".into(),
                     page_id: "p".into(),
                     position: ItemPosition::Last,
@@ -1031,7 +948,7 @@ mod tests {
         assert_eq!(
             written,
             json!({ "ops": [
-                { "op": "create", "id": "i", "pageId": "p", "position": "last", "level": 1,
+                { "op": "restore", "id": "i", "pageId": "p", "position": "last", "level": 1,
                   "body": "text" },
                 { "op": "update", "id": "i", "level": 2, "task": { "task": true },
                   "properties": { "side": "left" }, "droppedProperties": ["gone"] },
@@ -1319,18 +1236,6 @@ mod tests {
     #[test]
     fn the_answers_with_items_or_pages_are_read_past_the_fields_of_the_server() {
         let page: Page = serde_json::from_value(page_answer()).unwrap();
-
-        let split: Split = serde_json::from_value(json!({
-            "item": item_answer("a"), "created": item_answer("b")
-        }))
-        .unwrap();
-        assert_eq!(
-            split,
-            Split {
-                item: item("a"),
-                created: item("b"),
-            }
-        );
 
         let stashed: Stashed = serde_json::from_value(json!({
             "heading": item_answer("h"), "created": true, "items": [item_answer("a")]

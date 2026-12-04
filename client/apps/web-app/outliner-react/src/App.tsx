@@ -101,21 +101,9 @@ function useGlobalKeys(): void {
   const core = useCore();
   const asked = useAsked();
   useEffect(() => {
-    // A key pressed while an editor waits for its focus is kept for that editor. An editor
-    // that has the focus keeps such a key by itself
-    const late = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (
-        event.defaultPrevented ||
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement
-      ) {
-        return;
-      }
-      if (asked.keepForReplay(event)) {
-        event.preventDefault();
-      }
-    };
+    // A key pressed while the core holds keys goes to the core, wherever it is pressed. In the
+    // capture phase, before a field takes it
+    const hold = (event: KeyboardEvent) => asked.holdKey(event);
     // In the capture phase, and stopped there: an editor would take it as its Ctrl+Enter
     const home = (event: KeyboardEvent) => {
       if (
@@ -134,12 +122,12 @@ function useGlobalKeys(): void {
     // Without these the browser opens a file dropped outside an item, in place of the app
     const refuse = (event: Event) => event.preventDefault();
     document.addEventListener('keydown', home, true);
-    document.addEventListener('keydown', late);
+    document.addEventListener('keydown', hold, true);
     document.addEventListener('dragover', refuse);
     document.addEventListener('drop', refuse);
     return () => {
       document.removeEventListener('keydown', home, true);
-      document.removeEventListener('keydown', late);
+      document.removeEventListener('keydown', hold, true);
       document.removeEventListener('dragover', refuse);
       document.removeEventListener('drop', refuse);
     };

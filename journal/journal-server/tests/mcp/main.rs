@@ -342,9 +342,9 @@ async fn a_property_is_set_on_an_item() {
     );
 }
 
-// 項目は木のMarkdownとしてエクスポートされ、平らなMarkdownとしてインポートされる。
+// 項目は木のMarkdownとしてエクスポートされる。項目を選んでも、子孫ごとでも、ページごとでも、同じMarkdownになる。
 #[tokio::test]
-async fn items_are_exported_as_tree_markdown_and_imported_back_as_flat_markdown() {
+async fn items_are_exported_as_the_same_tree_markdown_by_items_subtree_or_page() {
     let mcp = connect().await;
     let page = new_doc_page("mcp-export").await;
     let rows = fill(&page.id, &["a", "  b"]).await;
@@ -362,20 +362,12 @@ async fn items_are_exported_as_tree_markdown_and_imported_back_as_flat_markdown(
     )
     .await;
     let by_page = call(&mcp, "export_page_markdown", json!({ "pageId": page.id })).await;
-    let imported = call(
-        &mcp,
-        "import_tree_markdown",
-        json!({ "treeMarkdown": by_items["treeMarkdown"] }),
-    )
-    .await;
 
     assert_eq!(by_items["treeMarkdown"], json!("- a\n  - b"));
     assert_eq!(subtree["treeMarkdown"], by_items["treeMarkdown"]);
     assert_eq!(by_page["treeMarkdown"], by_items["treeMarkdown"]);
     // An AI reads the Markdown: the export carries no AST
     assert!(by_items.get("ast").is_none(), "{by_items}");
-    // The levels become the item markers; the items have no ids yet
-    assert_eq!(imported["flatMarkdown"], json!("a\n\n<!-- @@ -->\nb"));
 }
 
 // ---- Telling the clients ----

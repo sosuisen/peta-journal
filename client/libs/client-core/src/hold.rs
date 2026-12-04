@@ -212,7 +212,6 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
         | ApiOp::OpenExportFolder { page_id }
         | ApiOp::GetChildPages { parent_id: page_id } => ids.push(page_id),
         ApiOp::UpdateItem { item_id, .. }
-        | ApiOp::PasteText { item_id, .. }
         | ApiOp::StashItem { item_id, .. }
         | ApiOp::CycleTask { item_id }
         | ApiOp::UpsertItemProperty { item_id, .. }
@@ -229,14 +228,10 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
             ids.extend(position_id(position));
         }
         ApiOp::CreateItem {
-            page_id,
-            position,
-            id,
-            ..
+            page_id, position, ..
         } => {
             ids.push(page_id);
             ids.extend(position_id(position));
-            ids.extend(id.as_mut());
         }
         ApiOp::MoveItems {
             item_ids,
@@ -247,18 +242,6 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
             ids.extend(item_ids.iter_mut());
             ids.push(target_page_id);
             ids.extend(position_id(position));
-        }
-        ApiOp::MergeItems {
-            item_id, into_id, ..
-        } => {
-            ids.push(item_id);
-            ids.push(into_id);
-        }
-        ApiOp::SplitItem {
-            item_id, root_id, ..
-        } => {
-            ids.push(item_id);
-            ids.extend(root_id.as_mut());
         }
         ApiOp::SetTransclusion {
             item_id,
@@ -294,14 +277,7 @@ fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
 
 fn batch_ids<'a>(op: &'a mut BatchOpInput, ids: &mut Vec<&'a mut String>) {
     match op {
-        BatchOpInput::Create {
-            id,
-            page_id,
-            position,
-            transclude_item_id,
-            ..
-        }
-        | BatchOpInput::Restore {
+        BatchOpInput::Restore {
             id,
             page_id,
             position,
@@ -375,7 +351,6 @@ mod tests {
             position: ItemPosition::after(id),
             level: 1,
             body: String::new(),
-            id: None,
         }
     }
 

@@ -1,0 +1,357 @@
+{
+  "focus": [
+    {
+      "id": "no-keys-end-the-hold-at-the-answer",
+      "start": {
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        }
+      ]
+    },
+    {
+      "id": "keys-held-before-the-keyboard-come-back-after-it",
+      "start": {
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        }
+      ]
+    },
+    {
+      "id": "keys-held-after-an-answer-come-back-with-the-next-order",
+      "start": {
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "user",
+          "key": "y"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "y"
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": [
+              "y"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "y"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        }
+      ]
+    }
+  ],
+  "told": [
+    {
+      "id": "a-row-behind-the-typed-body-keeps-the-field",
+      "start": {
+        "field": "ab",
+        "item": "a",
+        "last": 2
+      },
+      "steps": [
+        {
+          "by": "user",
+          "field": "abc",
+          "last": 3,
+          "type": "abc"
+        },
+        {
+          "by": "core",
+          "field": "abc",
+          "overwrite": false,
+          "row": {
+            "body": "ab",
+            "item": "a",
+            "told": 2
+          }
+        },
+        {
+          "by": "shell",
+          "tell": {
+            "body": "abc",
+            "item": "a",
+            "told": 3
+          }
+        },
+        {
+          "by": "core",
+          "field": "abc",
+          "overwrite": true,
+          "row": {
+            "body": "abc",
+            "item": "a",
+            "told": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-row-at-the-last-number-writes-the-field",
+      "start": {
+        "field": "ab",
+        "item": "a",
+        "last": 2
+      },
+      "steps": [
+        {
+          "by": "core",
+          "field": "ab",
+          "overwrite": true,
+          "row": {
+            "body": "ab",
+            "item": "a",
+            "told": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-body-the-core-changed-at-the-last-number-writes-the-field",
+      "start": {
+        "field": "ab",
+        "item": "a",
+        "last": 2
+      },
+      "steps": [
+        {
+          "by": "user",
+          "field": "abc",
+          "last": 3,
+          "type": "abc"
+        },
+        {
+          "by": "shell",
+          "tell": {
+            "body": "abc",
+            "item": "a",
+            "told": 3
+          }
+        },
+        {
+          "by": "user",
+          "undo": true
+        },
+        {
+          "by": "core",
+          "field": "ab",
+          "overwrite": true,
+          "row": {
+            "body": "ab",
+            "item": "a",
+            "told": 3
+          }
+        }
+      ]
+    }
+  ]
+}

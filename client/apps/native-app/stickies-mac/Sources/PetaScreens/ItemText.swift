@@ -12,6 +12,8 @@ import SwiftUI
 /// decoration (ADR 041), and cannot be typed into. The core says which item is edited.
 struct ItemText: NSViewRepresentable {
     let item: Item
+    /// The last number of a body of the item that the core took (`Row.told`, ADR 104).
+    var told: UInt64 = 0
     /// The AST of the body of the item, that the text with its decoration is drawn from.
     let rich: RichText
     /// The core counts the item as edited: it has, or just had, the cursor.
@@ -75,9 +77,9 @@ struct ItemText: NSViewRepresentable {
             view.showMarkdown(item.body, font: font)
             return
         }
-        // Text that is still being composed is not in the core yet, and must not be lost to
-        // what the core has
-        if !view.hasMarkedText(), view.string != item.body {
+        // Text that the core has not taken yet, typed or still being composed, must not be lost
+        // to what the core has (ADR 104)
+        if shell.mayOverwrite(item.id, told: told, composing: view.hasMarkedText()), view.string != item.body {
             let cursor = min(view.selectedRange().location, (item.body as NSString).length)
             view.string = item.body
             view.setSelectedRange(NSRange(location: cursor, length: 0))

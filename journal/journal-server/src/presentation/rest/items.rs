@@ -11,11 +11,9 @@ use crate::state::{blocking, SharedState};
 use journal_api_types::routes;
 use journal_core::dto::ItemFields;
 use journal_core::journal::{
-    BatchAnswer, BatchInput, ChangedBy, CreateItemInput, DeletedItemsAnswer, FlatMarkdownAnswer,
-    FlatMarkdownInput, ItemAnswer, ItemIdsInput, ItemsAnswer, MergeItemsInput, MoveItemsInput,
-    ParsedItemsAnswer, PasteAnswer, PasteInput, PropertyInput, ShiftLevelsInput, SplitAnswer,
-    SplitInput, StashAnswer, StashInput, TranscludedItemsAnswer, TransclusionInput,
-    TreeMarkdownAnswer, TreeMarkdownInput, UpdateItemInput,
+    BatchAnswer, BatchInput, ChangedBy, CreateItemInput, DeletedItemsAnswer, ItemAnswer,
+    ItemIdsInput, ItemsAnswer, MoveItemsInput, PropertyInput, ShiftLevelsInput, StashAnswer,
+    StashInput, TranscludedItemsAnswer, TransclusionInput, TreeMarkdownAnswer, UpdateItemInput,
 };
 
 pub fn routes() -> Router<SharedState> {
@@ -23,7 +21,6 @@ pub fn routes() -> Router<SharedState> {
         .at(routes::CREATE_ITEM, create_item)
         .at(routes::ITEMS_BY_TYPES, get_items_by_types)
         .at(routes::MOVE_ITEMS, move_items)
-        .at(routes::MERGE_ITEMS, merge_items)
         .at(routes::DELETE_ITEMS, delete_items)
         .at(routes::APPLY_BATCH, apply_batch)
         .at(routes::TRANSCLUDED_ITEMS, transcluded_items)
@@ -31,15 +28,11 @@ pub fn routes() -> Router<SharedState> {
         .at(routes::EXPORT_TREE_MARKDOWN, export_tree_markdown)
         .at(routes::EXPORT_PAGE_MARKDOWN, export_page_markdown)
         .at(routes::EXPORT_SUBTREE_MARKDOWN, export_subtree_markdown)
-        .at(routes::IMPORT_TREE_MARKDOWN, import_tree_markdown)
-        .at(routes::PARSE_FLAT_MARKDOWN, parse_flat_markdown)
         .at(routes::GET_ITEM, get_item)
         .at(routes::UPDATE_ITEM, update_item)
         .at(routes::DELETE_ITEM, delete_item)
         .at(routes::SET_TRANSCLUSION, set_transclusion)
         .at(routes::REMOVE_TRANSCLUSION, remove_transclusion)
-        .at(routes::PASTE_TEXT, paste)
-        .at(routes::SPLIT_ITEM, split)
         .at(routes::STASH_ITEM, stash)
         .at(routes::CYCLE_TASK, cycle_task)
         .at(routes::UPSERT_ITEM_PROPERTY, upsert_property)
@@ -116,38 +109,6 @@ async fn update_item(
     .await
 }
 
-async fn paste(
-    State(state): State<SharedState>,
-    Extension(client): Extension<ClientId>,
-    Path(id): Path<String>,
-    Json(req): Json<PasteInput>,
-) -> Result<Json<PasteAnswer>, HttpError> {
-    blocking(move || {
-        Ok(Json(state.journal.paste(
-            &id,
-            req,
-            &ChangedBy::Client(client),
-        )?))
-    })
-    .await
-}
-
-async fn split(
-    State(state): State<SharedState>,
-    Extension(client): Extension<ClientId>,
-    Path(id): Path<String>,
-    Json(req): Json<SplitInput>,
-) -> Result<Json<SplitAnswer>, HttpError> {
-    blocking(move || {
-        Ok(Json(state.journal.split(
-            &id,
-            req,
-            &ChangedBy::Client(client),
-        )?))
-    })
-    .await
-}
-
 async fn stash(
     State(state): State<SharedState>,
     Extension(client): Extension<ClientId>,
@@ -187,19 +148,6 @@ async fn delete_items(
             state
                 .journal
                 .delete_items(req, &ChangedBy::Client(client))?,
-        ))
-    })
-    .await
-}
-
-async fn merge_items(
-    State(state): State<SharedState>,
-    Extension(client): Extension<ClientId>,
-    Json(req): Json<MergeItemsInput>,
-) -> Result<Json<ItemAnswer>, HttpError> {
-    blocking(move || {
-        Ok(Json(
-            state.journal.merge_items(req, &ChangedBy::Client(client))?,
         ))
     })
     .await
@@ -379,18 +327,4 @@ async fn export_subtree_markdown(
         ))
     })
     .await
-}
-
-async fn import_tree_markdown(
-    State(state): State<SharedState>,
-    Json(req): Json<TreeMarkdownInput>,
-) -> Result<Json<FlatMarkdownAnswer>, HttpError> {
-    Ok(Json(state.journal.import_tree_markdown(req)))
-}
-
-async fn parse_flat_markdown(
-    State(state): State<SharedState>,
-    Json(req): Json<FlatMarkdownInput>,
-) -> Result<Json<ParsedItemsAnswer>, HttpError> {
-    blocking(move || Ok(Json(state.journal.parse_flat_markdown(req)?))).await
 }

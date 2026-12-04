@@ -172,6 +172,9 @@ Completion sorts a plain list by name, which would hide the newest pages."
 (defvar-local peta-journal--seq 0 "The number of the last line sent to the shell.")
 (defvar-local peta-journal--ack 0 "The number of the last line the shell has handled.")
 (defvar-local peta-journal--holding nil "Non-nil while the core waits for an item to focus.")
+(defvar-local peta-journal--told nil
+  "The last number given to a body told to the shell, by the id of its item.
+A hash table, or nil before the first body (ADR 104).")
 (defvar-local peta-journal--output "" "The part of a line from the shell that is not complete yet.")
 (defvar-local peta-journal--backlinks nil "The pages that link to the shown page.")
 (defvar-local peta-journal--sidebar nil "What the sidebar lists for the shown page.")
@@ -464,18 +467,59 @@ letter (ADR 044)."
     (put-text-property 0 1 'peta-row (plist-get row :id) text)
     text))
 
-(defun peta-journal--typed (ack)
-  "The edited item and its text on screen, as (ID . BODY).
-Nil unless ACK is behind the typing."
-  (when (and peta-journal--current (< ack peta-journal--seq))
-    (when-let* ((old (peta-journal--row-of peta-journal--current)))
-      (cons peta-journal--current (plist-get old :body)))))
+(defun peta-journal--told-table ()
+  "The table `peta-journal--told', made when there is none yet."
+  (or peta-journal--told (setq peta-journal--told (make-hash-table :test #'equal))))
 
-(defun peta-journal--keep-typed (row typed)
-  "ROW, with the body TYPED from `peta-journal--typed' when ROW is its item."
-  (if (and typed (equal (plist-get row :id) (car typed)))
-      (plist-put (copy-sequence row) :body (cdr typed))
-    row))
+(defun peta-journal--next-told (id)
+  "The number of the next body of the item ID told to the shell.
+It is the last number of the item from now on (ADR 104)."
+  (let ((table (peta-journal--told-table)))
+    (puthash id (1+ (gethash id table 0)) table)))
+
+(defun peta-journal--forget-told-of-gone ()
+  "Forget the numbers of the items that are no longer in the rows (ADR 104).
+The items of a page left are gone too."
+  (when peta-journal--told
+    (let ((ids (mapcar (lambda (row) (plist-get row :id)) peta-journal--rows))
+          (gone nil))
+      (maphash (lambda (id _) (unless (member id ids) (push id gone))) peta-journal--told)
+      (dolist (id gone)
+        (remhash id peta-journal--told)))))
+
+(defun peta-journal--may-overwrite-p (row)
+  "Non-nil when the body of ROW may replace the body of its item on screen.
+ROW must tell the last number given to a body of its item (ADR 104).  Else
+the screen holds text that the core has not taken yet."
+  (let ((last (if peta-journal--told (gethash (plist-get row :id) peta-journal--told 0) 0)))
+    (eql last (or (plist-get row :told) 0))))
+
+(defun peta-journal--shown-bodies ()
+  "The bodies on screen of the items that were given a number, as (ID . BODY)."
+  (when peta-journal--told
+    (delq nil (mapcar (lambda (row)
+                        (when (gethash (plist-get row :id) peta-journal--told)
+                          (cons (plist-get row :id) (plist-get row :body))))
+                      peta-journal--rows))))
+
+(defun peta-journal--take-told (row)
+  "Make the number of ROW the last one of its item, when the item has none.
+The core keeps its numbers: the next body counts on from it, so that a row
+behind the typing never has the number of the typed body (ADR 104)."
+  (let ((id (plist-get row :id))
+        (told (or (plist-get row :told) 0)))
+    (when (and (> told 0) (not (and peta-journal--told (gethash id peta-journal--told))))
+      (puthash id told (peta-journal--told-table)))))
+
+(defun peta-journal--keep-shown (row shown)
+  "ROW, with its body on screen from SHOWN when it may not replace it.
+SHOWN is from `peta-journal--shown-bodies'.  An item without a number takes
+the number of ROW."
+  (let ((body (assoc (plist-get row :id) shown)))
+    (peta-journal--take-told row)
+    (if (and body (not (peta-journal--may-overwrite-p row)))
+        (plist-put (copy-sequence row) :body (cdr body))
+      row)))
 
 (defun peta-journal--row-end (index)
   "The end of the row at INDEX, which is the start of the next one."
@@ -489,17 +533,17 @@ Nil unless ACK is behind the typing."
     (goto-char start)
     (insert (peta-journal--row-string row))))
 
-(defun peta-journal--change-handlers (typed)
+(defun peta-journal--change-handlers (shown)
   "What to do with each kind of change of the rows, with the fields of the change.
 Each applies its change to the buffer and to `peta-journal--rows', and returns
-the ids of the rows it wrote, or t when it wrote all.  TYPED is the body to
-keep, from `peta-journal--typed'.  The places count in the rows as the changes
-before left them.  The kinds and their fields are those of
+the ids of the rows it wrote, or t when it wrote all.  SHOWN holds the bodies
+on screen to keep, from `peta-journal--shown-bodies'.  The places count in the
+rows as the changes before left them.  The kinds and their fields are those of
 `peta-journal-protocol-row-change-fields'."
   (list
    :insert
    (lambda (at item)
-     (let ((row (peta-journal--keep-typed item typed))
+     (let ((row (peta-journal--keep-shown item shown))
            (rows peta-journal--rows))
        (goto-char (peta-journal--nth-row at))
        (insert (peta-journal--row-string row))
@@ -528,7 +572,7 @@ before left them.  The kinds and their fields are those of
        (list (peta-journal-protocol-row-view-id row))))
    :update
    (lambda (at item)
-     (let ((row (peta-journal--keep-typed item typed))
+     (let ((row (peta-journal--keep-shown item shown))
            (old (aref peta-journal--rows at)))
        (setq peta-journal--rows (vconcat peta-journal--rows))
        (aset peta-journal--rows at row)
@@ -539,7 +583,7 @@ before left them.  The kinds and their fields are those of
          (list (peta-journal-protocol-row-view-id row)))))
    :reset
    (lambda (items)
-     (let ((new (vconcat (mapcar (lambda (row) (peta-journal--keep-typed row typed)) items))))
+     (let ((new (vconcat (mapcar (lambda (row) (peta-journal--keep-shown row shown)) items))))
        (erase-buffer)
        (seq-doseq (row new)
          (insert (peta-journal--row-string row)))
@@ -579,12 +623,11 @@ Two edits of one item overwrite each other."
     (message "%s also shows this page.  Edits of one item in both buffers overwrite each other"
              (buffer-name other))))
 
-(defun peta-journal--apply-rows (changes page-id ack)
+(defun peta-journal--apply-rows (changes page-id)
   "Apply the CHANGES of the rows of PAGE-ID in order (ADR 078).
-The shell has handled the lines up to ACK.  Only the rows that a change names
-are rewritten, so what does not change stays where it is."
-  (let* ((typed (peta-journal--typed ack))
-         (handlers (peta-journal--change-handlers typed))
+Only the rows that a change names are rewritten, so what does not change stays
+where it is."
+  (let* ((handlers (peta-journal--change-handlers (peta-journal--shown-bodies)))
          (new-page (not (equal page-id peta-journal--page-id)))
          (windows (get-buffer-window-list (current-buffer) nil t))
          (window-places (mapcar (lambda (w) (cons w (peta-journal--place-of (window-point w))))
@@ -597,6 +640,7 @@ are rewritten, so what does not change stays where it is."
       (seq-doseq (change changes)
         (let ((ids (peta-journal-protocol-handle-row-change change handlers)))
           (setq written (if (or (eq ids t) (eq written t)) t (append ids written))))))
+    (peta-journal--forget-told-of-gone)
     (setq peta-journal--page-id page-id)
     ;; The core has ended the edit of an item that is gone, for one deleted here or by
     ;; another client.  Telling it so again would be about an item it does not know
@@ -948,7 +992,7 @@ M-x peta-journal in that buffer starts it and shows the saved text.  See *peta-j
    :state (lambda (ack holding)
             (setq peta-journal--ack ack
                   peta-journal--holding holding))
-   :rows (lambda (ack page-id changes) (peta-journal--apply-rows changes page-id ack))
+   :rows (lambda (_ack page-id changes) (peta-journal--apply-rows changes page-id))
    :focus (lambda (ack id cursor) (peta-journal--on-focus id cursor ack))
    :scroll #'peta-journal--on-scroll
    :title (lambda (title)
@@ -1084,7 +1128,7 @@ into the place in the Markdown, and tells it with a focus (ADR 077)."
     (peta-journal--restyle-body start (plist-get row :level))
     (let ((body (peta-journal--body-at start)))
       (plist-put row :body body)
-      (peta-journal--send "body_changed" :id id :body body))
+      (peta-journal--send "body_changed" :id id :body body :told (peta-journal--next-told id)))
     (restore-buffer-modified-p nil)))
 
 (defun peta-journal--close-typed ()
@@ -1098,9 +1142,11 @@ every key counts on a line that starts with `<'."
                               (peta-journal--body-start (peta-journal--row-start (point)))))
               (skip-chars-forward " ")
               (eq (char-after) ?<)))
-    (peta-journal--send-and-wait "typed"
-                                 :id (peta-journal--item)
-                                 :cursor (peta-journal--cursor))))
+    (let ((id (peta-journal--item)))
+      (peta-journal--send-and-wait "typed"
+                                   :id id
+                                   :cursor (peta-journal--cursor)
+                                   :told (peta-journal--next-told id)))))
 
 (defun peta-journal--idle ()
   "End the edit while Emacs idles, so the core can take in changes from elsewhere."
@@ -2351,6 +2397,7 @@ rule of encoding a name stays in one place."
     (setq peta-journal--seq 0
           peta-journal--ack 0
           peta-journal--holding nil
+          peta-journal--told nil
           peta-journal--page-path nil
           peta-journal--index-folder nil
           peta-journal--demote-name nil

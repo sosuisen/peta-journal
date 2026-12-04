@@ -9,7 +9,7 @@ use rusqlite::{Connection, Transaction};
 use crate::domain::fractional_index;
 use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
-use crate::domain::item_body::{self, ItemBody};
+use crate::domain::item_body::ItemBody;
 use crate::domain::model::{Item, ItemPatch, ItemPlacement, ItemPosition, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::{ListKey, PropertyKey};
@@ -24,11 +24,8 @@ use crate::infrastructure::persistence::property_repository::list_values;
 use crate::infrastructure::persistence::{ItemRepository, PageRepository, PropertyRepository};
 
 use super::extension_runtime::ItemRequest;
-use super::flat_markdown_splitter::FlatMarkdownSplitter;
 use super::markdown_parser::MarkdownParser;
 use super::page_service::{self, PageService};
-use super::paste::{self, PasteMode};
-use super::split;
 use super::tree_markdown;
 
 const ITEM_TARGET: &str = "item";
@@ -48,25 +45,6 @@ pub struct TaskState {
     pub begin: Option<String>,
     pub end: Option<String>,
     pub plan: Option<String>,
-}
-
-/// What a paste changed: the item pasted into, then the items it created, and where the
-/// cursor is after the pasted text.
-#[derive(Debug, Clone)]
-pub struct Pasted {
-    pub items: Vec<Item>,
-    pub cursor_item_id: Hmtid,
-    pub cursor: usize,
-}
-
-/// What a split wrote: the item whose text was cut, which is the source item when a
-/// transclusion was split, and the new item.
-#[derive(Debug, Clone)]
-pub struct Split {
-    pub item: Item,
-    pub created: Item,
-    /// The pages the split changed.
-    pub page_ids: BTreeSet<Hmtid>,
 }
 
 /// What sending an item to the stash wrote: the heading the items went under, whether it was
@@ -107,8 +85,7 @@ pub struct MoveRequest<'a> {
 /// One operation of a batch.
 #[derive(Debug, Clone)]
 pub enum BatchOp {
-    /// Makes an item with the given id: the id a `create` of the request names, or the one
-    /// the server gave an `insert`.
+    /// Makes an item with the id the server gave an `insert` (ADR 098).
     Create {
         id: Hmtid,
         page_id: Hmtid,
@@ -239,20 +216,19 @@ impl ItemService {
         }
     }
 
-    /// Creates a new item on the specified page.
+    /// Creates a new item on the specified page. The id is made here: only the server makes
+    /// ids (ADR 098).
     pub fn create_item(
         &self,
         page_id: &Hmtid,
         position: &ItemPosition,
         level: i32,
         body: &str,
-        client_id: Option<Hmtid>,
     ) -> Result<Item, AppError> {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         let mut effects = AfterCommit::default();
-        let item =
-            self.create_item_in(&tx, page_id, position, level, body, client_id, &mut effects)?;
+        let item = self.create_item_in(&tx, page_id, position, level, body, None, &mut effects)?;
         tx.commit()?;
         self.finish(effects);
         Ok(item)
@@ -829,42 +805,6 @@ impl ItemService {
         Ok(())
     }
 
-    /// Gives an item a new body inside a transaction: its types, its hashtags and the stored
-    /// copies in its transcluders follow. Returns the item as it is now.
-    fn set_body_in(
-        &self,
-        tx: &Connection,
-        item: &Item,
-        body: &str,
-        effects: &mut AfterCommit,
-    ) -> Result<Item, AppError> {
-        let parsed = ItemBody::accept(body).map_err(AppError::bad_request)?;
-        let now = self.items.db().now_millis();
-        // A task stays a task when its body changes; only the prefix can add the type here
-        let patch = ItemPatch::new(
-            Some(parsed.text.clone()),
-            Some(parsed.text_types()),
-            parsed.task.then_some(true),
-            None,
-            None,
-            now,
-        )
-        .map_err(AppError::bad_request)?;
-        ItemRepository::patch_in(tx, &item.id, &patch)?;
-        let before = PropertyRepository::find_tags_in(tx, ITEM_TARGET, item.id.as_str())?;
-        let hashtags = hashtag::extract_hashtags(&self.parser.parse(&parsed.text));
-        PropertyRepository::sync_tags_in(tx, ITEM_TARGET, item.id.as_str(), &hashtags)?;
-        effects.tag_changes.push((before, hashtags));
-        let updated = ItemRepository::find_by_id_in(tx, &item.id)?
-            .ok_or_else(|| AppError::not_found(format!("Item not found: {}", item.id)))?;
-        let page = self.page_service.require_page(&item.page_id)?;
-        effects.indexed.push((updated.clone(), page.title()));
-        PageRepository::touch_in(tx, &item.page_id, now)?;
-        effects.pages.insert(item.page_id.clone());
-        sync_transcluders_in(tx, &updated, now, effects)?;
-        Ok(updated)
-    }
-
     /// The work that lives outside the database, done once the commit is through.
     pub(crate) fn finish(&self, effects: AfterCommit) {
         for id in &effects.removed_ids {
@@ -879,164 +819,6 @@ impl ItemService {
         for page_id in &effects.pages {
             self.export.queue_export(page_id);
         }
-    }
-
-    /// Joins an item into another: its body goes to the end of `into`, its children keep
-    /// their level and get their parent recalculated, and the item itself is deleted.
-    ///
-    /// `body` and `into_body` are the bodies an editor has now, for an item with text that
-    /// was typed and not saved yet. The stored body is joined where none is given.
-    pub fn merge_item(
-        &self,
-        item_id: &Hmtid,
-        into_id: &Hmtid,
-        body: Option<&str>,
-        into_body: Option<&str>,
-    ) -> Result<Item, AppError> {
-        let item = self.get_item_by_id(item_id)?;
-        let into = self.get_item_by_id(into_id)?;
-        // A transclusion shows its source: its body is not its own to give or to take
-        if item.transclude_item_id.is_some() || into.transclude_item_id.is_some() {
-            return Err(AppError::bad_request("A transclusion cannot be merged"));
-        }
-        let merged = format!(
-            "{}{}",
-            into_body.unwrap_or(&into.body),
-            body.unwrap_or(&item.body)
-        );
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-        let into = self.set_body_in(&tx, &into, &merged, &mut effects)?;
-        // The children stay, with the receiving item as their parent: no group is needed
-        self.remove_items(&tx, std::slice::from_ref(&item), &mut effects)?;
-        tx.commit()?;
-        self.finish(effects);
-        Ok(into)
-    }
-
-    /// Pastes text into an item at the cursor of the body an editor has now. The text is split
-    /// into items the way a markdown file is: the first piece joins the text before the cursor,
-    /// the last piece takes the text after it, and the pieces after the first become new items
-    /// below. Items copied in this app bring their properties (`paste::plan`). All of it is
-    /// written in one transaction.
-    pub fn paste(
-        &self,
-        item_id: &Hmtid,
-        body: &str,
-        cursor: usize,
-        text: &str,
-        mode: PasteMode,
-    ) -> Result<Pasted, AppError> {
-        let item = self.get_item_by_id(item_id)?;
-        // A transclusion shows its source item. What is pasted into it goes into the source,
-        // as what is typed into it does
-        let item = match &item.transclude_item_id {
-            Some(source_id) => self.get_item_by_id(source_id)?,
-            None => item,
-        };
-        let splitter = FlatMarkdownSplitter::new(self.parser.clone());
-        let plan = paste::plan(&splitter, body, cursor, text, mode)?;
-
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-        let first = &plan.pieces[0];
-        let joined = Some(first.body.as_str());
-        let mut items = vec![self.update_item_in(&tx, &item, joined, None, None, &mut effects)?];
-        put_properties_in(&tx, &item.id, &first.properties)?;
-        for piece in &plan.pieces[1..] {
-            let above = ItemPosition::After(items[items.len() - 1].id.clone());
-            let created = self.create_item_in(
-                &tx,
-                &item.page_id,
-                &above,
-                item.level + piece.level,
-                &piece.body,
-                None,
-                &mut effects,
-            )?;
-            put_properties_in(&tx, &created.id, &piece.properties)?;
-            items.push(created);
-        }
-        tx.commit()?;
-        self.finish(effects);
-        Ok(Pasted {
-            cursor_item_id: items[items.len() - 1].id.clone(),
-            cursor: plan.cursor,
-            items,
-        })
-    }
-
-    /// Splits an item at the cursor of the body an editor has now, as Enter does: the text
-    /// before the cursor stays, and the text after it goes into a new item below. Both are
-    /// written in one transaction (ADR 011).
-    ///
-    /// `root_id` names the transclusion that shows the item, when the item is one of
-    /// another page that a transclusion shows below itself.
-    pub fn split(
-        &self,
-        item_id: &Hmtid,
-        root_id: Option<&Hmtid>,
-        body: &str,
-        cursor: usize,
-    ) -> Result<Split, AppError> {
-        // The two parts are closed wherever the body is split. The body that comes in is
-        // checked too, as every body that comes in is
-        item_body::check_closed(body).map_err(AppError::bad_request)?;
-        let mut conn = self.items.db().conn()?;
-        let tx = conn.immediate()?;
-        let mut effects = AfterCommit::default();
-        let item = find_all_in(&tx, std::slice::from_ref(item_id))?.remove(0);
-        let shown_by = root_id
-            .map(|root_id| {
-                let root = find_all_in(&tx, std::slice::from_ref(root_id))?.remove(0);
-                let shown = transclusion_in(&tx, root)?;
-                if !shown.has_below(&item) {
-                    return Err(AppError::bad_request(format!(
-                        "The transclusion {root_id} does not show the item {item_id}"
-                    )));
-                }
-                Ok(shown)
-            })
-            .transpose()?;
-        let below = shown_by
-            .as_ref()
-            .and_then(|shown| split::plan_below(shown, &item, body, cursor));
-        let (written, plan) = match (below, &item.transclude_item_id) {
-            (Some(plan), _) => (item, plan),
-            // A transclusion shows its source item: the text that is cut is the text of
-            // the source
-            (None, Some(_)) => {
-                let shown = transclusion_in(&tx, item)?;
-                let plan = split::plan_of_transclusion(&shown, body, cursor);
-                (shown.source, plan)
-            }
-            (None, None) => {
-                let on_page = ItemRepository::find_by_page_id_in(&tx, &item.page_id)?;
-                let plan = split::plan(&on_page, &item, body, cursor);
-                (item, plan)
-            }
-        };
-        let updated =
-            self.update_item_in(&tx, &written, Some(&plan.body), None, None, &mut effects)?;
-        let created = self.create_item_in(
-            &tx,
-            &plan.page_id,
-            &plan.position,
-            plan.level,
-            &plan.new_body,
-            None,
-            &mut effects,
-        )?;
-        tx.commit()?;
-        let page_ids = effects.pages.clone();
-        self.finish(effects);
-        Ok(Split {
-            item: updated,
-            created,
-            page_ids,
-        })
     }
 
     /// Applies operations in their order, in one transaction: all of them or none. An undo
@@ -1370,11 +1152,6 @@ impl ItemService {
             tree_markdown: tree_md,
             flat_markdown: flat_md,
         })
-    }
-
-    /// Converts tree markdown (indented with tabs or spaces) to flat markdown.
-    pub fn import_tree_markdown(&self, tree_markdown: &str) -> String {
-        tree_markdown::tree_markdown_to_flat_markdown(tree_markdown)
     }
 
     /// Updates a page's title or folder, as `PageService::update_page_in` does, which also
@@ -1794,22 +1571,6 @@ fn sync_transcluders_in(
         effects.pages.insert(transcluder.page_id.clone());
     }
     Ok(())
-}
-
-/// A transclusion with what a split of an item it shows is planned from, on the given
-/// connection.
-fn transclusion_in(conn: &Connection, root: Item) -> Result<split::Transclusion, AppError> {
-    let source_id = root
-        .transclude_item_id
-        .clone()
-        .ok_or_else(|| AppError::bad_request(format!("Not a transclusion: {}", root.id)))?;
-    let source = find_all_in(conn, std::slice::from_ref(&source_id))?.remove(0);
-    Ok(split::Transclusion {
-        root_page: ItemRepository::find_by_page_id_in(conn, &root.page_id)?,
-        source_page: ItemRepository::find_by_page_id_in(conn, &source.page_id)?,
-        root,
-        source,
-    })
 }
 
 /// The items with the given IDs, in that order, on the given connection.

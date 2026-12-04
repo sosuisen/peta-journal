@@ -164,13 +164,6 @@ impl EmbeddedJournal {
             ApiOp::ShiftItemLevels { .. } => json_of(journal.shift_levels(input(body)?, by)?),
             ApiOp::MoveItems { .. } => json_of(journal.move_items(input(body)?, by)?),
             ApiOp::DeleteItems { .. } => json_of(journal.delete_items(input(body)?, by)?),
-            ApiOp::MergeItems { .. } => json_of(journal.merge_items(input(body)?, by)?),
-            ApiOp::PasteText { item_id, .. } => {
-                json_of(journal.paste(&item_id, input(body)?, by)?)
-            }
-            ApiOp::SplitItem { item_id, .. } => {
-                json_of(journal.split(&item_id, input(body)?, by)?)
-            }
             ApiOp::StashItem { item_id, .. } => {
                 json_of(journal.stash(&item_id, input(body)?, by)?)
             }

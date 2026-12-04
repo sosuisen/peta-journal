@@ -316,8 +316,8 @@ impl<H: Host> Shell<H> {
                 item_id: id,
                 place: EditPlace::ShownLetter(letter),
             }),
-            Inbound::BodyChanged { id, body } => self.body_changed(id, body),
-            Inbound::Typed { id, cursor } => self.typed(id, cursor),
+            Inbound::BodyChanged { id, body, told } => self.body_changed(id, body, told),
+            Inbound::Typed { id, cursor, told } => self.typed(id, cursor, told),
             Inbound::Enter { id, cursor } => self.enter(id, cursor),
             Inbound::BackspaceAtStart { id } => {
                 self.send(Event::BackspaceAtStart { item_id: id });
@@ -414,7 +414,7 @@ impl<H: Host> Shell<H> {
         });
     }
 
-    fn body_changed(&mut self, id: String, body: String) {
+    fn body_changed(&mut self, id: String, body: String, told: u64) {
         // Emacs has this text already: the render below sends back only its EmacsText
         if let Some(sent) = self.sent.rows.iter_mut().find(|sent| sent.row.id == id) {
             sent.row.body = body.clone();
@@ -424,11 +424,11 @@ impl<H: Host> Shell<H> {
             item_id: id,
             body,
             now_ms,
-            told: 0,
+            told,
         });
     }
 
-    fn typed(&mut self, id: String, cursor: usize) {
+    fn typed(&mut self, id: String, cursor: usize, told: u64) {
         let Some(body) = self.body_of(&id) else {
             return;
         };
@@ -440,7 +440,7 @@ impl<H: Host> Shell<H> {
             body: body.clone(),
             cursor,
             now_ms,
-            told: 0,
+            told,
         });
         // The render is done: the cursor goes back after it
         if self.body_of(&id).is_some_and(|after| after != body) {

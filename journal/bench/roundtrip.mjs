@@ -126,7 +126,7 @@ async function main() {
 
   // 2. Enter: a new item after the current one, then Delete to keep the page the same size
   await measure('create item (Enter)', async () => {
-    const item = (await call('POST', '/api/items', { pageId, position: `after:${target}`, level: 1, body: 'new line', id: '' })).item;
+    const item = (await call('POST', '/api/items', { pageId, position: `after:${target}`, level: 1, body: 'new line' })).item;
     await call('DELETE', `/api/items/${item.id}`);
     return pageId;
   });

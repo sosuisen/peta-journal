@@ -469,7 +469,6 @@ fn a_key_of_an_item_with_no_definition_gets_a_provisional_definition_until_its_v
             &journal_core::domain::model::ItemPosition::Last,
             1,
             "x",
-            None,
         )
         .unwrap()
         .id;
@@ -508,7 +507,6 @@ fn a_value_the_user_writes_to_a_key_with_no_definition_makes_no_definition() {
             &journal_core::domain::model::ItemPosition::Last,
             1,
             "x",
-            None,
         )
         .unwrap()
         .id;

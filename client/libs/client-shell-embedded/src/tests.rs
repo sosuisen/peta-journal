@@ -523,13 +523,7 @@ fn a_page_that_changed_in_the_app_stays_when_its_file_has_gone() {
     let notes = core.core.page_service.find_doc("notes", "").unwrap();
     let items = &core.core.item_service;
     items
-        .create_item(
-            &notes.unwrap().id,
-            &ItemPosition::Last,
-            1,
-            "from the phone",
-            None,
-        )
+        .create_item(&notes.unwrap().id, &ItemPosition::Last, 1, "from the phone")
         .unwrap();
     app.remove("notes.md");
     app.remove("other.md");

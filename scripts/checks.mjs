@@ -22,8 +22,9 @@
 // - `screen: true`: the step touches the screen, and the developer could not use the PC meanwhile.
 // - `ciOnly: true`: the hook leaves the step to the CI. It is too heavy for the hook, such as the
 //   tests in an emulator, or the CI runs it faster than this machine: the steps of
-//   outliner-android (#1342), the e2e tests of outliner-react, and the coverage steps of journal,
-//   client and emacs-e2e, which run the same tests once more (#1343). It touches no screen. A
+//   outliner-android (#1342), the tests of outliner-ios in the simulator and their coverage (#1586),
+//   the e2e tests of outliner-react, and the coverage steps of journal, client and emacs-e2e,
+//   which run the same tests once more (#1343). It touches no screen. A
 //   mark needs the consent of the developer, and scripts/verification.test.mjs guards the list.
 //
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
@@ -569,13 +570,16 @@ export const JOBS = {
   'outliner-ios-shard': {
     dir: 'client/apps/native-app/outliner-ios',
     shards: { count: 5, index: 'PETA_IOS_SHARD', of: 'PETA_IOS_SHARDS' },
-    steps: [{ os: 'darwin', run: './coverage.sh shard' }],
+    // The hook leaves the tests in the simulator to the CI: in one stage, they take 15 to 20
+    // minutes on the machine of the developer (the developer decided, 2026-12-04, #1586). Run by
+    // hand, the job runs them
+    steps: [{ os: 'darwin', ciOnly: true, run: './coverage.sh shard' }],
   },
   // Checks that the shards ran each test once, merges what they counted, and fails below 90% of
   // the lines covered. The files left out are in the comment of coverage.sh
   'outliner-ios-coverage': {
     dir: 'client/apps/native-app/outliner-ios',
-    steps: [{ os: 'darwin', run: './coverage.sh report' }],
+    steps: [{ os: 'darwin', ciOnly: true, run: './coverage.sh report' }],
   },
   // The outliner on Android, in Kotlin with Compose. The steps are shell scripts, so they are for
   // Linux, the OS of its runner in the CI. They need ANDROID_HOME, a JDK 21 and BoltFFI (README.md

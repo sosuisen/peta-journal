@@ -1,6 +1,7 @@
 //! The table of the REST routes and the MCP tools (ADR 060). REST and MCP offer the same
 //! operations, so every route has its tool here, or is marked as one of the exceptions of the
-//! ADR. A route or a tool that is added without a line here fails a test.
+//! ADR. A route or a tool that is added without a line here fails a test. The paste, split and
+//! merge of items, and the split of Markdown into items, are no operations of the API (ADR 098).
 
 use crate::connect;
 use journal_api_types::routes::{self, Route};
@@ -37,7 +38,6 @@ const TABLE: &[(Route, Mcp)] = &[
     (routes::CREATE_ITEM, Tool("create_item")),
     (routes::ITEMS_BY_TYPES, Tool("get_items_by_type")),
     (routes::MOVE_ITEMS, Tool("move_items")),
-    (routes::MERGE_ITEMS, Tool("merge_items")),
     (routes::DELETE_ITEMS, Tool("delete_items")),
     (routes::APPLY_BATCH, Tool("apply_batch")),
     (routes::TRANSCLUDED_ITEMS, Tool("get_transcluded_items")),
@@ -48,15 +48,11 @@ const TABLE: &[(Route, Mcp)] = &[
         routes::EXPORT_SUBTREE_MARKDOWN,
         Tool("export_subtree_markdown"),
     ),
-    (routes::IMPORT_TREE_MARKDOWN, Tool("import_tree_markdown")),
-    (routes::PARSE_FLAT_MARKDOWN, Tool("parse_flat_markdown")),
     (routes::GET_ITEM, Tool("get_item")),
     (routes::UPDATE_ITEM, Tool("update_item")),
     (routes::DELETE_ITEM, Tool("delete_item")),
     (routes::SET_TRANSCLUSION, Tool("set_transclusion")),
     (routes::REMOVE_TRANSCLUSION, Tool("remove_transclusion")),
-    (routes::PASTE_TEXT, Tool("paste_text")),
-    (routes::SPLIT_ITEM, Tool("split_item")),
     (routes::STASH_ITEM, Tool("stash_item")),
     (routes::CYCLE_TASK, Tool("cycle_task")),
     (routes::UPSERT_ITEM_PROPERTY, Tool("upsert_property")),

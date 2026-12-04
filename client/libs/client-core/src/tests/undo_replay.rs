@@ -491,7 +491,7 @@ fn redo_of_a_create_makes_the_item_again_with_its_id_where_its_index_puts_it() {
     h.send(Event::Redo);
     assert_eq!(
         batch_calls(&h.api)[1],
-        [BatchOpInput::Create {
+        [BatchOpInput::Restore {
             id: "n".into(),
             page_id: "page1".into(),
             position: ItemPosition::after("a"),
@@ -504,9 +504,9 @@ fn redo_of_a_create_makes_the_item_again_with_its_id_where_its_index_puts_it() {
     assert_eq!(h.items_ids(), ["a", "n"]);
 }
 
-// 削除の undo は、項目を元のIDのまま、元の位置に作り直す。サーバーが決めた並び順の値を受け取る。
+// 削除の undo は、項目を元のIDのまま、元の位置に戻す。新しい項目を作る操作ではなく、消した項目を戻す操作で送る（ADR 098）。サーバーが決めた並び順の値を受け取る。
 #[test]
-fn undo_of_a_delete_makes_the_item_again_with_its_id_where_it_was() {
+fn undo_of_a_delete_restores_the_item_with_its_id_where_it_was() {
     // The index of an item of these tests is its id: b goes back between a and c
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("c", 1, "")]);
     h.model.undo.begin("delete-selection", None);
@@ -517,7 +517,7 @@ fn undo_of_a_delete_makes_the_item_again_with_its_id_where_it_was() {
 
     assert_eq!(
         batch_calls(&h.api),
-        [[BatchOpInput::Create {
+        [[BatchOpInput::Restore {
             id: "b".into(),
             page_id: "page1".into(),
             position: ItemPosition::after("a"),
@@ -621,7 +621,7 @@ fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_create() 
 
     h.send(Event::Undo);
 
-    let BatchOpInput::Create {
+    let BatchOpInput::Restore {
         transclude_item_id,
         properties,
         ..
@@ -634,7 +634,7 @@ fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_create() 
 }
 
 fn create_op(id: &str, after: &str, level: i32, body: &str) -> BatchOpInput {
-    BatchOpInput::Create {
+    BatchOpInput::Restore {
         id: id.into(),
         page_id: "page1".into(),
         position: ItemPosition::after(after),

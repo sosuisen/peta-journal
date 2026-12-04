@@ -226,7 +226,7 @@ Text still being composed belongs to the input method, and is not held.
 
 A paste goes to the core, not into the text view (`Shell.paste`), as in the web frontend and
 the Windows app. Command+V and "Paste" of the Edit menu send the text on the clipboard with the
-cursor, and the server cuts a Markdown list into items. Shift+Command+V and "Paste and Match
+cursor, and the core cuts a Markdown list into items. Shift+Command+V and "Paste and Match
 Style" put the text into the item as it is. The cursor goes to the core in its characters, not
 in UTF-16 units.
 

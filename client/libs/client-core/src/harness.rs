@@ -76,12 +76,11 @@ pub(crate) fn check_sent_bodies(op: &ApiOp) {
     }
 }
 
-/// The item bodies a request carries, as `(item, body)`. The body of a split is the body the
-/// editor has, which the server cuts at the cursor. A paste is no request of its own: the
-/// core sends its items in a batch.
+/// The item bodies a request carries, as `(item, body)`. A paste, a split and a merge are no
+/// requests of their own: the core sends their items in a batch (ADR 098).
 fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
     match op {
-        ApiOp::CreateItem { id, body, .. } => vec![(id.as_deref().unwrap_or("(new)"), body)],
+        ApiOp::CreateItem { body, .. } => vec![("(new)", body)],
         ApiOp::UpdateItem { item_id, body, .. } | ApiOp::StashItem { item_id, body } => body
             .iter()
             .map(|b| (item_id.as_str(), b.as_str()))
@@ -91,23 +90,10 @@ fn sent_bodies(op: &ApiOp) -> Vec<(&str, &str)> {
             .iter()
             .map(|b| (item_ids.first().map_or("", String::as_str), b.as_str()))
             .collect(),
-        ApiOp::MergeItems {
-            item_id,
-            into_id,
-            body,
-            into_body,
-        } => body
-            .iter()
-            .map(|b| (item_id.as_str(), b.as_str()))
-            .chain(into_body.iter().map(|b| (into_id.as_str(), b.as_str())))
-            .collect(),
-        ApiOp::SplitItem { item_id, body, .. } => vec![(item_id, body)],
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
-                BatchOpInput::Create { id, body, .. } | BatchOpInput::Restore { id, body, .. } => {
-                    Some((id.as_str(), body.as_str()))
-                }
+                BatchOpInput::Restore { id, body, .. } => Some((id.as_str(), body.as_str())),
                 BatchOpInput::Insert { name, body, .. } => {
                     Some((name.as_deref().unwrap_or("(new)"), body.as_str()))
                 }
@@ -145,21 +131,6 @@ mod body_check_tests {
         check_sent_bodies(&update("# Title\nText"));
     }
 
-    fn split(body: &str) -> ApiOp {
-        ApiOp::SplitItem {
-            item_id: "a".into(),
-            root_id: None,
-            body: body.into(),
-            cursor: 0,
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "unclosed")]
-    fn a_split_body_that_is_not_closed_fails_the_test() {
-        check_sent_bodies(&split("```\ncode"));
-    }
-
     #[test]
     fn a_sent_body_of_one_closed_block_passes() {
         check_sent_bodies(&update("Text\n\\\nMore"));
@@ -181,9 +152,6 @@ pub fn op_name(op: &ApiOp) -> &'static str {
         ApiOp::MoveItems { .. } => "MoveItems",
         ApiOp::DeletePage { .. } => "DeletePage",
         ApiOp::DeleteItems { .. } => "DeleteItems",
-        ApiOp::MergeItems { .. } => "MergeItems",
-        ApiOp::PasteText { .. } => "PasteText",
-        ApiOp::SplitItem { .. } => "SplitItem",
         ApiOp::StashItem { .. } => "StashItem",
         ApiOp::ApplyBatch { .. } => "ApplyBatch",
         ApiOp::CycleTask { .. } => "CycleTask",
@@ -264,14 +232,10 @@ impl FakeApi {
                 page_id,
                 level,
                 body,
-                id,
                 ..
             } => {
                 self.created += 1;
-                let new_id = id
-                    .clone()
-                    .filter(|i| !i.is_empty())
-                    .unwrap_or_else(|| format!("new{}", self.created));
+                let new_id = format!("new{}", self.created);
                 let mut item = plain_item(&new_id, *level, body);
                 item.page_id = page_id.clone();
                 item.idx = format!("created{}", self.created);
@@ -349,10 +313,6 @@ impl FakeApi {
                 ApiOutput::Items(created.into_iter().collect())
             }
             ApiOp::DeletePage { .. } | ApiOp::AnswerConfirm { .. } => ApiOutput::Done,
-            // The core joins two items itself, and sends a batch (ADR 098)
-            ApiOp::MergeItems { .. } => panic!("the core sends no merge of items"),
-            // The core cuts a paste into items itself, and sends a batch (ADR 098)
-            ApiOp::PasteText { .. } => panic!("the core sends no paste of text"),
             ApiOp::ApplyBatch { ops } => {
                 let mut written: Vec<Item> = Vec::new();
                 let mut names = BTreeMap::new();
@@ -375,14 +335,7 @@ impl FakeApi {
                             }
                             item
                         }
-                        BatchOpInput::Create {
-                            id,
-                            page_id,
-                            level,
-                            body,
-                            ..
-                        }
-                        | BatchOpInput::Restore {
+                        BatchOpInput::Restore {
                             id,
                             page_id,
                             level,
@@ -635,8 +588,6 @@ impl FakeApi {
             }),
             ApiOp::BrowseFolder => ApiOutput::Folder(FolderChoice::default()),
             ApiOp::OpenExportFolder { .. } => ApiOutput::Done,
-            // The core splits an item itself, and sends a batch (ADR 098)
-            ApiOp::SplitItem { .. } => panic!("the core sends no split of an item"),
             ApiOp::GetMostRecentJournalBefore { .. }
             | ApiOp::GetMostRecentWeeklyJournalBefore { .. } => {
                 ApiOutput::JournalBefore(JournalBefore::default())
@@ -972,7 +923,7 @@ pub fn item(id: &str, level: i32, body: &str) -> Item {
 }
 
 /// The create calls as `(page, position, level, body, id)`.
-pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String, Option<String>)> {
+pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String)> {
     api.calls
         .iter()
         .filter_map(|op| match op {
@@ -981,14 +932,7 @@ pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String, Option<S
                 position,
                 level,
                 body,
-                id,
-            } => Some((
-                page_id.clone(),
-                position.to_string(),
-                *level,
-                body.clone(),
-                id.clone(),
-            )),
+            } => Some((page_id.clone(), position.to_string(), *level, body.clone())),
             _ => None,
         })
         .collect()

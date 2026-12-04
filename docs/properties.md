@@ -197,7 +197,7 @@ atlas専用のAPIはない。atlasの画面も、アウトラインと同じ項�
 
 ### コピーと貼り付け
 
-項目をコピーまたは切り取ると、クライアントは、メタデータ行つきのFlat Markdownを覚える。このアプリの中で貼ると（貼り付けのモード `flat`）、メタデータ行のプロパティが、作られる項目に写る（`application/paste.rs` の `plan`）。
+項目をコピーまたは切り取ると、クライアントは、メタデータ行つきのFlat Markdownを覚える。このアプリの中で貼ると（貼り付けのモード `flat`）、メタデータ行のプロパティが、作られる項目に写る（`client-core` の `ops/paste_plan.rs` の `plan`）。
 
 - 写さないキーは、`id`、`created`、`modified` と、項目のフィールドである `idx`、`collapsed`、`transclude` である。`tags` は、本文の `#hashtag` から作り直す。
 - それ以外のキーは、すべて写す。`atlas_bounds` も、値を変えずに写す。
