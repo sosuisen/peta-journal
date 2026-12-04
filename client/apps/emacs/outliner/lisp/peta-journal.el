@@ -478,7 +478,8 @@ It is the last number of the item from now on (ADR 104)."
     (puthash id (1+ (gethash id table 0)) table)))
 
 (defun peta-journal--forget-told-of-gone ()
-  "Forget the numbers of the items that are no longer in the rows (ADR 104)."
+  "Forget the numbers of the items that are no longer in the rows (ADR 104).
+The items of a page left are gone too."
   (when peta-journal--told
     (let ((ids (mapcar (lambda (row) (plist-get row :id)) peta-journal--rows))
           (gone nil))
@@ -626,12 +627,8 @@ Two edits of one item overwrite each other."
   "Apply the CHANGES of the rows of PAGE-ID in order (ADR 078).
 Only the rows that a change names are rewritten, so what does not change stays
 where it is."
-  (let* ((new-page (not (equal page-id peta-journal--page-id)))
-         (handlers (progn
-                     ;; The numbers are of the items of the page left (ADR 104)
-                     (when new-page
-                       (setq peta-journal--told nil))
-                     (peta-journal--change-handlers (peta-journal--shown-bodies))))
+  (let* ((handlers (peta-journal--change-handlers (peta-journal--shown-bodies)))
+         (new-page (not (equal page-id peta-journal--page-id)))
          (windows (get-buffer-window-list (current-buffer) nil t))
          (window-places (mapcar (lambda (w) (cons w (peta-journal--place-of (window-point w))))
                                 windows))
