@@ -30,6 +30,7 @@ mod markdown_conversions;
 mod moving_items;
 mod new_database;
 mod page_properties;
+mod page_sync_not_alike;
 mod pages;
 mod plain_atlas;
 mod properties;

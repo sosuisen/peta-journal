@@ -1299,3 +1299,27 @@ fn a_task_cycled_twice_on_the_other_device_arrives_without_a_conflict() {
     assert!(b.conflicts().is_empty());
     assert!(b.file(PAGE).contains(" end=\""));
 }
+
+// 移動を知らない端末があとで書いた元のページのファイルが届いても、別のページへ移した項目は元のページに戻らない。
+#[test]
+#[ignore = "the shape 2 of #1661: a later file of a device that did not see the move brings the moved item back"]
+fn an_item_moved_to_another_page_does_not_come_back_from_a_later_file_that_did_not_see_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    let other = a.doc("other");
+    b.receive(&a, "docs/d/other.md");
+    a.write(&y, "y from A");
+    b.receive(&a, PAGE);
+    b.acts_after(&a);
+    b.core
+        .item_service
+        .move_items(std::slice::from_ref(&y), &other, &ItemPosition::Last, None)
+        .unwrap();
+    a.acts_after(&b);
+    a.write(&x, "x from A");
+
+    b.receive(&a, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x from A"]);
+    assert_eq!(b.bodies(&other), ["y from A"]);
+}

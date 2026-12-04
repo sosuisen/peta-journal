@@ -244,3 +244,49 @@ fn a_list_property_missing_from_a_newer_file_goes_and_the_tags_stay() {
     assert_eq!(a.page_list(&page, "author_list"), None);
     assert_eq!(a.core.page_service.page_tags(&page).unwrap(), ["kept"]);
 }
+
+// 時計が合っていても、Bがあとで変えたタグは、Aが同じページの別の項目を編集したファイルが届いたあとも残る。
+#[test]
+#[ignore = "the shape 1 of #1661: the tags of a page are taken whole from the file with the newer page date"]
+fn a_later_tag_on_b_stays_when_a_file_with_an_edit_of_another_item_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.doc("a");
+    let z = a.add(&page, "z");
+    a.set_page_property(&page, "tags", "tags", "t1");
+    b.receive(&a, PAGE);
+
+    b.acts_after(&a);
+    b.set_page_property(&page, "tags", "tags", "t2");
+    a.acts_after(&b);
+    a.write(&z, "z-EU");
+    // B has not written its tag yet when the file of A comes
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    assert_eq!(b.core.page_service.page_tags(&page).unwrap(), ["t2"]);
+    assert_eq!(a.core.page_service.page_tags(&page).unwrap(), ["t2"]);
+    assert_eq!(a.bodies(&page), b.bodies(&page));
+}
+
+// 時計が合っていても、Bがあとで変えたプロパティの値は、Aが同じページの別の項目を編集したファイルが届いたあとも残る。
+#[test]
+#[ignore = "the shape 1 of #1661: the properties of a page are taken whole from the file with the newer page date"]
+fn a_later_property_on_b_stays_when_a_file_with_an_edit_of_another_item_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.doc("a");
+    let z = a.add(&page, "z");
+    a.set_page_property(&page, "note", "text", "v1");
+    b.receive(&a, PAGE);
+
+    b.acts_after(&a);
+    b.set_page_property(&page, "note", "text", "v2");
+    a.acts_after(&b);
+    a.write(&z, "z-EU");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    assert_eq!(b.page_property(&page, "note").as_deref(), Some("v2"));
+    assert_eq!(a.page_property(&page, "note").as_deref(), Some("v2"));
+}
