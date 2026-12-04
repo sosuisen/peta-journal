@@ -703,3 +703,51 @@ fn keys_held_for_a_split_whose_items_are_gone_when_the_page_is_read_go_back_to_t
         Some(&(Some("p".to_string()), vec!["x".to_string()]))
     );
 }
+
+// 移動を待つ間に、読み直しで動かす項目が消え、上の項目が開かれると、そのあとに預けたキーは、移動の答えが届いたときに、上の項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_move_of_an_item_a_reload_removed_go_back_to_the_item_edited_now() {
+    let mut h = harness_with_an_item_above();
+    h.hold("MoveItems");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    read_again(
+        &mut h,
+        vec![item("p", 1, "above"), item("b", 1, "body of b")],
+    );
+    assert_eq!(h.model.state.focused_item_id(), Some("p"));
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("p".to_string()), vec!["x".to_string()]))
+    );
+}
+
+// トランスクルージョンの中の移動の答えが届いたときに、その項目がもう画面になくても、ほかの項目を編集していれば、預けたキーはその項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_move_inside_a_transclusion_no_longer_shown_go_back_to_the_item_edited_now() {
+    let mut h = Harness::with_items(vec![item("o", 1, "other page")]);
+    h.model.state.add_editing_item("o");
+    h.model.state.set_focused_item("o", None);
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("c2", None));
+    h.model.move_in_progress = true;
+    h.send(Event::KeyHeld(key("x")));
+
+    h.send(Event::MovedInTransclusion {
+        item_id: "c2".into(),
+        moved: vec![item("c2", 2, "")],
+    });
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("o".to_string()), vec!["x".to_string()]))
+    );
+    assert!(!h.model.move_in_progress);
+}
