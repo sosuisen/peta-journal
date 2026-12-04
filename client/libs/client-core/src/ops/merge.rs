@@ -389,13 +389,13 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
     model.state.add_editing_item(&focused);
     model.state.remove_editing_item(item_id);
     model.state.set_focused_item(&focused, Some(cursor));
-    model.state.order_focus(Some(&focused));
+    let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {
         (_, true) => done(),
         (Some(_), false) => read_again_if_out_of_place(model, &made_ids),
         (None, false) => reload_shown_page(model),
     };
-    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys).await });
+    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys, order).await });
     Command::all([focus, read])
 }
 

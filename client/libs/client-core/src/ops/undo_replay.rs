@@ -292,14 +292,14 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
         .state
         .set_focused_item(&cursor.item_id, Some(cursor.position));
     let id = cursor.item_id.clone();
-    model.state.order_focus(Some(&id));
+    let order = model.state.order_focus(Some(&id));
     let keys = model.key_relay.hand_over();
     // The editor of a row that is put in another place loses its focus
     if moves {
         begin_handover(model);
     }
     run(move |api| async move {
-        api.focus_editor(Some(id), keys).await;
+        api.focus_editor(Some(id), keys, order).await;
         if moves {
             api.send_event(Event::HandoverEnded);
         }

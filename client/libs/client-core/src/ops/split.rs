@@ -429,11 +429,11 @@ pub fn show_split(
     model.state.remove_editing_item(item_id);
     // The caret stays where the text was cut
     model.state.set_focused_item(focus_id, Some(0));
-    model.state.order_focus(Some(focus_id));
+    let order = model.state.order_focus(Some(focus_id));
     let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     let reread = read_again_if_out_of_place(model, &ids);
     let target = focus_id.to_string();
-    let focus = run(move |api| async move { api.focus_editor(Some(target), keys).await });
+    let focus = run(move |api| async move { api.focus_editor(Some(target), keys, order).await });
     Command::all([focus, reread])
 }
 
@@ -542,6 +542,6 @@ pub fn focus_after_split(
         model.state.remove_editing_item(item_id);
     }
     model.state.set_focused_item(&target, Some(cursor));
-    model.state.order_focus(Some(&target));
-    run(move |api| async move { api.focus_editor(Some(target), keys).await })
+    let order = model.state.order_focus(Some(&target));
+    run(move |api| async move { api.focus_editor(Some(target), keys, order).await })
 }

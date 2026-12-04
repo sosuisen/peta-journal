@@ -113,8 +113,8 @@ pub fn leave_the_edit(model: &mut Model) -> Cmd {
         return done();
     }
     let focused = model.state.focused_item_id().map(str::to_string);
-    model.state.order_focus(focused.as_deref());
-    run(move |api| async move { api.focus_editor(focused, keys).await })
+    let order = model.state.order_focus(focused.as_deref());
+    run(move |api| async move { api.focus_editor(focused, keys, order).await })
 }
 
 /// Replaces the items of one page with the server's version right now, in place, so the
@@ -291,9 +291,9 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
 fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
     model.state.add_editing_item(id);
     model.state.set_focused_item(id, Some(cursor));
-    model.state.order_focus(Some(id));
+    let order = model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());
-    run(move |api| async move { api.focus_editor(Some(id), keys).await })
+    run(move |api| async move { api.focus_editor(Some(id), keys, order).await })
 }
 
 /// The first top-level block of a body, or the body when it has none.
