@@ -1099,3 +1099,12 @@ fn a_key_before_the_view_after_enter_in_an_unclosed_block_goes_after_the_new_lin
         json!({"item": "a", "field": ">>>\na\nxb", "cursor": 7})
     );
 }
+
+// 下の矢印では、コアは預からない。viewの前に打ったキーは、コアが移った先の項目に返し、コアが置いたカーソルの位置に入る（ADR 104 決定3）。
+#[test]
+fn a_key_before_the_view_after_an_arrow_goes_to_the_item_moved_to() {
+    assert_eq!(
+        end_of_pressed("a-key-before-the-view-after-arrow-down-goes-to-the-item-below"),
+        json!({"item": "b", "field": "body xof b", "cursor": 6})
+    );
+}
