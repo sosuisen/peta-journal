@@ -96,4 +96,30 @@ public sealed class FocusOrdersTests
         Assert.NotEmpty(ran);
         Assert.Equal(examples.Select(example => example.GetProperty("id").GetString()), ran);
     }
+
+    // コアが預かっていない間のキーは、預けず、入力欄に入る。
+    [Fact]
+    public void A_key_goes_to_the_field_while_the_core_holds_none()
+    {
+        List<string> held = [];
+        var orders = new FocusOrders(key => held.Add(key.Key), _ => { });
+
+        Assert.False(orders.Pressed(Key("x")));
+        Assert.Empty(held);
+    }
+
+    // ほかの項目の注文は、その項目の入力欄がキーボードを取るまで、答えられずに待つ。
+    [Fact]
+    public void An_order_for_another_item_waits_for_its_own_field()
+    {
+        List<uint> answered = [];
+        var orders = new FocusOrders(_ => { }, answered.Add);
+        orders.Given(1, "b", []);
+
+        orders.KeyboardTaken("a", _ => Assert.Fail("no keys for a"));
+        Assert.Empty(answered);
+
+        orders.KeyboardTaken("b", _ => { });
+        Assert.Equal([1U], answered);
+    }
 }
