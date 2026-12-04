@@ -381,7 +381,8 @@ The atlas, extensions and settings.
 - `src/tests/` tests the shell around the core, with a fake host.
 - `tests/process.rs` starts the program itself. The test plays Emacs on its stdin and stdout, and
   a small server of the test answers its HTTP requests. Neither Emacs nor the journal server is
-  needed. One of these tests waits 5 seconds for the shell to give up on a server.
+  needed. One of these tests waits for the shell to give up on a server. The program takes
+  that limit in milliseconds as its second argument: 5 seconds without it, and 500 ms in the test.
 
 `cargo cov` measures both kinds (see `BUILD.md`). CI runs them, the tests of the buffer below and
 the E2E tests. The E2E tests run in a job of their own, `emacs-e2e`, on Linux.
