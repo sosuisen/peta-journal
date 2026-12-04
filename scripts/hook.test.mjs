@@ -41,6 +41,18 @@ function write(dir, path, text) {
   writeFileSync(join(dir, path), text);
 }
 
+// The name on GitHub of the repository of the tests
+const NAME = 'o/r';
+
+// A clone of `remote` that knows it by its name on GitHub, as a real checkout does: git takes the
+// URL of GitHub to the folder of the remote
+function clone(remote, dir, name = NAME) {
+  git(dirname(dir), 'clone', '-q', remote, dir);
+  const url = `https://github.com/${name}.git`;
+  git(dir, 'config', `url.${remote}.insteadOf`, url);
+  git(dir, 'remote', 'set-url', 'origin', url);
+}
+
 // A remote with main, a checkout of main (where Claude Code started) and a branch of it
 function repository() {
   const tmp = tempFolder('peta-hook-');
@@ -48,14 +60,14 @@ function repository() {
   const main = join(tmp, 'main');
   const branch = join(tmp, 'branch');
   git(tmp, 'init', '-q', '--bare', '-b', 'main', remote);
-  git(tmp, 'clone', '-q', remote, main);
+  clone(remote, main);
   git(main, 'checkout', '-q', '-b', 'main');
   write(main, HOOK, readFileSync(join(ROOT, HOOK), 'utf8'));
   write(main, 'scripts/checks.mjs', stub(['old']));
   write(main, 'app.txt', 'one\n');
   commit(main, 'start');
   git(main, 'push', '-q', 'origin', 'main');
-  git(tmp, 'clone', '-q', remote, branch);
+  clone(remote, branch);
   git(branch, 'checkout', '-q', '-b', 'feature');
   write(branch, 'app.txt', 'two\n');
   commit(branch, 'change the app');
@@ -67,10 +79,10 @@ function commit(dir, message) {
   git(dir, 'commit', '-q', '-m', message);
 }
 
-// Runs the hook of main for `gh pr create` in the branch. Returns the answer of the hook
-function runHook({ main, branch, ran }, command = 'gh pr create') {
+// Runs the hook of main for `command` in the branch, or in `cwd`. Returns the answer of the hook
+function runHook({ main, branch, ran }, command = 'gh pr create', cwd = branch) {
   const r = spawnSync(process.execPath, [join(main, HOOK)], {
-    input: JSON.stringify({ tool_input: { command }, cwd: branch }),
+    input: JSON.stringify({ tool_input: { command }, cwd }),
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -139,6 +151,44 @@ test('the hook runs only when a command runs gh to make a pull request, not when
   const answered = (command) => Object.keys(runHook(repo, command)).some((k) => k !== 'ran');
   for (const command of texts) assert.equal(answered(command), false, command);
   for (const command of makes) assert.equal(answered(command), true, command);
+});
+
+// フックは、ほかのリポジトリへPRを作るコマンドでは動かない。向かう先は、-Rや--repo、GH_REPO、gh apiの道で名を挙げたリポジトリか、ghが動くフォルダーのリポジトリである（#1295）。
+test('the hook does not run before a command that makes a pull request in another repository', () => {
+  const repo = repository();
+  const site = join(repo.tmp, 'site');
+  git(repo.tmp, 'init', '-q', '--bare', '-b', 'main', join(repo.tmp, 'site.git'));
+  clone(join(repo.tmp, 'site.git'), site, 'o/site');
+  write(site, 'index.md', 'a page\n');
+  commit(site, 'start');
+  const notAGitFolder = join(repo.tmp, 'notes');
+  mkdirSync(notAGitFolder);
+
+  const others = [
+    'gh pr create -R o/site --fill',
+    'gh pr create --repo=github.com/o/site --fill',
+    'GH_REPO=o/site gh pr create --fill',
+    'gh api -X POST repos/o/site/pulls -f title=x',
+    `cd "${site}" && gh pr create --fill`,
+  ];
+  const ours = ['gh pr create -R o/r --fill', 'gh pr create --repo O/R --fill', 'gh api -X POST repos/{owner}/{repo}/pulls -f title=x'];
+  const answered = (command, cwd) => Object.keys(runHook(repo, command, cwd)).some((k) => k !== 'ran');
+  for (const command of others) assert.equal(answered(command), false, command);
+  assert.equal(answered('gh pr create --fill', site), false, 'in the clone of another repository');
+  assert.equal(answered('gh pr create --fill', notAGitFolder), false, 'in a folder of no repository');
+  for (const command of ours) assert.equal(answered(command), true, command);
+  assert.equal(answered(`cd "${site}" && cd "${repo.branch}" && gh pr create --fill`, site), true, 'back in this repository');
+});
+
+// フックは、PRを作るコマンドがcdした先のチェックアウトを検証する。セッションの作業フォルダーではない（#1295）。
+test('the hook checks the checkout that the command goes to before it makes the pull request', () => {
+  const repo = repository();
+  write(repo.branch, 'scripts/checks.mjs', stub(['old', 'added']));
+  commit(repo.branch, 'add a job');
+
+  const answer = runHook(repo, `cd "${repo.branch}" && gh pr create --fill`, repo.main);
+  assert.equal(answer.permissionDecision, undefined);
+  assert.deepEqual(answer.ran, ['old', 'added']);
 });
 
 // mainが検証のファイルをあとで変えたら、ブランチに取り込むまでPRを止める。
