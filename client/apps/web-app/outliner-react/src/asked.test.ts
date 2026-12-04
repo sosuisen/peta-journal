@@ -332,20 +332,24 @@ describe('a key while the core holds keys', () => {
     ]);
   });
 
-  // Ctrl、Command、IMEのキーと、入力欄のキーは預けない。
-  test('is not held with Ctrl, Command or the IME, nor in an input', () => {
+  // Ctrl、Command、IMEのキーと、項目の編集欄でもページでもない所のキーは預けない。確認のボタンのEnterは、ボタンのものである。
+  test('is not held with Ctrl, Command or the IME, nor off the editors', () => {
     const { wasm, press } = holding();
     const input = document.createElement('input');
-    document.body.append(input);
+    const button = document.createElement('button');
+    const other = document.createElement('textarea');
+    document.body.append(input, button, other);
 
     const results = [
       press({ ctrlKey: true }),
       press({ metaKey: true }),
       press({ isComposing: true }),
       press({}, input),
+      press({ key: 'Enter' }, button),
+      press({}, other),
     ].map(result => result.held);
 
-    expect(results).toEqual([false, false, false, false]);
+    expect(results).toEqual([false, false, false, false, false, false]);
     expect(wasm.events).toEqual([]);
   });
 

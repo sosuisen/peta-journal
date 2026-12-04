@@ -182,9 +182,9 @@ export class AskedOps {
   }
 
   /**
-   * Gives the core a key pressed while it holds keys (ADR 087, ADR 104 decision 3), wherever
-   * it is pressed: the field that has the keyboard may be of a row put at another place, or of
-   * the item before an Enter. It is the one place where the shell holds keys. Ctrl and Command
+   * Gives the core a key pressed while it holds keys (ADR 087, ADR 104 decision 3), on the
+   * field of any item or on the page: the field that has the keyboard may be of a row put at
+   * another place, or of the item before an Enter. It is the one place where the shell holds keys. Ctrl and Command
    * keys are not held: they cannot be played again. Nor is a key that the shell plays itself,
    * or it would go back to the core again and again. Says whether it held the key.
    */
@@ -195,7 +195,7 @@ export class AskedOps {
       event.ctrlKey ||
       event.metaKey ||
       isImeComposing(event) ||
-      event.target instanceof HTMLInputElement ||
+      !forAnEditor(event.target) ||
       core.current().panels.Outline?.key_relay_holding !== true
     ) {
       return false;
@@ -229,6 +229,18 @@ export class AskedOps {
       listener();
     }
   }
+}
+
+/**
+ * True when a key pressed on `target` is for an editor: on the field of an item, or on the page
+ * with nothing focused. A key of another control, as a button of the confirm, is its own.
+ */
+function forAnEditor(target: EventTarget | null): boolean {
+  return (
+    target === document.body ||
+    (target instanceof HTMLTextAreaElement &&
+      target.closest('app-item-editor') !== null)
+  );
 }
 
 /** A key as the core keeps it. */

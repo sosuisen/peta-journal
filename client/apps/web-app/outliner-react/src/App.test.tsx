@@ -1115,8 +1115,10 @@ describe('the keys of the whole page', () => {
   // コアがキーを預かる間、ページのどこで押したキーも、フィールドより先にコアに預ける。
   test('a key pressed while the core holds keys goes to the core before any field', () => {
     const { wasm } = app();
+    const host = document.createElement('app-item-editor');
     const other = document.createElement('textarea');
-    document.body.append(other);
+    host.append(other);
+    document.body.append(host);
     const reached: string[] = [];
     other.addEventListener('keydown', event => reached.push(event.key));
     act(() =>
@@ -1127,7 +1129,7 @@ describe('the keys of the whole page', () => {
     );
 
     const kept = !fireEvent.keyDown(other, { key: 'x' });
-    other.remove();
+    host.remove();
 
     expect(kept).toBe(true);
     expect(reached).toEqual([]);
