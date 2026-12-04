@@ -401,6 +401,34 @@ fn a_device_that_stopped_while_it_deleted_a_page_does_not_ask_about_it() {
         .is_empty());
 }
 
+// ページを消すコミットのあと、そのファイルを消す前に止まった端末は、次の走査で、そのファイルを残したままにしない。残すと、削除がほかの端末へ届かない（#1708）。
+#[test]
+fn a_device_that_stopped_after_a_page_delete_before_its_file_went_does_not_keep_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    let file = a.on_disk(PAGE);
+    let pages = a.core.page_service.clone();
+    let deleted = page.clone();
+
+    // Stopped right after the commit: the file, and its record, are still there. The delete
+    // has no step before the file goes, so the file is put back as it was
+    let a = a.stopped_at(Step::OldFileGone, move || {
+        pages.delete_page(&deleted).unwrap();
+    });
+    std::fs::write(a.root.join(PAGE), file).unwrap();
+
+    a.scan();
+
+    assert!(a.page_in("d/", "a").is_none());
+    assert!(
+        !a.root.join(PAGE).exists(),
+        "the file of the deleted page stays"
+    );
+}
+
 // 最初のファイルを書いた直後に止まった端末は、次の走査でそのファイルをページそのものとして取り込まない。書いたあとに足した項目は残る。
 #[test]
 fn a_device_that_stopped_right_after_the_first_file_was_written_keeps_the_items_added_since() {
