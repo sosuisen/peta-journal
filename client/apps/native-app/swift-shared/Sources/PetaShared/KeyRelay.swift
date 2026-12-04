@@ -144,7 +144,7 @@ public final class KeyRelay {
 
     /// Whether the core holds the key as a letter, which has no code, and not as a key such as
     /// Enter.
-    public static func isLetter(_ key: DeferredKey) -> Bool {
+    private static func isLetter(_ key: DeferredKey) -> Bool {
         key.code.isEmpty
     }
 
