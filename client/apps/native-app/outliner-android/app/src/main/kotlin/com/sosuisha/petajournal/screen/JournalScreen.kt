@@ -224,7 +224,7 @@ private fun KeyboardWatch(edited: OutlineRow?, shell: Shell) {
     val target = WindowInsets.imeAnimationTarget
     val now by rememberUpdatedState(edited)
     val down = remember { KeyboardDown() }
-    LaunchedEffect(edited == null) { if (edited == null) down.editEnded() }
+    LaunchedEffect(edited == null) { if (edited == null) down.editEnded() else down.editStarted() }
     LaunchedEffect(density) {
         snapshotFlow { source.getBottom(density) to target.getBottom(density) }
             .collect { (from, to) ->
