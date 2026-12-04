@@ -47,6 +47,20 @@ impl RisingClock {
     }
 }
 
+/// How far past the clock under it a rising clock follows a date it is shown, in
+/// milliseconds (ADR 105).
+pub const RISE_LIMIT_MILLIS: i64 = 0;
+
+impl RisingClock {
+    /// The latest date the clock follows when it is shown one.
+    pub fn latest_followed(&self) -> i64 {
+        0
+    }
+
+    /// Shows the clock a date read from the data of another device.
+    pub fn sees(&self, _date: i64) {}
+}
+
 impl Clock for RisingClock {
     fn now_millis(&self) -> i64 {
         let now = self.under.now_millis();
@@ -141,6 +155,104 @@ mod tests {
 
         assert_eq!(ahead, start + 100);
         assert_eq!(after_going_back, start + 101);
+    }
+
+    // 読んだ日付を見せた時計は、下の時計が遅れていても、その日付より後の日付を返す。
+    #[test]
+    fn a_rising_clock_gives_dates_after_a_date_it_saw() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under);
+
+        clock.sees(300_000);
+
+        assert_eq!(clock.now_millis(), 300_001);
+        assert_eq!(clock.now_millis(), 300_002);
+    }
+
+    // 前に返した日付より前の日付を見せても、時計は戻らない。
+    #[test]
+    fn a_rising_clock_does_not_go_back_to_an_earlier_date_it_saw() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under);
+        clock.sees(300_000);
+
+        clock.sees(200_000);
+        clock.sees(500);
+
+        assert_eq!(clock.now_millis(), 300_001);
+    }
+
+    // 下の時計が見せた日付を過ぎれば、下の時計の時刻をそのまま返す。
+    #[test]
+    fn a_rising_clock_follows_the_clock_under_it_again_once_it_passed_the_date_it_saw() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under.clone());
+        clock.sees(300_000);
+
+        under.advance(400_000);
+
+        assert_eq!(clock.now_millis(), 401_000);
+    }
+
+    // 下の時計の今から10分ちょうどまでの日付は、見せると覚える。
+    #[test]
+    fn a_rising_clock_follows_a_date_up_to_ten_minutes_after_the_clock_under_it() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under);
+
+        clock.sees(1_000 + RISE_LIMIT_MILLIS);
+
+        assert_eq!(RISE_LIMIT_MILLIS, 600_000);
+        assert_eq!(clock.now_millis(), 601_001);
+    }
+
+    // 下の時計の今から10分より後の日付は、見せても無視する。10分までは上がらない。
+    #[test]
+    fn a_rising_clock_ignores_a_date_more_than_ten_minutes_after_the_clock_under_it() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under);
+
+        clock.sees(1_000 + RISE_LIMIT_MILLIS + 1);
+        clock.sees(i64::MAX);
+
+        assert_eq!(clock.now_millis(), 1_000);
+    }
+
+    // 無視した日付も、下の時計が進んで10分以内になれば、見せると覚える。
+    #[test]
+    fn a_rising_clock_follows_a_date_it_ignored_once_the_clock_under_it_came_near() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under.clone());
+        clock.sees(700_000);
+        assert_eq!(clock.now_millis(), 1_000);
+
+        under.advance(99_000);
+        clock.sees(700_000);
+
+        assert_eq!(clock.now_millis(), 700_001);
+    }
+
+    // 上限は下の時計の今から数える。覚えている日付からは数えない。
+    #[test]
+    fn the_limit_counts_from_the_clock_under_it_and_not_from_the_date_it_saw() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under);
+        clock.sees(600_000);
+
+        clock.sees(700_000);
+
+        assert_eq!(clock.now_millis(), 600_001);
+    }
+
+    // 上限までの、いちばん後の日付は、下の時計の今の10分後である。
+    #[test]
+    fn the_latest_date_a_rising_clock_follows_is_ten_minutes_after_the_clock_under_it() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under.clone());
+
+        assert_eq!(clock.latest_followed(), 601_000);
+        under.advance(5);
+        assert_eq!(clock.latest_followed(), 601_005);
     }
 
     // 時刻を決めて止めた時計は、その時刻を返す。
