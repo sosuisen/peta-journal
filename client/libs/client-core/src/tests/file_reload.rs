@@ -333,6 +333,24 @@ fn calls_after_the_make(h: &Harness) -> Vec<&'static str> {
         .collect()
 }
 
+// 新しいidが返ると、シェルがその項目の本文に付けた最後の番号は、新しいidの行に移る（ADR 104）。
+#[test]
+fn the_last_number_of_the_body_moves_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    h.send(Event::BodyChanged {
+        item_id: "b".into(),
+        body: "typed here".into(),
+        now_ms: 0,
+        told: 4,
+    });
+
+    file_changed(&mut h);
+
+    let rows = h.view().outline.rows;
+    let told = rows.iter().find(|row| row.item.id == "new1").unwrap().told;
+    assert_eq!(told, 4);
+}
+
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。
 #[test]
 fn a_lost_typing_of_two_blocks_is_made_with_the_first_block_and_split_when_the_edit_ends() {
