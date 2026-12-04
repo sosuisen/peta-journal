@@ -34,6 +34,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -42,14 +43,71 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // pull requests is not one, with a query (`pulls?head=...`) or without
 // Only a part of the command that runs gh counts: the same words in a quoted text (a commit
 // message, a pattern of grep) or in the body of a here-document run nothing (#1317).
-function createsPr(command) {
-  return commandParts(command).some(({ runs, text }) => {
-    if (/^gh\s+pr\s+create\b/.test(runs)) return true;
-    if (!/^gh\s+api\b/.test(runs) || !/\/pulls(?=["'\s]|$)/.test(text)) return false;
-    const method = text.match(/(?:-X|--method)[\s=]*["']?(\w+)/)?.[1]?.toUpperCase();
-    if (method) return method === 'POST';
-    return /\s(?:-f|-F|--field|--raw-field|--input)(?=[\s=])/.test(text);
-  });
+function createsPr({ runs, text }) {
+  if (/^gh\s+pr\s+create\b/.test(runs)) return true;
+  if (!/^gh\s+api\b/.test(runs) || !/\/pulls(?=["'\s]|$)/.test(text)) return false;
+  const method = text.match(/(?:-X|--method)[\s=]*["']?(\w+)/)?.[1]?.toUpperCase();
+  if (method) return method === 'POST';
+  return /\s(?:-f|-F|--field|--raw-field|--input)(?=[\s=])/.test(text);
+}
+
+// Where the pull request of the part `made` of a command goes (#1295): the folder where gh runs,
+// and the repository on GitHub, as `owner/name` in lower case. The repository is the one that the
+// command names, or else the one of the folder. Undefined when there is none: gh fails then
+function targetOf(parts, made, cwd) {
+  const folder = folderOf(parts.slice(0, made), cwd);
+  return { folder, repository: namedRepository(parts[made]) ?? repositoryOf(folder) };
+}
+
+// The folder where a command runs: the folder of the session, moved by each `cd` or `pushd` before
+// it. A folder that is not there is passed over, as `cd` fails and the rest is not run
+function folderOf(parts, cwd) {
+  let folder = cwd;
+  for (const { runs, text } of parts) {
+    if (!/^(?:cd|pushd)\s+\S/.test(runs)) continue;
+    let to = text.trim().replace(/^(?:cd|pushd)\s+/, '').replace(/^(["'])(.*)\1$/, '$2');
+    if (to.startsWith('~')) to = homedir() + to.slice(1);
+    // Git Bash on Windows writes C:\x as /c/x
+    if (process.platform === 'win32') to = to.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:');
+    const next = resolve(folder, to);
+    if (existsSync(next)) folder = next;
+  }
+  return folder;
+}
+
+// The repository that a command names: `-R` or `--repo` of gh pr create, the path of gh api, or
+// GH_REPO, in the command or around it. A path with `{owner}/{repo}` names that of the folder
+function namedRepository({ runs, text }) {
+  const flag = text.match(/\s(?:-R|--repo)[\s=]+["']?([^\s"']+)/)?.[1];
+  const path = /^gh\s+api\b/.test(runs) ? text.match(/repos\/([^/\s"'{}]+\/[^/\s"'{}]+)\/pulls/)?.[1] : undefined;
+  const env = text.match(/^\s*(?:[A-Za-z_]\w*=\S*\s+)*?GH_REPO=["']?([^\s"']+)/)?.[1] ?? process.env.GH_REPO;
+  return nameOf(flag ?? path ?? env);
+}
+
+// The repository that gh takes for a folder: the remote chosen by `gh repo set-default`, else the
+// first of upstream, github and origin, else the first remote. The URL is read as written: git
+// would give the one that `insteadOf` makes of it
+function repositoryOf(folder) {
+  const config = (key) => {
+    const r = spawnSync('git', ['config', '--get', key], { cwd: folder, encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : undefined;
+  };
+  const listed = spawnSync('git', ['remote'], { cwd: folder, encoding: 'utf8' });
+  if (listed.status !== 0) return undefined;
+  const remotes = listed.stdout.split('\n').map((s) => s.trim()).filter(Boolean);
+  for (const remote of remotes) {
+    const resolved = config(`remote.${remote}.gh-resolved`);
+    if (resolved === 'base') return nameOf(config(`remote.${remote}.url`));
+    if (resolved) return nameOf(resolved);
+  }
+  const remote = ['upstream', 'github', 'origin'].find((r) => remotes.includes(r)) ?? remotes[0];
+  return remote === undefined ? undefined : nameOf(config(`remote.${remote}.url`));
+}
+
+// `owner/name` in lower case, from `owner/name`, `host/owner/name` or the URL of a remote
+function nameOf(given) {
+  const name = given?.replace(/\.git$/, '').split(/[/:\\]/).filter(Boolean).slice(-2);
+  return name?.length === 2 ? name.join('/').toLowerCase() : undefined;
 }
 
 // The simple commands of a shell command line. `runs` is the command with its leading variable
@@ -148,12 +206,22 @@ const running = lf(readFileSync(fileURLToPath(import.meta.url), 'utf8'));
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
 const command = input.tool_input?.command ?? '';
-if (!createsPr(command)) process.exit(0);
+const parts = commandParts(command);
+const made = parts.findIndex(createsPr);
+if (made < 0) process.exit(0);
 
 // From here on, an error stops the pull request. Before here, it would stop every command
 process.on('uncaughtException', (e) => {
   answer('deny', `PRの前の検証が、エラーで止まりました。直してから、PRを作り直してください。\n${e?.stack ?? e}`);
 });
+
+// The checkout of this hook. Its repository is the one that the checks are for
+const HOOK_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
+const target = targetOf(parts, made, input.cwd ?? process.cwd());
+const ours = repositoryOf(HOOK_ROOT);
+// A pull request of another repository is not checked against this one (#1295). When this
+// checkout has no remote to tell, every pull request is checked, as before
+if (target.repository === undefined || (ours !== undefined && target.repository !== ours)) process.exit(0);
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
@@ -169,7 +237,7 @@ function answer(decision, reason, context) {
 
 let root;
 try {
-  root = git(input.cwd ?? process.cwd(), 'rev-parse', '--show-toplevel');
+  root = git(target.folder, 'rev-parse', '--show-toplevel');
 } catch {
   process.exit(0); // not in a repository: nothing to check
 }
@@ -194,7 +262,6 @@ const HANDED = 'PETA_VERIFY_HANDED';
 if (!process.env[HANDED]) {
   // This script is read from the checkout where Claude Code started, on main. A checkout not
   // pulled would run an old hook, so the hook stops until it is pulled
-  const HOOK_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
   try {
     execFileSync('git', ['fetch', '-q', 'origin', 'main'], { cwd: HOOK_ROOT, stdio: 'ignore' });
   } catch {
