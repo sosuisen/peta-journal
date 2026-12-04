@@ -735,6 +735,8 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-react-e2e: npm run e2e',
     // The coverage of atlas.js counts what the e2e tests ran, so it goes with them (#1310)
     'outliner-react-e2e: node atlas-coverage.mjs',
+    'outliner-ios-shard: ./coverage.sh shard',
+    'outliner-ios-coverage: ./coverage.sh report',
     'client-native-bridge-android: rm -rf dist/android',
     'client-native-bridge-android: cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- kotlin dist/android',
     'client-shell-embedded-android: rm -rf dist/android',
@@ -744,8 +746,6 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
     'outliner-android: node coverage.mjs build',
     'outliner-android-device: node coverage.mjs device',
     'outliner-android-coverage: node coverage.mjs report',
-    'outliner-ios-shard: ./coverage.sh shard',
-    'outliner-ios-coverage: ./coverage.sh report',
   ]);
   const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
   assert.deepEqual(kept('outliner-ios'), [
