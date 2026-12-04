@@ -128,6 +128,38 @@ fn s1_finds_nothing_in_any_boundary_with_rules() {
     );
 }
 
+/// The shells that have screen tests, whose rules say which time waits these may hold. The
+/// Emacs shell drives Emacs, not a screen of its own, and has no `[waits]` yet.
+const SHELLS_WITH_SCREEN_TESTS: [&str; 5] = [
+    "outliner-android",
+    "outliner-ios",
+    "outliner-react",
+    "stickies-mac",
+    "stickies-win",
+];
+
+// 画面のテストのあるどのシェルでも、時間の待ちはルールの許す一覧のとおりである。新しい待ちが入れば、このテストが落ちる（issue 1602）。
+#[test]
+fn the_screen_tests_of_every_shell_wait_on_time_only_where_the_rules_allow() {
+    let root = manifest().join("../../..");
+    let rules = manifest().join("rules");
+
+    let mut found = Vec::new();
+    for shell in SHELLS_WITH_SCREEN_TESTS {
+        let problems = shell_check::run_waits(&root, &rules, shell).unwrap();
+        found.extend(problems.iter().map(|p| format!("{shell}: {p}")));
+    }
+
+    assert!(
+        found.is_empty(),
+        "A screen test waits on time where the rules do not say so (issue 1602):\n{}\n\
+         Wait until the screen is in the state the test expects, not for a time. When a file \
+         has fewer waits than allowed, lower its count in [waits] of rules/<shell>.toml. \
+         See client/tools/shell-check/README.md.",
+        found.join("\n")
+    );
+}
+
 /// Copies the files under `from` to `to`.
 fn copy_folder(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();

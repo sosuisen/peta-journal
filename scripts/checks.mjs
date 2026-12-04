@@ -62,7 +62,7 @@
 // CI, the job that publishes hands its `dist/` to the others as an artifact of the same run.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { arch } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +87,19 @@ const REST_API = ['journal/journal-server/', 'journal/journal-api-types/'];
 // The examples of the common tests (ADR 089), that the test of each shell reads. A test reads them,
 // so ADR 100 does not ask for them in `uses`; they stay, as they picked the shells before #1489
 const COMMON_TESTS = 'client/tools/shell-check/common/';
+// The folders of the screen tests of every shell, from `tests` under `[waits]` of its rules in
+// shell-check. The `cargo test` of the client job checks the time waits in them (#1602), so a
+// change to them picks that job. Read from the rules, so that a folder is named in one place
+function screenTests() {
+  const rules = join(ROOT, 'client', 'tools', 'shell-check', 'rules');
+  return readdirSync(rules)
+    .filter((name) => name.endsWith('.toml'))
+    .flatMap((name) => {
+      const tests = readFileSync(join(rules, name), 'utf8').match(/^\[waits\]\r?\ntests = \[([^\]]*)\]/m)?.[1] ?? '';
+      return [...tests.matchAll(/"([^"]+)"/g)].map((m) => `${m[1]}/`);
+    })
+    .sort();
+}
 // The modules of the Rust workspace of the client: the crates, with the Lisp of the Emacs app,
 // whose tests the client job runs. `client` holds the files of the workspace itself (Cargo.lock,
 // deny.toml, .cargo/) and the assets
@@ -199,8 +212,9 @@ export const JOBS = {
     modules: CLIENT_MODULES,
     // Not for the runtime, but kept (ADR 100 leaves the tests out of `uses`, #1489): the tests of
     // shell-check (`cargo test --workspace`) read the sources of the native shells (S2, the common
-    // tests) and of journal-server (S1). The web shell runs them in its own job (#1365)
-    uses: ['client/apps/native-app/', 'journal/journal-server/'],
+    // tests) and of journal-server (S1). The web shell runs them in its own job (#1365). They also
+    // check the time waits of the screen tests of every shell, the e2e tests of the web shell too
+    uses: ['client/apps/native-app/', 'journal/journal-server/', ...screenTests()],
     steps: [
       ...rust('--workspace', COVERAGE_IN_CI),
       // The bridges reach client-core only through client-core-api: deny.toml lets no other crate

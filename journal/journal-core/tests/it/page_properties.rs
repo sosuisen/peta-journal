@@ -84,6 +84,7 @@ fn an_older_file_leaves_the_properties_of_the_page() {
     b.receive(&a, PAGE);
     a.edit(&page, "edited on A");
     a.export();
+    b.acts_after(&a);
     b.set_page_property(&page, "slug", "text", "from-b");
     b.set_page_property(&page, "author", "text", "b");
 
