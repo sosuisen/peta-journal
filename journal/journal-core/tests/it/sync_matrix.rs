@@ -255,7 +255,7 @@ impl fmt::Display for Case {
 
 /// The ordered cases that end otherwise than with the clocks together, though the skew is
 /// inside the limit: with the clocks together the later change of B is lost, and with B
-/// ahead it stays. ADR 105 names both under "what is not fixed"; they wait for their issues.
+/// ahead it stays. ADR 105 names both under "what is not fixed". They are in #1661.
 ///
 /// - The tags and the properties of a page are taken whole from the newer page, so a later
 ///   write of another item on A takes the later tag or property of B away.
@@ -280,7 +280,7 @@ fn is_not_as_together(case: &Case) -> bool {
 /// ADR 105 names them under "what is not fixed": a page renamed or deleted on one device
 /// while a file of the other device is on its way. A deleted page waits for the user to
 /// confirm, and no one answers in a test; after a rename the devices hold the page under two
-/// names. They wait for their issue.
+/// names. They are in #1661.
 const NOT_ALIKE: [(&str, bool, bool, Arrival); 10] = [
     ("body/delete-page same-page", true, false, Arrival::Straight),
     ("body/delete-page same-page", true, true, Arrival::Straight),
