@@ -48,6 +48,7 @@ class KeyboardDownTest {
     @Test
     fun an_edit_begun_with_the_keyboard_up_ends_when_it_goes_down() {
         // The keyboard of the search comes up, and no item is edited yet
+        down.searchFocused()
         down.moved(source = 0, target = 900, editing = false)
         down.moved(source = 900, target = 900, editing = false)
         // An item is touched: the keyboard stays up, and does not move

@@ -14,6 +14,12 @@ internal class KeyboardDown {
     /** Whether the keyboard was up, or on its way up, when it last moved. */
     private var up = false
 
+    /**
+     * Set when the search field took the focus after the last edit started: a keyboard that is up
+     * is then the one of the search, and stays up for the next edit.
+     */
+    private var search = false
+
     /** The keyboard moves, while an item is [editing] or not. True when the edit is to end. */
     fun moved(source: Int, target: Int, editing: Boolean): Boolean {
         up = target > 0
@@ -29,12 +35,19 @@ internal class KeyboardDown {
         return ends
     }
 
+    /** The search field took the focus. */
+    fun searchFocused() {
+        search = true
+    }
+
     /**
-     * An edit started. A keyboard that is up already, as the one of the search, does not move for
-     * it, so the edit is armed here: when that keyboard goes down, the edit ends (#1372).
+     * An edit started. The keyboard of the search, up already, does not move for it, so the edit is
+     * armed here: when that keyboard goes down, the edit ends (#1372). Not a keyboard that is up
+     * for an edit that ended: the tool that ended it hides it, and it may not have moved yet.
      */
     fun editStarted() {
-        armed = up
+        armed = up && search
+        search = false
     }
 
     /** The edit ended otherwise, as by the tool: the keyboard that goes down belongs to it. */
