@@ -646,15 +646,36 @@ internal sealed class Screen : IAsyncDisposable
             // Why from beside it: Windows may not tell of a move to where the mouse already is
             MoveTo(target.X, target.Y + 1);
             MoveTo(target.X, target.Y);
-            await Until(
-                "the element has heard the mouse",
-                () => heard,
-                () =>
-                    $"{AtPlace(element, sticky, target)} {Hearing(element)} "
-                    + $"mouse after the moves=[{string.Join(", ", after)}] "
-                    + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
-                    + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
-            );
+            try
+            {
+                await Until(
+                    "the element has heard the mouse",
+                    () => heard,
+                    () =>
+                        $"{AtPlace(element, sticky, target)} {Hearing(element)} "
+                        + $"mouse after the moves=[{string.Join(", ", after)}] "
+                        + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
+                        + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
+                );
+            }
+            catch (AssertFailedException failed)
+            {
+                // Why: tells whether the menu could not hear the mouse yet, or cannot hear it at
+                // all (#1301). The test fails all the same
+                MoveTo(target.X, target.Y + 1);
+                MoveTo(target.X, target.Y);
+                var again = "not heard";
+                try
+                {
+                    await Until("a move sent again is heard", () => heard);
+                    again = "heard";
+                }
+                catch (AssertFailedException) { }
+                throw new AssertFailedException(
+                    $"{failed.Message}\na move sent again after the wait: {again}; the sticky then heard=[{string.Join(", ", under)}] its tree then heard=[{string.Join(", ", tree)}]",
+                    failed
+                );
+            }
         }
         finally
         {
