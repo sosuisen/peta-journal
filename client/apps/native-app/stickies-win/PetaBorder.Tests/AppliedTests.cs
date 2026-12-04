@@ -63,10 +63,11 @@ public sealed class AppliedTests
     private static List<string> Ids(IEnumerable<Row> rows) => [.. rows.Select(row => row.Item.Id)];
 
     /// <summary>The outline panel, with <c>SelectionMode</c> to tell one from another.</summary>
-    private static OutlinePanel Outline(bool selecting) =>
+    private static OutlinePanel Outline(bool selecting, ulong pressed = 0) =>
         new()
         {
             SelectionMode = selecting,
+            Pressed = pressed,
             Wiki = new WikiView { Suggestions = [] },
         };
 
@@ -254,5 +255,16 @@ public sealed class AppliedTests
 
         Assert.False(view.Outline.SelectionMode);
         Assert.Equal(["a", "b"], Ids(view.Outline.Rows));
+    }
+
+    // アウトラインのパネルが運ぶ押下の番号は、ビューに出る。シェルは、その番号で、コアがキーを取ったことを知る（ADR 104 決定3）。
+    [Fact]
+    public void The_outline_panel_carries_the_number_of_the_last_press()
+    {
+        var view = Applied.First(Changes([], EveryPanel()));
+
+        Applied.To(view, Changes([], [new Panel.Outline(Outline(selecting: false, pressed: 7))]));
+
+        Assert.Equal(7UL, view.Outline.Pressed);
     }
 }
