@@ -21,6 +21,11 @@ pub struct KeyRelay {
     /// The editor where the hold started, for the keys to go back to when the edit does not
     /// move after all (ADR 104, 3a).
     origin: Option<KeyTarget>,
+    /// True once the edit started to move to another editor after the last order: the keys
+    /// held are for the editor it moves to, and come with the order of that editor. The end of
+    /// the hold leaves it as it is: it is read only at an answer, and the order of that answer
+    /// set it anew.
+    moved: bool,
 }
 
 /// An editor that held keys go back to: the editor of the item, with the cursor where the core
@@ -46,6 +51,7 @@ impl KeyRelay {
     pub fn hold_until_focus(&mut self, origin: KeyTarget) {
         self.origin = Some(origin);
         self.held.get_or_insert_with(Vec::new);
+        self.moved = true;
     }
 
     /// The editor where the hold started.
@@ -92,11 +98,28 @@ impl KeyRelay {
         Some(target)
     }
 
-    /// Returns the keys held so far, for the order to focus the next editor. It goes on holding
+    /// Returns the keys for the order to focus the next editor: those held so far, up to and
+    /// including the first key that types no character. Such a key, as Enter or Backspace, may
+    /// move the edit to yet another editor when the shell plays it; the keys after it stay held,
+    /// and come with the order of the editor they turn out to belong to. It goes on holding
     /// until the field of that editor takes the keyboard (ADR 087).
     pub fn hand_over(&mut self) -> Vec<DeferredKey> {
         self.unanswered += 1;
-        self.held.as_mut().map(std::mem::take).unwrap_or_default()
+        self.moved = false;
+        let Some(held) = &mut self.held else {
+            return Vec::new();
+        };
+        let end = held
+            .iter()
+            .position(|key| !key.is_typed_character())
+            .map_or(held.len(), |at| at + 1);
+        held.drain(..end).collect()
+    }
+
+    /// True when the edit started to move to another editor after the last order, as when the
+    /// shell played the Enter of that order: the keys held are for the editor it moves to.
+    pub fn moved_after_order(&self) -> bool {
+        self.moved
     }
 
     /// The shell answered an order to focus an editor. True when no later order waits for its
