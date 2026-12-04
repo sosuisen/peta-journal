@@ -47,7 +47,9 @@ public sealed class ToldBodies
         for (var place = 0; place < shown.Count && place < rows.Count; place++)
         {
             var id = shown[place];
-            if (now.Contains(id) || !last.TryGetValue(id, out var number))
+            if (now.Contains(id))
+                continue;
+            if (!last.TryGetValue(id, out var number))
                 continue;
             var row = rows[place];
             if (
