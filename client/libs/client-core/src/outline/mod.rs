@@ -57,6 +57,14 @@ impl KeyRelay {
         self.origin.as_ref()
     }
 
+    /// The item `old_id` where the hold started has the id `new_id` now, as the server made it
+    /// again under a new id (ADR 098): the keys go back to it under that id.
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        if let Some(origin) = self.origin.as_mut().filter(|o| o.item_id == old_id) {
+            origin.item_id = new_id.to_string();
+        }
+    }
+
     pub fn is_holding(&self) -> bool {
         self.held.is_some()
     }
