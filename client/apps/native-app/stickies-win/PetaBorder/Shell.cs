@@ -22,6 +22,12 @@ public sealed partial class Shell : IDisposable
 
     private bool disposed;
 
+    /// <summary>The numbers of the bodies told to the core (ADR 104, decision 1).</summary>
+    private readonly ToldBodies told = new();
+
+    /// <summary>The orders to put the cursor in an editor that wait (ADR 104, decision 2).</summary>
+    private readonly FocusOrders orders;
+
     /// <summary>
     /// Starts a core for the journal server at <paramref name="server"/> and opens what
     /// <paramref name="url"/> names, or nothing when there is no URL: a page is then to be
@@ -61,6 +67,10 @@ public sealed partial class Shell : IDisposable
         // border is there, and are still handled after this constructor
         border = new Border(server, requests => onMainThread(() => Handle(requests)));
         View = Applied.First(border.Changes());
+        orders = new FocusOrders(
+            key => Send(new Event.KeyHeld(key)),
+            id => border.Answer(id, new UiOutput.Done())
+        );
         if (url is not null)
             Open(url);
     }
@@ -241,7 +251,8 @@ public sealed partial class Shell : IDisposable
         });
 
     /// <summary>The user changed the text of the item. The core saves it a moment later.</summary>
-    public void Typed(string body, string itemId) => Typed(new Typing.Changed(itemId, body, 0));
+    public void Typed(string body, string itemId) =>
+        Typed(new Typing.Changed(itemId, body, told.Next(itemId)));
 
     /// <summary>
     /// The user typed into the item, and the cursor is <paramref name="cursor"/> UTF-16 units into
@@ -249,7 +260,7 @@ public sealed partial class Shell : IDisposable
     /// body a moment later.
     /// </summary>
     public void Typed(string body, string itemId, int cursor) =>
-        Typed(new Typing.Typed(itemId, body, (ulong)Math.Max(cursor, 0), 0));
+        Typed(new Typing.Typed(itemId, body, (ulong)Math.Max(cursor, 0), told.Next(itemId)));
 
     /// <summary>The core adds the time, and counts the cursor in its own characters.</summary>
     private void Typed(Typing typing)
@@ -257,6 +268,33 @@ public sealed partial class Shell : IDisposable
         border.Typed(typing);
         // As after Send: an editor that reads its old text back after a key loses the key
         Show(border.Changes());
+    }
+
+    /// <summary>
+    /// Whether the field of the item of <paramref name="row"/> may take its body: the core has
+    /// taken the last body the shell told it, and no word is being composed (ADR 104).
+    /// </summary>
+    public bool MayOverwrite(Row row, bool composing)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return told.MayOverwrite(row.Item.Id, row.Told, composing);
+    }
+
+    /// <summary>
+    /// The user pressed a key in an editor. True when the core holds it, while it moves the edit
+    /// to another item: then the key must not go into the editor. The core gives it back with
+    /// its order to put the cursor in the next item (ADR 087, ADR 104).
+    /// </summary>
+    public bool Hold(DeferredKey key) => orders.Pressed(key);
+
+    /// <summary>
+    /// The field of the item took the keyboard. The keys the core held for it go into it by
+    /// <paramref name="insert"/>, and then the orders to put the cursor there are answered.
+    /// </summary>
+    public void KeyboardTaken(string itemId, Action<IReadOnlyList<DeferredKey>> insert)
+    {
+        if (!disposed)
+            orders.KeyboardTaken(itemId, insert);
     }
 
     /// <summary>Answers the confirmation on screen.</summary>
@@ -294,6 +332,8 @@ public sealed partial class Shell : IDisposable
     {
         var before = Title;
         Applied.To(View, changes);
+        told.Follow(View.Outline.Rows);
+        orders.Holding = View.Outline.KeyRelayHolding;
         if (changes.Rows.Count > 0)
             RowsChanged?.Invoke(changes.Rows);
         // Not told when it is the same: everything that watches the title would run
@@ -307,7 +347,7 @@ public sealed partial class Shell : IDisposable
         // The window was closed while the requests waited for the main thread
         if (disposed)
             return;
-        var cursors = new List<uint>();
+        var cursors = false;
         foreach (var request in requests)
         {
             // An expression, not a statement: the compiler stops a build that leaves out a kind
@@ -316,7 +356,11 @@ public sealed partial class Shell : IDisposable
             {
                 ShellEffect.Render => () => Show(border.Changes()),
                 ShellEffect.Navigate { Value: var op } => () => Open(op.Url),
-                ShellEffect.Ui { Value: UiOp.FocusEditor } => () => cursors.Add(request.Id),
+                ShellEffect.Ui { Value: UiOp.FocusEditor order } => () =>
+                {
+                    orders.Given(request.Id, order.ItemId, order.ReplayKeys);
+                    cursors = true;
+                },
                 ShellEffect.Ui { Value: var op } => () => Show(op, request.Id),
             };
             handle();
@@ -324,11 +368,10 @@ public sealed partial class Shell : IDisposable
         // After the render: the item to put the cursor in may have come with these very requests
         // The order itself is in the view model. It is read again here: no render request has
         // to come with the order
-        if (cursors.Count > 0)
-            Show(border.Changes());
-        foreach (var id in cursors)
+        // It is answered once the field took the keyboard (KeyboardTaken)
+        if (cursors)
         {
-            border.Answer(id, new UiOutput.Done());
+            Show(border.Changes());
             FocusChanged?.Invoke();
         }
     }
@@ -342,7 +385,7 @@ public sealed partial class Shell : IDisposable
         // (CS8509). A kind that does nothing is named too, with why
         Action show = op switch
         {
-            // Handle answers it after the render, so it never comes here
+            // Handle keeps it until the field takes the keyboard, so it never comes here
             UiOp.FocusEditor => Nothing,
             // Waits for no answer, and this app does not scroll to the item
             UiOp.ScrollToItem => Nothing,

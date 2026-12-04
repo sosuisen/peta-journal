@@ -445,9 +445,14 @@ fn close_wiki_of(model: &mut Model, item_id: &str) -> Cmd {
 }
 
 /// Ends the edit of an item without typed text: a body with a block that is still open is
-/// saved closed, and the item is no longer marked as edited.
+/// saved closed, a body of two top-level blocks or more is split into items, and the item is
+/// no longer marked as edited. Such a body was saved before the server refused it (ADR 098):
+/// it is not migrated, but split when its edit ends, so that it agrees with how the `.md` of
+/// its page reads on every device (#1454).
 fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
-    if flatmarkdown::has_unclosed_block(&item.body) {
+    if flatmarkdown::has_unclosed_block(&item.body)
+        || crate::file_body::has_two_blocks_or_more(&item.body)
+    {
         return save_and_close(model, item);
     }
     model.state.remove_editing_item(&item.id);

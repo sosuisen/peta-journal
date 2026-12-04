@@ -50,6 +50,20 @@ internal static class Native
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ToUnicode(
+        uint key,
+        uint scanCode,
+        byte[] state,
+        [Out] char[] text,
+        int size,
+        uint flags
+    );
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsZoomed(IntPtr window);
 
     [DllImport("user32.dll")]
@@ -221,6 +235,62 @@ internal static class Input
 
     private static bool IsDown(VirtualKey key) =>
         InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+    /// <summary>
+    /// The keys that are not letters, by the names the core keeps them under (the <c>key</c> of
+    /// a keyboard event of the web).
+    /// </summary>
+    private static readonly Dictionary<VirtualKey, string> Named = new()
+    {
+        [VirtualKey.Enter] = "Enter",
+        [VirtualKey.Tab] = "Tab",
+        [VirtualKey.Back] = "Backspace",
+        [VirtualKey.Delete] = "Delete",
+        [VirtualKey.Left] = "ArrowLeft",
+        [VirtualKey.Right] = "ArrowRight",
+        [VirtualKey.Up] = "ArrowUp",
+        [VirtualKey.Down] = "ArrowDown",
+    };
+
+    /// <summary>
+    /// The key as the core holds it while it moves the edit to another item (ADR 087), or
+    /// nothing for a key that types nothing, such as Shift alone. A letter is the text it types
+    /// with the keyboard layout and the keys held now.
+    /// </summary>
+    public static DeferredKey? Deferred(VirtualKey key, Held held)
+    {
+        var name = Named.GetValueOrDefault(key) ?? Typed(key);
+        if (name is null)
+            return null;
+        return new DeferredKey
+        {
+            Key = name,
+            Code = Named.ContainsKey(key) ? name : "",
+            ShiftKey = held.HasFlag(PetaBorder.Held.Shift),
+            CtrlKey = held.HasFlag(PetaBorder.Held.Control),
+            AltKey = held.HasFlag(PetaBorder.Held.Alt),
+        };
+    }
+
+    /// <summary>The key of the keyboard that a held key names, or nothing for a letter.</summary>
+    public static VirtualKey? KeyOf(DeferredKey held) =>
+        Named.FirstOrDefault(named => named.Value == held.Key) is { Value: not null } found
+            ? found.Key
+            : null;
+
+    /// <summary>The text the key types, or nothing when it types none.</summary>
+    private static string? Typed(VirtualKey key)
+    {
+        var state = new byte[256];
+        if (!Native.GetKeyboardState(state))
+            return null;
+        var text = new char[8];
+        // 4: the state of a dead key of the layout stays as it is (Windows 10, 1607)
+        var length = Native.ToUnicode((uint)key, 0, state, text, text.Length, 4);
+        if (length <= 0 || char.IsControl(text[0]))
+            return null;
+        return new string(text, 0, length);
+    }
 
     /// <summary>
     /// The key with the keys held down with it, as the core knows it (ADR 052), or nothing for
