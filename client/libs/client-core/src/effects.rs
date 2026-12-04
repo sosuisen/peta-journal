@@ -1,6 +1,7 @@
 //! What the core asks the shell to do. Every variant of [`Effect`] carries a request the
 //! shell performs and resolves; the core never touches the network, timers or the DOM.
 
+use crate::calls::Calls;
 use crate::model::{
     BacklinkEntry, BatchOpInput, Batched, DeferredKey, DocPage, Item, ItemPosition, JournalBefore,
     JournalPage, MovedToJournal, Page, PageWithItems, PasteMode, Pasted, PropertyDefinition,
@@ -14,6 +15,7 @@ use crux_core::command::CommandContext;
 use crux_core::render::RenderOperation;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 // ---- API ----
 
@@ -544,6 +546,9 @@ pub enum Effect {
 /// Typed `await`s on the server, for use inside `Command::new(|ctx| async move { ... })`.
 pub struct Api<Event> {
     ctx: CommandContext<Effect, Event>,
+    /// Where the calls wait while an item of their page waits for a new id (ADR 104). None
+    /// for a call that does not wait.
+    calls: Option<Arc<Calls>>,
 }
 
 macro_rules! expect_output {
@@ -557,12 +562,30 @@ macro_rules! expect_output {
 }
 
 impl<Event: Send + 'static> Api<Event> {
-    pub fn new(ctx: CommandContext<Effect, Event>) -> Self {
-        Api { ctx }
+    pub fn new(ctx: CommandContext<Effect, Event>, calls: Option<Arc<Calls>>) -> Self {
+        Api { ctx, calls }
+    }
+
+    /// The same handle, whose calls do not wait for an item to get its new id: the call that
+    /// makes the item again gives that id.
+    pub fn unheld(&self) -> Self {
+        Api {
+            ctx: self.ctx.clone(),
+            calls: None,
+        }
     }
 
     /// Asks the server. The bodies go and come in the form of the file (ADR 070).
+    ///
+    /// Every call with the id of an item or a page leaves the core here, so this is where a
+    /// call for a page waits while an item of it waits for its new id (ADR 104).
     pub async fn call(&self, op: ApiOp) -> ApiResult<ApiOutput> {
+        let op = match &self.calls {
+            Some(calls) => calls.clone().admit(op).await.ok_or_else(|| {
+                ApiError("the server refused to make the item of the call again".into())
+            })?,
+            None => op,
+        };
         let output = self
             .ctx
             .request_from_shell(crate::file_body::op_to_file(op))

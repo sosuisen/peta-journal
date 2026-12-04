@@ -1,0 +1,338 @@
+//! The requests to the server that wait while an item of their page waits for a new id
+//! (ADR 104, decision 4).
+//!
+//! The server makes again, under a new id, an item that a reading of its page lost while it was
+//! typed into (ADR 098). Until the new id comes, the server has no item of the old id. Every
+//! request for that page waits here, before it leaves the core, and not only the requests that
+//! name the item: a reading of the page that went ahead of a held save would answer with the old
+//! body. When the new id comes, the held requests take it in their fields and go in their order.
+//! When the server refuses to make the item, the held requests that name it are dropped.
+
+use crate::effects::ApiOp;
+use crate::model::{BatchOpInput, ItemPosition};
+use std::collections::{HashSet, VecDeque};
+use std::task::Waker;
+
+/// What happens to a held request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Wait,
+    Send,
+    Drop,
+}
+
+/// The pages whose requests wait, and the requests themselves in the order they came.
+#[derive(Debug, Default)]
+pub struct Hold {
+    pages: Vec<HeldPage>,
+    queue: VecDeque<Held>,
+    next_ticket: u64,
+}
+
+#[derive(Debug)]
+struct HeldPage {
+    page_id: String,
+    /// The ids of the items of the page. A request that names one of them is for the page.
+    item_ids: HashSet<String>,
+    /// The items of the page that wait for their new ids.
+    lost_ids: HashSet<String>,
+}
+
+#[derive(Debug)]
+struct Held {
+    ticket: u64,
+    page_id: String,
+    op: ApiOp,
+    verdict: Verdict,
+    waker: Option<Waker>,
+}
+
+/// What a held request may do now.
+pub enum Turn {
+    /// It waits; it has not reached the head of its page, or its page still waits.
+    Wait,
+    /// It goes to the server as this.
+    Go(ApiOp),
+    /// It is dropped.
+    Dropped,
+}
+
+impl Hold {
+    /// The item `lost_id` of the page `page_id`, which has the items `item_ids`, waits for its
+    /// new id: the requests for the page wait from now on.
+    pub fn start(
+        &mut self,
+        page_id: &str,
+        item_ids: impl IntoIterator<Item = String>,
+        lost_id: &str,
+    ) {
+        let at = match self.pages.iter().position(|p| p.page_id == page_id) {
+            Some(at) => at,
+            None => {
+                self.pages.push(HeldPage {
+                    page_id: page_id.to_string(),
+                    item_ids: HashSet::new(),
+                    lost_ids: HashSet::new(),
+                });
+                self.pages.len() - 1
+            }
+        };
+        let page = &mut self.pages[at];
+        page.item_ids.extend(item_ids);
+        page.lost_ids.insert(lost_id.to_string());
+    }
+
+    /// The request `op` is to leave the core: the ticket it waits with, or the request back
+    /// when it goes at once.
+    pub fn take(&mut self, op: ApiOp) -> Result<u64, ApiOp> {
+        let Some(page_id) = self.page_of(&op) else {
+            return Err(op);
+        };
+        let waits = self
+            .pages
+            .iter()
+            .any(|p| p.page_id == page_id && !p.lost_ids.is_empty());
+        let ahead = self.queue.iter().any(|h| h.page_id == page_id);
+        if !waits && !ahead {
+            return Err(op);
+        }
+        self.next_ticket += 1;
+        let ticket = self.next_ticket;
+        self.queue.push_back(Held {
+            ticket,
+            page_id,
+            op,
+            verdict: if waits { Verdict::Wait } else { Verdict::Send },
+            waker: None,
+        });
+        Ok(ticket)
+    }
+
+    /// The turn of the held request `ticket`. A request goes, or is dropped, only after the
+    /// requests of its page that came before it: they leave in the order they came. Who waits
+    /// is woken by `waker` when its turn may have come.
+    pub fn turn(&mut self, ticket: u64, waker: &Waker) -> Turn {
+        let Some(at) = self.queue.iter().position(|h| h.ticket == ticket) else {
+            return Turn::Dropped;
+        };
+        let page_id = &self.queue[at].page_id;
+        let first = !self.queue.iter().take(at).any(|h| &h.page_id == page_id);
+        if !first || self.queue[at].verdict == Verdict::Wait {
+            self.queue[at].waker = Some(waker.clone());
+            return Turn::Wait;
+        }
+        let held = self.queue.remove(at).expect("the position was found above");
+        self.wake_head_of(&held.page_id);
+        match held.verdict {
+            Verdict::Drop => Turn::Dropped,
+            _ => Turn::Go(held.op),
+        }
+    }
+
+    /// The server answered the making of the item `lost_id` again with the id `made`, or
+    /// refused it with None. The held requests take the new id, or are dropped when they name
+    /// the item; when no item of the page waits any more, they go in their order.
+    pub fn settle(&mut self, lost_id: &str, made: Option<&str>) {
+        let Some(page) = self.pages.iter_mut().find(|p| p.lost_ids.contains(lost_id)) else {
+            return;
+        };
+        page.lost_ids.remove(lost_id);
+        if let Some(made) = made {
+            page.item_ids.insert(made.to_string());
+        }
+        let page_id = page.page_id.clone();
+        let released = page.lost_ids.is_empty();
+        for held in self.queue.iter_mut().filter(|h| h.page_id == page_id) {
+            let named = ids_of(&mut held.op).into_iter().any(|id| id == lost_id);
+            match made {
+                Some(made) => rename(&mut held.op, lost_id, made),
+                None if named => held.verdict = Verdict::Drop,
+                None => {}
+            }
+            if released && held.verdict == Verdict::Wait {
+                held.verdict = Verdict::Send;
+            }
+        }
+        if released {
+            self.pages.retain(|p| p.page_id != page_id);
+        }
+        self.wake_head_of(&page_id);
+    }
+
+    fn wake_head_of(&mut self, page_id: &str) {
+        if let Some(head) = self.queue.iter_mut().find(|h| h.page_id == page_id) {
+            if let Some(waker) = head.waker.take() {
+                waker.wake();
+            }
+        }
+    }
+
+    /// The held page that the request `op` is for: the page it names, or the page of an item
+    /// it names.
+    fn page_of(&self, op: &ApiOp) -> Option<String> {
+        let mut op = op.clone();
+        let ids = ids_of(&mut op);
+        self.pages
+            .iter()
+            .find(|p| {
+                ids.iter()
+                    .any(|id| **id == p.page_id || p.item_ids.contains(id.as_str()))
+            })
+            .map(|p| p.page_id.clone())
+    }
+}
+
+/// Puts `made` in place of `lost_id` in the fields of `op` that hold an id. The bodies are left
+/// as they are: a link in a body is the person's text (ADR 104).
+fn rename(op: &mut ApiOp, lost_id: &str, made: &str) {
+    for id in ids_of(op) {
+        if id == lost_id {
+            *id = made.to_string();
+        }
+    }
+}
+
+/// The fields of `op` that hold the id of an item or of a page.
+fn ids_of(op: &mut ApiOp) -> Vec<&mut String> {
+    let mut ids = Vec::new();
+    match op {
+        ApiOp::GetPageById { page_id }
+        | ApiOp::DeletePage { page_id }
+        | ApiOp::UpdatePage { page_id, .. }
+        | ApiOp::DemotePage { page_id, .. }
+        | ApiOp::UpsertPageProperty { page_id, .. }
+        | ApiOp::DeletePageProperty { page_id, .. }
+        | ApiOp::GetBacklinks { page_id }
+        | ApiOp::OpenExportFolder { page_id }
+        | ApiOp::GetChildPages { parent_id: page_id } => ids.push(page_id),
+        ApiOp::UpdateItem { item_id, .. }
+        | ApiOp::PasteText { item_id, .. }
+        | ApiOp::StashItem { item_id, .. }
+        | ApiOp::CycleTask { item_id }
+        | ApiOp::UpsertItemProperty { item_id, .. }
+        | ApiOp::DeleteItemProperty { item_id, .. }
+        | ApiOp::RemoveTransclusion { item_id } => ids.push(item_id),
+        ApiOp::ShiftItemLevels { item_ids, .. }
+        | ApiOp::DeleteItems { item_ids }
+        | ApiOp::ExportTreeMarkdown { item_ids }
+        | ApiOp::TranscludedItems { item_ids } => ids.extend(item_ids.iter_mut()),
+        ApiOp::MoveItemsToJournal {
+            item_ids, position, ..
+        } => {
+            ids.extend(item_ids.iter_mut());
+            ids.extend(position_id(position));
+        }
+        ApiOp::CreateItem {
+            page_id,
+            position,
+            id,
+            ..
+        } => {
+            ids.push(page_id);
+            ids.extend(position_id(position));
+            ids.extend(id.as_mut());
+        }
+        ApiOp::MoveItems {
+            item_ids,
+            target_page_id,
+            position,
+            ..
+        } => {
+            ids.extend(item_ids.iter_mut());
+            ids.push(target_page_id);
+            ids.extend(position_id(position));
+        }
+        ApiOp::MergeItems {
+            item_id, into_id, ..
+        } => {
+            ids.push(item_id);
+            ids.push(into_id);
+        }
+        ApiOp::SplitItem {
+            item_id, root_id, ..
+        } => {
+            ids.push(item_id);
+            ids.extend(root_id.as_mut());
+        }
+        ApiOp::SetTransclusion {
+            item_id,
+            source_item_id,
+        } => {
+            ids.push(item_id);
+            ids.push(source_item_id);
+        }
+        ApiOp::ApplyBatch { ops } => {
+            for op in ops {
+                batch_ids(op, &mut ids);
+            }
+        }
+        ApiOp::GetMostRecentJournalBefore { .. }
+        | ApiOp::GetMostRecentWeeklyJournalBefore { .. }
+        | ApiOp::GetOrCreateJournal { .. }
+        | ApiOp::GetOrCreateDoc { .. }
+        | ApiOp::FindPage { .. }
+        | ApiOp::SearchCombined { .. }
+        | ApiOp::SearchPageNames { .. }
+        | ApiOp::GetRecentPages { .. }
+        | ApiOp::GetConfig
+        | ApiOp::GetPropertyDefinitions
+        | ApiOp::AddPropertyDefinition { .. }
+        | ApiOp::DeletePropertyDefinition { .. }
+        | ApiOp::UpdateConfig { .. }
+        | ApiOp::BrowseFolder
+        | ApiOp::AnswerConfirm { .. }
+        | ApiOp::UploadAsset { .. } => {}
+    }
+    ids
+}
+
+fn batch_ids<'a>(op: &'a mut BatchOpInput, ids: &mut Vec<&'a mut String>) {
+    match op {
+        BatchOpInput::Create {
+            id,
+            page_id,
+            position,
+            transclude_item_id,
+            ..
+        }
+        | BatchOpInput::Restore {
+            id,
+            page_id,
+            position,
+            transclude_item_id,
+            ..
+        } => {
+            ids.push(id);
+            ids.push(page_id);
+            ids.extend(position_id(position));
+            ids.extend(transclude_item_id.as_mut());
+        }
+        BatchOpInput::Insert {
+            page_id,
+            position,
+            transclude_item_id,
+            ..
+        } => {
+            ids.push(page_id);
+            ids.extend(position_id(position));
+            ids.extend(transclude_item_id.as_mut());
+        }
+        BatchOpInput::Update { id, .. } | BatchOpInput::Delete { id } => ids.push(id),
+        BatchOpInput::Move {
+            ids: moved,
+            page_id,
+            position,
+        } => {
+            ids.extend(moved.iter_mut());
+            ids.push(page_id);
+            ids.extend(position_id(position));
+        }
+    }
+}
+
+fn position_id(position: &mut ItemPosition) -> Option<&mut String> {
+    match position {
+        ItemPosition::After(id) => Some(id),
+        ItemPosition::First | ItemPosition::Last => None,
+    }
+}

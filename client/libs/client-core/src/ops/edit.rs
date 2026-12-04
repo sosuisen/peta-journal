@@ -93,7 +93,6 @@ fn save_what_was_typed(model: &mut Model) -> Vec<Cmd> {
         .map(|id| finish_edit(model, id))
         .collect::<Vec<_>>();
     let mut waiting: Vec<(String, String)> = (model.edits.pending_saves.iter())
-        .filter(|(target, _)| !is_made_again(model, target))
         .map(|(target, pending)| (target.clone(), pending.body.clone()))
         .collect();
     waiting.sort();
@@ -147,8 +146,7 @@ pub fn auto_save(model: &mut Model, target: String, timer_id: u64) -> Cmd {
         Some(p) if p.timer_id == timer_id => model.edits.pending_saves.remove(&target).unwrap(),
         _ => return done(),
     };
-    if is_made_again(model, &target)
-        || flatmarkdown::has_unclosed_block(&pending.body)
+    if flatmarkdown::has_unclosed_block(&pending.body)
         || crate::file_body::has_two_blocks_or_more(&pending.body)
     {
         return done();
@@ -158,13 +156,6 @@ pub fn auto_save(model: &mut Model, target: String, timer_id: u64) -> Cmd {
             log_error(format!("Auto-save failed: {e}"));
         }
     })
-}
-
-/// True while the server makes the item `item_id` again under a new id: nothing is saved to
-/// this id, which the server does not have (ADR 098). The item stays dirty, and its typing is
-/// saved to the new id when it comes.
-pub fn is_made_again(model: &Model, item_id: &str) -> bool {
-    model.edits.made_again.contains(item_id)
 }
 
 /// Cancels a pending save without saving it.
@@ -343,7 +334,7 @@ pub struct DirtyEdit {
 /// Takes the typed text of an item for a save right away, with the command that drops its
 /// auto-save.
 pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
-    if !model.edits.dirty_item_ids.contains(&item.id) || is_made_again(model, &item.id) {
+    if !model.edits.dirty_item_ids.contains(&item.id) {
         return None;
     }
     let discard = discard_pending_edit(model, item);
@@ -397,10 +388,6 @@ pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
         return done();
     };
     let close_wiki = close_wiki_of(model, item_id);
-    if is_made_again(model, item_id) {
-        model.state.remove_editing_item(item_id);
-        return close_wiki;
-    }
     if model.edits.dirty_item_ids.contains(item_id) {
         let discard = discard_pending_edit(model, &item);
         let save = save_and_close(model, item);

@@ -211,7 +211,7 @@ fn an_edit_ended_while_the_new_item_is_made_is_saved_to_the_new_id_after_the_ans
     assert!(!h.model.state.is_editing("new1"));
 }
 
-// 作成の答えを待つ間に矢印で次の項目へ移っても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+// 作成の答えを待つ間に矢印で次の項目へ移っても、古いidへは保存されない。答えが来てから、新しいidへ保存され、次の項目の編集に移る。保存は、ほかの道と同じく答えを待つ（ADR 104）。
 #[test]
 fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answer() {
     let mut h = lost_while_typed("typed here");
@@ -224,13 +224,13 @@ fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answe
         cursor: 0,
     });
     assert!(update_calls(&h.api).is_empty());
-    assert!(h.model.state.is_editing("c"));
 
     h.release_held();
     assert_eq!(
         update_calls(&h.api),
         [("new1".to_string(), Some("typed here and more".to_string()))]
     );
+    assert!(h.model.state.is_editing("c"));
 }
 
 // 作成の答えを待つ間にアプリを閉じても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
@@ -301,11 +301,10 @@ fn a_reload_while_the_new_item_is_made_waits_behind_the_requests_held_before_it(
     assert_eq!(h.api.calls_named("GetPageById").len(), reads);
 
     h.release_held();
-    let after_made: Vec<&str> = (h.api.calls.iter().map(op_name))
-        .skip_while(|name| *name != "CreateItem")
-        .skip(1)
-        .collect();
-    assert_eq!(after_made[..2], ["ShiftItemLevels", "GetPageById"]);
+    assert_eq!(
+        calls_after_the_make(&h)[..2],
+        ["ShiftItemLevels", "GetPageById"]
+    );
 }
 
 // サーバーが作成を断ったら、待たせた要求のうち、その項目のidを含むものは捨て、ほかの要求は順に送る（ADR 104）。
@@ -315,7 +314,6 @@ fn a_refused_make_drops_the_held_requests_with_the_item_and_sends_the_others() {
     h.hold("CreateItem");
     h.api.fail_next("CreateItem", "refused");
     file_changed(&mut h);
-    let reads = h.api.calls_named("GetPageById").len();
 
     h.send(Event::Outdent {
         item_id: "b".into(),
@@ -324,7 +322,15 @@ fn a_refused_make_drops_the_held_requests_with_the_item_and_sends_the_others() {
     h.release_held();
 
     assert!(!h.api.called("ShiftItemLevels"));
-    assert_eq!(h.api.calls_named("GetPageById").len(), reads + 1);
+    assert_eq!(calls_after_the_make(&h).first(), Some(&"GetPageById"));
+}
+
+/// The names of the calls sent after the item was made again, in their order.
+fn calls_after_the_make(h: &Harness) -> Vec<&'static str> {
+    (h.api.calls.iter().map(op_name))
+        .skip_while(|name| *name != "CreateItem")
+        .skip(1)
+        .collect()
 }
 
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。
