@@ -99,6 +99,7 @@ internal static class Applied
                 view.Outline.FocusOrder = outline.FocusOrder;
                 view.Outline.FocusedItemId = outline.FocusedItemId;
                 view.Outline.KeyRelayHolding = outline.KeyRelayHolding;
+                view.Outline.Pressed = outline.Pressed;
                 view.Outline.Wiki = outline.Wiki;
                 view.Outline.ScrolledFromTop = outline.ScrolledFromTop;
                 break;

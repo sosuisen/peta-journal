@@ -283,10 +283,58 @@ core sends, so no value of the core is written by hand.
   (`focusEditor`), with the keys it held (`replayKeys`), and says whether it holds keys
   (`keyRelayHolding`). The shell gives a key pressed while the core holds keys to the core
   (`keyHeld`), and, after the field took the keyboard (`keyboardTaken`), puts the keys of the
-  order into it (`insertKeys`) and only then answers the order (`answer`).
+  order into it (`insertKeys`) and only then answers the order (`answer`). An order where the
+  core puts the cursor anew tells where (`cursor`), as the view model does: the shell puts the
+  cursor there by the request of the view model, and the test needs no more of it. A step with
+  `does` is what only the core hears of: the server answers, or the user does what the core
+  handles, such as a join. The shell only writes it down: what follows comes from the core
+  (ADR 104, 3a).
+- The part `renamed` (the common test `renamed-races`): the core gives an item a new id
+  (`renamed`, `from` and `to`), and the shell still tells a body with the old id (`tell`). The
+  core saves the body on the new id (`saved`), and the row of the new id tells the number
+  (`row`).
+- The part `move` (the common test `move-races`): the user moves between items (`arrowUp`,
+  `arrowDown`, an `enter` that splits, a `backspace` that joins) and types right after (`key`).
+  The core asks to edit an item (`edit`, with its body and the cursor), and orders to focus an
+  editor and holds keys as in `focus`. A key that the core does not hold goes into the field at
+  its cursor (`insertKeys`). The last step (`end`) is the item, the text and the cursor that the
+  field must end with.
+- The part `pressed` (the common test `pressed-races`): the user presses a key that can move the
+  edit and types before the view of the core comes. The shell numbers the press (`press`), and
+  gives the keys to the core (`keyHeld`) until a view shows that number (`pressed`) and while
+  the core holds keys. The rest is as in `move`.
+- The part `reload` (the common test `reload-races`): the user edits an item without typing and
+  moves its cursor (`cursor`). The file of the page changes (`does`), and the core sends the row
+  with the new body and the number (`row`), with no order. The shell writes the field with the
+  body, as the numbers are equal, and keeps its cursor inside the new body (`end`).
 
 To write the file again after the core changed, run in `client/`:
 
 ```
 PETA_WRITE_EXAMPLES=1 cargo test -p client-core race_examples
 ```
+
+### What the race examples do not check
+
+A race example checks one thing: what the part of the shell decides, given the events in their
+order. In a native shell that part is small and only decides: `ToldBodies` for `told`, and
+`FocusOrders` (stickies-win) or `KeyRelay` (outliner-android, and the Swift shells with #1565) for
+`focus`. The test hands the steps to the part and reads what it answers. The web shell is the
+closest to its real code: its test runs the real `AskedOps` on a textarea of jsdom. Its core is
+a stand-in, though, whose `replay` always types the key: a key that the field does not take as
+text, such as Enter, is never pressed there.
+
+A race example does not check these:
+
+- Whether the real code of the screen (the window, the view) calls the part at the right moment
+  and in the right order.
+- What the OS does: when a field really takes the keyboard, and when a key really arrives.
+- Anything the view does later, in another turn of its queue.
+
+So "the race examples pass" does not mean "the shell follows ADR 104". On stickies-mac, the part
+decided "put the keys into the field, then answer". But the shell handed the part a `play` that
+only kept the keys, so the answer went out at once, and the view put the keys in a turn later,
+through the same handler that holds keys: the core held them again. Every example passed, and the app was wrong (PR #1633).
+
+Today the screen tests of each shell cover this gap, and issue #1644 audits which rules of ADR 104
+the tests of each shell really guard. Issue #1645 lists the designs that would narrow the gap.

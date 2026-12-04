@@ -73,6 +73,18 @@ excluded = "the core runs in the thread of the field and takes each typed body a
 [common.focus-races]
 test = "client/apps/web-app/outliner-react/src/focusRaces.test.ts"
 
+[common.renamed-races]
+pending = 1612
+
+[common.move-races]
+pending = 1601
+
+[common.pressed-races]
+pending = 1614
+
+[common.reload-races]
+pending = 1614
+
 # The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
 # state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
 [waits]
