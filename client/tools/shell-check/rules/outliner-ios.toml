@@ -118,3 +118,6 @@ test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/ToldBodiesTest
 
 [common.focus-races]
 pending = 1565
+
+[common.renamed-races]
+pending = 1612

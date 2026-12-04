@@ -123,3 +123,6 @@ test = "client/apps/native-app/stickies-win/PetaBorder.Tests/ToldBodiesTests.cs"
 
 [common.focus-races]
 test = "client/apps/native-app/stickies-win/PetaBorder.Tests/FocusOrdersTests.cs"
+
+[common.renamed-races]
+pending = 1612

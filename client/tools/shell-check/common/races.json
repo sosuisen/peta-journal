@@ -250,6 +250,56 @@
       ]
     }
   ],
+  "renamed": [
+    {
+      "id": "a-body-told-with-the-old-id-goes-to-the-new-id",
+      "start": {
+        "editing": "b",
+        "items": [
+          [
+            "a",
+            "a"
+          ],
+          [
+            "b",
+            "ab"
+          ]
+        ],
+        "last": 2
+      },
+      "steps": [
+        {
+          "by": "core",
+          "renamed": {
+            "from": "b",
+            "to": "new1"
+          }
+        },
+        {
+          "by": "shell",
+          "tell": {
+            "body": "abc",
+            "item": "b",
+            "told": 3
+          }
+        },
+        {
+          "by": "core",
+          "row": {
+            "body": "abc",
+            "item": "new1",
+            "told": 3
+          },
+          "saved": [
+            {
+              "body": "abc",
+              "item": "new1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "told": [
     {
       "id": "a-row-behind-the-typed-body-keeps-the-field",

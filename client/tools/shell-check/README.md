@@ -250,6 +250,10 @@ core sends, so no value of the core is written by hand.
   (`keyRelayHolding`). The shell gives a key pressed while the core holds keys to the core
   (`keyHeld`), and, after the field took the keyboard (`keyboardTaken`), puts the keys of the
   order into it (`insertKeys`) and only then answers the order (`answer`).
+- The part `renamed` (the common test `renamed-races`): the core gives an item a new id
+  (`renamed`, `from` and `to`), and the shell still tells a body with the old id (`tell`). The
+  core saves the body on the new id (`saved`), and the row of the new id tells the number
+  (`row`).
 
 To write the file again after the core changed, run in `client/`:
 
