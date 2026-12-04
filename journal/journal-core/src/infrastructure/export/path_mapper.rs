@@ -129,9 +129,29 @@ pub fn has_copy_marker(text: &str) -> bool {
     COPY_MARKERS.iter().any(|m| text.contains(m))
 }
 
-/// Name for a conflict backup written next to the page file.
-pub fn conflict_file_name(name: &str, timestamp: &str) -> String {
-    format!("{name}{CONFLICT_MARKER}-{timestamp}{MD_EXT}")
+/// The side a conflict backup is a copy of: the side that loses and goes away (ADR 105).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictSide {
+    /// The page of this device, as it was before the take-in.
+    Local,
+    /// The file on the side of the folder: one that arrived, or one edited by hand.
+    Remote,
+}
+
+impl ConflictSide {
+    fn as_str(self) -> &'static str {
+        match self {
+            ConflictSide::Local => "local",
+            ConflictSide::Remote => "remote",
+        }
+    }
+}
+
+/// Name for a conflict backup written next to the page file:
+/// `name.conflict-<side>-<timestamp>.md`.
+pub fn conflict_file_name(name: &str, side: ConflictSide, timestamp: &str) -> String {
+    let side = side.as_str();
+    format!("{name}{CONFLICT_MARKER}-{side}-{timestamp}{MD_EXT}")
 }
 
 pub fn sha256(content: &str) -> String {
@@ -203,10 +223,37 @@ mod tests {
         assert!(!is_ignored(&rel));
     }
 
+    // 写しの名前は、どちらの側の写しかを言う。
+    #[test]
+    fn the_name_of_a_conflict_backup_says_which_side_it_is() {
+        assert_eq!(
+            conflict_file_name("a", ConflictSide::Remote, "20260927-101500"),
+            "a.conflict-remote-20260927-101500.md"
+        );
+        assert_eq!(
+            conflict_file_name("a", ConflictSide::Local, "20260927-101500"),
+            "a.conflict-local-20260927-101500.md"
+        );
+    }
+
+    // 写しの名前は、同期が無視する名前である。
+    #[test]
+    fn a_conflict_backup_of_either_side_is_ignored() {
+        for side in [ConflictSide::Remote, ConflictSide::Local] {
+            let name = conflict_file_name("a", side, "20260927-101500");
+            assert!(is_ignored(&format!("docs/{name}")), "{name}");
+        }
+    }
+
     // 競合ファイル、一時ファイル、Markdown以外のファイルは無視される。
     #[test]
     fn conflict_temp_and_non_markdown_files_are_ignored() {
+        assert!(is_ignored("docs/a.conflict-remote-20260927-101500.md"));
+        assert!(is_ignored("docs/a.conflict-local-20260927-101500.md"));
+        // The name before ADR 105: such files stay in the folders of the users
         assert!(is_ignored("docs/a.conflict-20260927-101500.md"));
+        // The place of a page that could not be written to its own file
+        assert!(is_ignored("docs/a.conflict.md"));
         assert!(is_ignored("docs/a conflicted copy.md"));
         assert!(is_ignored("docs/.sb-123/a.md"));
         assert!(is_ignored("docs/~$a.md"));
