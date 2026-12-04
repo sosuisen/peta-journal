@@ -75,3 +75,88 @@ fn the_row_tells_the_last_number_the_shell_gave_the_body_of_the_item() {
 
     assert_eq!((told_of(&h, "a"), told_of(&h, "b")), (2, 0));
 }
+
+// 別のページを開くと、シェルは番号を捨てる。コアも捨てるので、戻ったページの行のtoldは0である（ADR 104、#1607）。
+#[test]
+fn another_page_drops_the_numbers_of_the_page_left() {
+    let mut h = Harness::new();
+    let open = |h: &mut Harness, url: &str| {
+        h.send(Event::Open {
+            url: url.into(),
+            today: "2026-02-10".into(),
+        })
+    };
+    open(&mut h, "/pages/2026-02-10");
+    let id = h.items_ids()[0].clone();
+    h.send(Event::BodyChanged {
+        item_id: id.clone(),
+        body: "x".into(),
+        now_ms: NOW,
+        told: 5,
+    });
+    assert_eq!(told_of(&h, &id), 5);
+
+    open(&mut h, "/pages/2026-02-11");
+    open(&mut h, "/pages/2026-02-10");
+
+    assert_eq!(told_of(&h, &id), 0);
+}
+
+// 項目を消すと、シェルは番号を捨てる。コアも捨てるので、取り消しで戻った項目の行のtoldは0である（ADR 104、#1607）。
+#[test]
+fn a_deleted_item_drops_its_number() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
+    h.send(Event::BodyChanged {
+        item_id: "a".into(),
+        body: "ab".into(),
+        now_ms: NOW,
+        told: 5,
+    });
+    h.fire_timers();
+
+    h.send(Event::DeleteItem {
+        item_id: "a".into(),
+    });
+    h.send(Event::Undo);
+
+    assert_eq!(told_of(&h, "a"), 0);
+}
+
+// 畳んで隠れた項目も、行から消える。シェルと同じく、コアはその番号を捨てる（ADR 104、#1607）。
+#[test]
+fn an_item_hidden_by_a_fold_drops_its_number() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 2, "b")]);
+    h.send(Event::BodyChanged {
+        item_id: "b".into(),
+        body: "bc".into(),
+        now_ms: NOW,
+        told: 5,
+    });
+
+    h.send(Event::CollapseToggle {
+        item_id: "a".into(),
+    });
+    h.send(Event::CollapseToggle {
+        item_id: "a".into(),
+    });
+
+    assert_eq!(told_of(&h, "b"), 0);
+}
+
+// 見えている項目の番号は、ほかの項目の操作では消えない。
+#[test]
+fn the_number_of_a_shown_item_stays() {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
+    h.send(Event::BodyChanged {
+        item_id: "a".into(),
+        body: "ab".into(),
+        now_ms: NOW,
+        told: 5,
+    });
+
+    h.send(Event::DeleteItem {
+        item_id: "b".into(),
+    });
+
+    assert_eq!(told_of(&h, "a"), 5);
+}

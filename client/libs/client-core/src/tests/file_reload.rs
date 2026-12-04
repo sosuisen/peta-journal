@@ -365,6 +365,85 @@ fn the_last_number_of_the_body_moves_to_the_new_id() {
     assert_eq!(told, 4);
 }
 
+// 新しいidが返ったあとに、シェルが古いidで本文を伝えても、本文は新しいidに保存され、番号も新しいidの行に付く（#1612）。
+#[test]
+fn a_body_told_with_the_old_id_after_the_new_id_came_goes_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+
+    h.send(Event::BodyChanged {
+        item_id: "b".into(),
+        body: "typed here and more".into(),
+        now_ms: 0,
+        told: 5,
+    });
+    h.fire_timers();
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+    assert_eq!(h.model.edits.told.get("new1"), Some(&5));
+    assert!(!h.model.edits.told.contains_key("b"));
+}
+
+// 古いidで届いた打鍵も同じく、新しいidに保存され、番号も新しいidに付く（#1612）。
+#[test]
+fn a_typing_told_with_the_old_id_after_the_new_id_came_goes_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+
+    h.send(Event::Typed {
+        item_id: "b".into(),
+        body: "typed here!".into(),
+        cursor: 11,
+        now_ms: 0,
+        told: 5,
+    });
+    h.fire_timers();
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here!".to_string()))]
+    );
+    assert_eq!(h.model.edits.told.get("new1"), Some(&5));
+    assert!(!h.model.edits.told.contains_key("b"));
+}
+
+// 古いidで届いた編集の求めも、新しいidの項目を編集する（#1612）。
+#[test]
+fn an_edit_requested_with_the_old_id_after_the_new_id_came_edits_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+    h.send(Event::EditFinished {
+        item_id: "new1".into(),
+    });
+
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: crate::app::EditPlace::Markdown(0),
+    });
+
+    assert!(h.model.state.is_editing("new1"));
+    assert!(!h.model.state.is_editing("b"));
+}
+
+// 古いidの項目から次の項目へ移ると、新しいidの項目の編集が終わる（#1612）。
+#[test]
+fn an_editor_switched_from_the_old_id_after_the_new_id_came_ends_the_edit_of_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+
+    h.send(Event::EditorSwitched {
+        from_id: "b".into(),
+        to_id: "c".into(),
+        cursor: 0,
+    });
+
+    assert!(!h.model.state.is_editing("new1"));
+    assert!(h.model.state.is_editing("c"));
+}
+
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。
 #[test]
 fn a_lost_typing_of_two_blocks_is_made_with_the_first_block_and_split_when_the_edit_ends() {

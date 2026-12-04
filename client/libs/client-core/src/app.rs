@@ -1052,6 +1052,7 @@ where
 /// Makes the commands of `event` with the calls of `model` at hand for [`run`].
 fn dispatch_with_calls(event: Event, model: &mut Model) -> Cmd {
     let before = CALLS.with(|c| c.replace(Some(model.calls.clone())));
+    let event = ops::renamed_ids::read_renamed(event, &model.edits.renamed);
     let cmd = dispatch(event, model);
     CALLS.with(|c| c.replace(before));
     cmd
@@ -1381,6 +1382,7 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
         let cmd = dispatch_with_calls(event, model);
+        ops::edit::forget_told_of_hidden(model);
         let calls = model.calls.clone();
         Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
@@ -1643,12 +1645,6 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
         EditorClosed { item_id } => {
-            let item_id = model
-                .edits
-                .renamed
-                .get(&item_id)
-                .cloned()
-                .unwrap_or(item_id);
             model.state.remove_editing_item(&item_id);
             done()
         }
@@ -1684,10 +1680,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SendToStash { item_id } => ops::action::send_to_stash(model, &item_id),
         Stashed { stashed } => ops::action::show_stashed(model, *stashed),
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
-        KeyHeld(key) => {
-            model.key_relay.hold(key);
-            done()
-        }
+        KeyHeld(key) => ops::edit::key_held(model, key),
         EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectionClickOutside => {
