@@ -650,6 +650,7 @@ fn typing_a_wiki_link_opening_closes_it_and_keeps_the_cursor_inside() {
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 6,
+        told: 0,
     });
     assert_eq!(driver.last_rows().unwrap()[0].body, "see [[]]");
     assert_eq!(
@@ -688,6 +689,7 @@ fn typing_over_the_closing_of_a_wiki_link_sends_the_body_back() {
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 4,
+        told: 0,
     });
     assert_eq!(driver.last_rows().unwrap()[0].body, "[[x]]");
     assert_eq!(
@@ -703,6 +705,7 @@ fn typing_with_nothing_to_close_changes_nothing() {
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 2,
+        told: 0,
     });
     assert!(driver.last_rows().is_none());
     assert!(driver.focuses().is_empty());

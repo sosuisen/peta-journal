@@ -317,7 +317,7 @@ impl<H: Host> Shell<H> {
                 place: EditPlace::ShownLetter(letter),
             }),
             Inbound::BodyChanged { id, body, told } => self.body_changed(id, body, told),
-            Inbound::Typed { id, cursor } => self.typed(id, cursor),
+            Inbound::Typed { id, cursor, told } => self.typed(id, cursor, told),
             Inbound::Enter { id, cursor } => self.enter(id, cursor),
             Inbound::BackspaceAtStart { id } => {
                 self.send(Event::BackspaceAtStart { item_id: id });
@@ -428,7 +428,7 @@ impl<H: Host> Shell<H> {
         });
     }
 
-    fn typed(&mut self, id: String, cursor: usize) {
+    fn typed(&mut self, id: String, cursor: usize, told: u64) {
         let Some(body) = self.body_of(&id) else {
             return;
         };
@@ -440,7 +440,7 @@ impl<H: Host> Shell<H> {
             body: body.clone(),
             cursor,
             now_ms,
-            told: 0,
+            told,
         });
         // The render is done: the cursor goes back after it
         if self.body_of(&id).is_some_and(|after| after != body) {
