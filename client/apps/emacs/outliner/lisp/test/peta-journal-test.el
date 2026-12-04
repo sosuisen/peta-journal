@@ -1925,6 +1925,21 @@ sends a row."
     (peta-journal-test--type "y")
     (should (equal (peta-journal-test--last-told-body) '("a" "xy" 5)))))
 
+;; シェルを起動し直すと、番号を捨てる。新しいcoreは番号を0から数えるので、その行で本文を書き換える（ADR 104）。
+(ert-deftest peta-journal-a-new-shell-forgets-the-numbers ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "z")
+    (let ((stand-in (peta-journal-test--emacs-process #'ignore)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'peta-journal--program) #'ignore)
+                    ((symbol-function 'make-process) (lambda (&rest _) stand-in)))
+            (peta-journal--start-shell "/today"))
+        (delete-process stand-in)))
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "saved" :told 0)) "page")
+    (should (equal (peta-journal-test--shown) "• saved
+"))))
+
 ;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
 (ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
   (let ((examples (peta-journal-test--told-examples))
