@@ -1187,3 +1187,12 @@ fn a_reload_writes_the_untouched_field_and_keeps_the_cursor_of_the_user() {
         json!({"item": "a", "field": "hello big world", "cursor": 2})
     );
 }
+
+// 読み直した本文が、カーソルの位置より短いと、シェルはカーソルを本文の末尾に置く（ADR 104 決定1）。
+#[test]
+fn a_reload_to_a_shorter_body_puts_the_cursor_at_its_end() {
+    assert_eq!(
+        end_of_reload("a-reload-to-a-shorter-body-puts-the-cursor-at-its-end"),
+        json!({"item": "a", "field": "hey", "cursor": 3})
+    );
+}
