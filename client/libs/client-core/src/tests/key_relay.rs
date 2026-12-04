@@ -751,3 +751,54 @@ fn keys_held_for_a_move_inside_a_transclusion_no_longer_shown_go_back_to_the_ite
     );
     assert!(!h.model.move_in_progress);
 }
+
+/// Items `a` and `b`, none edited, with the core holding `x` for a move of `origin`, and the
+/// page read for that move overtaken by a change made here: the answer of the reading leaves
+/// the edit where it is, and there is none.
+fn harness_holding_with_nothing_edited(
+    origin: &str,
+) -> (Harness, crate::ops::file_reload::AskedAt) {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
+    h.focus_takes_time = true;
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new(origin, Some(2)));
+    h.send(Event::KeyHeld(key("x")));
+    let asked_at = crate::ops::file_reload::AskedAt::now(&h.model);
+    let before = item("b", 1, "body of b");
+    h.model.undo.begin("body", None);
+    h.model.undo.push_update(&before, &item("b", 1, "changed"));
+    h.model.undo.commit(None, h.now_ms);
+    (h, asked_at)
+}
+
+// 読み直しを追い越されたとき、編集している項目がなければ、預かったキーは、ページの最初の欄ではなく、預かりを始めた項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_when_an_overtaken_reading_finds_no_edit_go_back_where_the_hold_started() {
+    let (mut h, asked_at) = harness_holding_with_nothing_edited("a");
+
+    h.send(Event::MovePageReloaded {
+        item_id: "a".into(),
+        asked_at,
+    });
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("a".to_string(), Some(2))));
+}
+
+// 読み直しを追い越されたとき、編集している項目がなく、預かりを始めた項目も消えていれば、預かったキーは捨てられ、どの欄にも入らない（ADR 104、3a）。
+#[test]
+fn keys_held_when_an_overtaken_reading_finds_no_edit_and_no_origin_go_nowhere() {
+    let (mut h, asked_at) = harness_holding_with_nothing_edited("gone");
+
+    h.send(Event::MovePageReloaded {
+        item_id: "gone".into(),
+        asked_at,
+    });
+
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert!(!h.view().outline.key_relay_holding);
+}
