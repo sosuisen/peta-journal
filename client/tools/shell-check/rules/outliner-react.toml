@@ -71,4 +71,4 @@ excluded = "the web shell reads the border of client-web-bridge, not the JSON Li
 excluded = "the core runs in the thread of the field and takes each typed body at once, so no row is behind the field (ADR 104)"
 
 [common.focus-races]
-pending = 1567
+test = "client/apps/web-app/outliner-react/src/focusRaces.test.ts"
