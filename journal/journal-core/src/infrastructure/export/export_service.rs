@@ -277,19 +277,18 @@ impl MarkdownExportService {
         let rel_path = path_mapper::to_rel_path_of(&page);
         let hash = path_mapper::sha256(&markdown);
 
-        // The page was renamed or moved: remove the file at its old location
-        for stale in self.file_sync_state.find_by_page_id(page_id)? {
-            if stale.rel_path != rel_path {
-                delete_quietly(&root.join(&stale.rel_path));
-                self.reach(Step::OldFileGone);
-                self.file_sync_state.delete_by_path(&stale.rel_path)?;
-            }
-        }
-
         let file_path = root.join(&rel_path);
         let before = self.file_sync_state.find_by_path(&rel_path)?;
+        // The page was renamed or moved: the files at its old locations go
+        let stale: Vec<_> = self
+            .file_sync_state
+            .find_by_page_id(page_id)?
+            .into_iter()
+            .filter(|s| s.rel_path != rel_path)
+            .collect();
         if let Some(state) = &before {
-            if !state.is_missing()
+            if stale.is_empty()
+                && !state.is_missing()
                 && !state.is_being_written()
                 && hash == state.content_hash
                 && file_path.exists()
@@ -299,17 +298,25 @@ impl MarkdownExportService {
             }
         }
 
-        // After a stop in the middle of a write no import comes for the file: it is kept as a
-        // backup at once, as it may be the file before or one from elsewhere
-        let stopped = before.as_ref().is_some_and(FileSyncState::is_being_written);
+        // Marked first: a device that stops before the export ends finds the mark at its next
+        // scan, and the scan meanwhile waits for the export (#1436). The mark comes before the
+        // check of the file on disk, as it may wait for the database
+        self.file_sync_state.mark_writing(&rel_path, page_id)?;
+        for old in stale {
+            delete_quietly(&root.join(&old.rel_path));
+            self.reach(Step::OldFileGone);
+            self.file_sync_state.delete_by_path(&old.rel_path)?;
+        }
+
         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
             let since = *self
                 .waiting
                 .lock()
                 .entry(page_id.clone())
                 .or_insert_with(Instant::now);
-            if !stopped && since.elapsed() < self.overwrite_wait {
+            if since.elapsed() < self.overwrite_wait {
                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
+                self.put_back(&rel_path, before.as_ref())?;
                 self.queue_export(page_id);
                 return Ok(());
             }
@@ -324,11 +331,6 @@ impl MarkdownExportService {
             .iter()
             .map(|i| i.modified_date)
             .fold(page.modified_date, i64::max);
-        // Marked before the file is written: a device that stops before the write ends finds
-        // the mark at its next scan. A file with this hash is its own write; any other file
-        // there is not taken in, and the page is written again (#1436)
-        self.file_sync_state
-            .mark_writing(&rel_path, page_id, &hash)?;
         self.reach(Step::BeforeWrite);
         if let Err(e) = write_atomic(&file_path, &markdown) {
             self.skip(Step::AfterWrite);

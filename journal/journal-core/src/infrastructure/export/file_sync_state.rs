@@ -15,8 +15,7 @@ pub const SYNCED: &str = "synced";
 pub const MISSING: &str = "missing";
 
 /// The file time of a record whose file this device began to write and did not finish: it
-/// stopped in the middle (#1436). The record holds the hash of what was to be written; its
-/// size and `last_synced` are still those of the file before.
+/// stopped in the middle (#1436). The rest of the record is still that of the file before.
 pub const NOT_WRITTEN_YET: i64 = -1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,25 +133,20 @@ impl FileSyncStateRepository {
         Ok(())
     }
 
-    /// Records that this device begins to write the file with the content of this hash. The
-    /// size and `last_synced` stay those of the file before, so a file is never taken as newer
-    /// than it is. Until the write ends and records the file (`upsert_synced`), the record
-    /// tells a device that stopped in the middle whether the write ended.
-    pub fn mark_writing(
-        &self,
-        rel_path: &str,
-        page_id: &Hmtid,
-        content_hash: &str,
-    ) -> Result<(), AppError> {
+    /// Records that this device begins to write the file. Only the file time changes: the
+    /// hash, the size and `last_synced` stay those of the file before, so the next scan of a
+    /// device that stopped before the write ended tells the file before (nothing was written)
+    /// from any other file, which it takes in item by item. A file not recorded before gets
+    /// a record of no content, dated never.
+    pub fn mark_writing(&self, rel_path: &str, page_id: &Hmtid) -> Result<(), AppError> {
         let now = self.db.now_millis();
         let conn = self.db.conn()?;
         conn.execute(
             &format!(
-                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, 0, ?, 0, ?, 'synced', NULL) \
-                 ON CONFLICT(rel_path) DO UPDATE SET page_id=excluded.page_id, \
-                 content_hash=excluded.content_hash, file_mtime=excluded.file_mtime"
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, 'synced', NULL) \
+                 ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime"
             ),
-            params![rel_path, page_id.as_str(), content_hash, NOT_WRITTEN_YET, now],
+            params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now],
         )
         .with_context(|| format!("Failed to mark {rel_path} as being written"))?;
         Ok(())
