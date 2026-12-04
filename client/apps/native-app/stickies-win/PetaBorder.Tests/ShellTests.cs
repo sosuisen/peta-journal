@@ -82,6 +82,16 @@ public sealed class ShellTests : IDisposable
             (text, html) => (copied, copiedHtml) = (text, html),
             uri => browsed = uri
         );
+        // As a window: the field of the ordered item takes the keyboard, and the order is
+        // answered then (ADR 104)
+        shell.FocusChanged += () =>
+        {
+            if (
+                (shell.Focus?.ItemId ?? shell.View.Outline.Rows.FirstOrDefault()?.Item.Id) is
+                { } item
+            )
+                shell.KeyboardTaken(item, _ => { });
+        };
         shells.Add(shell);
         return shell;
     }
@@ -336,6 +346,23 @@ public sealed class ShellTests : IDisposable
         main.WaitUntil("the server has the text", () =>
             server.Get($"/api/pages/{pageId}")?.Contains("typed in WinUI 日本語") ?? false
         );
+    }
+
+    // 本文には項目ごとに1から番号が付き、行は、コアが受け取った最後の番号を伝える（ADR 104）。
+    [Fact]
+    public void The_row_tells_the_last_number_of_the_bodies_typed_into_it()
+    {
+        var shell = ShellWithPage();
+        var row = shell.View.Outline.Rows[0];
+        var item = row.Item.Id;
+
+        shell.StartEditing(item);
+        shell.Typed("one", item, 3);
+        shell.Typed("one two", item);
+
+        Assert.Equal(2UL, shell.View.Outline.Rows[0].Told);
+        Assert.True(shell.MayOverwrite(shell.View.Outline.Rows[0], composing: false));
+        Assert.False(shell.MayOverwrite(new Row { Item = row.Item, Told = 1 }, composing: false));
     }
 
     // 開始記号を打ち終えると、コアが閉じる記号を補う（ADR 050、ADR 057）。
