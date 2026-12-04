@@ -47,9 +47,15 @@
 //! `JOURNAL_TEST_MATRIX_SKEWS=540000,660000` gives the skews in milliseconds in place of
 //! those of the table; a skew of the limit or more is run, printed and held to the second
 //! rule only. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
-//! case, tab separated, to make the table again. The last column is the texts no device
-//! holds in the end, each with the mark of its change and whether a `.conflict` file holds
-//! it.
+//! case, tab separated, to make the table again. The last two columns are the lost texts,
+//! each with the mark of its change and whether a `.conflict` file holds it, and the number
+//! of copies the devices kept of their own pages. `scripts/sync-matrix-summary.py` counts
+//! the lines:
+//!
+//! ```text
+//! JOURNAL_TEST_MATRIX_PRINT=1 cargo test -p journal-core --test it sync_matrix -- \
+//!     --ignored --nocapture | python3 -I scripts/sync-matrix-summary.py
+//! ```
 //!
 //! The shared folder is `Folder`, which copies what changed, as a cloud folder does. What a
 //! real cloud folder does in what order is not tested here. Issue #1657 grows this into a
@@ -673,10 +679,11 @@ struct End {
     /// not held against a rule: the file of a tag page that went with its last tag on one
     /// device is such a file on the other.
     missing: [usize; 2],
-    /// The text each change wrote into an item or a card that no device holds in the end,
-    /// by the mark of the change, and whether a backup of a conflict on either device holds
-    /// it
-    gone: Vec<(String, bool)>,
+    /// The texts that are lost: what a change wrote into an item or a card, and no device
+    /// holds in the end. Each is the mark of its change, and whether a backup of a conflict
+    /// on either device holds the text. A text the user of the other device saw before
+    /// changing or deleting its item is not among them.
+    lost: Vec<(String, bool)>,
 }
 
 /// The text the change writes into an item or a card, if it writes one
@@ -764,15 +771,17 @@ fn run(case: &Case) -> End {
     }
     let (a, b) = (w.state_of(&w.a), w.state_of(&w.b));
     let kept = [kept_lines(&w.a), kept_lines(&w.b)].concat();
-    let gone = written
+    let seen_and_replaced = case.ordered && second_is_of_the_text_of_first(case);
+    let lost = written
         .into_iter()
+        .filter(|(mark, _)| !(seen_and_replaced && mark == "1"))
         .filter(|(_, text)| !a.contains(text.as_str()) && !b.contains(text.as_str()))
         .map(|(mark, text)| (mark, kept.iter().any(|line| line.contains(text.as_str()))))
         .collect();
     End {
         a,
         b,
-        gone,
+        lost,
         backups: [
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
@@ -818,7 +827,7 @@ fn print(case: &Case, end: &End) {
             end.refused,
             end.missing[0],
             end.missing[1],
-            end.gone,
+            end.lost,
             end.local_backups,
         );
     }
@@ -842,28 +851,22 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
         ));
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
-    let seen_and_replaced = case.ordered && second_is_of_the_text_of_first(case);
-    let lost = |(mark, kept): &(String, bool)| !kept && !(seen_and_replaced && mark == "1");
-    let all_kept = !end.gone.iter().any(lost);
+    let all_kept = end.lost.iter().all(|(_, kept)| *kept);
     if inside_the_limit && all_kept == is_not_kept(case) {
         broken.push(format!(
             "{case}: {}: {:?}\n  A: {}\n  B: {}",
             if all_kept {
                 "no text is lost without a .conflict file, though listed in NOT_KEPT"
             } else {
-                "a text no device holds is in no .conflict file (the mark of its change, kept)"
+                "a lost text is in no .conflict file (the mark of its change, kept)"
             },
-            end.gone,
+            end.lost,
             end.a,
             end.b
         ));
     }
-    let text_lost = end
-        .gone
-        .iter()
-        .any(|(mark, _)| !(seen_and_replaced && mark == "1"));
     let move_lost = !case.ordered && MOVE_AND_TEXT.contains(&case.pair);
-    if inside_the_limit && end.local_backups > 0 && !text_lost && !move_lost {
+    if inside_the_limit && end.local_backups > 0 && end.lost.is_empty() && !move_lost {
         broken.push(format!(
             "{case}: a device keeps a copy of its own page, and nothing is lost\n  A: {}\n  B: {}",
             end.a, end.b
