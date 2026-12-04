@@ -822,9 +822,15 @@ fn a_numbered_key_that_the_core_takes_shows_its_number() {
         bytes
     };
 
-    assert!(!screen.shell.press_numbered(&bytes(Key::Enter, true), 7).unwrap());
+    assert!(!screen
+        .shell
+        .press_numbered(&bytes(Key::Enter, true), 7)
+        .unwrap());
     assert_eq!(pressed(&screen.shell.take_changes()), None);
-    assert!(screen.shell.press_numbered(&bytes(Key::Enter, false), 8).unwrap());
+    assert!(screen
+        .shell
+        .press_numbered(&bytes(Key::Enter, false), 8)
+        .unwrap());
 
     assert_eq!(pressed(&screen.shell.take_changes()), Some(8));
 }
