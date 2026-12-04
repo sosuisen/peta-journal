@@ -105,6 +105,7 @@ impl AppState {
         let watcher = Arc::new(MarkdownFolderWatcher::new(
             settings.import_enabled,
             settings.import_debounce_ms,
+            settings.watch_times,
             Arc::clone(&core.export),
             core.import.clone(),
             Arc::clone(&core.reconcile),
