@@ -415,3 +415,25 @@ fn a_date_written_by_hand_far_ahead_does_not_move_the_dates_of_the_device() {
     assert_eq!(d.b.bodies(&d.page), ["x", "y by hand"]);
     assert!(d.b.dates_are_no_further_ahead_than(before));
 }
+
+// 1日や1年進んだ時計は広がらない。そのファイルを読んだ端末の日付も、その端末のファイルを読んだ3台目の日付も、自分の時計のままになる。
+#[test]
+fn a_clock_far_ahead_does_not_spread_to_the_devices_that_read_its_files() {
+    for ahead in [86_400_000, 365 * 86_400_000] {
+        let d = a_ahead_by(ahead);
+        d.a.write(&d.y, "y from A");
+        let before = d.b.dates_ahead_by();
+        d.b.receive(&d.a, PAGE);
+        d.b.write(&d.x, "x from B");
+
+        let c = Device::new_on_the_folder_of(&d._dir.path().join("c"), &d.b);
+        c.scan();
+        let z = c.add(&d.page, "z from C");
+
+        assert_eq!(c.bodies(&d.page), ["x from B", "y from A", "z from C"]);
+        assert!(d.b.dates_are_no_further_ahead_than(before), "{ahead}");
+        assert!(c.dates_are_no_further_ahead_than(0), "{ahead}");
+        assert!(c.date_of(&z) < c.clock.now_millis() + 1_000, "{ahead}");
+        assert!(d.b.date_of(&d.x) < d.b.clock.now_millis() + before.max(0) + 1_000);
+    }
+}
