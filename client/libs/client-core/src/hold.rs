@@ -487,6 +487,19 @@ mod tests {
         assert!(gone(turn(&mut hold, late)).is_some());
     }
 
+    // ほかのページの要求が出ても、新しいidを待つページは待ち続ける。
+    #[test]
+    fn a_page_that_waits_keeps_waiting_when_the_calls_of_another_page_leave() {
+        let mut hold = held();
+        hold.start("q", ["c".to_string()], "c");
+        let call = hold.take(update("a")).unwrap();
+        hold.settle("b", Some("b2"));
+
+        turn(&mut hold, call);
+
+        assert!(hold.take(update("c")).is_ok());
+    }
+
     // 作成が断られたら、その項目のidを含む要求は捨てられ、ほかの要求は出る。
     #[test]
     fn a_refusal_drops_the_calls_that_name_the_item() {
