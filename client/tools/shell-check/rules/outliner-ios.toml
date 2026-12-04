@@ -118,3 +118,6 @@ pending = 1565
 
 [common.focus-races]
 pending = 1565
+
+[common.move-races]
+pending = 1565

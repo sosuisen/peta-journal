@@ -21,6 +21,9 @@
 # - focus-races: ADR 104 decisions 2 and 3, the shell gives the keys to the core while it holds
 #   them, and answers an order to focus an editor only after its field took the keyboard
 #   (#1564). The part `focus` of the examples
+# - move-races: ADR 104 decisions 2 and 3, the user moves between items with an arrow up or
+#   down, an Enter that splits or a Backspace that joins, and types right after; the shell ends
+#   with the field and the cursor that the example says (#1601). The part `move` of the examples
 [common.list-changes]
 examples = "list-changes.json"
 
@@ -37,6 +40,9 @@ examples = "border-emacs.json"
 examples = "races.json"
 
 [common.focus-races]
+examples = "races.json"
+
+[common.move-races]
 examples = "races.json"
 
 # S2: the kinds of `Event` that the core sends to itself. No shell sends them, so no shell
