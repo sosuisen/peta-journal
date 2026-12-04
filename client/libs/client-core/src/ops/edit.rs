@@ -329,6 +329,8 @@ pub struct DirtyEdit {
     body: String,
     /// The split of a body of two blocks or more into items (ADR 098).
     split: Option<blocks::BlockSplit>,
+    /// The number of the last focus request when the edit was taken.
+    since: u64,
 }
 
 /// Takes the typed text of an item for a save right away, with the command that drops its
@@ -343,6 +345,7 @@ pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
         item: item.clone(),
         split: blocks::plan(model, item, &body),
         body,
+        since: model.state.focus_seq(),
     };
     Some((edit, discard))
 }
@@ -353,7 +356,7 @@ impl DirtyEdit {
     pub async fn save(self, api: &Api<Event>) {
         let saved = save_left_text(api, &self.item, &self.body, self.split).await;
         if saved.is_ok() {
-            close_editor(api, self.item.id);
+            close_editor(api, self.item.id, self.since);
         }
     }
 }
@@ -452,17 +455,19 @@ pub fn save_ended_edit(model: &mut Model, item: Item) -> Cmd {
 fn save_and_close(model: &Model, item: Item) -> Cmd {
     let body = left_text(model, &item);
     let split = blocks::plan(model, &item, &body);
+    let since = model.state.focus_seq();
     run(move |api| async move {
         if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
         }
-        close_editor(&api, item.id);
+        close_editor(&api, item.id, since);
     })
 }
 
-/// Switches an item to view mode from inside an async command.
-pub fn close_editor(api: &Api<Event>, item_id: String) {
-    api.send_event(Event::EditorClosed { item_id });
+/// Switches an item to view mode from inside an async command, unless an edit of it began
+/// after the focus request `since`.
+pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
+    api.send_event(Event::EditorClosed { item_id, since });
 }
 
 /// Keeps the blur of an editor from ending an edit while a handler that saves the item and

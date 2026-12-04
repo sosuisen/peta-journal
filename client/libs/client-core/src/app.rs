@@ -538,9 +538,12 @@ pub enum Event {
         to_id: String,
         cursor: usize,
     },
-    /// The save that ends the edit of an item is over: the item goes to view mode.
+    /// The save that ends the edit of an item is over: the item goes to view mode, unless an
+    /// edit of it began after the save did. `since` is the number of the last focus request
+    /// when the save began.
     EditorClosed {
         item_id: String,
+        since: u64,
     },
     /// The server answered the making of the typed item `lost_id` that a page read again had
     /// lost: `made` is the new item, None when the server refused it (ADR 098).
@@ -1642,14 +1645,18 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             to_id,
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
-        EditorClosed { item_id } => {
+        EditorClosed { item_id, since } => {
             let item_id = model
                 .edits
                 .renamed
                 .get(&item_id)
                 .cloned()
                 .unwrap_or(item_id);
-            model.state.remove_editing_item(&item_id);
+            // A click, an arrow or an undo may have begun a new edit of the item while the save
+            // was on its way: that edit is not the one the save ends
+            if !model.state.focused_after(&item_id, since) {
+                model.state.remove_editing_item(&item_id);
+            }
             done()
         }
         LostTypingMade { lost_id, made } => {
