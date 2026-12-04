@@ -1076,6 +1076,19 @@ function ciJob(name) {
     .find((block) => block.startsWith(`  ${name}:\n`));
 }
 
+// エミュレーターとシステム画像の取得（sdkmanager）が落ちたら、1回だけ取り直す。取り直すのは取得だけで、テストは回し直さない（開発者が決めた、2026-12-04、#1550の案c）。
+test('the ci downloads the emulator of outliner-android once more if the download fails, and only the download', () => {
+  const ci = read('.github/workflows/ci.yml');
+  assert.equal([...ci.matchAll(/sdkmanager"/g)].length, 1);
+  const steps = ciJob('outliner-android-device').split(/\n(?= {6}- )/);
+  // The step, without the comments of the next step
+  const step = steps.find((s) => s.includes('sdkmanager"')).replace(/\n {6}#[^\n]*/g, '');
+  assert.match(step, /\n {10}download\(\) \{ echo y \| "\$sdk\/sdkmanager" [^\n]*; \}\n/);
+  assert.match(step, /\n {10}download \|\| \{ [^\n]*; download; \}$/);
+  assert.equal([...step.matchAll(/\bdownload\b/g)].length, 3);
+  assert.doesNotMatch(step, /checks\.mjs|avdmanager|gradle|emulator -|retry|for |while /);
+});
+
 // CIは、outliner-androidの端末のテストを4つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から3までで、欠けも重なりもない（開発者が決めた、2026-11-29、#1333）。
 test('the ci runs the tests on the device of outliner-android in shards, a job for each', () => {
   const SHARDS = 4;
