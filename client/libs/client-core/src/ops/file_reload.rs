@@ -7,7 +7,9 @@ use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::effects::Api;
 use crate::file_body::split_into_blocks;
 use crate::model::{Item, ItemPosition, PageWithItems};
-use crate::ops::edit::{cancel_save, record_typing, show_parsed, typed_body};
+use crate::ops::edit::{
+    cancel_save, keys_back_where_the_hold_started, record_typing, show_parsed, typed_body,
+};
 use crate::outline::tree::is_out_of_place;
 use crux_core::Command;
 
@@ -105,16 +107,21 @@ impl AskedAt {
 /// gone on, so the edit and the cursor stay where that change left them. The keys that waited
 /// for the next editor go to the editor that has the focus now, in the order of the operation
 /// that read the page, with its number in the view as every order has (ADR 087).
+///
+/// With no editor focused, the keys go back where the hold started, or go when that item is gone
+/// too (ADR 104, 3a): an order to no item would put them into the first field of the page.
 pub fn leave_the_edit(model: &mut Model) -> Cmd {
+    let Some(focused) = model.state.focused_item_id().map(str::to_string) else {
+        return keys_back_where_the_hold_started(model);
+    };
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
-        // No editor is focused: no answer would end the hold
+        // No keys to hand over: no answer would end the hold
         model.key_relay.release(None);
         return done();
     }
-    let focused = model.state.focused_item_id().map(str::to_string);
-    let order = model.state.order_focus(focused.as_deref());
-    run(move |api| async move { api.focus_editor(focused, keys, order).await })
+    let order = model.state.order_focus(Some(&focused));
+    run(move |api| async move { api.focus_editor(Some(focused), keys, order).await })
 }
 
 /// Replaces the items of one page with the server's version right now, in place, so the
