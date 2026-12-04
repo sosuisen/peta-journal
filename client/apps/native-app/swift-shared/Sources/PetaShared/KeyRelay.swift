@@ -82,6 +82,35 @@ public final class KeyRelay {
         for order in orders { answer(order.id) }
     }
 
+    /// The field of `item` took the keyboard. The keys of its orders go in as they were typed:
+    /// the letters into the field with `insert`, and each other key, as Enter, straight to the
+    /// core with `press`. A key that the core gave back is not held again (ADR 104, decision 3).
+    /// A pressed key may move the edit to another item: while the core holds then, the keys
+    /// behind it are held, for the field of that item. The orders are answered last, once their
+    /// keys are in (decision 2): the core tells by then where the keys it still holds go.
+    public func taken(_ item: String, insert: (String) -> Void, press: (DeferredKey) -> Void) {
+        keyboardIn = item
+        let orders = unanswered.filter { $0.item == item }
+        guard !orders.isEmpty else { return }
+        unanswered.removeAll { $0.item == item }
+        var letters = ""
+        var pressed = false
+        for key in orders.flatMap(\.keys) {
+            if pressed && holding() {
+                hold(key)
+            } else if key.code.isEmpty {
+                letters += key.key
+            } else {
+                if !letters.isEmpty { insert(letters) }
+                letters = ""
+                press(key)
+                pressed = true
+            }
+        }
+        if !letters.isEmpty { insert(letters) }
+        for order in orders { answer(order.id) }
+    }
+
     /// The field of `item` lost the keyboard. An order for it that waits is answered: the field no
     /// longer takes the keyboard for it, and the keys held for it are for no field.
     public func lost(_ item: String) {
