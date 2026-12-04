@@ -14,9 +14,10 @@
 //   node shards.mjs list <symbols> <tests.txt>   lists the tests from `nm` of the bundles, demangled
 //   node shards.mjs plan <tests.txt> <shard> <shards> <dir>   writes the tests and those of the shard
 //                          into <dir>, and prints the arguments of xcodebuild, one a line
-//   node shards.mjs result <dir> <log>     writes <dir>/shard.json and <dir>/reruns.txt from the log
-//                          of xcodebuild, and fails when a test of the shard did not run or did not
-//                          pass, or a test of another shard ran
+//   node shards.mjs result <dir> <tests.json>   writes <dir>/shard.json and <dir>/reruns.txt from
+//                          the tests of the result bundle (`xcresulttool get test-results tests`),
+//                          and fails when a test of the shard did not run or did not pass, or a test
+//                          of another shard ran
 //   node shards.mjs check <root>           fails unless the shards in <root> ran each test once
 
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -73,19 +74,30 @@ export function plan(all, shard, shards, times) {
 }
 
 /**
- * What the log of xcodebuild tells of the tests: those that ran, those that passed (on the last
- * try), and those that failed and then passed on the retry (`-retry-tests-on-failure`)
+ * What the result bundle tells of the tests (the JSON of `xcrun xcresulttool get test-results
+ * tests`): those that ran, those that passed (on the last try), and those that failed and then
+ * passed on the retry (`-retry-tests-on-failure`). Not the log of xcodebuild: the app writes into
+ * the same output, and once split the line of the result of a test, which then did not run (#1583)
  */
-export function outcomes(log) {
-  const tries = new Map();
-  for (const m of log.matchAll(/Test Case '-\[(\w+)\.(\w+) (\w+)\]' (passed|failed)/g)) {
-    const name = `${m[1]}/${m[2]}/${m[3]}`;
-    tries.set(name, [...(tries.get(name) ?? []), m[4]]);
-  }
-  const ran = [...tries.keys()].sort();
-  const passed = ran.filter((t) => tries.get(t).at(-1) === 'passed');
-  const flaky = passed.filter((t) => tries.get(t).includes('failed'));
-  return { ran, passed, flaky };
+export function outcomes(results) {
+  const ran = [];
+  const passed = [];
+  const flaky = [];
+  const walk = (node, bundle, suite) => {
+    if (node.nodeType === 'Test Case') {
+      if (node.result !== 'Passed' && node.result !== 'Failed') return;
+      const name = `${bundle}/${suite}/${node.name.replace(/\(\)$/, '')}`;
+      ran.push(name);
+      if (node.result === 'Passed') passed.push(name);
+      if (node.result === 'Passed' && (node.children ?? []).some((r) => r.nodeType === 'Repetition' && r.result === 'Failed')) flaky.push(name);
+      return;
+    }
+    const inBundle = node.nodeType?.endsWith('test bundle') ? node.name : bundle;
+    const inSuite = node.nodeType === 'Test Suite' ? node.name : suite;
+    for (const child of node.children ?? []) walk(child, inBundle, inSuite);
+  };
+  for (const node of results.testNodes) walk(node);
+  return { ran: ran.sort(), passed: passed.sort(), flaky: flaky.sort() };
 }
 
 /**
@@ -139,11 +151,12 @@ function listStep(symbols, out) {
   writeFileSync(out, `${testsOf(readFileSync(symbols, 'utf8')).join('\n')}\n`);
 }
 
-function resultStep(dir, log) {
+function resultStep(dir, results) {
   const { shard, shards } = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
   const all = lines(join(dir, 'all.txt'));
   const mine = existsSync(join(dir, 'mine.txt')) ? lines(join(dir, 'mine.txt')) : [];
-  const { ran, passed, flaky } = outcomes(readFileSync(log, 'utf8'));
+  const text = readFileSync(results, 'utf8');
+  const { ran, passed, flaky } = outcomes(text.trim() === '' ? { testNodes: [] } : JSON.parse(text));
   const result = { shard, shards, all, mine, passed: passed.filter((t) => mine.includes(t)), flaky };
   writeFileSync(join(dir, 'shard.json'), `${JSON.stringify(result, null, 2)}\n`);
   // The tests that passed only on the rerun. On main, each opens an issue (scripts/main-failures.mjs)
@@ -181,7 +194,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     else if (step === 'plan' && rest.length === 4) planStep(...rest);
     else if (step === 'result' && rest.length === 2) resultStep(...rest);
     else if (step === 'check' && rest.length === 1) checkStep(...rest);
-    else fail('usage: node shards.mjs list <symbols> <tests.txt> | plan <tests.txt> <shard> <shards> <dir> | result <dir> <log> | check <root>');
+    else fail('usage: node shards.mjs list <symbols> <tests.txt> | plan <tests.txt> <shard> <shards> <dir> | result <dir> <tests.json> | check <root>');
   } catch (error) {
     fail(error.message);
   }
