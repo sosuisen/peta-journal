@@ -1,6 +1,7 @@
-// Opens an issue for each job that failed in a run of the CI on a push to main (ADR 100 (3)). The
-// run on main does not stop anything: the merged pull request stays, and the next one is not
-// stopped. The developer decides when to take up the issue.
+// Opens an issue for each job that failed in a run of the CI on a push to main (ADR 100 (3)). A job
+// that was cancelled or skipped did not fail, and gets none (#1634). The run on main does not stop
+// anything: the merged pull request stays, and the next one is not stopped. The developer decides
+// when to take up the issue.
 //
 // One issue for each job: its title names the job of scripts/checks.mjs that failed. The matrix
 // job `rust` holds several of them, and `needs` carries only its id, so the names come from the
@@ -27,23 +28,25 @@ import { fileURLToPath } from 'node:url';
 
 const ASSIGNEE = 'sosuisen';
 
-const FAILED = ['failure', 'cancelled'];
+// A job that was cancelled did not fail, and neither did one that did not run (`skipped`): a run of
+// main cancelled by hand opened four issues for jobs that had not failed (#1634)
+const FAILED = 'failure';
 
 // The module of each job of shards in ci.yml
 const SHARDS = { 'outliner-ios-shard': 'outliner-ios', 'outliner-android-device': 'outliner-android' };
 
-// The jobs of scripts/checks.mjs that failed or were cancelled, in the order of `needs`, each once.
-// `run` is the jobs of the run, { name, conclusion }: the failed ones of the matrix `rust` stand
-// for it. Without them, `rust` stays
+// The jobs of scripts/checks.mjs that failed, in the order of `needs`, each once. `run` is the jobs
+// of the run, { name, conclusion }: the failed ones of the matrix `rust` stand for it, also when the
+// matrix was cancelled after one of them failed. Without them, a failed `rust` stays
 export function failedJobs(needs, run = []) {
   const workspaces = JSON.parse(needs.plan?.outputs?.rust ?? '[]');
-  const names = Object.entries(needs)
-    .filter(([, job]) => FAILED.includes(job?.result))
-    .flatMap(([id]) => {
-      if (id !== 'rust') return [SHARDS[id] ?? id];
-      const failed = run.filter((job) => workspaces.includes(job.name) && FAILED.includes(job.conclusion)).map((job) => job.name);
-      return failed.length > 0 ? failed : [id];
-    });
+  const names = Object.entries(needs).flatMap(([id, job]) => {
+    const failed = job?.result === FAILED;
+    if (id !== 'rust') return failed ? [SHARDS[id] ?? id] : [];
+    if (!failed && job?.result !== 'cancelled') return [];
+    const failedInRun = run.filter((ran) => workspaces.includes(ran.name) && ran.conclusion === FAILED).map((ran) => ran.name);
+    return failedInRun.length > 0 || !failed ? failedInRun : [id];
+  });
   return [...new Set(names)];
 }
 
