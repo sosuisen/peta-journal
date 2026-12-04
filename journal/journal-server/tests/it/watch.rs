@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use hmtid::Hmtid;
 use journal_core::infrastructure::export::import_service::{MarkdownImportService, Outcome};
 use journal_core::journal::UpdateConfigInput;
-use journal_server::config::Settings;
+use journal_server::config::{Settings, WatchTimes};
 use journal_server::infrastructure::pending_delete_prompt::PendingDeletePrompt;
 use journal_server::infrastructure::watch::{FileImport, MarkdownFolderWatcher};
 use journal_server::state::{AppState, BuildOptions, SharedState};
@@ -92,7 +92,7 @@ impl Folder {
     fn watched() -> Folder {
         let folder = Folder::new();
         folder.state.watcher.start();
-        // start() attaches the watcher only after a few seconds; restart() does it now
+        // start() attaches the watcher only after a moment; restart() does it now
         folder.state.watcher.restart();
         folder
     }
@@ -172,6 +172,16 @@ impl Folder {
         let settings = Settings {
             // A short quiet time keeps the tests short
             import_debounce_ms: 100,
+            watch_times: WatchTimes {
+                // The watcher takes the quiet files in, and tries a failed file again, five
+                // times as often as a server does
+                flush_every: Duration::from_millis(100),
+                // A server waits three seconds
+                first_look_after: FIRST_LOOK_AFTER,
+                // The later looks stay as far apart as on a server (15 seconds): further
+                // than `eventually` waits, so a test never passes thanks to one of them
+                ..WatchTimes::default()
+            },
             // A deleted file opens the browser to ask the user, unless it did within the
             // cooldown; one longer than the time since 1970 keeps it shut
             import_delete_prompt_cooldown_secs: 10_000_000_000,
@@ -249,6 +259,9 @@ impl Folder {
     }
 }
 
+/// How long after its start the watcher of a test first looks at the setting of the folder
+const FIRST_LOOK_AFTER: Duration = Duration::from_millis(100);
+
 /// Lets the watcher work until the condition holds. The watcher takes a file in within a
 /// second. The limit stays below the 20 seconds after which cargo-mutants stops a test, so a
 /// mutant that stops the watcher counts as caught, not as a timeout.
@@ -307,8 +320,12 @@ async fn a_file_edited_in_a_docs_folder_made_after_the_start_is_taken_into_its_p
     let folder = Folder::watched_without_docs();
     std::fs::create_dir(folder.root.join("docs")).unwrap();
     let page = folder.page_with_file("edited", "before the edit\n");
-    // The watcher looks for the folders again three seconds after its start
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // The watcher looks for the folders again a moment after its start. It makes settings/
+    // when it finds docs/ and watches it; without docs/ at the start, it made none
+    eventually("the watcher has found docs/", || {
+        folder.root.join("settings").is_dir()
+    })
+    .await;
 
     folder.write("docs/edited.md", "edited outside\n");
 
@@ -375,9 +392,9 @@ async fn a_new_markdown_directory_is_watched_at_once() {
     let folder = Folder::watched();
     let moved = folder._dir.path().join("moved");
     std::fs::create_dir_all(moved.join("docs")).unwrap();
-    // The watcher looks at the setting by itself 3 seconds after its start, and then every
+    // The watcher looks at the setting by itself a moment after its start, and then every
     // 15 seconds. After the first look, only the change of the setting can move it in time
-    tokio::time::sleep(Duration::from_millis(3500)).await;
+    tokio::time::sleep(FIRST_LOOK_AFTER + Duration::from_millis(500)).await;
 
     folder.state.journal.update_config(UpdateConfigInput {
         markdown_dir: Some(moved.to_string_lossy().into_owned()),
@@ -396,7 +413,7 @@ async fn an_empty_file_becomes_a_page_only_once_its_content_is_written() {
     // Sync tools and some editors create the file first and fill it in later
     folder.write("docs/later.md", "");
     // Long enough for the watcher to try the empty file after its quiet time
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(folder.page("later"), None);
 
     folder.write("docs/later.md", "written later\n");
@@ -435,7 +452,7 @@ async fn a_file_that_keeps_failing_is_left_to_the_scan_after_four_tries() {
 
     eventually("the watcher tried four times", || import.tries() >= 4).await;
     // Long enough for two more tries, if the watcher had not given up
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(import.tries(), 4);
     assert_eq!(folder.page("stuck"), None);
 
@@ -457,6 +474,6 @@ async fn a_file_taken_in_after_failing_gets_four_tries_again_when_it_fails_later
 
     eventually("the watcher tried four more times", || import.tries() >= 7).await;
     // Long enough for two more tries, if the watcher had not given up
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(import.tries(), 7);
 }
