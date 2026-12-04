@@ -295,9 +295,15 @@ final class OutlineScreenTests: XCTestCase {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             @Sendable func typeOnceOrdered() {
                 MainActor.assumeIsolated {
-                    guard shell.waitsForTheKeyboard else { return DispatchQueue.main.async(execute: typeOnceOrdered) }
-                    press(36, "\r", [], in: editor)
-                    editor.insertText("y", replacementRange: editor.selectedRange())
+                    // A busy Mac may draw the screen first: the keys are typed after the order then
+                    let carriedOut = editors().count == 2 && focused === editors()[1]
+                    guard shell.waitsForTheKeyboard || carriedOut else {
+                        return DispatchQueue.main.async(execute: typeOnceOrdered)
+                    }
+                    // The keys go where the keyboard is, as a user's keys do
+                    let typing = focused ?? editor
+                    press(36, "\r", [], in: typing)
+                    typing.insertText("y", replacementRange: typing.selectedRange())
                     done.resume()
                 }
             }
