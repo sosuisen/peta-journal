@@ -246,6 +246,33 @@ impl FocusShell {
         self.core_sends();
     }
 
+    /// The field of the oldest order takes the keyboard, and the shell answers the order, as
+    /// [`FocusShell::os_gives_the_keyboard`]. The draw that tells whether the core still holds
+    /// keys has not reached the shell yet.
+    fn os_gives_the_keyboard_before_the_draw(&mut self) {
+        self.steps
+            .push(json!({ "by": "os", "keyboardTaken": true }));
+        self.steps
+            .push(json!({ "by": "shell", "answer": "focusEditor" }));
+        self.h.take_focus_of_the_oldest_order();
+    }
+
+    /// The user presses `k` before the draw after an answer reached the shell. The shell still
+    /// sees the core hold keys, and gives the key to the core, which may have stopped holding.
+    fn user_presses_before_the_draw(&mut self, k: &str) {
+        self.steps.push(json!({ "by": "user", "key": k }));
+        self.steps.push(json!({ "by": "shell", "keyHeld": k }));
+        self.h.send(Event::KeyHeld(DeferredKey {
+            key: k.into(),
+            code: format!("Key{}", k.to_uppercase()),
+            shift_key: false,
+            ctrl_key: false,
+            alt_key: false,
+            meta_key: false,
+        }));
+        self.core_sends();
+    }
+
     /// How many orders the shell answered: one for each `answer` step.
     fn answered(&self) -> usize {
         self.steps
@@ -287,7 +314,14 @@ fn focus_examples() -> Vec<Value> {
     shell.os_gives_the_keyboard();
     let after = shell.example("keys-held-after-an-answer-come-back-with-the-next-order");
 
-    vec![none, before, after]
+    let mut shell = FocusShell::new();
+    shell.user_presses_enter();
+    shell.os_gives_the_keyboard_before_the_draw();
+    shell.user_presses_before_the_draw("x");
+    shell.os_gives_the_keyboard();
+    let late = shell.example("a-key-held-after-the-hold-ended-comes-back-with-an-order");
+
+    vec![none, before, after, late]
 }
 
 /// The examples, as the file holds them.
@@ -397,5 +431,30 @@ fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
         .position(|step| step["focusEditor"]["replayKeys"] == json!(["x"]))
         .unwrap();
     assert!(taken < replayed);
+    assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
+}
+
+// 預かりが終わったあと、シェルがまだ知らずに預けたキーは、捨てられず、編集中の項目への注文で戻る（#1610）。
+#[test]
+fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
+    let (_, focus) = races();
+
+    let steps = steps(
+        &focus,
+        "a-key-held-after-the-hold-ended-comes-back-with-an-order",
+    );
+
+    let orders: Vec<&Value> = steps
+        .iter()
+        .filter_map(|step| step.get("focusEditor"))
+        .collect();
+    assert_eq!(
+        orders,
+        [
+            &json!({"item": "inserted1", "replayKeys": []}),
+            &json!({"item": "inserted1", "replayKeys": ["x"]}),
+        ]
+    );
+    assert!(steps.contains(&json!({"by": "shell", "insertKeys": ["x"]})));
     assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
 }

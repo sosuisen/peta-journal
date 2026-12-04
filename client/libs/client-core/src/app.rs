@@ -1684,10 +1684,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SendToStash { item_id } => ops::action::send_to_stash(model, &item_id),
         Stashed { stashed } => ops::action::show_stashed(model, *stashed),
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
-        KeyHeld(key) => {
-            model.key_relay.hold(key);
-            done()
-        }
+        KeyHeld(key) => ops::edit::key_held(model, key),
         EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectionClickOutside => {

@@ -8,7 +8,7 @@
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
-use crate::model::Item;
+use crate::model::{DeferredKey, Item};
 use crate::ops::{blocks, draft};
 use crux_core::Command;
 
@@ -494,6 +494,17 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
     }
     model.state.order_focus(item_id.as_deref());
     run(move |api| async move { api.focus_editor(item_id, keys).await })
+}
+
+/// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
+/// After the hold ended, the key is handed back: the shell learns that the hold ended only at
+/// the next draw, and a key it held before that would be lost (#1610).
+pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
+    let edited = model.state.focused_item_id().map(str::to_string);
+    match model.key_relay.hold(key, edited.as_deref()) {
+        Some(item_id) => focus_editor(model, Some(item_id)),
+        None => done(),
+    }
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were
