@@ -288,8 +288,10 @@ impl MarkdownReconcileService {
             self.forget(rel_path);
             return Gone::Nothing;
         };
-        if state.is_being_written() {
-            // The device stopped before it wrote the file: it is written again
+        if state.is_being_written() && state.content_hash.is_empty() {
+            // The device stopped before it wrote the first file at this path: it is written
+            // again. A write over a file before never deletes that file, so a file before
+            // that is gone went elsewhere, and is asked about below
             self.export.queue_export(&state.page_id);
             return Gone::WrittenAgain;
         }

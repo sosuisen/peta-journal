@@ -212,11 +212,13 @@ impl MarkdownImportService {
         if let Some(state) = state {
             if hash == state.content_hash && state.is_being_written() {
                 // The device stopped before it wrote this file: it is still the file before.
-                // The page is written again. Any other file under the mark is taken in item by
-                // item below, as a file from elsewhere is: the device's own write that ended,
-                // or a file that came while the device was off
+                // The page is written again, and the mark stays until the export writes it: if
+                // the page could not be queued, the next scan queues it again. Any other file
+                // under the mark is taken in item by item below, as a file from elsewhere is:
+                // the device's own write that ended, or a file that came while the device was off
                 tracing::info!("{rel_path} was not written to the end; writing it again");
                 self.export.queue_export(&state.page_id);
+                return Outcome::Unchanged;
             }
             if hash == state.content_hash {
                 // Our own write (or an already imported version): just refresh the bookkeeping

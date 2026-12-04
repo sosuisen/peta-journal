@@ -144,7 +144,8 @@ impl FileSyncStateRepository {
         conn.execute(
             &format!(
                 "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, 'synced', NULL) \
-                 ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime"
+                 ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime, \
+                 page_id=excluded.page_id"
             ),
             params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now],
         )
