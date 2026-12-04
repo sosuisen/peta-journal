@@ -1871,6 +1871,76 @@ LINE is the text of a line of the rows with one reset, read as
           (peta-journal-test--show rows "page" 0)
           (should (= (length messages) 1)))))))
 
+;;;; The numbers of the told bodies
+
+(defconst peta-journal-test--race-examples
+  (expand-file-name "../../../../../tools/shell-check/common/races.json"
+                    (file-name-directory (or load-file-name buffer-file-name)))
+  "The file of the examples of the races between a shell and the core (ADR 104).")
+
+(defun peta-journal-test--told-examples ()
+  "The part `told' of the examples of the races, as a vector of plists."
+  (with-temp-buffer
+    (let ((coding-system-for-read 'utf-8))
+      (insert-file-contents peta-journal-test--race-examples))
+    (plist-get (json-parse-buffer :object-type 'plist :false-object nil) :told)))
+
+(defun peta-journal-test--last-told-body ()
+  "The last body sent to the shell, as (ID BODY TOLD)."
+  (let ((line (cdr (car (last (peta-journal-test--sent-of "body_changed"))))))
+    (list (plist-get line :id) (plist-get line :body) (plist-get line :told))))
+
+(defun peta-journal-test--play-told-step (step)
+  "Play STEP of an example of the part `told' of the races in the current page.
+The user types at the end of the body, the shell tells the core, or the core
+sends a row."
+  (let ((by (plist-get step :by)))
+    (cond
+     ((and (equal by "user") (plist-get step :type))
+      (let* ((typed (plist-get step :type))
+             (start (peta-journal--row-start (point)))
+             (body (peta-journal--body-at start)))
+        (should (string-prefix-p body typed))
+        (goto-char (peta-journal--body-end start))
+        (peta-journal-test--type (substring typed (length body)))
+        (should (equal (nth 2 (peta-journal-test--last-told-body)) (plist-get step :last)))))
+     ;; An undo changes the body in the core: the row of the core shows it
+     ((equal by "user") (should (eq (plist-get step :undo) t)))
+     ((equal by "shell")
+      (let ((tell (plist-get step :tell)))
+        (should (equal (peta-journal-test--last-told-body)
+                       (list (plist-get tell :item) (plist-get tell :body)
+                             (plist-get tell :told))))))
+     ((equal by "core")
+      (let* ((shown (plist-get step :row))
+             (row (peta-journal-test--row (plist-get shown :item) 1 (plist-get shown :body)
+                                          :told (plist-get shown :told))))
+        (should (eq (peta-journal--may-overwrite-p row) (plist-get step :overwrite)))
+        (peta-journal-test--change "page" (list :Update (list :at 0 :item row)))))
+     (t (ert-fail (format "a step by %s" by))))))
+
+;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
+(ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
+  (let ((examples (peta-journal-test--told-examples))
+        (ran nil))
+    (seq-doseq (example examples)
+      (ert-info ((plist-get example :id) :prefix "example: ")
+        (let* ((start (plist-get example :start))
+               (item (plist-get start :item)))
+          (peta-journal-test--with-rows (list (peta-journal-test--row item 1 (plist-get start :field)
+                                                                      :told (plist-get start :last)))
+            (dotimes (_ (plist-get start :last))
+              (peta-journal--next-told item))
+            (peta-journal-test--goto item 0)
+            (seq-doseq (step (plist-get example :steps))
+              (peta-journal-test--play-told-step step)
+              (when-let* ((field (plist-get step :field)))
+                (should (equal (peta-journal-test--shown) (format "• %s\n" field)))))
+            (push (plist-get example :id) ran)))))
+    (should ran)
+    (should (equal (reverse ran)
+                   (mapcar (lambda (example) (plist-get example :id)) examples)))))
+
 ;;;; Closing what was typed
 
 ;; `[`と`]`とバッククォートを打つと、カーソルの位置をシェルへ伝える。他の文字では伝えない。
