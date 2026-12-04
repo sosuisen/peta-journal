@@ -263,8 +263,8 @@ final class OutlineScreenTests: XCTestCase {
         XCTAssertTrue(focused === editor)
         editor.insertText("x", replacementRange: editor.selectedRange())
 
-        try await waitUntil("the letter is in the new item") { self.bodies() == ["first", "x"] }
-        try await waitUntil("the cursor is in the new item") { self.focused === self.editors()[1] }
+        try await waitUntil("the letter is in the new item", { self.bodies() == ["first", "x"] }, more: held)
+        try await waitUntil("the cursor is in the new item", { self.focused === self.editors()[1] }, more: held)
         XCTAssertEqual(editors().map(\.string), ["first", "x"])
         XCTAssertEqual(focused?.selectedRange(), NSRange(location: 1, length: 0))
     }
