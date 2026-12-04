@@ -66,24 +66,25 @@ pub enum Step {
 pub struct FileGate {
     lock: parking_lot::ReentrantMutex<()>,
     /// How many threads wait for the gate now; a test waits for a thread to be held here.
+    #[cfg(feature = "test-hooks")]
     waiting: std::sync::atomic::AtomicUsize,
 }
 
 impl FileGate {
     /// Waits for the gate and holds it until the guard goes.
     pub fn hold(&self) -> parking_lot::ReentrantMutexGuard<'_, ()> {
-        if let Some(held) = self.lock.try_lock() {
-            return held;
-        }
+        #[cfg(feature = "test-hooks")]
         self.waiting
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let held = self.lock.lock();
+        #[cfg(feature = "test-hooks")]
         self.waiting
             .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         held
     }
 
     /// How many threads wait for the gate now.
+    #[cfg(feature = "test-hooks")]
     pub fn waiting(&self) -> usize {
         self.waiting.load(std::sync::atomic::Ordering::SeqCst)
     }
