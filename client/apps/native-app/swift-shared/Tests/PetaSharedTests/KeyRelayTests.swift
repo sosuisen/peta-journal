@@ -38,6 +38,9 @@ final class KeyRelayTests: XCTestCase {
         let keyRelayHolding: Bool?
         let keyboardTaken: Bool?
         let keyHeld: String?
+        /// What one other than the shell does, as the server that refuses a split. Only the core
+        /// hears of it: the steps after it are what the core does then.
+        let does: String?
         let insertKeys: [String]?
         let answer: String?
     }
@@ -69,6 +72,7 @@ final class KeyRelayTests: XCTestCase {
     private func lines(_ step: Step) -> [String] {
         if let enter = step.enter { return ["user enter \(enter.item) \(enter.cursor)"] }
         if let key = step.key { return ["user key \(key)"] }
+        if let does = step.does { return ["\(step.by) \(does)"] }
         if let order = step.focusEditor {
             return ["core focusEditor \(order.item) [\(order.replayKeys.joined(separator: " "))]"]
         }
@@ -115,6 +119,8 @@ final class KeyRelayTests: XCTestCase {
                         ordered = order.item
                         _ = shell.ordered(orders, item: order.item, keys: order.replayKeys.map(key))
                     }
+                case "server":
+                    shellLog += lines(step)
                 case "os":
                     shellLog += lines(step)
                     shell.taken(ordered ?? "") { keys in shellLog += keys.map { "shell insert \($0.key)" } }
