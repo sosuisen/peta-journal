@@ -16,12 +16,18 @@
 //!   then end as they end with the clocks together, whichever clock is ahead (ADR 105,
 //!   decisions 1 to 3). This holds while the clocks are less than the limit apart.
 //! - Every case: the two devices end alike.
+//! - Ordered changes: the change of B, which B made after it took in the change of A, is kept
+//!   on both devices, with the clocks together too. The first rule cannot see a case that is
+//!   wrong with the clocks together and as wrong with them apart: this one can (#1685).
 //!
 //! Changes at the same time are held to the second rule only: one of them loses, and which
 //! one follows the clocks (ADR 105, "what is not fixed").
 //!
-//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
-//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the lists
+//! A device asks the user about the file of a page that went. The test answers "delete", as
+//! the user who deleted the page would: with either answer the devices end alike (#1685).
+//!
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
+//! `NOT_ALIKE` and `NOT_KEPT`. A listed case that keeps the rule after all fails too, so the lists
 //! cannot go stale.
 //!
 //! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
@@ -277,15 +283,9 @@ fn is_not_as_together(case: &Case) -> bool {
 }
 
 /// The cases in which the two devices do not end alike, with the clocks together or apart.
-/// ADR 105 names them under "what is not fixed": a page renamed or deleted on one device
-/// while a file of the other device is on its way. A deleted page waits for the user to
-/// confirm, and no one answers in a test; after a rename the devices hold the page under two
-/// names. They are in #1661.
-const NOT_ALIKE: [(&str, bool, bool, Arrival); 10] = [
-    ("body/delete-page same-page", true, false, Arrival::Straight),
-    ("body/delete-page same-page", true, true, Arrival::Straight),
-    ("body/delete-page same-page", false, true, Arrival::Crossed),
-    ("delete-page/body same-page", false, true, Arrival::Straight),
+/// ADR 105 names them under "what is not fixed": a page renamed on one device while a file
+/// of the other device is on its way. The devices hold the page under two names (#1684).
+const NOT_ALIKE: [(&str, bool, bool, Arrival); 6] = [
     ("rename/body same-page", false, true, Arrival::Crossed),
     ("body/rename same-page", true, true, Arrival::Crossed),
     ("body/rename same-page", false, true, Arrival::Straight),
@@ -300,6 +300,50 @@ fn is_not_alike(case: &Case) -> bool {
         .any(|(pair, ordered, written_first, arrival)| {
             case.is(pair, *ordered, *written_first, *arrival)
         })
+}
+
+/// The ordered cases in which the change of B is lost on a device, with the clocks together
+/// too: the pair, whether each device writes first, and whether the change stays when the
+/// clock of B is ahead. In all of them a later file of A comes first (`Arrival::Crossed`).
+///
+/// - The tags, the properties and the name of a page are taken whole from the newer page
+///   file, so a later write of another item on A takes the later tag, property or name of B
+///   away (#1682). With the clock of B ahead, the page of B is the newer one, in some of them.
+/// - Two renames leave the page under two names (#1684).
+const NOT_KEPT: [(&str, bool, bool); 10] = [
+    ("body/tags same-page", false, true),
+    ("tags/tags same-page", false, true),
+    ("prop/prop same-key", false, true),
+    ("prop/prop same-key", true, false),
+    ("prop/prop other-key", false, true),
+    ("prop/prop other-key", true, false),
+    ("body/rename same-page", false, false),
+    ("body/rename same-page", true, false),
+    ("rename/rename same-page", false, false),
+    ("rename/rename same-page", true, false),
+];
+
+fn is_not_kept(case: &Case) -> bool {
+    let b_ahead = case.skew > 0 && case.second_ahead;
+    NOT_KEPT
+        .iter()
+        .any(|(pair, written_first, kept_when_ahead)| {
+            case.is(pair, true, *written_first, Arrival::Crossed) && !(*kept_when_ahead && b_ahead)
+        })
+}
+
+/// What the change of B leaves in the state of a device, when it leaves a mark there
+fn mark_of(change: Change) -> Option<String> {
+    let mark = match change {
+        Change::Body(item) => format!("{}-E2", format!("{item:?}").to_lowercase()),
+        Change::Add(Page::Atlas) => "n2".to_string(),
+        Change::Add(_) => "N2".to_string(),
+        Change::Tag(_) => "t2".to_string(),
+        Change::Property(_, key) => format!("{key}=v2"),
+        Change::Rename(_) => "a-r2".to_string(),
+        _ => return None,
+    };
+    Some(mark)
 }
 
 /// The shared folder of the two devices: it brings what one device wrote to the folder of
@@ -402,6 +446,23 @@ impl World {
     fn time_passes(&self, millis: i64) {
         self.a.clock.advance(millis);
         self.b.clock.advance(millis);
+    }
+
+    /// Answers "delete" to the question about the file of a page of the changes that went, as
+    /// the server does for the user (`pending_submit`). The files of tag pages stay asked.
+    fn answer_delete(&self) {
+        for device in [&self.a, &self.b] {
+            let missing = device
+                .core
+                .file_sync_state
+                .find_missing()
+                .unwrap_or_default();
+            for file in missing {
+                if [&self.page_a, &self.page_b].contains(&&file.page_id) {
+                    device.core.page_service.delete_page(&file.page_id).unwrap();
+                }
+            }
+        }
     }
 
     fn a_to_b(&self) {
@@ -657,6 +718,7 @@ fn run(case: &Case) -> End {
         w.b_to_a();
     }
     w.time_passes(case.skew + 60_000);
+    w.answer_delete();
     for _ in 0..2 {
         w.a_to_b();
         w.b_to_a();
@@ -729,6 +791,27 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
         ));
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
+    // A change B could not make, as of an item A deleted, has nothing to keep
+    let made = !end.refused.contains("2: ");
+    if let (true, true, true, Some(mark)) =
+        (case.ordered, made, inside_the_limit, mark_of(case.second))
+    {
+        let kept = end.a.contains(&mark) && end.b.contains(&mark);
+        if kept == is_not_kept(case) {
+            broken.push(format!(
+                "{case}: the change of B ({mark}) is {}
+  A: {}
+  B: {}",
+                if kept {
+                    "kept, though listed in NOT_KEPT"
+                } else {
+                    "lost"
+                },
+                end.a,
+                end.b
+            ));
+        }
+    }
     if case.ordered && case.skew > 0 && inside_the_limit {
         let as_together = (&end.a, &end.b) == (&together.a, &together.b);
         if as_together == is_not_as_together(case) {
