@@ -4,8 +4,8 @@
 use crate::calls::Calls;
 use crate::model::{
     BacklinkEntry, BatchOpInput, Batched, DeferredKey, DocPage, Item, ItemPosition, JournalBefore,
-    JournalPage, MovedToJournal, Page, PageWithItems, PasteMode, Pasted, PropertyDefinition,
-    SavedView, SearchResult, ServerConfig, Split, Stashed, TreeExport, Uploaded,
+    JournalPage, MovedToJournal, Page, PageWithItems, PropertyDefinition, SavedView, SearchResult,
+    ServerConfig, Stashed, TreeExport, Uploaded,
 };
 use crate::screens::page::split_doc_path;
 use crate::util::date::LocalDateTime;
@@ -86,40 +86,12 @@ pub enum ApiOp {
     DeleteItems {
         item_ids: Vec<String>,
     },
-    /// Joins `item_id` into `into_id`: the body goes to the end of the receiving item, the
-    /// children follow, and the item is deleted.
-    MergeItems {
-        item_id: String,
-        into_id: String,
-        /// The body an editor has now for the item that goes away, when it is not saved yet.
-        body: Option<String>,
-        /// The same for the item that takes the text.
-        into_body: Option<String>,
-    },
-    /// Pastes `text` at the character `cursor` of `body`, the body the item has on screen. The
-    /// server cuts the text into items and writes them all, or none.
-    PasteText {
-        item_id: String,
-        body: String,
-        cursor: usize,
-        text: String,
-        mode: PasteMode,
-    },
     /// Sends an item with its descendants under the `# Stash` heading of its page, which the
     /// server makes at the end of the page when there is none.
     StashItem {
         item_id: String,
         /// The body the editor of the item has now, when it is not saved yet.
         body: Option<String>,
-    },
-    /// Splits an item at the character `cursor` of `body`, the body it has on screen, as
-    /// Enter does. The server decides where the new item goes and writes both, or neither.
-    SplitItem {
-        item_id: String,
-        /// The transclusion that shows the item, for an item of another page shown below it.
-        root_id: Option<String>,
-        body: String,
-        cursor: usize,
     },
     /// Applies operations to items in their order, all of them or none, as an undo or a redo
     /// sends what it replays.
@@ -276,8 +248,6 @@ pub enum ApiOutput {
     Folder(FolderChoice),
     TreeExport(TreeExport),
     ItemIds(Vec<String>),
-    Pasted(Pasted),
-    Split(Box<Split>),
     Stashed(Box<Stashed>),
     Batched(Box<Batched>),
     Uploaded(Uploaded),
@@ -775,65 +745,6 @@ impl<Event: Send + 'static> Api<Event> {
     /// the empty items it made on the pages the deletion left without an item.
     pub async fn delete_items(&self, item_ids: Vec<String>) -> ApiResult<Vec<Item>> {
         expect_output!(self.call(ApiOp::DeleteItems { item_ids }).await, Items)
-    }
-
-    pub async fn merge_items(
-        &self,
-        item_id: &str,
-        into_id: &str,
-        body: Option<&str>,
-        into_body: Option<&str>,
-    ) -> ApiResult<Item> {
-        expect_output!(
-            self.call(ApiOp::MergeItems {
-                item_id: item_id.into(),
-                into_id: into_id.into(),
-                body: body.map(Into::into),
-                into_body: into_body.map(Into::into),
-            })
-            .await,
-            Item
-        )
-    }
-
-    pub async fn paste_text(
-        &self,
-        item_id: &str,
-        body: &str,
-        cursor: usize,
-        text: &str,
-        mode: PasteMode,
-    ) -> ApiResult<Pasted> {
-        expect_output!(
-            self.call(ApiOp::PasteText {
-                item_id: item_id.into(),
-                body: body.into(),
-                cursor,
-                text: text.into(),
-                mode,
-            })
-            .await,
-            Pasted
-        )
-    }
-
-    pub async fn split_item(
-        &self,
-        item_id: &str,
-        root_id: Option<&str>,
-        body: &str,
-        cursor: usize,
-    ) -> ApiResult<Box<Split>> {
-        expect_output!(
-            self.call(ApiOp::SplitItem {
-                item_id: item_id.into(),
-                root_id: root_id.map(Into::into),
-                body: body.into(),
-                cursor,
-            })
-            .await,
-            Split
-        )
     }
 
     /// Sends an item with its descendants to the stash of its page. `body` is the text its

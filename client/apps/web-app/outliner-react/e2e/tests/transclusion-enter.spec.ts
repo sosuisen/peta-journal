@@ -12,7 +12,7 @@ import {
 } from './support';
 
 // The item "copy" of the host page transcludes an item of the source page. Enter inside what
-// it shows is one request: the server splits the source item. Text of the source page never
+// it shows is one request: the core splits the source item and sends a batch. Text of the source page never
 // moves to the host page; only an empty item is made there.
 test.describe('Enter inside a transclusion', () => {
   let server: Server;

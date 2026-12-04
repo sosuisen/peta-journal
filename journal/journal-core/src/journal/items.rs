@@ -10,7 +10,6 @@ use hmtid::Hmtid;
 use serde::Serialize;
 
 use crate::application::item_service::{BatchOp, MoveRequest, TaskState, TreeMarkdownExport};
-use crate::application::paste::PasteMode;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::model::{Item, ItemPosition};
 use crate::domain::property_key::PropertyKey;
@@ -19,9 +18,9 @@ use crate::error::{parse_id, AppError};
 
 use super::{ChangedBy, Journal};
 pub use journal_api_types::{
-    BatchInput, BatchOpInput, CreateItemInput, FlatMarkdownInput, ItemIdsInput, MergeItemsInput,
-    MoveItemsInput, PasteInput, PropertyInput, PropertyValue, ShiftLevelsInput, SplitInput,
-    StashInput, TaskStateInput, TransclusionInput, TreeMarkdownInput, UpdateItemInput,
+    BatchInput, BatchOpInput, CreateItemInput, ItemIdsInput, MoveItemsInput, PropertyInput,
+    PropertyValue, ShiftLevelsInput, StashInput, TaskStateInput, TransclusionInput,
+    UpdateItemInput,
 };
 
 // ---- inputs ----
@@ -229,15 +228,6 @@ impl ItemsAnswer {
     }
 }
 
-/// Where the cursor goes after a paste. The server and the clients share the type (ADR 082).
-pub use journal_api_types::PasteCursor as CursorDto;
-
-/// What a paste came to. The server and the clients share the type (ADR 082).
-pub type PasteAnswer = journal_api_types::Pasted<ItemDto>;
-
-/// What a split came to. The server and the clients share the type (ADR 082).
-pub type SplitAnswer = journal_api_types::Split<ItemDto>;
-
 /// What a stash came to. The server and the clients share the type (ADR 082).
 pub type StashAnswer = journal_api_types::Stashed<ItemDto>;
 
@@ -270,25 +260,6 @@ impl From<TreeMarkdownExport> for TreeMarkdownAnswer {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FlatMarkdownAnswer {
-    pub flat_markdown: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ParsedFlatItem {
-    pub level: i32,
-    pub id: Option<String>,
-    pub properties: BTreeMap<String, String>,
-    pub body: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ParsedItemsAnswer {
-    pub items: Vec<ParsedFlatItem>,
-}
-
 // ---- reading the values ----
 
 fn required<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, AppError> {
@@ -306,17 +277,6 @@ pub(super) fn parse_position(
     let position =
         position.ok_or_else(|| AppError::bad_request("position must not be null or empty"))?;
     ItemPosition::try_from(position).map_err(AppError::bad_request)
-}
-
-fn parse_paste_mode(mode: Option<&str>) -> Result<PasteMode, AppError> {
-    match mode {
-        None | Some("auto") => Ok(PasteMode::Auto),
-        Some("flat") => Ok(PasteMode::Flat),
-        Some("raw") => Ok(PasteMode::Raw),
-        Some(other) => Err(AppError::bad_request(format!(
-            "mode must be auto, flat or raw, but was {other}"
-        ))),
-    }
 }
 
 impl Journal {
@@ -394,58 +354,6 @@ impl Journal {
         self.item_answer(&item)
     }
 
-    /// Puts a text into an item at the cursor. A text of several items makes new items.
-    pub fn paste(
-        &self,
-        id: &str,
-        input: PasteInput,
-        by: &ChangedBy,
-    ) -> Result<PasteAnswer, AppError> {
-        let item_id = parse_id(id)?;
-        let mode = parse_paste_mode(input.mode.as_deref())?;
-        let pasted = self.services.item_service.paste(
-            &item_id,
-            input.body.as_deref().unwrap_or_default(),
-            input.cursor,
-            input.text.as_deref().unwrap_or_default(),
-            mode,
-        )?;
-        // The first item is the one written to: the source item, when a transclusion was
-        // pasted into
-        let written = &pasted.items[0];
-        self.tell([&written.page_id], by);
-        self.tell_transcluders(&written.id, &written.page_id, by)?;
-        Ok(PasteAnswer {
-            items: self.services.dtos.to_dtos(&pasted.items)?,
-            cursor: CursorDto {
-                item_id: pasted.cursor_item_id.to_string(),
-                position: pasted.cursor,
-            },
-        })
-    }
-
-    /// Splits an item in two at the cursor.
-    pub fn split(
-        &self,
-        id: &str,
-        input: SplitInput,
-        by: &ChangedBy,
-    ) -> Result<SplitAnswer, AppError> {
-        let item_id = parse_id(id)?;
-        let root_id = input.root_id.as_deref().map(parse_id).transpose()?;
-        let split = self.services.item_service.split(
-            &item_id,
-            root_id.as_ref(),
-            input.body.as_deref().unwrap_or_default(),
-            input.cursor,
-        )?;
-        self.tell(&split.page_ids, by);
-        Ok(SplitAnswer {
-            item: self.services.dtos.to_dto(&split.item)?,
-            created: self.services.dtos.to_dto(&split.created)?,
-        })
-    }
-
     /// Sends an item with its descendants under the `# Stash` heading of its page (ADR 011).
     pub fn stash(
         &self,
@@ -507,30 +415,6 @@ impl Journal {
         self.services.item_service.delete_item(&item_id)?;
         self.tell(&pages, by);
         Ok(())
-    }
-
-    /// Joins an item to the end of another. The item goes away, and the other takes its text.
-    pub fn merge_items(
-        &self,
-        input: MergeItemsInput,
-        by: &ChangedBy,
-    ) -> Result<ItemAnswer, AppError> {
-        let item_id = parse_id(input.item_id.as_deref().unwrap_or(""))?;
-        let into_id = parse_id(input.into_id.as_deref().unwrap_or(""))?;
-        // The merged item goes away: its transcluders are found first so their pages can be told
-        let transcluders = self.services.items.find_transcluders(&item_id)?;
-        let item_page_id = self.services.item_service.get_item_page_id(&item_id)?;
-        let into = self.services.item_service.merge_item(
-            &item_id,
-            &into_id,
-            input.body.as_deref(),
-            input.into_body.as_deref(),
-        )?;
-        self.tell([&into.page_id], by);
-        self.tell(&item_page_id, by);
-        self.tell_transcluders(&into_id, &into.page_id, by)?;
-        self.tell(transcluders.iter().map(|t| &t.page_id), by);
-        self.item_answer(&into)
     }
 
     /// Makes the item show another item.
@@ -680,40 +564,6 @@ impl Journal {
             .item_service
             .export_subtree_markdown(&item_id)?
             .into())
-    }
-
-    /// Turns tree markdown into Flat Markdown. Nothing is stored.
-    pub fn import_tree_markdown(&self, input: TreeMarkdownInput) -> FlatMarkdownAnswer {
-        FlatMarkdownAnswer {
-            flat_markdown: self
-                .services
-                .item_service
-                .import_tree_markdown(input.tree_markdown.as_deref().unwrap_or("")),
-        }
-    }
-
-    /// Splits Flat Markdown into items by the rules of the spec. Nothing is stored.
-    /// Bodies keep their GFM task prefix, so they can be passed to `create_item` as they are.
-    pub fn parse_flat_markdown(
-        &self,
-        input: FlatMarkdownInput,
-    ) -> Result<ParsedItemsAnswer, AppError> {
-        let page = self
-            .services
-            .splitter
-            .split(input.markdown.as_deref().unwrap_or(""))?;
-        Ok(ParsedItemsAnswer {
-            items: page
-                .items
-                .into_iter()
-                .map(|i| ParsedFlatItem {
-                    level: i.level,
-                    id: i.id.clone(),
-                    properties: i.properties_map(),
-                    body: i.body,
-                })
-                .collect(),
-        })
     }
 
     // ---- shared ----

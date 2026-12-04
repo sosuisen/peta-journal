@@ -262,15 +262,12 @@ fn bodies_sent(op: &ApiOp) -> Vec<String> {
         ApiOp::MoveItems { body, .. }
         | ApiOp::MoveItemsToJournal { body, .. }
         | ApiOp::StashItem { body, .. } => body.iter().cloned().collect(),
-        ApiOp::MergeItems {
-            body, into_body, ..
-        } => body.iter().chain(into_body).cloned().collect(),
         ApiOp::ApplyBatch { ops } => ops
             .iter()
             .filter_map(|op| match op {
-                BatchOpInput::Restore { body, .. }
-                | BatchOpInput::Insert { body, .. }
-                | BatchOpInput::Restore { body, .. } => Some(body.clone()),
+                BatchOpInput::Insert { body, .. } | BatchOpInput::Restore { body, .. } => {
+                    Some(body.clone())
+                }
                 BatchOpInput::Update { body, .. } => body.clone(),
                 _ => None,
             })
@@ -279,7 +276,7 @@ fn bodies_sent(op: &ApiOp) -> Vec<String> {
     }
 }
 
-// サーバーへのどの要求の本文も、空行は`\`だけの行になる。作成、移動、結合、stash、undoのbatch（idを持たない作成と戻す操作を含む）である。
+// サーバーへのどの要求の本文も、空行は`\`だけの行になる。作成、移動、stash、batch（idを持たない作成と戻す操作を含む）である。
 #[test]
 fn every_body_of_a_request_goes_with_backslash_lines() {
     let body = || "a\n\nb".to_string();
@@ -302,12 +299,6 @@ fn every_body_of_a_request_goes_with_backslash_lines() {
             item_ids: vec!["a".into()],
             position: ItemPosition::Last,
             body: Some(body()),
-        },
-        ApiOp::MergeItems {
-            item_id: "a".into(),
-            into_id: "b".into(),
-            body: Some(body()),
-            into_body: Some(body()),
         },
         ApiOp::StashItem {
             item_id: "a".into(),

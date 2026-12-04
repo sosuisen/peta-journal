@@ -7,9 +7,9 @@ pub use journal_api_types::routes;
 use journal_api_types::routes::Route;
 use journal_api_types::{
     AddPropertyDefinitionInput, AnswerConfirmInput, BatchInput, CreateItemInput, DemotePageInput,
-    GetOrCreateDocInput, ItemIdsInput, MergeItemsInput, MoveItemsInput, MoveToJournalInput,
-    PasteInput, PropertyInput, ShiftLevelsInput, SplitInput, StashInput, TransclusionInput,
-    UpdateConfigInput, UpdateItemInput, UpdatePageInput,
+    GetOrCreateDocInput, ItemIdsInput, MoveItemsInput, MoveToJournalInput, PropertyInput,
+    ShiftLevelsInput, StashInput, TransclusionInput, UpdateConfigInput, UpdateItemInput,
+    UpdatePageInput,
 };
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde::de::DeserializeOwned;
@@ -363,54 +363,6 @@ pub fn rest_call(op: ApiOp) -> Option<RestCall> {
                 item_ids: Some(item_ids),
             }),
             |reply| parsed::<CreatedEnvelope>(reply).map(|e| ApiOutput::Items(e.created)),
-        ),
-        ApiOp::MergeItems {
-            item_id,
-            into_id,
-            body,
-            into_body,
-        } => call(
-            routes::MERGE_ITEMS,
-            &[],
-            self::body(MergeItemsInput {
-                item_id: Some(item_id),
-                into_id: Some(into_id),
-                body,
-                into_body,
-            }),
-            item,
-        ),
-        ApiOp::PasteText {
-            item_id,
-            body,
-            cursor,
-            text,
-            mode,
-        } => call(
-            routes::PASTE_TEXT,
-            &[&item_id],
-            self::body(PasteInput {
-                body: Some(body),
-                cursor,
-                text: Some(text),
-                mode: Some(mode.as_api().to_string()),
-            }),
-            |reply| parsed(reply).map(ApiOutput::Pasted),
-        ),
-        ApiOp::SplitItem {
-            item_id,
-            root_id,
-            body,
-            cursor,
-        } => call(
-            routes::SPLIT_ITEM,
-            &[&item_id],
-            self::body(SplitInput {
-                body: Some(body),
-                cursor,
-                root_id,
-            }),
-            |reply| parsed(reply).map(|split| ApiOutput::Split(Box::new(split))),
         ),
         ApiOp::StashItem { item_id, body } => call(
             routes::STASH_ITEM,

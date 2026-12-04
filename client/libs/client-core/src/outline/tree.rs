@@ -77,7 +77,7 @@ pub fn has_sibling_below(items: &[ItemRef], item_id: &str) -> bool {
 /// be hidden among the children. `items` holds the items of the page of the item in their
 /// order. None when the item is not among them.
 ///
-/// It is the place of the item that Enter splits off (`journal-core`'s `split.rs`).
+/// It is the place of the item that Enter splits off (`ops::split_plan`).
 pub fn place_of_split_off_items(items: &[ItemRef], item_id: &str) -> Option<(String, i32)> {
     let subtree = get_subtree(items, item_id);
     let (item, last) = (subtree.first()?, subtree.last()?);
