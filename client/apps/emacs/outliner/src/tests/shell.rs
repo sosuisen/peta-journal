@@ -485,6 +485,18 @@ fn typed_text_comes_back_only_as_its_emacs_text() {
     assert_eq!(rows[1].text.text, "xy\n");
 }
 
+// Emacsが本文に付けた番号は、coreの行の`told`として、Emacsに返る（ADR 104）。
+#[test]
+fn the_number_of_a_typed_body_comes_back_as_told() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "xy".into(),
+        told: 3,
+    });
+    assert_eq!(driver.last_rows().unwrap()[0].told, 3);
+}
+
 // 入力は、自動保存のタイマーを経て、一度だけ保存される。
 #[test]
 fn typed_text_is_saved_once_after_the_autosave_timer() {
