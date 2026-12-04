@@ -19,8 +19,9 @@ pub trait Clock: Debug + Send + Sync {
 }
 
 /// A time to wait, measured by a clock given: the clock of the device in an app, and a clock
-/// that a test moves on in a test. A clock of the system that was set back makes a wait
-/// longer, and one set ahead makes it shorter.
+/// that a test moves on in a test. A clock of the system that was set ahead makes a wait
+/// shorter. One that was set back starts the wait again from the time it went back to: the
+/// wait does not also last for the time the clock went back, an hour or more.
 #[derive(Debug, Clone)]
 pub struct Wait {
     clock: Arc<dyn Clock>,
@@ -37,10 +38,15 @@ impl Wait {
         self.clock.now_millis()
     }
 
-    /// Whether the time to wait has passed since the start given, a time `now` gave.
-    pub fn is_over(&self, since: i64) -> bool {
-        let passed = self.now().saturating_sub(since);
-        u128::try_from(passed).is_ok_and(|passed| passed >= self.time.as_millis())
+    /// Whether the time to wait has passed since the start given, a time `now` gave. When the
+    /// clock went back before the start, the start moves back to now.
+    pub fn is_over(&self, since: &mut i64) -> bool {
+        let now = self.now();
+        if now < *since {
+            *since = now;
+            return false;
+        }
+        u128::try_from(now - *since).is_ok_and(|passed| passed >= self.time.as_millis())
     }
 }
 
@@ -159,26 +165,25 @@ mod tests {
     fn a_wait_is_over_once_its_time_has_passed_by_its_clock() {
         let clock = Arc::new(SteppedClock::stopped_at(1_000));
         let wait = Wait::new(clock.clone(), Duration::from_millis(300));
-        let since = wait.now();
+        let mut since = wait.now();
         assert_eq!(since, 1_000);
 
         clock.advance(299);
-        assert!(!wait.is_over(since));
+        assert!(!wait.is_over(&mut since));
         clock.advance(1);
-        assert!(wait.is_over(since));
+        assert!(wait.is_over(&mut since));
         clock.advance(1);
-        assert!(wait.is_over(since));
+        assert!(wait.is_over(&mut since));
     }
 
     // 時計が戻ったときは、待ちは終わらない。待つ時間が0でも同じである。
     #[test]
     fn a_wait_is_not_over_when_the_clock_went_back() {
         let clock = Arc::new(SteppedClock::stopped_at(1_000));
-        let since = 1_000;
         clock.advance(-1);
 
-        assert!(!Wait::new(clock.clone(), Duration::from_millis(1)).is_over(since));
-        assert!(!Wait::new(clock, Duration::ZERO).is_over(since));
+        assert!(!Wait::new(clock.clone(), Duration::from_millis(1)).is_over(&mut 1_000));
+        assert!(!Wait::new(clock, Duration::ZERO).is_over(&mut 1_000));
     }
 
     // 待つ間に時計が大きく戻ると、待ちは戻った時刻から数え直す。戻った分まで待たない。
@@ -200,7 +205,7 @@ mod tests {
     fn a_wait_of_no_time_is_over_at_once() {
         let wait = Wait::new(Arc::new(SteppedClock::stopped_at(1_000)), Duration::ZERO);
 
-        assert!(wait.is_over(wait.now()));
+        assert!(wait.is_over(&mut wait.now()));
     }
 
     // 進めた時計は、進めた分だけシステムの時計より先の時刻を返す。

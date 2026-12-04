@@ -370,8 +370,8 @@ impl MarkdownImportService {
         let now = self.file_sync_state.db().now_millis();
 
         let since = self.waiting.lock().get(rel_path).map(|w| w.since);
-        let waits_since = since.unwrap_or_else(|| self.copy_wait.now());
-        let copy_allowed = self.copy_wait.is_over(waits_since);
+        let mut waits_since = since.unwrap_or_else(|| self.copy_wait.now());
+        let copy_allowed = self.copy_wait.is_over(&mut waits_since);
         let matched =
             self.page_matcher
                 .match_file(root, rel_path, loc, fm, file_modified, copy_allowed)?;

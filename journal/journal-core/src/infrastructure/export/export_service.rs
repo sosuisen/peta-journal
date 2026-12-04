@@ -196,8 +196,12 @@ impl MarkdownExportService {
 
         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
             let now = self.overwrite_wait.now();
-            let since = *self.waiting.lock().entry(page_id.clone()).or_insert(now);
-            if !self.overwrite_wait.is_over(since) {
+            let over = {
+                let mut waiting = self.waiting.lock();
+                let since = waiting.entry(page_id.clone()).or_insert(now);
+                self.overwrite_wait.is_over(since)
+            };
+            if !over {
                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
                 self.queue_export(page_id);
                 return Ok(());
