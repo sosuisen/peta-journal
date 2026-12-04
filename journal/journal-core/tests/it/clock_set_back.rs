@@ -1,0 +1,122 @@
+//! A device whose clock was set back after it wrote: the system corrected the clock, or the
+//! user set it back (#1662). The dates the device gives never go back, so they stand at the
+//! latest date it gave and rise by one millisecond with each change, until its clock passes
+//! them. The file system and the other device go on by the real time meanwhile.
+//!
+//! The failing tests here are ignored: each shows one cause that #1662 found and that is not
+//! decided yet. To run them:
+//!
+//! ```text
+//! cargo test -p journal-core --test it clock_set_back -- --ignored
+//! ```
+
+use std::time::Duration;
+
+use journal_core::infrastructure::export::import_service::Outcome;
+
+use crate::common::devices::{time_passes, two_devices};
+
+const PAGE: &str = "docs/d/a.md";
+
+/// A moment of the real time passes. The file system dates a file by the real time, which
+/// no clock of a test moves, so a test that needs a file dated after a date of a device
+/// waits for it.
+fn real_time_passes() {
+    std::thread::sleep(Duration::from_millis(30));
+}
+
+// 原因1：時計を戻した端末のファイルを、相手は「手で書き換えたファイル」と見て、要らない`.conflict`を作る。
+// 相手の「前回の同期」は、ファイルシステムが付けたファイルの時刻である。時計を戻した端末のページの日付は、
+// 1ミリ秒ずつしか進まないので、その時刻より後にならない（`plan_merge`の`facts.file_modified <= last_synced`）。
+#[test]
+#[ignore = "#1662: the other device takes the file of a device with its clock set back as edited by hand"]
+fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    let x = a.add(&page, "x");
+    let y = a.add(&page, "y");
+    a.set_clock_back(3_000);
+    // The file of A reaches B a moment after A dated its items
+    real_time_passes();
+    b.receive(&a, PAGE);
+
+    a.write(&x, "x from A");
+    time_passes(&[&b]);
+    b.write(&y, "y from B");
+
+    assert_eq!(b.receive(&a, PAGE), Outcome::Imported);
+    assert_eq!(b.bodies(&page), ["x from A", "y from B"]);
+    assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
+}
+
+// 原因2：時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで黙って失う。
+// 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。足した項目の日付は、それより後にならないので、
+// 「前回の同期のあとにここで変えた項目」と見なされない（`plan_merge`の`old.modified_date > last_synced`）。
+#[test]
+#[ignore = "#1662: a device with its clock set back loses the item it added after it took in a file"]
+fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.set_clock_back(3_000);
+    b.add(&page, "from B");
+    b.export();
+    // The file of B reaches A a moment after B wrote it
+    real_time_passes();
+    a.receive(&b, PAGE);
+
+    a.add(&page, "from A");
+    time_passes(&[&b]);
+    b.add(&page, "more from B");
+    a.receive(&b, PAGE);
+
+    assert!(
+        a.bodies(&page).contains(&"from A".to_string()),
+        "{:?}",
+        a.bodies(&page)
+    );
+}
+
+// 原因3：10分より大きく時計を戻して再起動した端末は、前より前の日付を付ける。その端末の編集は、相手で負ける。
+// 起動のときにDBのいちばん後の日付から始める決まり（ADR 105の決定3）は、上限（今 + 10分）より後の日付を使わない。
+#[test]
+#[ignore = "#1662: a device started again with its clock set back by more than the limit dates its edit before the item"]
+fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_a_day_reaches_the_other_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    a.set_clock_back(86_400_000);
+    let a = a.started_again();
+
+    a.write(&y, "y from A");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x", "y from A"]);
+    assert_eq!(a.bodies(&page), ["x", "y from A"]);
+}
+
+// 上限（10分）の内で時計を戻して再起動した端末の編集は、相手に届く。DBのいちばん後の日付から始めるからである（ADR 105の決定3）。
+#[test]
+fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_five_minutes_reaches_the_other_device(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    a.set_clock_back(300_000);
+    let a = a.started_again();
+
+    a.write(&y, "y from A");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x", "y from A"]);
+    assert_eq!(a.bodies(&page), ["x", "y from A"]);
+}
