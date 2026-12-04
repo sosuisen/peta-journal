@@ -10,11 +10,26 @@ pub const BLOCKQUOTE_TYPE: &str = "blockquote";
 pub const UNCLOSED_BLOCK: &str =
     "Markdownのブロック要素は、開始記号と閉じる記号が揃わない限り、保存できません。";
 
+/// Why a body of two top-level blocks or more is not stored.
+pub const TWO_BLOCKS: &str =
+    "1つの項目の本文は、Markdownのブロックを1つだけ持てます。ブロックごとに項目を分けてください。";
+
 /// Refuses a body that comes in to be stored when it ends inside a block that is not closed
 /// (ADR 050). In the file of the page, the block would take the items after it.
 pub fn check_closed(raw: &str) -> Result<(), String> {
     if flatmarkdown::has_unclosed_block(raw) {
         return Err(UNCLOSED_BLOCK.to_string());
+    }
+    Ok(())
+}
+
+/// Refuses a body that comes in to be stored when it has two top-level blocks or more
+/// (ADR 098). The page file would split it into items when it is read again, so the devices
+/// would not agree on the items. The body comes in the form of the file (ADR 070), which
+/// `top_level_blocks` counts as `parse_page` splits it; a footnote definition is no block.
+pub fn check_one_block(raw: &str) -> Result<(), String> {
+    if flatmarkdown::top_level_blocks(raw) > 1 {
+        return Err(TWO_BLOCKS.to_string());
     }
     Ok(())
 }
@@ -47,9 +62,11 @@ impl ItemBody {
     }
 
     /// Splits a raw body that comes in to be stored, as `parse` does. A body that is not
-    /// closed is refused; see `check_closed`.
+    /// closed, or that has two blocks or more, is refused; see `check_closed` and
+    /// `check_one_block`.
     pub fn accept(raw: &str) -> Result<ItemBody, String> {
         check_closed(raw)?;
+        check_one_block(raw)?;
         Ok(ItemBody::parse(raw))
     }
 

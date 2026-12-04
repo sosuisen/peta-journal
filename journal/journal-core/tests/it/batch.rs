@@ -61,28 +61,6 @@ fn a_batch_that_empties_the_page_makes_one_empty_item_and_answers_it() {
     assert_eq!(batch["items"], json!([]));
 }
 
-// 作成の操作は、名指しされたIDの項目を、指定の位置と階層に作る。削除した項目を、同じIDで作り直せる。
-#[test]
-fn a_batch_create_makes_the_item_again_with_the_id_it_names() {
-    let notes = Core::new();
-    let page = notes.new_doc_page("items-batch-create");
-    let rows = notes.fill(&page, &["a", "  gone", "c"]);
-    notes.delete_item(&id(&rows[1]));
-
-    let batch = notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
-        "position": format!("after:{}", id(&rows[0])), "level": 2, "body": "back",
-    }]));
-
-    assert_eq!(
-        field_of_each(&batch, "items", "id"),
-        vec![json!(id(&rows[1]))]
-    );
-    let stored = notes.items(&page);
-    assert_eq!(notes.outline_of(&page), vs(&["1:a", "2:back", "1:c"]));
-    assert_eq!(id(&stored[1]), id(&rows[1]));
-}
-
 // 削除したタスクを、タスクでない項目として同じIDで作り直すと、タスクの種類は残らない。削除のUndoが、消す前の種類だけを戻すためである。
 #[test]
 fn an_item_made_again_with_its_id_does_not_keep_the_types_it_had_before() {
@@ -94,16 +72,16 @@ fn an_item_made_again_with_its_id_does_not_keep_the_types_it_had_before() {
     notes.delete_item(&id(&rows[1]));
 
     notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
         "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "plain",
     }]));
 
     assert!(!has_type(&notes.item(&id(&rows[1])), "task"));
 }
 
-// 作成の操作は、写す元の項目を名指しすると、トランスクルージョンとして作り直す。削除のUndoが、トランスクルージョンを戻すためである。
+// 戻す操作は、写す元の項目を名指しすると、トランスクルージョンとして作り直す。削除のUndoが、トランスクルージョンを戻すためである。
 #[test]
-fn a_batch_create_makes_a_transclusion_again_with_the_source_it_names() {
+fn a_batch_restore_makes_a_transclusion_again_with_the_source_it_names() {
     let notes = Core::new();
     let source_page = notes.new_doc_page("items-batch-source");
     let source = notes.fill(&source_page, &["source"]);
@@ -113,7 +91,7 @@ fn a_batch_create_makes_a_transclusion_again_with_the_source_it_names() {
     notes.delete_item(&id(&rows[1]));
 
     notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
         "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "source",
         "transcludeItemId": id(&source[0]),
     }]));
@@ -123,9 +101,9 @@ fn a_batch_create_makes_a_transclusion_again_with_the_source_it_names() {
     assert_eq!(back["body"], json!("source"));
 }
 
-// 作成の操作は、同じバッチで後に作り直す項目も、写す元にできる。元の項目とそれを写す項目を一緒に消した削除のUndoが、断られないためである。
+// 戻す操作は、同じバッチで後に作り直す項目も、写す元にできる。元の項目とそれを写す項目を一緒に消した削除のUndoが、断られないためである。
 #[test]
-fn a_batch_create_can_transclude_an_item_made_again_later_in_the_batch() {
+fn a_batch_restore_can_transclude_an_item_made_again_later_in_the_batch() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-batch-both");
     let rows = notes.fill(&page, &["a", "shown", "source"]);
@@ -136,10 +114,10 @@ fn a_batch_create_can_transclude_an_item_made_again_later_in_the_batch() {
     ]));
 
     notes.batched(json!([
-        { "op": "create", "id": id(&rows[1]), "pageId": page,
+        { "op": "restore", "id": id(&rows[1]), "pageId": page,
           "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "source",
           "transcludeItemId": id(&rows[2]) },
-        { "op": "create", "id": id(&rows[2]), "pageId": page,
+        { "op": "restore", "id": id(&rows[2]), "pageId": page,
           "position": format!("after:{}", id(&rows[1])), "level": 1, "body": "source" },
     ]));
 
@@ -149,9 +127,9 @@ fn a_batch_create_can_transclude_an_item_made_again_later_in_the_batch() {
     );
 }
 
-// 作成の操作は、写す元の項目がもうないときは、写さずに本文だけの項目として作り直す。Undoが断られて、項目が戻らなくなるよりよいためである。
+// 戻す操作は、写す元の項目がもうないときは、写さずに本文だけの項目として作り直す。Undoが断られて、項目が戻らなくなるよりよいためである。
 #[test]
-fn a_batch_create_whose_source_is_gone_makes_the_item_without_the_transclusion() {
+fn a_batch_restore_whose_source_is_gone_makes_the_item_without_the_transclusion() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-batch-source-gone");
     let rows = notes.fill(&page, &["a", "shown", "source"]);
@@ -160,7 +138,7 @@ fn a_batch_create_whose_source_is_gone_makes_the_item_without_the_transclusion()
     notes.delete_item(&id(&rows[2]));
 
     notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
         "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "source",
         "transcludeItemId": id(&rows[2]),
     }]));
@@ -170,9 +148,9 @@ fn a_batch_create_whose_source_is_gone_makes_the_item_without_the_transclusion()
     assert_eq!(back["body"], json!("source"));
 }
 
-// 作成の操作は、プロパティを渡すと、その値も書く。1つの値のキーには文字列、リストのキーには文字列の並びを書く。削除のUndoが、プロパティを戻すためである。
+// 戻す操作は、プロパティを渡すと、その値も書く。1つの値のキーには文字列、リストのキーには文字列の並びを書く。削除のUndoが、プロパティを戻すためである。
 #[test]
-fn a_batch_create_writes_the_properties_it_is_given() {
+fn a_batch_restore_writes_the_properties_it_is_given() {
     let notes = Core::new();
     notes.define_key("status");
     notes.define_key("owners_list");
@@ -181,7 +159,7 @@ fn a_batch_create_writes_the_properties_it_is_given() {
     notes.delete_item(&id(&rows[1]));
 
     notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
         "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "back",
         "properties": { "status": "done", "owners_list": ["ann", "bob"] },
     }]));
@@ -280,7 +258,7 @@ fn an_item_made_again_is_no_longer_remembered_as_deleted() {
     assert_eq!(deleted_dates(), 1);
 
     notes.batched(json!([{
-        "op": "create", "id": id(&rows[1]), "pageId": page,
+        "op": "restore", "id": id(&rows[1]), "pageId": page,
         "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "back",
     }]));
 
@@ -377,15 +355,12 @@ fn the_operations_of_a_batch_are_applied_in_their_order() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-batch-order");
     let rows = notes.fill(&page, &["a", "d"]);
-    let ids = hmtid::Generator::new('_', false);
-    let (b, c) = (ids.generate().to_string(), ids.generate().to_string());
 
     notes.batched(json!([
-        {"op": "create", "id": b, "pageId": page,
+        {"op": "insert", "name": "$b", "pageId": page,
          "position": format!("after:{}", id(&rows[0])), "level": 1, "body": "b"},
-        {"op": "create", "id": c, "pageId": page,
-         "position": format!("after:{b}"), "level": 2, "body": "c"},
-        {"op": "update", "id": b, "body": "B"},
+        {"op": "insert", "pageId": page, "position": "after:$b", "level": 2, "body": "c"},
+        {"op": "update", "id": "$b", "body": "B"},
     ]));
 
     assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:B", "2:c", "1:d"]));
@@ -434,11 +409,10 @@ fn a_batch_with_a_level_that_does_not_fit_is_refused_and_writes_nothing() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-batch-level");
     let rows = notes.fill(&page, &["a", "b"]);
-    let made_up = hmtid::Generator::new('_', false).generate().to_string();
 
     let created = notes.batch(json!([
         {"op": "update", "id": id(&rows[0]), "body": "changed"},
-        {"op": "create", "id": made_up, "pageId": page,
+        {"op": "insert", "pageId": page,
          "position": format!("after:{}", id(&rows[0])), "level": 3, "body": "too deep"},
     ]));
     assert!(is_bad_request(&created), "{created:?}");

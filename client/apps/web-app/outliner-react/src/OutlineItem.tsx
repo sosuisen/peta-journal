@@ -8,8 +8,6 @@ import {
 } from 'react';
 import type { FocusRequest, Row } from './border/peta-types';
 import { clickedLink, heldOf, highlightCode, sizeImages } from './drawnBody';
-import { deferredKey } from './asked';
-import { useAsked } from './askedContext';
 import { useCore } from './context';
 import { checkWikiLink } from './WikiSuggestions';
 import {
@@ -41,19 +39,13 @@ interface Props {
   readonly row: Row;
   /** The order of the core to put the cursor into the editor, for the row in edit. */
   readonly request: FocusRequest | null;
-  /** True while the core holds the keys for the editor that comes next. */
-  readonly holdingKeys: boolean;
 }
 
 /**
  * One item of the outline: its controls, its bullet, its editor or its drawn body, and its
  * menu. A row that the core did not change is the same value, and is not drawn again.
  */
-export const OutlineItem = memo(function OutlineItem({
-  row,
-  request,
-  holdingKeys,
-}: Props) {
+export const OutlineItem = memo(function OutlineItem({ row, request }: Props) {
   const core = useCore();
   const id = row.item.id;
   const [menuAt, setMenuAt] = useState<Place | null>(null);
@@ -137,11 +129,7 @@ export const OutlineItem = memo(function OutlineItem({
                 source not found: {row.item.body}
               </div>
             ) : row.is_editing ? (
-              <ItemEditor
-                row={row}
-                request={request}
-                holdingKeys={holdingKeys}
-              />
+              <ItemEditor row={row} request={request} />
             ) : (
               <ItemView row={row} />
             )}
@@ -427,14 +415,11 @@ function ItemView({ row }: { readonly row: Row }) {
 function ItemEditor({
   row,
   request,
-  holdingKeys,
 }: {
   readonly row: Row;
   readonly request: FocusRequest | null;
-  readonly holdingKeys: boolean;
 }) {
   const core = useCore();
-  const asked = useAsked();
   const id = row.item.id;
   const body = row.item.body;
   const area = useRef<HTMLTextAreaElement>(null);
@@ -500,25 +485,6 @@ function ItemEditor({
     shiftHeld.current = event.shiftKey;
     // The IME keeps its own keys, as the Enter that confirms a conversion
     if (isImeComposing(native)) {
-      return;
-    }
-    // The keys played after the held ones, into the next editor, wait behind them. Not held
-    // by the core, which holds until the answer (ADR 087): it would hand them over in a
-    // second order, while the editor plays the keys of the first
-    if (asked.keepForReplay(native)) {
-      event.preventDefault();
-      return;
-    }
-    // Keys pressed between Enter and the focus of the next editor belong to that editor. The
-    // core is read afresh: an answer to its order may have ended the hold before this render
-    const holding =
-      holdingKeys && core.current().panels.Outline?.key_relay_holding === true;
-    if (holding && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault();
-      core.send({
-        kind: 'KeyHeld',
-        value: deferredKey(native),
-      });
       return;
     }
     const el = event.currentTarget;

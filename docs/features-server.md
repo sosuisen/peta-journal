@@ -77,18 +77,21 @@
 ## 項目
 
 - 項目のルートは、正しい要求に200で答える。作成、取得、更新は`item`を、削除は204を返す
-  - 移動（`move`）、バッチ（`batch`）、字下げ（`shift-level`）、貼り付け（`paste`）、スタッシュ（`stash`）は`items`を返す
-  - 結合（`merge`）、トランスクルードの設定と解除（`transclude`）、タスクの状態を進める操作（`cycle-task`）、プロパティの設定と削除は`item`を返す
-  - 分割（`split`）とまとめての削除（`items/delete`）は`created`を、トランスクルードの問い合わせ（`transcluded`）は`itemIds`を返す
+  - 移動（`move`）、バッチ（`batch`）、字下げ（`shift-level`）、スタッシュ（`stash`）は`items`を返す
+  - トランスクルードの設定と解除（`transclude`）、タスクの状態を進める操作（`cycle-task`）、プロパティの設定と削除は`item`を返す
+  - まとめての削除（`items/delete`）は`created`を、トランスクルードの問い合わせ（`transcluded`）は`itemIds`を返す
+- 貼り付け、分割、結合、文を項目に分ける操作は、APIにない。クライアントが項目の作成、更新、削除にして送る（ADR 098）
+- 項目の本文は、Markdownのブロックを1つだけ持てる。2つ以上の本文を書く要求は、400で断られ、何も書かれない。作成、更新、バッチ、移動、スタッシュ、拡張機能の書き込みのどれでも同じである（ADR 098）
+  - 空行で分けた段落は、間の行を`\`だけの行にすると、1つのブロックである。脚注の定義は、ブロックに数えない
+- 作成（`POST /api/items`、ツールの`create_item`）は、idを受け取らない。要求に`id`があっても使わず、サーバーが付ける（ADR 098）
 - バッチ（`POST /api/items/batch`、ツールの`apply_batch`）は、`ops`の操作を並んだ順に、1つのトランザクションで行う。どれか1つが断られると、400で断られ、何も書かれない（ADR 098）
-  - 操作は`op`で選ぶ。`insert`、`update`、`move`、`delete`、`restore`、`create`である
+  - 操作は`op`で選ぶ。`insert`、`update`、`move`、`delete`、`restore`である。渡したidで項目を作る操作はない（ADR 098）
   - `insert`は新しい項目を作る。idは受け取らず、サーバーが付ける。位置（`first`、`last`、`after:<id>`）、階層、本文、写す元の項目（`transcludeItemId`）、プロパティを受ける
   - `insert`には、そのバッチの中だけで通じる名前（`name`）を付けられる。名前は`$`のあとに英数字、`_`、`-`が1つ以上続く形である
   - あとの操作は、項目のidを書く所に名前を書ける。位置の`after:<名前>`、`update`と`delete`の`id`、`move`の`ids`である。サーバーは、名前を付けたidに読み替える
   - `after:<名前>`で互いに続けた`insert`は、送った順に並ぶ
   - 形の違う名前（HMTIDの形を含む）、2回付けた名前、どの`insert`にも付いていない名前、その`insert`より前の操作で使った名前は、断られる
   - `restore`は、サーバーが消した項目を、同じidで作り直す。`insert`の欄に加えて`id`を受ける。消した印のないidと、今ある項目のidは断られる
-  - `create`は、渡したidで項目を作る（以前からの操作）
   - 答えの`items`は、書いた項目と作った項目を、今の姿で返す。`created`は、項目がなくなったページに作った空の項目を返す。`names`は、名前ごとに付いたidを返し、名前がなければ答えにない（例: `"names": { "$h": "<付いたid>" }`）
 - 型での一覧（`GET /api/items?types=task`）は、その型の項目を返す。型を指定しない一覧は空である
   - `withoutProperty`を渡すと、そのプロパティを持つ項目を除く。終えたタスクを`withoutProperty=end`で除ける
@@ -135,7 +138,6 @@
 
 - 書き出し（`POST /api/items/export`）は、`treeMarkdown`と`flatMarkdown`だけを返し、ASTを持たない
 - ページの書き出し（`export-page`）と部分木の書き出し（`export-subtree`）は、クエリでidを受ける
-- 木のMarkdownの取り込み（`import`）は`flatMarkdown`を、Flat Markdownの解析（`parse`）は`items`を返す
 
 ## アセット
 
@@ -200,10 +202,9 @@
   - `cycle_task`はタスクの状態を進め、`get_items_by_type`は型で一覧する。`get_items_by_type`は`fields`と`withoutProperty`を受ける
   - `set_transclusion`は元の項目の本文を映し、`remove_transclusion`で解くと本文は空になる。`get_transcluded_items`はトランスクルードされている項目を返す
   - `upsert_property`、`delete_property`で、項目のプロパティを設定し、消す
-  - `paste_text`、`split_item`、`merge_items`、`shift_item_levels`、`apply_batch`、`delete_items`、`stash_item`で、エディターの操作をする。スタッシュは`# Stash`の見出しの下に項目を入れる
+  - `shift_item_levels`、`apply_batch`、`delete_items`、`stash_item`で、エディターの操作をする。スタッシュは`# Stash`の見出しの下に項目を入れる
 - Markdownのツール
   - `export_tree_markdown`、`export_subtree_markdown`、`export_page_markdown`は、木のMarkdownを返し、ASTを持たない
-  - `import_tree_markdown`は、木のMarkdownをFlat Markdownにする。`parse_flat_markdown`は、Flat Markdownを項目に分ける
 - ページのツール
   - `get_or_create_doc`は、ページを作るか見つける。作ったときは`created: true`で空の項目を1つ持ち、2回目は`created: false`で同じページを返す
   - `get_page_by_id`はページを返し、`fields`を受ける。`update_page`は改名し、`delete_page`は消して`deleted: true`を返す

@@ -1,8 +1,8 @@
-//! Items exported as tree markdown and Flat Markdown, and taken back.
+//! Items exported as tree markdown and Flat Markdown.
 
 use serde_json::{json, Value};
 
-use crate::common::items::{answer, field_of_each, id, input};
+use crate::common::items::{answer, id, input};
 use crate::common::Core;
 
 impl Core {
@@ -17,9 +17,9 @@ impl Core {
     }
 }
 
-// エクスポートした項目は、インポートと解析を経て元のまま戻る。
+// エクスポートした項目は、階層のあるMarkdownと、項目の情報を持つFlat Markdownになる。
 #[test]
-fn exported_items_come_back_through_import_and_parse_unchanged() {
+fn exported_items_are_written_as_tree_markdown_and_as_flat_markdown_with_their_metadata() {
     let notes = Core::new();
     let page = notes.new_doc_page("markdown-roundtrip");
     let rows = notes.fill(
@@ -44,27 +44,6 @@ fn exported_items_come_back_through_import_and_parse_unchanged() {
             .unwrap()
             .contains("<!-- @"),
         "flat markdown keeps the item metadata"
-    );
-
-    let imported = notes
-        .core
-        .journal
-        .import_tree_markdown(input(json!({ "treeMarkdown": tree })));
-    let parsed = answer(
-        notes
-            .core
-            .journal
-            .parse_flat_markdown(input(json!({ "markdown": imported.flat_markdown })))
-            .unwrap(),
-    );
-
-    assert_eq!(
-        field_of_each(&parsed, "items", "body"),
-        rows.iter().map(|r| r["body"].clone()).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        field_of_each(&parsed, "items", "level"),
-        rows.iter().map(|r| r["level"].clone()).collect::<Vec<_>>()
     );
 }
 

@@ -113,7 +113,6 @@ pub const DELETE_PAGE_PROPERTY: Route = Route::delete("/api/pages/{id}/propertie
 pub const CREATE_ITEM: Route = Route::post("/api/items");
 pub const ITEMS_BY_TYPES: Route = Route::get("/api/items");
 pub const MOVE_ITEMS: Route = Route::post("/api/items/move");
-pub const MERGE_ITEMS: Route = Route::post("/api/items/merge");
 pub const DELETE_ITEMS: Route = Route::post("/api/items/delete");
 pub const APPLY_BATCH: Route = Route::post("/api/items/batch");
 pub const TRANSCLUDED_ITEMS: Route = Route::post("/api/items/transcluded");
@@ -121,15 +120,11 @@ pub const SHIFT_ITEM_LEVELS: Route = Route::post("/api/items/shift-level");
 pub const EXPORT_TREE_MARKDOWN: Route = Route::post("/api/items/export");
 pub const EXPORT_PAGE_MARKDOWN: Route = Route::post("/api/items/export-page");
 pub const EXPORT_SUBTREE_MARKDOWN: Route = Route::post("/api/items/export-subtree");
-pub const IMPORT_TREE_MARKDOWN: Route = Route::post("/api/items/import");
-pub const PARSE_FLAT_MARKDOWN: Route = Route::post("/api/items/parse");
 pub const GET_ITEM: Route = Route::get("/api/items/{id}");
 pub const UPDATE_ITEM: Route = Route::put("/api/items/{id}");
 pub const DELETE_ITEM: Route = Route::delete("/api/items/{id}");
 pub const SET_TRANSCLUSION: Route = Route::post("/api/items/{id}/transclude");
 pub const REMOVE_TRANSCLUSION: Route = Route::delete("/api/items/{id}/transclude");
-pub const PASTE_TEXT: Route = Route::post("/api/items/{id}/paste");
-pub const SPLIT_ITEM: Route = Route::post("/api/items/{id}/split");
 pub const STASH_ITEM: Route = Route::post("/api/items/{id}/stash");
 pub const CYCLE_TASK: Route = Route::post("/api/items/{id}/cycle-task");
 pub const UPSERT_ITEM_PROPERTY: Route = Route::put("/api/items/{id}/properties/{key}");
@@ -200,7 +195,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn a_path_with_too_few_values_is_refused() {
-        SPLIT_ITEM.path(&[]);
+        STASH_ITEM.path(&[]);
     }
 
     // 値が多すぎても、パスを作らずに止まる。

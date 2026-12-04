@@ -199,6 +199,19 @@ fn a_move_with_a_body_that_has_an_unclosed_block_is_refused() {
     assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:b"]));
 }
 
+// 移動の要求の本文が2つ以上のブロックを持てば、移動は断られ、項目は動かない（ADR 098）。
+#[test]
+fn a_move_with_a_body_of_two_blocks_is_refused() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-move-two-blocks");
+    let rows = notes.fill(&page, &["a", "b"]);
+
+    let moved = notes.move_edited(&[&id(&rows[1])], &page, "first", "para\n- item");
+
+    assert!(matches!(moved, Err(AppError::BadRequest(_))), "{moved:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:b"]));
+}
+
 // 階層の差と本文を持つ移動は、本文を保存し、階層を変えて動かす。論理アウトデントが、1つの要求で送るものである。
 #[test]
 fn a_move_with_a_level_delta_saves_the_body_it_carries_and_shifts_the_levels() {

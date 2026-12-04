@@ -8,7 +8,7 @@ fn ids(answer: &Value, list: &str) -> Vec<String> {
     strings(&Value::Array(field_of_each(answer, list, "id")))
 }
 
-// エディターの操作（貼り付け、分割、結合、字下げ、バッチ、まとめての削除、スタッシュ）が、ツールでもできる。
+// エディターの操作（字下げ、バッチ、まとめての削除、スタッシュ）が、ツールでもできる。貼り付け、分割、結合は、coreが項目の操作にして送る（ADR 098）。
 #[tokio::test]
 async fn the_operations_of_an_editor_are_done_by_tools() {
     let mcp = connect().await;
@@ -16,25 +16,6 @@ async fn the_operations_of_an_editor_are_done_by_tools() {
     let rows = fill(&page.id, &["a", "b", "c", "d", "e"]).await;
     let id = |i: usize| rows[i].id.clone();
 
-    let pasted = call(
-        &mcp,
-        "paste_text",
-        json!({ "itemId": id(0), "body": "a", "cursor": 1, "text": "x" }),
-    )
-    .await;
-    let split = call(
-        &mcp,
-        "split_item",
-        json!({ "itemId": id(0), "body": "ax", "cursor": 1 }),
-    )
-    .await;
-    let made = split["created"]["id"].as_str().unwrap().to_string();
-    let merged = call(
-        &mcp,
-        "merge_items",
-        json!({ "itemId": made, "intoId": id(0) }),
-    )
-    .await;
     let shifted = call(
         &mcp,
         "shift_item_levels",
@@ -50,10 +31,6 @@ async fn the_operations_of_an_editor_are_done_by_tools() {
     let deleted = call(&mcp, "delete_items", json!({ "itemIds": [id(3)] })).await;
     let stashed = call(&mcp, "stash_item", json!({ "itemId": id(4) })).await;
 
-    assert_eq!(field_of_each(&pasted, "items", "body"), vec![json!("ax")]);
-    assert_eq!(split["item"]["body"], json!("a"));
-    assert_eq!(split["created"]["body"], json!("x"));
-    assert_eq!(merged["item"]["body"], json!("ax"));
     assert_eq!(field_of_each(&shifted, "items", "level"), vec![json!(2)]);
     assert_eq!(field_of_each(&batch, "items", "body"), vec![json!("c2")]);
     assert_eq!(deleted["created"], json!([]));
@@ -61,7 +38,7 @@ async fn the_operations_of_an_editor_are_done_by_tools() {
     assert_eq!(stashed["heading"]["body"], json!("# Stash"));
     assert_eq!(
         outline_of(&page.id).await,
-        vec!["1:ax", "2:b", "1:c2", "1:# Stash", "2:e"]
+        vec!["1:a", "2:b", "1:c2", "1:# Stash", "2:e"]
     );
 }
 
@@ -160,9 +137,9 @@ async fn the_schema_of_the_batch_tool_lists_the_insert_and_the_restore() {
     }
 }
 
-// 項目のプロパティの削除、トランスクルードの問い合わせ、Flat Markdownの解析が、ツールでもできる。
+// 項目のプロパティの削除と、トランスクルードの問い合わせが、ツールでもできる。
 #[tokio::test]
-async fn a_property_is_deleted_transclusions_are_asked_and_flat_markdown_is_parsed_by_tools() {
+async fn a_property_is_deleted_and_transclusions_are_asked_by_tools() {
     let mcp = connect().await;
     let page = new_doc_page("mcp-more-items").await;
     let rows = fill(&page.id, &["a", "b"]).await;
@@ -187,22 +164,12 @@ async fn a_property_is_deleted_transclusions_are_asked_and_flat_markdown_is_pars
     )
     .await;
     let shown = call(&mcp, "get_transcluded_items", json!({ "itemIds": [a] })).await;
-    let parsed = call(
-        &mcp,
-        "parse_flat_markdown",
-        json!({ "markdown": "one\n\n<!-- @@ -->\n\ntwo" }),
-    )
-    .await;
 
     assert!(
         without["item"]["properties"].get("tags").is_none(),
         "{without}"
     );
     assert_eq!(shown["itemIds"], json!([a]));
-    assert_eq!(
-        field_of_each(&parsed, "items", "body"),
-        vec![json!("one"), json!("two")]
-    );
 }
 
 // ページのプロパティ、子ページの一覧、フォルダーのページを下ろす操作が、ツールでもできる。

@@ -86,9 +86,6 @@ pub mod model {
     // A result of a search, a type inside the answers of the API (ApiOutput), which are already
     // allowed
     pub use client_core::model::SearchResult;
-    // A split of an item, a type inside the answers of the API (ApiOutput), which are already
-    // allowed
-    pub use client_core::model::Split;
     // The export of a tree, a type inside the answers of the API (ApiOutput), which are already
     // allowed
     pub use client_core::model::TreeExport;

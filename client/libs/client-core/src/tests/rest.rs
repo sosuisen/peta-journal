@@ -1,7 +1,7 @@
 use crate::effects::{ApiError, ApiOp, ApiOutput, FolderChoice};
 use crate::model::{
     BatchOpInput, DocPage, ItemPosition, JournalBefore, MovedToJournal, Page, PageWithItems,
-    PasteCursor, PasteMode, PropertyValue, ServerConfig, TaskState, TreeExport,
+    PropertyValue, ServerConfig, TaskState, TreeExport,
 };
 use crate::rest::{rest_call, HttpReply, RestCall};
 use serde::Serialize;
@@ -218,7 +218,6 @@ fn creating_an_item_posts_its_position_and_answers_the_item() {
         position: ItemPosition::after("a"),
         level: 2,
         body: "本文".into(),
-        id: None,
     });
     assert_eq!(
         (rest.request.method, rest.request.path.as_str()),
@@ -235,73 +234,6 @@ fn creating_an_item_posts_its_position_and_answers_the_item() {
         panic!("not an item: {output:?}");
     };
     assert_eq!(item.body, "本文");
-}
-
-// 貼り付けは、本文とカーソルと文字列と読み方を送り、書かれた項目とカーソルを答える。
-#[test]
-fn a_paste_posts_the_body_the_cursor_the_text_and_the_mode_and_answers_what_was_written() {
-    let rest = call(ApiOp::PasteText {
-        item_id: id("a"),
-        body: "ab".into(),
-        cursor: 1,
-        text: "本文".into(),
-        mode: PasteMode::Flat,
-    });
-    assert_eq!(
-        (rest.request.method, rest.request.path.as_str()),
-        ("POST", "/api/items/a/paste")
-    );
-    assert_eq!(
-        rest.request.body,
-        Some(json!({ "body": "ab", "cursor": 1, "text": "本文", "mode": "flat" }))
-    );
-    let output = rest
-        .decode(&reply(
-            200,
-            json!({
-                "items": [item_json("a", "a本文"), item_json("n", "b")],
-                "cursor": { "itemId": "n", "position": 2 },
-            }),
-        ))
-        .unwrap();
-    let ApiOutput::Pasted(pasted) = output else {
-        panic!("not a paste: {output:?}");
-    };
-    let bodies: Vec<&str> = pasted.items.iter().map(|i| i.body.as_str()).collect();
-    assert_eq!(bodies, ["a本文", "b"]);
-    assert_eq!(
-        pasted.cursor,
-        PasteCursor {
-            item_id: id("n"),
-            position: 2
-        }
-    );
-}
-
-// 結合は、項目に入力してまだ保存していない本文があれば、その本文も送る。保存済みの項目の本文は送らない。
-#[test]
-fn a_merge_posts_the_bodies_that_are_not_saved_yet() {
-    let rest = call(ApiOp::MergeItems {
-        item_id: id("b"),
-        into_id: id("a"),
-        body: Some("typed".into()),
-        into_body: None,
-    });
-    assert_eq!(
-        rest.request.body,
-        Some(json!({ "itemId": "b", "intoId": "a", "body": "typed" }))
-    );
-
-    let rest = call(ApiOp::MergeItems {
-        item_id: id("b"),
-        into_id: id("a"),
-        body: None,
-        into_body: Some("typed".into()),
-    });
-    assert_eq!(
-        rest.request.body,
-        Some(json!({ "itemId": "b", "intoId": "a", "intoBody": "typed" }))
-    );
 }
 
 // 移動は、動かす項目に入力してまだ保存していない本文があれば、その本文も送る。保存済みなら送らない。
@@ -390,58 +322,11 @@ fn a_stash_posts_to_the_stash_of_the_item_with_the_body_not_saved_yet() {
     assert_eq!(stashed.items[0].id, "a");
 }
 
-// トランスクルージョンが見せている項目の分割は、そのトランスクルージョンも送る。
+// バッチの戻す操作は、トランスクルージョンの元とプロパティを、サーバーが読む名前と形で送る。プロパティの値は、文字列か文字列の並びである。
 #[test]
-fn a_split_of_an_item_a_transclusion_shows_posts_the_transclusion_too() {
-    let rest = call(ApiOp::SplitItem {
-        item_id: id("a"),
-        root_id: Some(id("r")),
-        body: "ab".into(),
-        cursor: 1,
-    });
-    assert_eq!(
-        rest.request.body,
-        Some(json!({ "body": "ab", "cursor": 1, "rootId": "r" }))
-    );
-}
-
-// 分割は、本文とカーソルを送り、元の項目と作られた項目を答える。
-#[test]
-fn a_split_posts_the_body_and_the_cursor_and_answers_the_item_and_the_item_made() {
-    let rest = call(ApiOp::SplitItem {
-        item_id: id("a"),
-        root_id: None,
-        body: "本文ab".into(),
-        cursor: 2,
-    });
-    assert_eq!(
-        (rest.request.method, rest.request.path.as_str()),
-        ("POST", "/api/items/a/split")
-    );
-    assert_eq!(
-        rest.request.body,
-        Some(json!({ "body": "本文ab", "cursor": 2 }))
-    );
-    let output = rest
-        .decode(&reply(
-            200,
-            json!({ "item": item_json("a", "本文"), "created": item_json("n", "ab") }),
-        ))
-        .unwrap();
-    let ApiOutput::Split(split) = output else {
-        panic!("not a split: {output:?}");
-    };
-    assert_eq!(
-        (split.item.body.as_str(), split.created.body.as_str()),
-        ("本文", "ab")
-    );
-}
-
-// バッチの作成は、トランスクルージョンの元とプロパティを、サーバーが読む名前と形で送る。プロパティの値は、文字列か文字列の並びである。
-#[test]
-fn a_batch_create_posts_its_transclusion_and_properties_as_the_server_reads_them() {
+fn a_batch_restore_posts_its_transclusion_and_properties_as_the_server_reads_them() {
     let rest = call(ApiOp::ApplyBatch {
-        ops: vec![BatchOpInput::Create {
+        ops: vec![BatchOpInput::Restore {
             id: id("n"),
             page_id: id("p"),
             position: ItemPosition::First,
@@ -461,7 +346,7 @@ fn a_batch_create_posts_its_transclusion_and_properties_as_the_server_reads_them
     assert_eq!(
         rest.request.body,
         Some(json!({ "ops": [
-            { "op": "create", "id": "n", "pageId": "p", "position": "first", "level": 1,
+            { "op": "restore", "id": "n", "pageId": "p", "position": "first", "level": 1,
               "body": "text", "transcludeItemId": "s",
               "properties": { "owners_list": ["ann"], "status": "done" } },
         ]}))
@@ -496,7 +381,7 @@ fn a_batch_posts_its_operations_as_the_json_the_server_reads_and_answers_the_ite
                 properties: Default::default(),
                 dropped_properties: Vec::new(),
             },
-            BatchOpInput::Create {
+            BatchOpInput::Restore {
                 id: id("n"),
                 page_id: id("p"),
                 position: ItemPosition::after("a"),
@@ -523,7 +408,7 @@ fn a_batch_posts_its_operations_as_the_json_the_server_reads_and_answers_the_ite
             { "op": "update", "id": "a", "body": "x", "level": 2, "collapsed": true,
               "task": { "task": true, "begin": "b" } },
             { "op": "update", "id": "s" },
-            { "op": "create", "id": "n", "pageId": "p", "position": "after:a", "level": 2,
+            { "op": "restore", "id": "n", "pageId": "p", "position": "after:a", "level": 2,
               "body": "new" },
             { "op": "move", "ids": ["m", "m1"], "pageId": "p", "position": "first" },
             { "op": "delete", "id": "d" },
@@ -540,24 +425,6 @@ fn a_batch_posts_its_operations_as_the_json_the_server_reads_and_answers_the_ite
     };
     assert_eq!(batched.items[0].body, "x");
     assert_eq!(batched.created[0].id, "e");
-}
-
-// 貼り付けの読み方は、サーバーが読む名前で送られる。
-#[test]
-fn the_mode_of_a_paste_goes_under_the_name_the_server_reads() {
-    let name_of = |mode| {
-        let rest = call(ApiOp::PasteText {
-            item_id: id("a"),
-            body: String::new(),
-            cursor: 0,
-            text: String::new(),
-            mode,
-        });
-        rest.request.body.unwrap()["mode"].clone()
-    };
-    assert_eq!(name_of(PasteMode::Auto), "auto");
-    assert_eq!(name_of(PasteMode::Flat), "flat");
-    assert_eq!(name_of(PasteMode::Raw), "raw");
 }
 
 // 更新は、変えるフィールドだけを送る。

@@ -1,0 +1,401 @@
+//! The examples of the states that the core has not confirmed, arriving out of order, which
+//! every shell runs in its tests (ADR 104, decision 5). Each example is a list of steps. A step
+//! `by` the user, the OS or the core is what the test of a shell does to the shell; a step `by`
+//! the shell is what the shell must do then. The core makes every value that the core sends
+//! here: the tests below drive the core with the harness and write down what it sent.
+
+use crate::app::Event;
+use crate::changes::examples::is_current;
+use crate::effects::UiOp;
+use crate::harness::{item, Harness};
+use crate::model::DeferredKey;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+/// The file of the examples, in the repository.
+fn races_file() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/shell-check/common/races.json")
+}
+
+/// A shell that edits the item `a` and counts the bodies it tells, as ADR 104 decision 1 says,
+/// driving the core of the harness. It writes down each step.
+struct ToldShell {
+    h: Harness,
+    /// The text of the field of `a`.
+    field: String,
+    /// The last number that the shell gave a body of `a`.
+    last: u64,
+    steps: Vec<Value>,
+}
+
+impl ToldShell {
+    /// The shell has told the core the body `body` of `a` with the number `told`.
+    fn new(body: &str, told: u64) -> ToldShell {
+        let mut h = Harness::with_items(vec![item("a", 1, body)]);
+        h.model.state.add_editing_item("a");
+        let now = h.now_ms;
+        h.send(Event::BodyChanged {
+            item_id: "a".into(),
+            body: body.into(),
+            now_ms: now,
+            told,
+        });
+        ToldShell {
+            h,
+            field: body.into(),
+            last: told,
+            steps: Vec::new(),
+        }
+    }
+
+    /// What the shell holds at the start of the example.
+    fn start(&self) -> Value {
+        json!({ "item": "a", "field": self.field, "last": self.last })
+    }
+
+    /// The user types into the field: the field shows `body`, and the shell gives it the next
+    /// number, before it tells the core.
+    fn user_types(&mut self, body: &str) {
+        self.field = body.into();
+        self.last += 1;
+        self.steps
+            .push(json!({ "by": "user", "type": body, "field": self.field, "last": self.last }));
+    }
+
+    /// The shell tells the core the text of the field with its number.
+    fn shell_tells(&mut self) {
+        let now = self.h.now_ms;
+        self.h.send(Event::BodyChanged {
+            item_id: "a".into(),
+            body: self.field.clone(),
+            now_ms: now,
+            told: self.last,
+        });
+        self.steps.push(
+            json!({ "by": "shell", "tell": { "item": "a", "body": self.field, "told": self.last } }),
+        );
+    }
+
+    /// The core draws again: the row of `a` as the core shows it now. The shell writes the body
+    /// of the row into the field only when the row tells the last number of the shell.
+    fn core_draws(&mut self) {
+        let view = self.h.view();
+        let row = view
+            .outline
+            .rows
+            .iter()
+            .find(|row| row.item.id == "a")
+            .expect("the row of a is shown");
+        let overwrite = row.told == self.last;
+        if overwrite {
+            self.field = row.item.body.clone();
+        }
+        self.steps.push(json!({
+            "by": "core",
+            "row": { "item": "a", "body": row.item.body, "told": row.told },
+            "overwrite": overwrite,
+            "field": self.field,
+        }));
+    }
+
+    fn example(self, id: &str, start: Value) -> Value {
+        json!({ "id": id, "start": start, "steps": self.steps })
+    }
+}
+
+/// The examples where a row and the bodies that the shell told arrive out of order.
+fn told_examples() -> Vec<Value> {
+    // A redraw that the core made before the typed body reached it
+    let mut shell = ToldShell::new("ab", 2);
+    let start = shell.start();
+    shell.user_types("abc");
+    shell.core_draws();
+    shell.shell_tells();
+    shell.core_draws();
+    let behind = shell.example("a-row-behind-the-typed-body-keeps-the-field", start);
+
+    // A redraw of the body that the shell told last
+    let mut shell = ToldShell::new("ab", 2);
+    let start = shell.start();
+    shell.core_draws();
+    let last = shell.example("a-row-at-the-last-number-writes-the-field", start);
+
+    // The core changes the body itself, as an undo does: the number stays, so the shell takes
+    // the body of the core
+    let mut shell = ToldShell::new("ab", 2);
+    let start = shell.start();
+    shell.user_types("abc");
+    shell.shell_tells();
+    shell.h.fire_timers();
+    shell.h.send(Event::Undo);
+    shell.steps.push(json!({ "by": "user", "undo": true }));
+    shell.core_draws();
+    let undo = shell.example(
+        "a-body-the-core-changed-at-the-last-number-writes-the-field",
+        start,
+    );
+
+    vec![behind, last, undo]
+}
+
+/// A shell whose field takes the keyboard a moment after the core orders to focus it, driving
+/// the core of the harness, as ADR 104 decisions 2 and 3 say. It writes down each step.
+struct FocusShell {
+    h: Harness,
+    /// How many orders to focus an editor the steps hold.
+    orders: usize,
+    steps: Vec<Value>,
+}
+
+impl FocusShell {
+    /// Items `a` and `b`, `a` edited.
+    fn new() -> FocusShell {
+        let mut h =
+            Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
+        h.model.state.add_editing_item("a");
+        h.focus_takes_time = true;
+        FocusShell {
+            h,
+            orders: 0,
+            steps: Vec::new(),
+        }
+    }
+
+    /// What the core sends: the new orders to focus an editor, then whether it holds keys.
+    fn core_sends(&mut self) {
+        let orders: Vec<Value> = self
+            .h
+            .ui
+            .iter()
+            .filter_map(|op| match op {
+                UiOp::FocusEditor {
+                    item_id,
+                    replay_keys,
+                } => Some(json!({
+                    "item": item_id,
+                    "replayKeys": replay_keys.iter().map(|k| &k.key).collect::<Vec<_>>(),
+                })),
+                _ => None,
+            })
+            .collect();
+        for order in &orders[self.orders..] {
+            self.steps
+                .push(json!({ "by": "core", "focusEditor": order }));
+        }
+        self.orders = orders.len();
+        self.steps.push(json!({
+            "by": "core",
+            "keyRelayHolding": self.h.view().outline.key_relay_holding,
+        }));
+    }
+
+    /// The user presses Enter in `a`, with the cursor after `hello`.
+    fn user_presses_enter(&mut self) {
+        let now = self.h.now_ms;
+        self.steps
+            .push(json!({ "by": "user", "enter": { "item": "a", "cursor": 5 } }));
+        self.h.send(Event::EnterPressed {
+            item_id: "a".into(),
+            cursor: 5,
+            now_ms: now,
+        });
+        self.core_sends();
+    }
+
+    /// The user presses `k` while the core holds keys: the shell does not put it into a field,
+    /// and gives it to the core.
+    fn user_presses_held(&mut self, k: &str) {
+        assert!(self.h.view().outline.key_relay_holding);
+        self.steps.push(json!({ "by": "user", "key": k }));
+        self.steps.push(json!({ "by": "shell", "keyHeld": k }));
+        self.h.send(Event::KeyHeld(DeferredKey {
+            key: k.into(),
+            code: format!("Key{}", k.to_uppercase()),
+            shift_key: false,
+            ctrl_key: false,
+            alt_key: false,
+            meta_key: false,
+        }));
+    }
+
+    /// The field of the oldest order takes the keyboard. The shell puts the keys of the order
+    /// into it, and only then answers the order.
+    fn os_gives_the_keyboard(&mut self) {
+        let replay: Vec<String> = self
+            .h
+            .ui
+            .iter()
+            .filter_map(|op| match op {
+                UiOp::FocusEditor { replay_keys, .. } => {
+                    Some(replay_keys.iter().map(|k| k.key.clone()).collect())
+                }
+                _ => None,
+            })
+            .nth(self.answered())
+            .expect("an order waits for the keyboard");
+        self.steps
+            .push(json!({ "by": "os", "keyboardTaken": true }));
+        if !replay.is_empty() {
+            self.steps
+                .push(json!({ "by": "shell", "insertKeys": replay }));
+        }
+        self.steps
+            .push(json!({ "by": "shell", "answer": "focusEditor" }));
+        self.h.take_focus_of_the_oldest_order();
+        self.core_sends();
+    }
+
+    /// How many orders the shell answered: one for each `answer` step.
+    fn answered(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|step| step.get("answer").is_some())
+            .count()
+    }
+
+    fn example(self, id: &str) -> Value {
+        json!({
+            "id": id,
+            "start": { "items": [["a", "hello world"], ["b", "body of b"]], "editing": "a" },
+            "steps": self.steps,
+        })
+    }
+}
+
+/// The examples where an order to focus an editor and the keys the shell held arrive out of
+/// order.
+fn focus_examples() -> Vec<Value> {
+    let mut shell = FocusShell::new();
+    shell.user_presses_enter();
+    shell.os_gives_the_keyboard();
+    let none = shell.example("no-keys-end-the-hold-at-the-answer");
+
+    let mut shell = FocusShell::new();
+    shell.user_presses_enter();
+    shell.user_presses_held("x");
+    shell.os_gives_the_keyboard();
+    shell.os_gives_the_keyboard();
+    let before = shell.example("keys-held-before-the-keyboard-come-back-after-it");
+
+    let mut shell = FocusShell::new();
+    shell.user_presses_enter();
+    shell.user_presses_held("x");
+    shell.os_gives_the_keyboard();
+    shell.user_presses_held("y");
+    shell.os_gives_the_keyboard();
+    shell.os_gives_the_keyboard();
+    let after = shell.example("keys-held-after-an-answer-come-back-with-the-next-order");
+
+    vec![none, before, after]
+}
+
+/// The examples, as the file holds them.
+fn races() -> (Value, Value) {
+    (
+        Value::Array(told_examples()),
+        Value::Array(focus_examples()),
+    )
+}
+
+// 例のファイルの`told`と`focus`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
+#[test]
+fn the_race_examples_are_current() {
+    let (told, focus) = races();
+    is_current(&races_file(), "told", told).unwrap();
+    is_current(&races_file(), "focus", focus).unwrap();
+}
+
+// 例のidは、節の中で重ならない。シェルは、回した例をidで数える。
+#[test]
+fn the_race_examples_have_ids_of_their_own() {
+    let (told, focus) = races();
+    for part in [told, focus] {
+        let examples = part.as_array().unwrap();
+        let ids: BTreeSet<&str> = examples
+            .iter()
+            .map(|example| example["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), examples.len());
+    }
+}
+
+/// The steps of the example `id` of `part`.
+fn steps(part: &Value, id: &str) -> Vec<Value> {
+    part.as_array()
+        .unwrap()
+        .iter()
+        .find(|example| example["id"] == id)
+        .unwrap()["steps"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+// 打った本文より古い行が届くと、シェルは入力欄を書き換えない。番号を伝えたあとの行で書き換える。
+#[test]
+fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
+    let (told, _) = races();
+
+    let rows: Vec<(Value, Value)> = steps(&told, "a-row-behind-the-typed-body-keeps-the-field")
+        .iter()
+        .filter(|step| step["by"] == "core")
+        .map(|step| (step["row"].clone(), step["overwrite"].clone()))
+        .collect();
+
+    assert_eq!(
+        rows,
+        [
+            (json!({"item": "a", "body": "ab", "told": 2}), json!(false)),
+            (json!({"item": "a", "body": "abc", "told": 3}), json!(true)),
+        ]
+    );
+}
+
+// コアが自分で本文を変えると、番号は変わらず、シェルはコアの本文で入力欄を書き換える。
+#[test]
+fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
+    let (told, _) = races();
+
+    let last = steps(
+        &told,
+        "a-body-the-core-changed-at-the-last-number-writes-the-field",
+    )
+    .last()
+    .unwrap()
+    .clone();
+
+    assert_eq!(last["row"]["told"], 3);
+    assert_eq!(last["overwrite"], true);
+    assert_eq!(last["field"], "ab");
+}
+
+// 預けたキーは、入力欄がキーボードを取ったあとの注文で戻り、その注文に答えるまで、コアは預かり続ける。
+#[test]
+fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
+    let (_, focus) = races();
+
+    let steps = steps(&focus, "keys-held-before-the-keyboard-come-back-after-it");
+
+    let orders: Vec<&Value> = steps
+        .iter()
+        .filter_map(|step| step.get("focusEditor"))
+        .collect();
+    assert_eq!(
+        orders,
+        [
+            &json!({"item": "inserted1", "replayKeys": []}),
+            &json!({"item": "inserted1", "replayKeys": ["x"]}),
+        ]
+    );
+    let taken = steps
+        .iter()
+        .position(|step| step.get("keyboardTaken").is_some())
+        .unwrap();
+    let replayed = steps
+        .iter()
+        .position(|step| step["focusEditor"]["replayKeys"] == json!(["x"]))
+        .unwrap();
+    assert!(taken < replayed);
+    assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
+}

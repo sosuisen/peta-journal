@@ -90,7 +90,6 @@ export default function Outline({ header, footer }: Props) {
   };
 
   const request = outline?.focus_request ?? null;
-  const holdingKeys = outline?.key_relay_holding ?? false;
 
   return (
     <app-outline>
@@ -133,7 +132,6 @@ export default function Outline({ header, footer }: Props) {
                 <OutlineItem
                   row={row}
                   request={row.is_editing ? request : null}
-                  holdingKeys={row.is_editing && holdingKeys}
                 />
               </div>
             );

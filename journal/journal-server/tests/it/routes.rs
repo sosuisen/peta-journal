@@ -123,7 +123,7 @@ async fn every_route_of_the_items_answers_a_request_in_order() {
     let page = new_doc_page("routes-items").await;
     let other = new_doc_page("routes-items-other").await;
     let rows = fill(&page.id, &["a", "b", "c", "d", "e", "f", "g"]).await;
-    let [a, b, c, d, e, f, g]: [String; 7] = rows
+    let [a, _, c, d, e, _, g]: [String; 7] = rows
         .into_iter()
         .map(|r| r.id)
         .collect::<Vec<_>>()
@@ -151,12 +151,6 @@ async fn every_route_of_the_items_answers_a_request_in_order() {
         "/api/items/move",
         json!({ "itemIds": [g], "targetPageId": other.id, "position": "last" }),
         &["items"],
-    )
-    .await;
-    post_answers(
-        "/api/items/merge",
-        json!({ "itemId": f, "intoId": e }),
-        &["item"],
     )
     .await;
     post_answers("/api/items/delete", json!({ "itemIds": [e] }), &["created"]).await;
@@ -187,18 +181,6 @@ async fn every_route_of_the_items_answers_a_request_in_order() {
     .await;
     delete_answers(&format!("/api/items/{d}/transclude"), &["item"]).await;
 
-    post_answers(
-        &format!("/api/items/{b}/paste"),
-        json!({ "body": "b", "cursor": 1, "text": "x", "mode": "auto" }),
-        &["items"],
-    )
-    .await;
-    post_answers(
-        &format!("/api/items/{b}/split"),
-        json!({ "body": "bx", "cursor": 1 }),
-        &["created"],
-    )
-    .await;
     post_answers(&format!("/api/items/{c}/stash"), json!({}), &["items"]).await;
     answers(
         Method::POST,
@@ -232,13 +214,6 @@ async fn every_route_of_the_markdown_conversions_answers_a_request_in_order() {
     assert_eq!(status, 200);
     let (status, _) = query_post("/api/items/export-subtree", "itemId", &rows[0].id).await;
     assert_eq!(status, 200);
-    post_answers(
-        "/api/items/import",
-        json!({ "treeMarkdown": "- a\n    - b\n" }),
-        &["flatMarkdown"],
-    )
-    .await;
-    post_answers("/api/items/parse", json!({ "markdown": "x" }), &["items"]).await;
 }
 
 /// A POST whose input goes in the query, as the export of a page and of a subtree take it.

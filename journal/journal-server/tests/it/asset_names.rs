@@ -148,7 +148,7 @@ impl Notes {
             .map(|body| {
                 self.state
                     .item_service
-                    .create_item(&page.id, &ItemPosition::Last, 1, body, None)
+                    .create_item(&page.id, &ItemPosition::Last, 1, body)
                     .unwrap()
             })
             .collect();

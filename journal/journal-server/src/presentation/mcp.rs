@@ -21,14 +21,13 @@ use crate::presentation::date_format::DateFormat;
 use crate::presentation::rest::sync;
 use crate::state::{blocking, SharedState};
 use journal_api_types::{
-    AddPropertyDefinitionInput, BatchInput, DemotePageInput, FlatMarkdownInput,
-    GetOrCreateDocInput, MergeItemsInput, MoveToJournalInput, PasteInput, ShiftLevelsInput,
-    SplitInput, StashInput, UpdatePageInput,
+    AddPropertyDefinitionInput, BatchInput, DemotePageInput, GetOrCreateDocInput,
+    MoveToJournalInput, ShiftLevelsInput, StashInput, UpdatePageInput,
 };
 use journal_core::dto::ItemFields;
 use journal_core::journal::{
     ChangedBy, CreateItemInput, ItemIdsInput, MoveItemsInput, NarrowPage, PropertyInput,
-    TransclusionInput, TreeMarkdownInput, UpdateConfigInput, UpdateItemInput,
+    TransclusionInput, UpdateConfigInput, UpdateItemInput,
 };
 
 /// The answer of an operation of the journal (ADR 029), as the JSON a tool gives back.
@@ -332,7 +331,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Create a new item in a page. Use position to specify where: 'first' for page start, 'last' for page end, 'after:<id>' to insert after a specific item. In Flat Markdown, one block is one item: give each paragraph, heading or list an item of its own."
+        description = "Create a new item in a page. Use position to specify where: 'first' for page start, 'last' for page end, 'after:<id>' to insert after a specific item. The server makes the id of the item. In Flat Markdown, one block is one item: give each paragraph, heading or list an item of its own. A body of two blocks or more is refused; a blank line between two paragraphs of one block is written as a line of one backslash."
     )]
     async fn create_item(
         &self,
@@ -344,7 +343,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Update an existing item's body, level, or collapsed state. A field that is left out stays as it is. In Flat Markdown, one block is one item: a body holds one paragraph, heading or list."
+        description = "Update an existing item's body, level, or collapsed state. A field that is left out stays as it is. In Flat Markdown, one block is one item: a body holds one paragraph, heading or list. A body of two blocks or more is refused; a blank line between two paragraphs of one block is written as a line of one backslash."
     )]
     async fn update_item(
         &self,
@@ -485,14 +484,6 @@ impl JournalMcp {
         })
         .await?;
         dated(&r, dates)
-    }
-
-    #[tool(description = "Convert tree markdown (indented list format) to flat markdown.")]
-    async fn import_tree_markdown(
-        &self,
-        Parameters(input): Parameters<TreeMarkdownInput>,
-    ) -> Result<CallToolResult, McpError> {
-        ok(answer_json(&self.state.journal.import_tree_markdown(input)))
     }
 
     // ---- pages ----
@@ -672,42 +663,6 @@ impl JournalMcp {
     // ---- more of the items (the operations of an editor) ----
 
     #[tool(
-        description = "Paste text into an item at a cursor. Text of several items (Flat Markdown or a Markdown list) becomes several items. Returns the items written and where the cursor is afterwards."
-    )]
-    async fn paste_text(
-        &self,
-        Parameters(Dated { args: a, dates }): Parameters<Dated<OfItem<PasteInput>>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.paste(&a.item_id, a.input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Split an item in two at a cursor, as Enter in an editor does. The text before the cursor stays, the rest goes to a new item below."
-    )]
-    async fn split_item(
-        &self,
-        Parameters(Dated { args: a, dates }): Parameters<Dated<OfItem<SplitInput>>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.split(&a.item_id, a.input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Merge an item into another, as Backspace at the start of an item does. The text of the item is added to the end of the other, and the item goes away."
-    )]
-    async fn merge_items(
-        &self,
-        Parameters(Dated { args: input, dates }): Parameters<Dated<MergeItemsInput>>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.merge_items(input, &ChangedBy::Mcp)).await?;
-        dated(&r, dates)
-    }
-
-    #[tool(
         description = "Move an item with its children to the stash page. Returns the heading it went under and the items that moved."
     )]
     async fn stash_item(
@@ -720,7 +675,7 @@ impl JournalMcp {
     }
 
     #[tool(
-        description = "Apply several operations on items in one transaction: all of them are done, or none. The ops are 'insert' (a new item; the server gives its id), 'update', 'move', 'delete', 'restore' (an item the server deleted, made again with its id) and 'create' (an item with an id the caller gives). An insert may have a name, '$' and then letters, digits, '_' or '-', valid only in this batch: a later op may write the name where an item id goes (after:<name>, the id of an update or delete, the ids of a move). The answer has the written items in 'items', and the id each name got in 'names'."
+        description = "Apply several operations on items in one transaction: all of them are done, or none. The ops are 'insert' (a new item; the server gives its id), 'update', 'move', 'delete' and 'restore' (an item the server deleted, made again with its id). Only the server makes ids, so no op makes an item with an id the caller gives. Every body is one Markdown block; a blank line between two paragraphs is a line of one backslash. An insert may have a name, '$' and then letters, digits, '_' or '-', valid only in this batch: a later op may write the name where an item id goes (after:<name>, the id of an update or delete, the ids of a move). The answer has the written items in 'items', and the id each name got in 'names'."
     )]
     async fn apply_batch(
         &self,
@@ -778,18 +733,6 @@ impl JournalMcp {
         })
         .await?;
         dated(&r, dates)
-    }
-
-    #[tool(
-        description = "Parse Flat Markdown into its items: the level, the ID, the properties and the body of each. Nothing is saved."
-    )]
-    async fn parse_flat_markdown(
-        &self,
-        Parameters(input): Parameters<FlatMarkdownInput>,
-    ) -> Result<CallToolResult, McpError> {
-        let state = Arc::clone(&self.state);
-        let r = run(move || state.journal.parse_flat_markdown(input)).await?;
-        ok(answer_json(&r))
     }
 
     // ---- more of the pages ----

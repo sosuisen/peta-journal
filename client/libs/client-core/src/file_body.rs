@@ -15,18 +15,10 @@ pub fn op_to_file(mut op: ApiOp) -> ApiOp {
         | ApiOp::MoveItems { body, .. }
         | ApiOp::MoveItemsToJournal { body, .. }
         | ApiOp::StashItem { body, .. } => body.iter_mut().for_each(body_to_file),
-        ApiOp::MergeItems {
-            body, into_body, ..
-        } => body.iter_mut().chain(into_body).for_each(body_to_file),
-        ApiOp::PasteText { body, cursor, .. } | ApiOp::SplitItem { body, cursor, .. } => {
-            let file = flatmarkdown::body_to_file(body);
-            *cursor = moved_cursor(body, &file, *cursor);
-            *body = file;
-        }
         ApiOp::ApplyBatch { ops } => ops.iter_mut().for_each(|op| match op {
-            BatchOpInput::Create { body, .. }
-            | BatchOpInput::Insert { body, .. }
-            | BatchOpInput::Restore { body, .. } => body_to_file(body),
+            BatchOpInput::Insert { body, .. } | BatchOpInput::Restore { body, .. } => {
+                body_to_file(body)
+            }
             BatchOpInput::Update { body, .. } => body.iter_mut().for_each(body_to_file),
             BatchOpInput::Move { .. } | BatchOpInput::Delete { .. } => {}
         }),
@@ -152,20 +144,6 @@ pub fn output_to_shell(mut output: ApiOutput) -> ApiOutput {
             .iter_mut()
             .filter_map(|entry| entry.source_item.as_mut())
             .for_each(item_to_shell),
-        ApiOutput::Pasted(pasted) => {
-            let cursor = &mut pasted.cursor;
-            for item in &mut pasted.items {
-                let shell = flatmarkdown::body_from_file(&item.body);
-                if item.id == cursor.item_id {
-                    cursor.position = moved_cursor(&item.body, &shell, cursor.position);
-                }
-                item.body = shell;
-            }
-        }
-        ApiOutput::Split(split) => {
-            item_to_shell(&mut split.item);
-            item_to_shell(&mut split.created);
-        }
         ApiOutput::Stashed(stashed) => {
             item_to_shell(&mut stashed.heading);
             items_to_shell(&mut stashed.items);
