@@ -1951,6 +1951,19 @@ sends a row."
     (peta-journal-test--type "y")
     (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
 
+;; 行から消えた項目の番号は捨てる。戻ってきた項目は、行の`told`から数える（ADR 104）。
+(ert-deftest peta-journal-an-item-that-left-the-rows-forgets-its-number ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
+                                      (peta-journal-test--row "b" 1 "w"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--change "page" (list :Remove (list :at 0)))
+    (peta-journal-test--change "page" (list :Insert (list :at 0 :item (peta-journal-test--row
+                                                                       "a" 1 "x" :told 7))))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
+
 ;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
 (ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
   (let ((examples (peta-journal-test--told-examples))
