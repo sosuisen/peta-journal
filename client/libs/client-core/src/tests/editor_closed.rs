@@ -39,6 +39,22 @@ fn the_edit_of_the_item_left_ends_when_its_save_returns() {
     assert!(h.model.state.is_editing("b"));
 }
 
+// bのあとにクリックした項目aに打ち、aの入力欄が外れると、aは保存が返るまで編集中で、保存が返るとaの編集は終わる。
+#[test]
+fn the_edit_of_an_item_ends_when_the_save_after_its_blur_returns() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "body of b")]);
+    click(&mut h, "b");
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert!(h.model.state.is_editing("a"));
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+}
+
 // 打った項目aからbをクリックし、aの保存が返る前にaをクリックし直すと、保存が返ったあともaは編集中のままである。遅れて届く保存の答えは、そのあとに始まった編集を終えない。
 #[test]
 fn an_item_clicked_again_before_its_save_returns_stays_edited() {
