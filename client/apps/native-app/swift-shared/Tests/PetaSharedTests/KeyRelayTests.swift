@@ -188,6 +188,35 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertFalse(relay.waits)
     }
 
+    // 注文のキーは、打った順に、文字は入力欄に入れ、名前のあるキーはコアへそのまま押してから、答える。コアが預かっていても、押すキーはまた預けない（ADR 104 の決定2と3）。
+    func testTheKeysOfAnOrderAreInsertedAndPressedInTheirOrderBeforeTheAnswer() {
+        holding = true
+        _ = relay.ordered(1, item: "b", keys: [key("x"), key("y"), KeyRelay.named("Enter")])
+
+        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+
+        XCTAssertEqual(log, ["insert xy", "press Enter", "shell answer 1"])
+    }
+
+    // 押したキーの後ろのキーは、押したあとにコアが預かっていれば、コアに預ける。押したキーが、編集をほかの項目へ移したためである。
+    func testTheKeysBehindAPressedKeyGoToTheCoreWhileItHolds() {
+        holding = true
+        _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Enter"), key("y"), key("z")])
+
+        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+
+        XCTAssertEqual(log, ["insert x", "press Enter", "shell keyHeld y", "shell keyHeld z", "shell answer 1"])
+    }
+
+    // 押したあとにコアが預かっていなければ、後ろのキーも、同じ入力欄に順に入る。
+    func testTheKeysBehindAPressedKeyGoInWhenTheCoreHoldsNoMore() {
+        _ = relay.ordered(1, item: "b", keys: [key("x"), KeyRelay.named("Backspace"), key("y")])
+
+        relay.taken("b", insert: { self.log.append("insert \($0)") }, press: { self.log.append("press \($0.key)") })
+
+        XCTAssertEqual(log, ["insert x", "press Backspace", "insert y", "shell answer 1"])
+    }
+
     func testAnOrderForNoItemIsAnsweredAtOnce() {
         XCTAssertFalse(relay.ordered(1, item: nil, keys: [key("x")]))
 
