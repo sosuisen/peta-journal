@@ -342,3 +342,133 @@ fn position_id(position: &mut ItemPosition) -> Option<&mut String> {
         ItemPosition::First | ItemPosition::Last => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page "p" with the items "a" and "b", of which "b" waits for its new id.
+    fn held() -> Hold {
+        let mut hold = Hold::default();
+        hold.start("p", ["a".to_string(), "b".to_string()], "b");
+        hold
+    }
+
+    fn update(id: &str) -> ApiOp {
+        ApiOp::UpdateItem {
+            item_id: id.into(),
+            body: Some("x".into()),
+            level: None,
+            collapsed: None,
+        }
+    }
+
+    fn delete_in_batch(id: &str) -> ApiOp {
+        ApiOp::ApplyBatch {
+            ops: vec![BatchOpInput::Delete { id: id.into() }],
+        }
+    }
+
+    fn create_after(page: &str, id: &str) -> ApiOp {
+        ApiOp::CreateItem {
+            page_id: page.into(),
+            position: ItemPosition::after(id),
+            level: 1,
+            body: String::new(),
+            id: None,
+        }
+    }
+
+    /// The turn of the call `ticket`.
+    fn turn(hold: &mut Hold, ticket: u64) -> Turn {
+        hold.turn(ticket, Waker::noop())
+    }
+
+    fn gone(turn: Turn) -> Option<ApiOp> {
+        match turn {
+            Turn::Go(op) => Some(op),
+            Turn::Wait | Turn::Dropped => None,
+        }
+    }
+
+    // ほかのページの項目への要求は、待たずに出る。
+    #[test]
+    fn a_call_for_another_page_goes_at_once() {
+        let mut hold = held();
+
+        assert!(hold.take(update("z")).is_err());
+    }
+
+    // ページの項目をまとめて変える要求も、項目のあとに作る要求も、ページへの要求として待つ。
+    #[test]
+    fn a_batch_and_a_making_after_an_item_of_the_page_wait() {
+        let mut hold = held();
+
+        assert!(hold.take(delete_in_batch("a")).is_ok());
+        assert!(hold.take(create_after("other", "a")).is_ok());
+    }
+
+    // 新しいidが届くと、待たせた要求の、まとめた操作の中と位置の中のidも、新しいidになる。
+    #[test]
+    fn the_new_id_takes_the_place_of_the_old_one_in_a_batch_and_in_a_position() {
+        let mut hold = held();
+        let batch = hold.take(delete_in_batch("b")).unwrap();
+        let create = hold.take(create_after("p", "b")).unwrap();
+
+        hold.settle("b", Some("b2"));
+
+        assert_eq!(gone(turn(&mut hold, batch)), Some(delete_in_batch("b2")));
+        assert_eq!(gone(turn(&mut hold, create)), Some(create_after("p", "b2")));
+    }
+
+    // 待たせた要求は、同じページの先の要求が出るまで出ない。
+    #[test]
+    fn a_held_call_waits_for_the_calls_of_its_page_before_it() {
+        let mut hold = held();
+        let first = hold.take(update("a")).unwrap();
+        let second = hold.take(update("b")).unwrap();
+        hold.settle("b", Some("b2"));
+
+        assert!(matches!(turn(&mut hold, second), Turn::Wait));
+        assert_eq!(gone(turn(&mut hold, first)), Some(update("a")));
+        assert_eq!(gone(turn(&mut hold, second)), Some(update("b2")));
+    }
+
+    // 同じページで2つの項目が新しいidを待つときは、両方が届くまで待つ。
+    #[test]
+    fn calls_wait_until_every_item_of_the_page_has_its_new_id() {
+        let mut hold = held();
+        hold.start("p", [], "a");
+        let call = hold.take(update("a")).unwrap();
+
+        hold.settle("b", Some("b2"));
+        assert!(matches!(turn(&mut hold, call), Turn::Wait));
+
+        hold.settle("a", Some("a2"));
+        assert_eq!(gone(turn(&mut hold, call)), Some(update("a2")));
+    }
+
+    // 待たせた要求がすべて出たら、ページはもう待たない。
+    #[test]
+    fn the_page_waits_no_more_once_its_calls_left() {
+        let mut hold = held();
+        let call = hold.take(update("a")).unwrap();
+        hold.settle("b", Some("b2"));
+        turn(&mut hold, call);
+
+        assert!(hold.take(update("a")).is_err());
+    }
+
+    // 作成が断られたら、その項目のidを含む要求は捨てられ、ほかの要求は出る。
+    #[test]
+    fn a_refusal_drops_the_calls_that_name_the_item() {
+        let mut hold = held();
+        let named = hold.take(update("b")).unwrap();
+        let other = hold.take(update("a")).unwrap();
+
+        hold.settle("b", None);
+
+        assert!(matches!(turn(&mut hold, named), Turn::Dropped));
+        assert_eq!(gone(turn(&mut hold, other)), Some(update("a")));
+    }
+}
