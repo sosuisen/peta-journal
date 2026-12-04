@@ -348,7 +348,8 @@ final class OutlineScreenTests: XCTestCase {
         let focused = editors.firstIndex { $0 === self.focused }.map(String.init) ?? "none"
         let outline = shell.view.outline
         let rows = outline.rows.map { "\($0.item.body)\($0.isEditing ? " (edited)" : "")" }
-        return "rows: \(rows), the core focuses: \(outline.focusedItemId.map { id in outline.rows.firstIndex { $0.item.id == id }.map(String.init) ?? id } ?? "none"), "
+        let place = { (id: String) in outline.rows.firstIndex { $0.item.id == id }.map(String.init) ?? id }
+        return "rows: \(rows), the core focuses: \(outline.focusedItemId.map(place) ?? "none"), "
             + "the order: \(String(describing: outline.focusOrder)), ready: \(String(describing: shell.readyOrder)), "
             + "the core holds keys: \(shell.holdsKeys), an order waits: \(shell.waitsForTheKeyboard), "
             + "the editor with the cursor: \(focused), its selection: \(String(describing: self.focused?.selectedRange())), "
