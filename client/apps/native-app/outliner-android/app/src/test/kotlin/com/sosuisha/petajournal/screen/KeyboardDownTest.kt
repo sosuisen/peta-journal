@@ -44,9 +44,9 @@ class KeyboardDownTest {
         assertFalse(down.moved(source = 900, target = 0, editing = true))
     }
 
-    // キーボードが上がったまま始まった編集は、キーボードが下がると終わる。
+    // 検索欄のキーボードが上がったまま始まった編集は、キーボードが下がると終わる。
     @Test
-    fun an_edit_begun_with_the_keyboard_up_ends_when_it_goes_down() {
+    fun an_edit_begun_with_the_keyboard_of_the_search_up_ends_when_it_goes_down() {
         // The keyboard of the search comes up, and no item is edited yet
         down.searchFocused()
         down.moved(source = 0, target = 900, editing = false)
@@ -67,5 +67,47 @@ class KeyboardDownTest {
         down.editStarted()
 
         assertFalse(down.moved(source = 900, target = 0, editing = true))
+    }
+
+    // 編集の間に検索欄に触れて編集が終わり、キーボードが上がったまま次の編集が始まると、その編集はキーボードが下がると終わる。
+    @Test
+    fun an_edit_begun_under_the_keyboard_that_the_search_took_from_an_edit_ends_when_it_goes_down() {
+        down.moved(source = 0, target = 900, editing = true)
+        down.moved(source = 900, target = 900, editing = true)
+        // The search field is touched: it takes the keyboard, up, and the edit ends
+        down.searchFocused()
+        down.editEnded()
+        down.editStarted()
+
+        assertTrue(down.moved(source = 900, target = 0, editing = true))
+    }
+
+    // 編集の間にキーボードの高さが変わっても、編集は終わらない。
+    @Test
+    fun a_keyboard_that_changes_its_height_leaves_the_edit() {
+        down.searchFocused()
+        down.moved(source = 0, target = 883, editing = false)
+        down.moved(source = 883, target = 883, editing = false)
+        down.editStarted()
+
+        // The strip of the keyboard over its keys comes and goes, as the emulator showed (#1372)
+        assertFalse(down.moved(source = 972, target = 972, editing = true))
+        assertFalse(down.moved(source = 883, target = 883, editing = true))
+        assertTrue(down.moved(source = 883, target = 0, editing = true))
+    }
+
+    // 編集の間にキーボードが別のものに替わっても、編集は終わらない。
+    @Test
+    fun a_keyboard_switched_to_another_leaves_the_edit() {
+        down.searchFocused()
+        down.moved(source = 0, target = 883, editing = false)
+        down.moved(source = 883, target = 883, editing = false)
+        down.editStarted()
+
+        // A switch to a keyboard with no room, then back, as the emulator showed (#1372)
+        assertFalse(down.moved(source = 0, target = 0, editing = true))
+        assertFalse(down.moved(source = 0, target = 883, editing = true))
+        down.moved(source = 883, target = 883, editing = true)
+        assertTrue(down.moved(source = 883, target = 0, editing = true))
     }
 }
