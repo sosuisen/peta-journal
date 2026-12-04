@@ -407,6 +407,34 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"])
     }
 
+    // カーソルを置く注文には、その項目の入力欄がキーボードを取ったときに答える。それまで、コアはキーを預かり続け、取ったときに入力欄へ渡す（ADR 104 の決定2）。
+    func testTheOrderToPutTheCursorIsAnsweredOnlyWhenTheEditorOfItsItemTakesTheKeyboard() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        let second = try XCTUnwrap(shell.readyOrder?.itemId)
+        shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+
+        // No editor took the keyboard: the core goes on holding what is typed
+        let later = Date().addingTimeInterval(0.3)
+        while Date() < later {
+            Thread.sleep(forTimeInterval: 0.01)
+            shell.dayMayHaveChanged()
+        }
+        XCTAssertTrue(shell.holdsKeys)
+
+        XCTAssertEqual(shell.keyboardTaken(second).map(\.key), ["x"])
+        try await waitUntil("the core stops holding keys") {
+            shell.dayMayHaveChanged()
+            return !shell.holdsKeys
+        }
+    }
+
     // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
     func testEnterSplitsTheItemAtTheCursor() async throws {
         let shell = try await shellWithPage()
