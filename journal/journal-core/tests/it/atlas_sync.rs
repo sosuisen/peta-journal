@@ -5,7 +5,7 @@
 use hmtid::Hmtid;
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{two_devices, two_devices_with, Device, INDEX};
+use crate::common::devices::{time_passes, two_devices, two_devices_with, Device, INDEX};
 
 impl Device {
     pub(crate) fn atlas_id(&self) -> Hmtid {
@@ -106,6 +106,7 @@ fn a_file_not_taken_in_yet_is_not_written_over() {
     b.deliver(&a, "docs/d/a.md");
 
     // B changes the page before it takes in the file that came
+    time_passes(&[&a, &b]);
     b.edit(&page, "from B");
     b.export();
     assert!(b.on_disk("docs/d/a.md").contains("from A"));

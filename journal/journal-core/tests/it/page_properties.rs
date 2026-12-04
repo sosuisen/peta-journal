@@ -4,7 +4,7 @@
 use hmtid::Hmtid;
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{two_devices, two_devices_made, Device};
+use crate::common::devices::{time_passes, two_devices, two_devices_made, Device};
 
 const PAGE: &str = "docs/d/a.md";
 
@@ -84,6 +84,7 @@ fn an_older_file_leaves_the_properties_of_the_page() {
     b.receive(&a, PAGE);
     a.edit(&page, "edited on A");
     a.export();
+    time_passes(&[&a, &b]);
     b.set_page_property(&page, "slug", "text", "from-b");
     b.set_page_property(&page, "author", "text", "b");
 

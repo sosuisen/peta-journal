@@ -224,6 +224,7 @@ fn a_definition_deleted_on_another_device_goes_when_no_value_holds_it() {
     let (a, b) = two_devices(dir.path());
     a.define("score_n", "number", false);
     b.receive(&a, DEFINITIONS_FILE);
+    time_passes(&[&a, &b]);
     b.undefine("score_n");
 
     a.receive(&b, DEFINITIONS_FILE);
@@ -247,6 +248,7 @@ fn a_definition_deleted_on_another_device_stays_provisional_while_a_value_holds_
         .set_property(&page, "score_n", "number", "12")
         .unwrap();
     b.receive(&a, DEFINITIONS_FILE);
+    time_passes(&[&a, &b]);
     b.undefine("score_n");
 
     assert_eq!(a.receive(&b, DEFINITIONS_FILE), Outcome::Imported);
@@ -273,6 +275,7 @@ fn a_definition_newer_than_its_deletion_makes_the_key_real_again() {
         .set_property(&page, "score_n", "number", "12")
         .unwrap();
     b.receive(&a, DEFINITIONS_FILE);
+    time_passes(&[&a, &b]);
     b.undefine("score_n");
     a.receive(&b, DEFINITIONS_FILE);
     time_passes(&[&a, &b]);
@@ -534,6 +537,7 @@ fn a_value_the_user_writes_to_a_key_deleted_on_another_device_is_refused_and_the
     let page = a.doc("a");
     a.define("score_n", "number", false);
     b.receive(&a, DEFINITIONS_FILE);
+    time_passes(&[&a, &b]);
     b.undefine("score_n");
     a.receive(&b, DEFINITIONS_FILE);
 
@@ -573,6 +577,7 @@ fn a_value_the_user_writes_to_a_provisional_key_leaves_it_provisional_and_delete
     a.define("score_n", "number", true);
     a.set_score(&page, "12");
     b.receive(&a, DEFINITIONS_FILE);
+    time_passes(&[&a, &b]);
     b.undefine("score_n");
     a.receive(&b, DEFINITIONS_FILE);
 
