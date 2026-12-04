@@ -27,6 +27,7 @@ fn row(bullet: Bullet) -> RowView {
         collapsed: false,
         header: None,
         selected: false,
+        told: 0,
     }
 }
 
@@ -196,7 +197,7 @@ fn the_changes_of_the_rows_are_written_as_json_for_emacs() {
             "changes": [
                 {"Update": {"at": 0, "item": {
                     "id": "a", "level": 2, "body": "本文", "bullet": "plain",
-                    "task": null, "collapsed": false, "header": null, "selected": false,
+                    "task": null, "collapsed": false, "header": null, "selected": false, "told": 0,
                     "text": {"text": "本文\n", "spans": [{
                         "from": 0, "to": 2, "looks": ["bold"], "link": null, "image": null,
                         "letters": true,
@@ -373,4 +374,20 @@ fn the_kind_of_a_search_result_is_written_by_the_name_of_the_core() {
         };
         assert_eq!(written(&message)["results"][0]["kind"], json!(name));
     }
+}
+
+// Emacsに伝える行は、シェルがその項目の本文に付けた最後の番号を、coreの行と同じくtoldとして持つ（ADR 104）。
+#[test]
+fn a_row_tells_emacs_the_last_number_of_its_body() {
+    let examples =
+        client_core_api::changes::examples::row_examples::<crate::emacs_text::SharedText>();
+    let mut row = examples
+        .into_iter()
+        .find_map(|e| e.after.into_iter().next())
+        .unwrap();
+    row.told = 5;
+
+    let view = RowView::of(&row, EmacsText::clone(&row.body_model.0));
+
+    assert_eq!(view.told, 5);
 }

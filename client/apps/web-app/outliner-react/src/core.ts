@@ -26,6 +26,13 @@ import {
   type UiOutput,
 } from './border/peta-types';
 import * as json from './border/serde/json';
+
+/** A change of a body without its number, which the web shell does not count (ADR 104). */
+export type UntoldTyping = Typing extends infer T
+  ? T extends unknown
+    ? Omit<T, 'told'>
+    : never
+  : never;
 import { panelsAfter, listAfter, type Panels } from './screen';
 
 /**
@@ -101,8 +108,14 @@ export class Core {
     return true;
   }
 
-  typed(typing: Typing): void {
-    this.take(this.shell.typed(json.stringify(toJsonTyping(typing))));
+  /**
+   * Hands a change of a body to the core. The number of the body is 0: the core gets each body
+   * in the same task as the input event, so no draw comes between and there is nothing for
+   * the number to guard (ADR 104).
+   */
+  typed(typing: UntoldTyping): void {
+    const told: Typing = { ...typing, told: 0n };
+    this.take(this.shell.typed(json.stringify(toJsonTyping(told))));
   }
 
   /** Hands a step of a drag to the core. False while the drag stays in the text. */

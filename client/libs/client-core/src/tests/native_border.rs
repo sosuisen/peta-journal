@@ -33,6 +33,7 @@ fn the_events_of_the_shell_arrive_as_they_were_sent() {
             item_id: "a".into(),
             body: "typed".into(),
             now_ms: 1_000,
+            told: 0,
         },
     ];
     for event in events {

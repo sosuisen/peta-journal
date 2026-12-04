@@ -16,6 +16,7 @@ fn typed(h: &mut Harness, body: &str, cursor: usize) {
         body: body.into(),
         cursor,
         now_ms,
+        told: 0,
     });
 }
 
@@ -25,6 +26,7 @@ fn changed(h: &mut Harness, body: &str) {
         item_id: DIALOG.into(),
         body: body.into(),
         now_ms,
+        told: 0,
     });
 }
 

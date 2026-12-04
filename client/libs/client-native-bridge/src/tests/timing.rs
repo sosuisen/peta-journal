@@ -141,6 +141,7 @@ fn the_parts_of_the_changes_of_a_key_on_a_long_page() {
             item_id: "0000".into(),
             body: "a".repeat(n),
             cursor: u64::try_from(n).unwrap(),
+            told: 0,
         });
         event.push(timed(|| shell.typed(&typing).unwrap()).1);
         let (view, ms) = timed(|| shell.whole_view());
@@ -156,6 +157,7 @@ fn the_parts_of_the_changes_of_a_key_on_a_long_page() {
             item_id: "0000".into(),
             body: "b".repeat(n),
             cursor: u64::try_from(n).unwrap(),
+            told: 0,
         });
         shell.typed(&typing).unwrap();
         all.push(timed(|| shell.changes()).1);

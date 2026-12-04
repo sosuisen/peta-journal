@@ -222,6 +222,7 @@ fn closing_saves_the_body_still_waiting_to_be_saved() {
         item_id,
         body: "a pear".into(),
         cursor: 6,
+        told: 0,
     };
     let mut bytes = Vec::new();
     BincodeFfiFormat::serialize(&mut bytes, &typing).unwrap();

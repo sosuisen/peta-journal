@@ -424,6 +424,7 @@ impl<H: Host> Shell<H> {
             item_id: id,
             body,
             now_ms,
+            told: 0,
         });
     }
 
@@ -439,6 +440,7 @@ impl<H: Host> Shell<H> {
             body: body.clone(),
             cursor,
             now_ms,
+            told: 0,
         });
         // The render is done: the cursor goes back after it
         if self.body_of(&id).is_some_and(|after| after != body) {

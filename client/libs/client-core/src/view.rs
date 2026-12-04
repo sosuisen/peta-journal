@@ -80,6 +80,10 @@ pub struct Row<B> {
     /// The formatted date above the first item of a journal day.
     pub date_header: Option<String>,
     pub suggestions_visible: bool,
+    /// The last number the shell gave the body of the item, 0 when it gave none. The shell
+    /// puts the body of the row into the field only when this is the last number it gave
+    /// (ADR 104).
+    pub told: u64,
 }
 
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
@@ -710,6 +714,7 @@ fn outline<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> OutlineView<B> {
             effective_zoom,
             date_header,
             suggestions_visible: wiki::is_shown_for(model, &item.id),
+            told: model.edits.told.get(&item.id).copied().unwrap_or(0),
             body_model,
             item: item.clone(),
         });

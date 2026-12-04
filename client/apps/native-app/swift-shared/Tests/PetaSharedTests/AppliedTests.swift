@@ -15,7 +15,7 @@ final class AppliedTests: XCTestCase {
             isCollapsed: false, hasChildren: false, headingLevel: 0, isHeading: false, headingLine: false,
             firstLineScale: 1, task: nil, hasOwnZoom: false, isTransclusion: false, isBrokenTransclusion: false,
             showBullet: true,
-            effectiveZoom: 1, dateHeader: nil, suggestionsVisible: false)
+            effectiveZoom: 1, dateHeader: nil, suggestionsVisible: false, told: 0)
     }
 
     /// The changes, each list without a change unless one is given.

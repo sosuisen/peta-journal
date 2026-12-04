@@ -87,6 +87,7 @@ fn the_view_shows_the_redone_text_after_moving_away() {
         item_id: "a".into(),
         body: "new".into(),
         now_ms: 0,
+        told: 0,
     });
     h.send(Event::Undo);
     h.send(Event::Redo);
@@ -348,6 +349,7 @@ fn undo_of_a_body_edit_does_not_send_the_task_state() {
         item_id: "a".into(),
         body: "y".into(),
         now_ms: 0,
+        told: 0,
     });
     h.send(Event::Undo);
     assert_eq!(batch_calls(&h.api).len(), 1);
@@ -922,6 +924,7 @@ fn an_undo_right_after_typing_drops_the_pending_save_of_the_typed_text() {
         item_id: "a".into(),
         body: "typed".into(),
         now_ms: h.now_ms,
+        told: 0,
     });
 
     h.send(Event::Undo);

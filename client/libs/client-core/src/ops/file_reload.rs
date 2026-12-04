@@ -7,7 +7,7 @@ use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::effects::Api;
 use crate::file_body::split_into_blocks;
 use crate::model::{Item, ItemPosition, PageWithItems};
-use crate::ops::edit::{cancel_save, record_typing, save_ended_edit, show_parsed, typed_body};
+use crate::ops::edit::{cancel_save, record_typing, show_parsed, typed_body};
 use crate::outline::tree::is_out_of_place;
 use crux_core::Command;
 
@@ -194,11 +194,12 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
         items.insert(index, lost.clone());
         // The body goes with the making
         cmds.push(cancel_save(model, &lost.id));
-        model.edits.made_again.insert(lost.id.clone());
+        let page_item_ids = items.iter().map(|i| i.id.clone());
+        model.calls.hold_page(page_id, page_item_ids, &lost.id);
         let sent = first_block(&flatmarkdown::close_blocks(&lost.body));
         let (page, item) = (page_id.to_string(), lost.clone());
         cmds.push(run(move |api| async move {
-            let made = api
+            let made = (api.unheld())
                 .create_item(&page, position, item.level, &sent, None)
                 .await;
             if let Err(e) = &made {
@@ -206,7 +207,6 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
             }
             api.send_event(Event::LostTypingMade {
                 lost_id: item.id,
-                sent,
                 made: made.ok().map(Box::new),
             });
         }));
@@ -216,15 +216,23 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
 
 /// The server answered the making of the typed item `lost_id` with the new item `made`: the
 /// item here takes its id, in its place, with its typing, its marks, its focus and its undo
-/// history. What was typed after `sent` is saved to the new id. When the server refused it,
-/// the item stays as it is, and the next reading of the page makes it again.
-pub fn take_made_item(model: &mut Model, lost_id: &str, sent: &str, made: Option<Item>) -> Cmd {
-    model.edits.made_again.remove(lost_id);
+/// history. The calls held for its page take the new id and go (ADR 104). When the server
+/// refused it, the item stays as it is, the held calls that name it are dropped, and the next
+/// reading of the page makes it again.
+pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> Cmd {
+    model
+        .calls
+        .settle(lost_id, made.as_ref().map(|m| m.id.as_str()));
     let Some(made) = made else {
         return done();
     };
+    let typed_meanwhile = model.edits.pending_saves.contains_key(lost_id);
     let cancel = cancel_save(model, lost_id);
     model.state.rename_item(lost_id, &made.id);
+    (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
+    if let Some(told) = model.edits.told.remove(lost_id) {
+        model.edits.told.insert(made.id.clone(), told);
+    }
     let idx = made.idx.clone();
     model.state.update_item(&made.id, move |i| i.idx = idx);
     show_parsed(model, &made);
@@ -233,23 +241,20 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, sent: &str, made: Option
     }
     model.undo.rename(lost_id, &made.id);
     model.undo_syncs.rename(lost_id, &made.id);
-    Command::all([cancel, save_typed_after(model, &made.id, sent)])
+    if !typed_meanwhile {
+        return cancel;
+    }
+    Command::all([cancel, save_typed_after(model, &made.id)])
 }
 
-/// Saves what was typed into the item `id` after the body `sent` went: by the auto-save while
-/// it is edited, or right away when its edit ended meanwhile.
-fn save_typed_after(model: &mut Model, id: &str, sent: &str) -> Cmd {
+/// Saves by the auto-save what was typed into the item `id` while it waited for its new id,
+/// which was to be saved to the old id. A save sent meanwhile waited, and took the new id.
+fn save_typed_after(model: &mut Model, id: &str) -> Cmd {
     let Some(item) = model.cloned_item(id) else {
         return done();
     };
-    if item.body == sent {
-        return done();
-    }
-    if model.state.is_editing(id) {
-        let typed = item.body.clone();
-        return record_typing(model, &item, &typed);
-    }
-    save_ended_edit(model, item)
+    let typed = item.body.clone();
+    record_typing(model, &item, &typed)
 }
 
 /// Ends the edits of the items that the page read again does not have any more. When the

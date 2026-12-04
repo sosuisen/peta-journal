@@ -170,13 +170,13 @@ public final class Shell: ObservableObject {
 
     /// The user changed the text of the item. The core saves it a moment later.
     public func typed(_ body: String, into itemId: String) {
-        typed(.changed(itemId: itemId, body: body))
+        typed(.changed(itemId: itemId, body: body, told: 0))
     }
 
     /// The user typed into the item, and the cursor is `cursor` UTF-16 units into `body`. The
     /// core closes an opening just typed (ADR 057), and saves the body a moment later.
     public func typed(_ body: String, into itemId: String, cursor: Int) {
-        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0))))
+        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: 0))
     }
 
     /// True while the core moves the edit to another item, as after Enter until the item is

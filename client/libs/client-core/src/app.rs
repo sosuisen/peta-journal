@@ -189,6 +189,10 @@ pub enum Event {
         item_id: String,
         body: String,
         now_ms: u64,
+        /// The number the shell gave this body, counted up by one for each body of the item
+        /// it tells. The row shows the last one as `told` (ADR 104). A shell that does not
+        /// count gives 0.
+        told: u64,
     },
     /// The user typed into the editor of an item: its Markdown is `body`, with the cursor
     /// `cursor` characters into it. An opening just typed gets its closing, unless the body
@@ -198,6 +202,10 @@ pub enum Event {
         body: String,
         cursor: usize,
         now_ms: u64,
+        /// The number the shell gave this body, counted up by one for each body of the item
+        /// it tells. The row shows the last one as `told` (ADR 104). A shell that does not
+        /// count gives 0.
+        told: u64,
     },
     EditFinished {
         item_id: String,
@@ -535,11 +543,9 @@ pub enum Event {
         item_id: String,
     },
     /// The server answered the making of the typed item `lost_id` that a page read again had
-    /// lost, sent with the body `sent`: `made` is the new item, None when the server refused
-    /// it (ADR 098).
+    /// lost: `made` is the new item, None when the server refused it (ADR 098).
     LostTypingMade {
         lost_id: String,
-        sent: String,
         made: Option<Box<Item>>,
     },
     /// The server answered a page that is read again.
@@ -1026,13 +1032,29 @@ pub fn done() -> Cmd {
     Command::done()
 }
 
+thread_local! {
+    /// The calls of the model that `update` runs for. Every command is made in `update`, so the
+    /// calls of its [`Api`] can wait where they leave the core (ADR 104), without each of the
+    /// many places that make a command handing the model down.
+    static CALLS: std::cell::RefCell<Option<Arc<Calls>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Runs an async operation with an [`Api`] handle.
 pub fn run<F, Fut>(f: F) -> Cmd
 where
     F: FnOnce(Api<Event>) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    Command::new(move |ctx| f(Api::new(ctx)))
+    let calls = CALLS.with(|c| c.borrow().clone());
+    Command::new(move |ctx| f(Api::new(ctx, calls)))
+}
+
+/// Makes the commands of `event` with the calls of `model` at hand for [`run`].
+fn dispatch_with_calls(event: Event, model: &mut Model) -> Cmd {
+    let before = CALLS.with(|c| c.replace(Some(model.calls.clone())));
+    let cmd = dispatch(event, model);
+    CALLS.with(|c| c.replace(before));
+    cmd
 }
 
 /// Stops a debounce timer that is still running and forgets it.
@@ -1093,9 +1115,11 @@ pub struct EditState {
     pub edit_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
-    /// The ids of the typed items that a page read again had lost, while the server makes
-    /// them as new items. Nothing is saved to these ids: the server does not have them.
-    pub made_again: HashSet<String>,
+    /// The new ids of the typed items that a page read again had lost, by their old ids
+    /// (ADR 098). A command made before the new id came names the old one when it ends.
+    pub renamed: HashMap<String, String>,
+    /// The last number the shell gave the body of each item (ADR 104).
+    pub told: HashMap<String, u64>,
 }
 
 #[derive(Debug, Default)]
@@ -1356,7 +1380,7 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
-        let cmd = dispatch(event, model);
+        let cmd = dispatch_with_calls(event, model);
         let calls = model.calls.clone();
         Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
@@ -1395,8 +1419,10 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             item_id,
             body,
             now_ms,
+            told,
         } => {
             model.clock_ms = now_ms;
+            model.edits.told.insert(item_id.clone(), told);
             ops::outline_events::body_changed(model, &item_id, body)
         }
         Typed {
@@ -1404,8 +1430,10 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             body,
             cursor,
             now_ms,
+            told,
         } => {
             model.clock_ms = now_ms;
+            model.edits.told.insert(item_id.clone(), told);
             ops::paste::follow_the_cursor(model, &item_id, cursor);
             ops::outline_events::typed(model, &item_id, body, cursor)
         }
@@ -1615,14 +1643,18 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
         EditorClosed { item_id } => {
+            let item_id = model
+                .edits
+                .renamed
+                .get(&item_id)
+                .cloned()
+                .unwrap_or(item_id);
             model.state.remove_editing_item(&item_id);
             done()
         }
-        LostTypingMade {
-            lost_id,
-            sent,
-            made,
-        } => ops::file_reload::take_made_item(model, &lost_id, &sent, made.map(|m| *m)),
+        LostTypingMade { lost_id, made } => {
+            ops::file_reload::take_made_item(model, &lost_id, made.map(|m| *m))
+        }
         PageReplaced {
             page_id,
             loaded,

@@ -1,6 +1,8 @@
 //! Reloading the shown page when its Markdown file changes on disk.
 
 use crate::app::Event;
+use crate::effects::ApiOp;
+use crate::harness::op_name;
 use crate::harness::{batch_calls, create_calls, item, typed, update_calls, Harness};
 use crate::model::PageWithItems;
 use crate::model::{BatchOpInput, ItemPosition};
@@ -209,7 +211,7 @@ fn an_edit_ended_while_the_new_item_is_made_is_saved_to_the_new_id_after_the_ans
     assert!(!h.model.state.is_editing("new1"));
 }
 
-// 作成の答えを待つ間に矢印で次の項目へ移っても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+// 作成の答えを待つ間に矢印で次の項目へ移っても、古いidへは保存されない。答えが来てから、新しいidへ保存され、次の項目の編集に移る。保存は、ほかの道と同じく答えを待つ（ADR 104）。
 #[test]
 fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answer() {
     let mut h = lost_while_typed("typed here");
@@ -222,13 +224,13 @@ fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answe
         cursor: 0,
     });
     assert!(update_calls(&h.api).is_empty());
-    assert!(h.model.state.is_editing("c"));
 
     h.release_held();
     assert_eq!(
         update_calls(&h.api),
         [("new1".to_string(), Some("typed here and more".to_string()))]
     );
+    assert!(h.model.state.is_editing("c"));
 }
 
 // 作成の答えを待つ間にアプリを閉じても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
@@ -249,6 +251,21 @@ fn closing_while_the_new_item_is_made_saves_to_the_new_id_after_the_answer() {
     );
 }
 
+// 作成の答えを待つ間にアプリを閉じると、閉じてよいと伝えるのは、待たせた保存が新しいidで送られ、その答えが来たあとである（#1418、ADR 104）。
+#[test]
+fn closing_while_the_new_item_is_made_may_close_after_the_held_save_is_answered() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::Closing);
+    assert_eq!(h.closes, 0);
+
+    h.release_held();
+    assert_eq!(h.closes, 1);
+}
+
 // サーバーが作成を断ったら、項目は古いidのまま、打ちかけの文と編集を残す。次の読み直しで、もう一度新しい項目として作られる。
 #[test]
 fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
@@ -263,6 +280,90 @@ fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
     file_changed(&mut h);
     assert_eq!(create_calls(&h.api).len(), 2);
     assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
+}
+
+// 作成の答えを待つ間に項目の字下げを変えても、古いidへは送られない。答えが来てから、新しいidで送られる（#1545）。
+#[test]
+fn a_change_of_level_while_the_new_item_is_made_goes_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    assert!(!h.api.called("ShiftItemLevels"));
+
+    h.release_held();
+    let shifted: Vec<&ApiOp> = h.api.calls_named("ShiftItemLevels");
+    assert!(
+        matches!(shifted[..], [ApiOp::ShiftItemLevels { ref item_ids, .. }] if item_ids == &["new1".to_string()])
+    );
+}
+
+// 作成の答えを待つ間にページを読み直すことになっても、読み直しは答えを待ち、待たせたほかの要求のあとに送られる。読み直しが先に届くと、古い本文が返るためである（ADR 104）。
+#[test]
+fn a_reload_while_the_new_item_is_made_waits_behind_the_requests_held_before_it() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    let reads = h.api.calls_named("GetPageById").len();
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    file_changed(&mut h);
+    assert_eq!(h.api.calls_named("GetPageById").len(), reads);
+
+    h.release_held();
+    assert_eq!(
+        calls_after_the_make(&h)[..2],
+        ["ShiftItemLevels", "GetPageById"]
+    );
+}
+
+// サーバーが作成を断ったら、待たせた要求のうち、その項目のidを含むものは捨て、ほかの要求は順に送る（ADR 104）。
+#[test]
+fn a_refused_make_drops_the_held_requests_with_the_item_and_sends_the_others() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    h.api.fail_next("CreateItem", "refused");
+    file_changed(&mut h);
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    file_changed(&mut h);
+    h.release_held();
+
+    assert!(!h.api.called("ShiftItemLevels"));
+    assert_eq!(calls_after_the_make(&h).first(), Some(&"GetPageById"));
+}
+
+/// The names of the calls sent after the item was made again, in their order.
+fn calls_after_the_make(h: &Harness) -> Vec<&'static str> {
+    (h.api.calls.iter().map(op_name))
+        .skip_while(|name| *name != "CreateItem")
+        .skip(1)
+        .collect()
+}
+
+// 新しいidが返ると、シェルがその項目の本文に付けた最後の番号は、新しいidの行に移る（ADR 104）。
+#[test]
+fn the_last_number_of_the_body_moves_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    h.send(Event::BodyChanged {
+        item_id: "b".into(),
+        body: "typed here".into(),
+        now_ms: 0,
+        told: 4,
+    });
+
+    file_changed(&mut h);
+
+    let rows = h.view().outline.rows;
+    let told = rows.iter().find(|row| row.item.id == "new1").unwrap().told;
+    assert_eq!(told, 4);
 }
 
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。

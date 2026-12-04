@@ -16,10 +16,18 @@ pub enum Typing {
         item_id: String,
         body: String,
         cursor: u64,
+        /// The number the shell gave this body (ADR 104); see `Event::Typed`. A shell that
+        /// does not count gives 0.
+        told: u64,
     },
     /// The Markdown of the item is `body` now, without a cursor to go by, as after a cut from a
     /// menu.
-    Changed { item_id: String, body: String },
+    Changed {
+        item_id: String,
+        body: String,
+        /// As for `Typed`.
+        told: u64,
+    },
 }
 
 /// The event of the core for `typing` at the time `now_ms`. The core saves the body a moment
@@ -30,6 +38,7 @@ pub fn event_of(typing: Typing, now_ms: u64) -> Event {
             item_id,
             body,
             cursor,
+            told,
         } => {
             let units = usize::try_from(cursor).unwrap_or(usize::MAX);
             Event::Typed {
@@ -37,12 +46,18 @@ pub fn event_of(typing: Typing, now_ms: u64) -> Event {
                 item_id,
                 body,
                 now_ms,
+                told,
             }
         }
-        Typing::Changed { item_id, body } => Event::BodyChanged {
+        Typing::Changed {
+            item_id,
+            body,
+            told,
+        } => Event::BodyChanged {
             item_id,
             body,
             now_ms,
+            told,
         },
     }
 }
