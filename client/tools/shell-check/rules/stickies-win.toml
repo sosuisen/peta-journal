@@ -126,3 +126,6 @@ test = "client/apps/native-app/stickies-win/PetaBorder.Tests/FocusOrdersTests.cs
 
 [common.renamed-races]
 pending = 1612
+
+[common.move-races]
+pending = 1566

@@ -383,6 +383,320 @@
       ]
     }
   ],
+  "move": [
+    {
+      "id": "a-key-after-arrow-down-goes-to-the-item-below",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "arrowDown": {
+            "cursor": 5,
+            "item": "a"
+          },
+          "by": "user"
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": "body of b",
+            "cursor": 5,
+            "item": "b"
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 6,
+            "field": "body xof b",
+            "item": "b"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-key-after-arrow-up-goes-to-the-item-above",
+      "start": {
+        "cursor": 4,
+        "editing": "b",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "arrowUp": {
+            "cursor": 4,
+            "item": "b"
+          },
+          "by": "user"
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": "hello world",
+            "cursor": 4,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 5,
+            "field": "hellxo world",
+            "item": "a"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-key-after-enter-goes-to-the-new-item",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": " world",
+            "cursor": 0,
+            "item": "inserted1"
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 1,
+            "field": "x world",
+            "item": "inserted1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-key-after-backspace-goes-to-the-joined-item",
+      "start": {
+        "cursor": 0,
+        "editing": "b",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "backspace": {
+            "cursor": 0,
+            "item": "b"
+          },
+          "by": "user"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "a",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": "hello worldbody of b",
+            "cursor": 11,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "a",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 12,
+            "field": "hello worldxbody of b",
+            "item": "a"
+          }
+        }
+      ]
+    }
+  ],
   "told": [
     {
       "id": "a-row-behind-the-typed-body-keeps-the-field",
