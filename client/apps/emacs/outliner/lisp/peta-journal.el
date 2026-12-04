@@ -592,7 +592,7 @@ Two edits of one item overwrite each other."
     (message "%s also shows this page.  Edits of one item in both buffers overwrite each other"
              (buffer-name other))))
 
-(defun peta-journal--apply-rows (changes page-id _ack)
+(defun peta-journal--apply-rows (changes page-id)
   "Apply the CHANGES of the rows of PAGE-ID in order (ADR 078).
 Only the rows that a change names are rewritten, so what does not change stays
 where it is."
@@ -960,7 +960,7 @@ M-x peta-journal in that buffer starts it and shows the saved text.  See *peta-j
    :state (lambda (ack holding)
             (setq peta-journal--ack ack
                   peta-journal--holding holding))
-   :rows (lambda (ack page-id changes) (peta-journal--apply-rows changes page-id ack))
+   :rows (lambda (_ack page-id changes) (peta-journal--apply-rows changes page-id))
    :focus (lambda (ack id cursor) (peta-journal--on-focus id cursor ack))
    :scroll #'peta-journal--on-scroll
    :title (lambda (title)

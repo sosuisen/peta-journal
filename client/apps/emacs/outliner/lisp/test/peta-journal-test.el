@@ -22,13 +22,13 @@ Its shown text is BODY with no looks, unless MORE gives a :text."
           (list :id id :level level :body body :text (list :text (concat body "\n") :spans [])
                 :bullet "plain" :collapsed nil :header nil)))
 
-(defun peta-journal-test--show (rows page-id ack)
-  "Show the vector ROWS of PAGE-ID, as one reset of the rows sent with ACK."
-  (peta-journal--apply-rows (vector (list :Reset (list :items rows))) page-id ack))
+(defun peta-journal-test--show (rows page-id)
+  "Show the vector ROWS of PAGE-ID, as one reset of the rows."
+  (peta-journal--apply-rows (vector (list :Reset (list :items rows))) page-id))
 
 (defun peta-journal-test--change (page-id &rest changes)
-  "Apply CHANGES of the rows of PAGE-ID, sent with the ack 0."
-  (peta-journal--apply-rows (vconcat changes) page-id 0))
+  "Apply CHANGES of the rows of PAGE-ID."
+  (peta-journal--apply-rows (vconcat changes) page-id))
 
 ;; Bound by a test that answers by itself
 (defvar peta-journal-test--focus-place #'identity
@@ -56,7 +56,7 @@ The shell tells the place in the Markdown with a focus."
                           (append peta-journal-test--sent (list (cons type fields))))
                     (peta-journal-test--answer type fields)))
                  ((symbol-function 'peta-journal--wait) #'ignore))
-         (peta-journal-test--show (vconcat ,rows) "page" 0)
+         (peta-journal-test--show (vconcat ,rows) "page")
          ,@body))))
 
 (defun peta-journal-test--goto (id cursor)
@@ -205,9 +205,9 @@ The shell tells the place in the Markdown with a focus."
 ;; 空のページに行が届いても、すべての行が消えても、見える行は届いた行と同じである。
 (ert-deftest peta-journal-rows-can-go-from-none-to-some-and-back ()
   (peta-journal-test--with-rows nil
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")) "page" 0)
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")) "page")
     (should (equal (peta-journal-test--shown) "• x\n"))
-    (peta-journal-test--show (vector) "page" 0)
+    (peta-journal-test--show (vector) "page")
     (should (equal (peta-journal-test--shown) ""))))
 
 ;; 行が書き換えられても、カーソルは同じ項目の同じ文字の位置に残る。
@@ -218,7 +218,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal-test--show (vector (peta-journal-test--row "z" 1 "新")
                                      (peta-journal-test--row "a" 2 "x")
                                      (peta-journal-test--row "b" 2 "abc"))
-                             "page" 0)
+                             "page")
     (should (equal (peta-journal--id-at (point)) "b"))
     (should (= (peta-journal--cursor) 2))))
 
@@ -230,7 +230,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal--goto-item "b" 0)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
                                      (peta-journal-test--row "c" 1 "z"))
-                             "page" 0)
+                             "page")
     (should (equal (peta-journal--id-at (point)) "c"))))
 
 ;; 別のページが開くと、カーソルは先頭の項目へ移る。
@@ -240,7 +240,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal--goto-item "b" 1)
     (peta-journal-test--show (vector (peta-journal-test--row "p" 1 "別")
                                      (peta-journal-test--row "q" 1 "頁"))
-                             "other" 0)
+                             "other")
     (should (equal (peta-journal--id-at (point)) "p"))
     (should (= (peta-journal--cursor) 0))))
 
@@ -320,7 +320,7 @@ The shell tells the place in the Markdown with a focus."
                                         z)
       (peta-journal-test--goto "b" 0)
       (setq peta-journal-test--sent nil)
-      (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x") z) "page" 0)
+      (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x") z) "page")
       (should (equal (peta-journal-test--shown) "• x\n• *z*\n"))
       (should (equal (peta-journal--id-at (point)) "c"))
       (peta-journal--post-command)
@@ -496,7 +496,7 @@ The shell tells the place in the Markdown with a focus."
                                       (peta-journal-test--row "b" 1 "yz"))
     (peta-journal-test--goto "a" 1)
     (setq peta-journal-test--sent nil)
-    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "yz")) "page" 0)
+    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "yz")) "page")
     (peta-journal--post-command)
     (should (equal peta-journal-test--sent
                    '(("edit_requested" :id "b" :cursor 0))))))
@@ -528,12 +528,12 @@ The shell tells the place in the Markdown with a focus."
                                       (peta-journal-test--row "b" 1 "y"))
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :selected t)
                                      (peta-journal-test--row "b" 1 "y"))
-                             "page" 0)
+                             "page")
     (should peta-journal-selection-mode)
     (should buffer-read-only)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
                                      (peta-journal-test--row "b" 1 "y"))
-                             "page" 0)
+                             "page")
     (should-not peta-journal-selection-mode)
     (should-not buffer-read-only)))
 
@@ -697,24 +697,23 @@ The shell tells the place in the Markdown with a focus."
     (insert "\ny")
     (should (equal (get-text-property (line-beginning-position) 'line-prefix) "    "))))
 
-;; 届いた行が自分の入力より古いとき、入力中の本文を上書きしない。
-(ert-deftest peta-journal-an-old-answer-does-not-overwrite-typed-text ()
+;; 行の`told`が、項目に付けた最後の番号より古いとき、打った本文を上書きしない。ほかの項目の行は書き換える（ADR 104）。
+(ert-deftest peta-journal-a-row-behind-the-last-number-does-not-overwrite-typed-text ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
                                       (peta-journal-test--row "b" 1 "y"))
     (peta-journal-test--goto "a" 1)
     (insert "z")
-    (setq peta-journal--seq 5)
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :told 0)
                                      (peta-journal-test--row "b" 1 "yy"))
-                             "page" 4)
+                             "page")
     (should (equal (peta-journal-test--shown) "• xz\n• yy\n"))))
 
-;; 同じ番号まで処理された答えは、入力中の項目にも反映する。
-(ert-deftest peta-journal-a-current-answer-replaces-the-body ()
+;; 行の`told`が、項目に付けた最後の番号と等しいとき、打っている項目も行の本文で書き換える（ADR 104）。
+(ert-deftest peta-journal-a-row-at-the-last-number-replaces-the-body ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
     (peta-journal-test--goto "a" 1)
-    (setq peta-journal--seq 5)
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "new")) "page" 5)
+    (insert "z")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "new" :told 1)) "page")
     (should (equal (peta-journal-test--shown) "• new\n"))))
 
 ;; RETは、カーソルの位置を添えてcoreへ送る。
@@ -1859,16 +1858,16 @@ LINE is the text of a line of the rows with one reset, read as
           (rows (vector (peta-journal-test--row "b" 1 "y")))
           (messages nil))
       (peta-journal-test--with-rows (list (peta-journal-test--row "b" 1 "y"))
-        (peta-journal-test--show rows "other" 0)
+        (peta-journal-test--show rows "other")
         (cl-letf (((symbol-function 'message)
                    (lambda (format-string &rest args)
                      (push (apply #'format format-string args) messages))))
-          (peta-journal-test--show rows "another" 0)
+          (peta-journal-test--show rows "another")
           (should-not messages)
-          (peta-journal-test--show rows "page" 0)
+          (peta-journal-test--show rows "page")
           (should (= (length messages) 1))
           (should (string-search first (car messages)))
-          (peta-journal-test--show rows "page" 0)
+          (peta-journal-test--show rows "page")
           (should (= (length messages) 1)))))))
 
 ;;;; The numbers of the told bodies
@@ -2181,11 +2180,11 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (peta-journal--image-arrived (peta-journal-test--asset-url "p.png") peta-journal-test--png)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                      (peta-journal-test--image-row "b" 1))
-                             "page" 0)
+                             "page")
     (should (peta-journal-test--image-of "b"))
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                      (peta-journal-test--row "b" 1 "文字だけ"))
-                             "page" 0)
+                             "page")
     (should-not (peta-journal-test--image-of "b"))))
 
 ;; シェルの指示でpointが別の項目へ移っても、Markdownと画像が入れ替わる。
@@ -2264,7 +2263,7 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (peta-journal--image-arrived (peta-journal-test--asset-url "p.png") nil)
     (peta-journal-test--show (vector (peta-journal-test--row "c" 1 "上")
                                      (peta-journal-test--image-row "d" 1))
-                             "other-page" 0)
+                             "other-page")
     (should (= (length peta-journal-test--fetched) 2))))
 
 ;; Emacsが読めない形式のファイルは、代わりの文字のままである。
@@ -2280,7 +2279,7 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (cl-letf (((symbol-function 'display-images-p) #'ignore))
       (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                        (peta-journal-test--image-row "b" 1))
-                               "page" 0)
+                               "page")
       (should-not (peta-journal-test--image-of "b"))
       (should-not peta-journal-test--fetched))))
 
