@@ -51,7 +51,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.sosuisha.petajournal.shell.KeyRelay
 import com.sosuisha.petajournal.shell.PastedImage
 import com.sosuisha.petajournal.shell.Shell
-import com.sosuisha.petajournal.types.DeferredKey
+import com.sosuisha.petajournal.shell.play
 import com.sosuisha.petajournal.types.EditorKey
 import com.sosuisha.petajournal.types.EditorState
 import com.sosuisha.petajournal.types.Row
@@ -116,7 +116,19 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
     // The field took the keyboard: the keys that the core held for it go in, and the orders of the
     // core are answered after them (ADR 104, decisions 2 and 3)
     val tookTheKeyboard = {
-        shell.keys.taken(id) { keys -> field = played(keys, field, id, shell) }
+        shell.keys.taken(id) { keys ->
+            val played =
+                play(
+                    keys,
+                    field.text,
+                    field.selection.min,
+                    field.selection.max,
+                    shell.keys,
+                    type = { text, at -> shell.type(id, text, at) },
+                    press = { key, text, at -> shell.press(key, id, cursorAt(at, text)) },
+                )
+            field = TextFieldValue(played.text, TextRange(played.cursor))
+        }
     }
     // An order for this field while it has the keyboard already: no connection opens anew
     LaunchedEffect(shell.keyboardOrders) { if (shell.keys.hasKeyboard(id)) tookTheKeyboard() }
@@ -326,65 +338,6 @@ private fun held(pressed: androidx.compose.ui.input.key.KeyEvent, relay: KeyRela
             relay.typed(String(Character.toChars(pressed.utf16CodePoint)))
         else -> false
     }
-
-/**
- * [field] with the [keys] that the core held for the item [id] played into it, as if typed. The
- * letters go in at the cursor, and Backspace deletes the character before it. The core hears of the
- * text. Enter splits the item at the cursor: the edit moves on, and the keys after it are for the
- * next item, which the core holds them for.
- */
-private fun played(
-    keys: List<DeferredKey>,
-    field: TextFieldValue,
-    id: String,
-    shell: Shell,
-): TextFieldValue {
-    var text = field.text
-    var at = field.selection.min
-    var rest = keys
-    var changed = field.selection.min != field.selection.max
-    if (changed) text = text.removeRange(field.selection.min, field.selection.max)
-    while (rest.isNotEmpty()) {
-        val key = rest.first()
-        rest = rest.drop(1)
-        when {
-            KeyRelay.isLetter(key) -> {
-                text = text.substring(0, at) + key.key + text.substring(at)
-                at += key.key.length
-                changed = true
-            }
-            key.key == "Backspace" && at > 0 -> {
-                val from = text.offsetByCodePoints(at, -1)
-                text = text.removeRange(from, at)
-                at = from
-                changed = true
-            }
-            key.key == "Backspace" -> {
-                if (changed) shell.type(id, text, at)
-                shell.press(EditorKey.BACKSPACE, id, cursorAt(0, text))
-                rest.forEach { held(it, shell.keys) }
-                return TextFieldValue(text, TextRange(at))
-            }
-            key.key == "Enter" -> {
-                if (changed) shell.type(id, text, at)
-                shell.press(EditorKey.ENTER, id, cursorAt(at, text))
-                rest.forEach { held(it, shell.keys) }
-                return TextFieldValue(text, TextRange(at))
-            }
-        }
-    }
-    if (changed) shell.type(id, text, at)
-    return TextFieldValue(text, TextRange(at))
-}
-
-/** Gives [key] back to the core to hold, as the user typed it, when the core holds keys. */
-private fun held(key: DeferredKey, relay: KeyRelay) {
-    when {
-        KeyRelay.isLetter(key) -> relay.typed(key.key)
-        key.key == "Enter" -> relay.typed("\n")
-        key.key == "Backspace" -> relay.backspace()
-    }
-}
 
 /** The key of the Paste of the menu of the text that pastes through the core. */
 private object CorePasteKey

@@ -47,6 +47,15 @@ class KeyRelay(
         return true
     }
 
+    /** Gives [key] back to the core to hold, as if the user typed it, when the core holds keys. */
+    fun give(key: DeferredKey) {
+        when {
+            isLetter(key) -> typed(key.key)
+            key.key == "Enter" -> typed("\n")
+            key.key == "Backspace" -> backspace()
+        }
+    }
+
     /**
      * The core ordered the field of [itemId] to take the keyboard, with the number [id], and gave
      * [keys] to play into it. True when that field has the keyboard already: no keyboard connection
