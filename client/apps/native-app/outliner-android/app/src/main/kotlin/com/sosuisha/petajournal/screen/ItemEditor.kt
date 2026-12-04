@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
@@ -47,8 +48,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.sosuisha.petajournal.shell.KeyRelay
 import com.sosuisha.petajournal.shell.PastedImage
 import com.sosuisha.petajournal.shell.Shell
+import com.sosuisha.petajournal.types.DeferredKey
 import com.sosuisha.petajournal.types.EditorKey
 import com.sosuisha.petajournal.types.EditorState
 import com.sosuisha.petajournal.types.Row
@@ -68,13 +71,14 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
     // Enter in an empty child moves it out and keeps the edit there: the next Enter counts again
     var refused by remember(id, row.item.level) { mutableStateOf<String?>(null) }
 
-    // What the core holds wins, as after an undo. Not while the keyboard composes a word: the
-    // core has not heard of that word yet, and the field would lose it
-    LaunchedEffect(body) {
-        // Not `body`: on a slow phone a held Backspace may come in before this runs, and the
-        // field would get back the letter that it just deleted (#918)
-        val held = shell.bodyOf(id) ?: body
-        if (field.composition == null && field.text != held) {
+    // What the core holds wins, as after an undo, but only when the core has taken the last body
+    // that the field told it, and the keyboard composes no word (ADR 104, decision 1). Else the
+    // field holds text that the core has not heard of yet, and would lose it (#918)
+    LaunchedEffect(body, row.told) {
+        // The row as it is now: more may have been typed since this was drawn
+        val now = shell.rowOf(id) ?: row
+        val held = now.item.body
+        if (shell.mayOverwrite(now, field.composition != null) && field.text != held) {
             field = TextFieldValue(held, TextRange(field.selection.start.coerceAtMost(held.length)))
         }
     }
@@ -109,6 +113,13 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
         onDispose { if (caret.move === move) caret.move = null }
     }
     val joinsAtStart = { field.selection == TextRange.Zero && field.composition == null }
+    // The field took the keyboard: the keys that the core held for it go in, and the orders of the
+    // core are answered after them (ADR 104, decisions 2 and 3)
+    val tookTheKeyboard = {
+        shell.keys.taken(id) { keys -> field = played(keys, field, id, shell) }
+    }
+    // An order for this field while it has the keyboard already: no connection opens anew
+    LaunchedEffect(shell.keyboardOrders) { if (shell.keys.hasKeyboard(id)) tookTheKeyboard() }
     val clipboard = LocalContext.current.let { context -> remember(context) { Clipboard(context) } }
     // The core pastes, so that a list becomes items and what the app copied comes back as the
     // same items. Chosen text gives way to the pasted text in the field, as in any field
@@ -160,9 +171,17 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
                 next.startInputMethod(
                     PlatformTextInputMethodRequest { attributes ->
                         val connection = request.createInputConnection(attributes)
+                        // Not now: the keyboard connects while the field is drawn
+                        Handler(Looper.getMainLooper()).post { tookTheKeyboard() }
                         // The keyboard offers the images it has, such as those of its clipboard
                         attributes.contentMimeTypes = arrayOf("image/*")
-                        KeyboardOnTheScreen(connection, joinsAtStart, pastes, pasteImage) {
+                        KeyboardOnTheScreen(
+                            connection,
+                            shell.keys,
+                            joinsAtStart,
+                            pastes,
+                            pasteImage,
+                        ) {
                             shell.press(EditorKey.BACKSPACE, id, cursorAt(0, field.text))
                         }
                     },
@@ -201,6 +220,11 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
             onTextLayout = { lines = it },
             modifier =
                 modifier
+                    // While the core moves the edit, a key of a keyboard with real keys is for
+                    // the next item, and the core holds it
+                    .onPreviewKeyEvent { pressed ->
+                        pressed.type == KeyEventType.KeyDown && held(pressed, shell.keys)
+                    }
                     // A keyboard with real keys sends the key. The core joins the item to the one
                     // before
                     .onPreviewKeyEvent { pressed ->
@@ -253,6 +277,7 @@ internal fun ItemEditor(row: Row, shell: Shell, modifier: Modifier) {
  */
 private class KeyboardOnTheScreen(
     keyboard: InputConnection,
+    private val relay: KeyRelay,
     private val atStart: () -> Boolean,
     private val pastes: (CharSequence) -> Boolean,
     private val pastesImage: (Uri, String?) -> Unit,
@@ -268,18 +293,96 @@ private class KeyboardOnTheScreen(
     }
 
     override fun deleteSurroundingText(before: Int, after: Int): Boolean =
-        joined(before, after) || super.deleteSurroundingText(before, after)
+        heldBackspace(before) || joined(before, after) || super.deleteSurroundingText(before, after)
 
     override fun deleteSurroundingTextInCodePoints(before: Int, after: Int): Boolean =
-        joined(before, after) || super.deleteSurroundingTextInCodePoints(before, after)
+        heldBackspace(before) ||
+            joined(before, after) ||
+            super.deleteSurroundingTextInCodePoints(before, after)
 
+    // While the core moves the edit, what is typed is for the next item, and the core holds it
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        (text != null && pastes(text)) || super.commitText(text, newCursorPosition)
+        (text != null && (relay.typed(text) || pastes(text))) ||
+            super.commitText(text, newCursorPosition)
+
+    private fun heldBackspace(before: Int): Boolean = before > 0 && relay.backspace()
 
     private fun joined(before: Int, after: Int): Boolean {
         val backspace = before > 0 && after == 0 && atStart()
         if (backspace) join()
         return backspace
+    }
+}
+
+/**
+ * A key of a keyboard with real keys that the core holds while it moves the edit: a letter, Enter
+ * or Backspace. False when the core does not hold keys, or it is another key.
+ */
+private fun held(pressed: androidx.compose.ui.input.key.KeyEvent, relay: KeyRelay): Boolean =
+    when {
+        pressed.key == Key.Backspace -> relay.backspace()
+        pressed.key == Key.Enter -> relay.typed("\n")
+        pressed.utf16CodePoint > 0 && !pressed.isCtrlPressed ->
+            relay.typed(String(Character.toChars(pressed.utf16CodePoint)))
+        else -> false
+    }
+
+/**
+ * [field] with the [keys] that the core held for the item [id] played into it, as if typed. The
+ * letters go in at the cursor, and Backspace deletes the character before it. The core hears of the
+ * text. Enter splits the item at the cursor: the edit moves on, and the keys after it are for the
+ * next item, which the core holds them for.
+ */
+private fun played(
+    keys: List<DeferredKey>,
+    field: TextFieldValue,
+    id: String,
+    shell: Shell,
+): TextFieldValue {
+    var text = field.text
+    var at = field.selection.min
+    var rest = keys
+    var changed = field.selection.min != field.selection.max
+    if (changed) text = text.removeRange(field.selection.min, field.selection.max)
+    while (rest.isNotEmpty()) {
+        val key = rest.first()
+        rest = rest.drop(1)
+        when {
+            KeyRelay.isLetter(key) -> {
+                text = text.substring(0, at) + key.key + text.substring(at)
+                at += key.key.length
+                changed = true
+            }
+            key.key == "Backspace" && at > 0 -> {
+                val from = text.offsetByCodePoints(at, -1)
+                text = text.removeRange(from, at)
+                at = from
+                changed = true
+            }
+            key.key == "Backspace" -> {
+                if (changed) shell.type(id, text, at)
+                shell.press(EditorKey.BACKSPACE, id, cursorAt(0, text))
+                rest.forEach { held(it, shell.keys) }
+                return TextFieldValue(text, TextRange(at))
+            }
+            key.key == "Enter" -> {
+                if (changed) shell.type(id, text, at)
+                shell.press(EditorKey.ENTER, id, cursorAt(at, text))
+                rest.forEach { held(it, shell.keys) }
+                return TextFieldValue(text, TextRange(at))
+            }
+        }
+    }
+    if (changed) shell.type(id, text, at)
+    return TextFieldValue(text, TextRange(at))
+}
+
+/** Gives [key] back to the core to hold, as the user typed it, when the core holds keys. */
+private fun held(key: DeferredKey, relay: KeyRelay) {
+    when {
+        KeyRelay.isLetter(key) -> relay.typed(key.key)
+        key.key == "Enter" -> relay.typed("\n")
+        key.key == "Backspace" -> relay.backspace()
     }
 }
 

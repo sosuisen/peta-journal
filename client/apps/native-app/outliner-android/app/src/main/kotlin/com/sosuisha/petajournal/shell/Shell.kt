@@ -1,6 +1,7 @@
 package com.sosuisha.petajournal.shell
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sosuisha.petajournal.core.PetaCore
@@ -13,6 +14,7 @@ import com.sosuisha.petajournal.types.Held
 import com.sosuisha.petajournal.types.KeyPress
 import com.sosuisha.petajournal.types.Request
 import com.sosuisha.petajournal.types.RichLink
+import com.sosuisha.petajournal.types.Row
 import com.sosuisha.petajournal.types.SearchEntry
 import com.sosuisha.petajournal.types.SelectionKey
 import com.sosuisha.petajournal.types.ShellEffect
@@ -155,15 +157,34 @@ class Shell(
         send(Event.EditRequested(itemId, place))
     }
 
+    /**
+     * The numbers of the bodies told the core (ADR 104, decision 1): the field of an item takes the
+     * body of its row only by [mayOverwrite].
+     */
+    private val told = ToldBodies()
+
+    /**
+     * Whether the field of the item of [row] may take the body of the row, while the keyboard does
+     * or does not compose a word in it: not while the field holds text that the core has not taken.
+     */
+    fun mayOverwrite(row: Row, composing: Boolean): Boolean = told.mayOverwrite(row, composing)
+
+    /**
+     * The row of the item as the core shows it now, or `null` when the screen shows no such item.
+     */
+    fun rowOf(itemId: String): Row? = view.outline.rows.firstOrNull { it.item.id == itemId }
+
     /** The user changed the Markdown of the item. The core saves it a moment later. */
-    fun type(itemId: String, body: String) = typed(Typing.Changed(itemId, body, 0uL))
+    fun type(itemId: String, body: String) = typed(Typing.Changed(itemId, body, told.next(itemId)))
 
     /**
      * The user typed into the item, and the cursor is [cursor] UTF-16 units into [body]. The core
      * closes an opening just typed (ADR 057), and saves the body a moment later.
      */
     fun type(itemId: String, body: String, cursor: Int) =
-        typed(Typing.Typed(itemId, body, cursor.coerceAtLeast(0).toULong(), 0uL))
+        typed(
+            Typing.Typed(itemId, body, cursor.coerceAtLeast(0).toULong(), told.next(itemId)),
+        )
 
     /**
      * Told when the keyboard composes a word in an item. The core does not hear of the word until
@@ -228,11 +249,44 @@ class Shell(
      * The Markdown of the item as the core holds it now, or `null` when the screen shows no such
      * item.
      */
-    fun bodyOf(itemId: String): String? =
-        view.outline.rows.firstOrNull { it.item.id == itemId }?.item?.body
+    fun bodyOf(itemId: String): String? = rowOf(itemId)?.item?.body
 
-    /** The user left the editor of the item: what was typed is saved. */
-    fun finish(itemId: String) = send(Event.EditFinished(itemId))
+    /**
+     * The user left the editor of the item: what was typed is saved. An order of the core to put
+     * the keyboard in its field is answered: the field no longer takes it.
+     */
+    fun finish(itemId: String) {
+        send(Event.EditFinished(itemId))
+        keys.lost(itemId)
+    }
+
+    // The keys typed while the edit moves (ADR 087, ADR 104 decisions 2 and 3)
+
+    /**
+     * The keys typed while the core moves the edit to another item, as after Enter, and the orders
+     * to put the keyboard in a field. What is typed then is for that item, and goes to the core.
+     * The holding is read from the core afresh: an answer may have ended it a moment ago, and the
+     * render that tells of it comes a turn of the main thread later.
+     */
+    val keys =
+        KeyRelay(
+            holding = {
+                !closed &&
+                    run {
+                        show()
+                        view.outline.keyRelayHolding
+                    }
+            },
+            hold = { send(Event.KeyHeld(it)) },
+            answer = { border.answer(it, UiOutput.Done) },
+        )
+
+    /**
+     * Counts the orders of the core for a field that has the keyboard already. No keyboard
+     * connection opens anew for it, so the field takes the keys of the order when this changes.
+     */
+    var keyboardOrders: Int by mutableIntStateOf(0)
+        private set
 
     /** Makes the item a child of the item above it. */
     fun indent(itemId: String) = send(Event.Indent(itemId))
@@ -414,6 +468,7 @@ class Shell(
 
     private fun show() {
         view = view.with(border.changes())
+        told.follow(view.outline.rows)
     }
 
     private fun handle(requests: List<Request>) {
@@ -432,11 +487,12 @@ class Shell(
     /** Does what the core asks of the screen, and answers when the core waits for an answer. */
     private fun ask(id: UInt, op: UiOp) {
         when (op) {
-            // The row that is edited takes the focus by itself when it is drawn. The core
-            // waits for this answer before it ends a move or a split
+            // The row that is edited takes the focus by itself when it is drawn, and answers once
+            // its keyboard connection opens (ADR 104, decision 2). The core holds the keys typed
+            // meanwhile, and waits for the answer before it ends a move or a split
             is UiOp.FocusEditor -> {
                 show()
-                border.answer(id, UiOutput.Done)
+                if (keys.ordered(id, op.itemId, op.replayKeys)) keyboardOrders += 1
             }
             is UiOp.Confirm -> put(Question(op.value, destructive = false, id))
             is UiOp.ConfirmDestructive -> put(Question(op.value, destructive = true, id))
