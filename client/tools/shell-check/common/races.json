@@ -1361,6 +1361,55 @@
       ]
     }
   ],
+  "reload": [
+    {
+      "id": "a-reload-writes-the-untouched-field-and-keeps-the-cursor",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "cursor": 2
+        },
+        {
+          "by": "server",
+          "does": "the file of the page changed"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "core",
+          "row": {
+            "body": "hello big world",
+            "item": "a",
+            "told": 0
+          }
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 2,
+            "field": "hello big world",
+            "item": "a"
+          }
+        }
+      ]
+    }
+  ],
   "renamed": [
     {
       "id": "a-body-told-with-the-old-id-goes-to-the-new-id",

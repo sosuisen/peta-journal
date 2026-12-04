@@ -132,3 +132,6 @@ pending = 1566
 
 [common.pressed-races]
 pending = 1614
+
+[common.reload-races]
+pending = 1614

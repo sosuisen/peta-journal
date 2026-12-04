@@ -269,6 +269,10 @@ core sends, so no value of the core is written by hand.
   edit and types before the view of the core comes. The shell numbers the press (`press`), and
   gives the keys to the core (`keyHeld`) until a view shows that number (`pressed`) and while
   the core holds keys. The rest is as in `move`.
+- The part `reload` (the common test `reload-races`): the user edits an item without typing and
+  moves its cursor (`cursor`). The file of the page changes (`does`), and the core sends the row
+  with the new body and the number (`row`), with no order. The shell writes the field with the
+  body, as the numbers are equal, and keeps its cursor inside the new body (`end`).
 
 To write the file again after the core changed, run in `client/`:
 

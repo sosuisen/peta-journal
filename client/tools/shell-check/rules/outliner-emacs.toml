@@ -103,3 +103,6 @@ pending = 1585
 
 [common.pressed-races]
 excluded = "Emacs reads no input before the core answered the one before, so no key reaches a field ahead of the core (ADR 104)"
+
+[common.reload-races]
+pending = 1614

@@ -30,6 +30,9 @@
 # - pressed-races: ADR 104 decision 3, the user types right after a key that can move the edit,
 #   before the view of the core comes. The shell numbers the press and gives the keys to the core
 #   until a view shows the number (#1614). The part `pressed` of the examples
+# - reload-races: ADR 104 decision 1, the file of the page changes while the user edits an item
+#   without typing. The core opens no field; the row comes, and the shell writes the field with
+#   it and keeps its own cursor (#1614). The part `reload` of the examples
 [common.list-changes]
 examples = "list-changes.json"
 
@@ -55,6 +58,9 @@ examples = "races.json"
 examples = "races.json"
 
 [common.pressed-races]
+examples = "races.json"
+
+[common.reload-races]
 examples = "races.json"
 
 # S2: the kinds of `Event` that the core sends to itself. No shell sends them, so no shell

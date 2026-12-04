@@ -709,6 +709,50 @@ impl MoveShell {
         self.core_sends();
     }
 
+    /// The user moves the cursor in the field without typing. The shell tells the core nothing.
+    fn user_moves_the_cursor(&mut self, to: usize) {
+        self.cursor = to;
+        self.steps.push(json!({ "by": "user", "cursor": to }));
+    }
+
+    /// The Markdown file of the page changes on disk: the server has `items` now. The shell does
+    /// not see it; the core reads the page again. When the row of the field comes with another
+    /// body, the shell writes the field with it, as the numbers are equal: the shell has told
+    /// no body. The cursor stays, inside the new body (ADR 104, decision 1).
+    fn the_file_changes(&mut self, items: &[(&str, &str)]) {
+        self.steps
+            .push(json!({ "by": "server", "does": "the file of the page changed" }));
+        self.h.api.answer_next(
+            "GetPageById",
+            Ok(crate::effects::ApiOutput::Page(
+                crate::model::PageWithItems {
+                    items: items.iter().map(|(id, body)| item(id, 1, body)).collect(),
+                    ..Default::default()
+                },
+            )),
+        );
+        self.h.send(Event::Sse(crate::effects::SseEvent::Message(
+            r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+        )));
+        self.core_sends();
+        let view = self.h.view();
+        let row = view
+            .outline
+            .rows
+            .iter()
+            .find(|row| row.item.id == self.item)
+            .expect("the row of the field is shown");
+        if row.item.body != self.field {
+            self.steps.push(json!({
+                "by": "core",
+                "row": { "item": self.item, "body": row.item.body, "told": row.told },
+            }));
+            assert_eq!(row.told, 0, "the shell told no body");
+            self.field = row.item.body.clone();
+            self.cursor = self.cursor.min(self.field.chars().count());
+        }
+    }
+
     /// The field of the oldest order takes the keyboard. The shell puts the keys of the order
     /// into it, and only then answers the order.
     fn os_gives_the_keyboard(&mut self) {
@@ -797,6 +841,17 @@ ab",
     vec![enter, open_block, down]
 }
 
+/// The examples where the file of the page changes while the user edits an item and has not
+/// typed into it (#1614).
+fn reload_examples() -> Vec<Value> {
+    let mut shell = MoveShell::new("a", 5);
+    shell.user_moves_the_cursor(2);
+    shell.the_file_changes(&[("a", "hello big world"), ("b", "body of b")]);
+    let inside = shell.example("a-reload-writes-the-untouched-field-and-keeps-the-cursor");
+
+    vec![inside]
+}
+
 /// The examples where the user moves between items and types right after.
 fn move_examples() -> Vec<Value> {
     let mut shell = MoveShell::new("a", 5);
@@ -833,6 +888,7 @@ struct Races {
     renamed: Value,
     moves: Value,
     pressed: Value,
+    reload: Value,
 }
 
 /// The examples, as the file holds them.
@@ -843,10 +899,11 @@ fn races() -> Races {
         renamed: Value::Array(renamed_examples()),
         moves: Value::Array(move_examples()),
         pressed: Value::Array(pressed_examples()),
+        reload: Value::Array(reload_examples()),
     }
 }
 
-// 例のファイルの`told`と`focus`と`renamed`と`move`と`pressed`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
+// 例のファイルの`told`と`focus`と`renamed`と`move`と`pressed`と`reload`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
 #[test]
 fn the_race_examples_are_current() {
     let races = races();
@@ -855,6 +912,7 @@ fn the_race_examples_are_current() {
     is_current(&races_file(), "renamed", races.renamed).unwrap();
     is_current(&races_file(), "move", races.moves).unwrap();
     is_current(&races_file(), "pressed", races.pressed).unwrap();
+    is_current(&races_file(), "reload", races.reload).unwrap();
 }
 
 // 例のidは、節の中で重ならない。シェルは、回した例をidで数える。
@@ -867,6 +925,7 @@ fn the_race_examples_have_ids_of_their_own() {
         races.renamed,
         races.moves,
         races.pressed,
+        races.reload,
     ] {
         let examples = part.as_array().unwrap();
         let ids: BTreeSet<&str> = examples
