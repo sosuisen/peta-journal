@@ -477,6 +477,15 @@ It is the last number of the item from now on (ADR 104)."
   (let ((table (peta-journal--told-table)))
     (puthash id (1+ (gethash id table 0)) table)))
 
+(defun peta-journal--forget-told-of-gone ()
+  "Forget the numbers of the items that are no longer in the rows (ADR 104)."
+  (when peta-journal--told
+    (let ((ids (mapcar (lambda (row) (plist-get row :id)) peta-journal--rows))
+          (gone nil))
+      (maphash (lambda (id _) (unless (member id ids) (push id gone))) peta-journal--told)
+      (dolist (id gone)
+        (remhash id peta-journal--told)))))
+
 (defun peta-journal--may-overwrite-p (row)
   "Non-nil when the body of ROW may replace the body of its item on screen.
 ROW must tell the last number given to a body of its item (ADR 104).  Else
@@ -634,6 +643,7 @@ where it is."
       (seq-doseq (change changes)
         (let ((ids (peta-journal-protocol-handle-row-change change handlers)))
           (setq written (if (or (eq ids t) (eq written t)) t (append ids written))))))
+    (peta-journal--forget-told-of-gone)
     (setq peta-journal--page-id page-id)
     ;; The core has ended the edit of an item that is gone, for one deleted here or by
     ;; another client.  Telling it so again would be about an item it does not know
