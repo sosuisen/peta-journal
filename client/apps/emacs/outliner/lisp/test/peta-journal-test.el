@@ -1935,8 +1935,7 @@ sends a row."
                (item (plist-get start :item)))
           (peta-journal-test--with-rows (list (peta-journal-test--row item 1 (plist-get start :field)
                                                                       :told (plist-get start :last)))
-            (dotimes (_ (plist-get start :last))
-              (peta-journal--next-told item))
+            ;; The row gives the item its last number, as the item had none
             (peta-journal-test--goto item 0)
             (seq-doseq (step (plist-get example :steps))
               (peta-journal-test--play-told-step step)

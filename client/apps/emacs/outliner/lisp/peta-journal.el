@@ -482,10 +482,22 @@ the screen holds text that the core has not taken yet."
                           (cons (plist-get row :id) (plist-get row :body))))
                       peta-journal--rows))))
 
+(defun peta-journal--take-told (row)
+  "Make the number of ROW the last one of its item, when the item has none.
+The core keeps its numbers: the next body counts on from it, so that a row
+behind the typing never has the number of the typed body (ADR 104)."
+  (let ((id (plist-get row :id))
+        (told (or (plist-get row :told) 0)))
+    (when (and (> told 0) (not (and peta-journal--told (gethash id peta-journal--told))))
+      (puthash id told (or peta-journal--told
+                           (setq peta-journal--told (make-hash-table :test #'equal)))))))
+
 (defun peta-journal--keep-shown (row shown)
   "ROW, with its body on screen from SHOWN when it may not replace it.
-SHOWN is from `peta-journal--shown-bodies'."
+SHOWN is from `peta-journal--shown-bodies'.  An item without a number takes
+the number of ROW."
   (let ((body (assoc (plist-get row :id) shown)))
+    (peta-journal--take-told row)
     (if (and body (not (peta-journal--may-overwrite-p row)))
         (plist-put (copy-sequence row) :body (cdr body))
       row)))
