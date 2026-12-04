@@ -658,6 +658,24 @@ fn typing_a_wiki_link_opening_closes_it_and_keeps_the_cursor_inside() {
     );
 }
 
+// 打った文字を伝えるときも、Emacsは本文に番号を付ける。閉じた本文の行は、その番号を`told`として持つ（ADR 104）。
+#[test]
+fn the_number_of_what_was_typed_comes_back_with_the_closed_body() {
+    let mut driver = Driver::open(&[item("a", 1, "")]);
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "[[".into(),
+        told: 1,
+    });
+    driver.send(Inbound::Typed {
+        id: "a".into(),
+        cursor: 2,
+        told: 2,
+    });
+    let row = &driver.last_rows().unwrap()[0];
+    assert_eq!((row.body.as_str(), row.told), ("[[]]", 2));
+}
+
 // リンクの中で`]`を打ったと伝えると、増えた`]`のない本文が返り、カーソルは進んだ位置に留まる。
 #[test]
 fn typing_over_the_closing_of_a_wiki_link_sends_the_body_back() {
