@@ -352,6 +352,29 @@ fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
     );
 }
 
+// 項目が行から消えて戻ると、シェルもコアも番号を捨てる。シェルが1から数え直しても、打った本文より古い行は番号0なので、入力欄を書き換えない（#1607）。
+#[test]
+fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
+    let (told, _) = races();
+
+    let rows: Vec<(Value, Value)> = steps(
+        &told,
+        "a-row-behind-the-typing-after-the-item-came-back-keeps-the-field",
+    )
+    .iter()
+    .filter(|step| step["by"] == "core")
+    .map(|step| (step["row"].clone(), step["overwrite"].clone()))
+    .collect();
+
+    assert_eq!(
+        rows,
+        [
+            (json!({"item": "a", "body": "ab", "told": 0}), json!(false)),
+            (json!({"item": "a", "body": "abc", "told": 1}), json!(true)),
+        ]
+    );
+}
+
 // コアが自分で本文を変えると、番号は変わらず、シェルはコアの本文で入力欄を書き換える。
 #[test]
 fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
