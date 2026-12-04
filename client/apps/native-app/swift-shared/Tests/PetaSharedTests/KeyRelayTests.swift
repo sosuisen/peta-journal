@@ -216,6 +216,39 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertFalse(relay.hasKeyboard("c"))
     }
 
+    // ほかの項目への新しい注文が来たら、待っていた注文には答え、そのキーは新しい注文の入力欄に入れる。古い項目の入力欄は、もうキーボードを取らない（ADR 104 の 3a：預かったキーを捨てない）。
+    func testAnOrderThatANewerOrderForAnotherItemTookThePlaceOfIsAnsweredAndItsKeysGoToTheNewer() {
+        _ = relay.ordered(1, item: "b", keys: [key("x")])
+
+        _ = relay.ordered(2, item: "c", keys: [key("y")])
+
+        XCTAssertEqual(log, ["shell answer 1"])
+        XCTAssertTrue(relay.waits)
+        relay.taken("c") { keys in self.log.append("play \(keys.map(\.key).joined())") }
+        XCTAssertEqual(log, ["shell answer 1", "play xy", "shell answer 2"])
+        XCTAssertFalse(relay.waits)
+    }
+
+    // 注文の項目が、描き直しで行からなくなったら（読み直しで消えた、id が変わった）、その注文には答える。その入力欄は、もうキーボードを取らない。
+    func testAnOrderForAnItemThatIsNoLongerInTheRowsIsAnswered() {
+        _ = relay.ordered(1, item: "b", keys: [key("x")])
+
+        relay.shown(["a", "c"])
+
+        XCTAssertEqual(log, ["shell answer 1"])
+        XCTAssertFalse(relay.waits)
+    }
+
+    // 行にある項目への注文は、描き直しのあとも、その入力欄がキーボードを取るまで待つ。
+    func testAnOrderForAnItemInTheRowsGoesOnWaiting() {
+        _ = relay.ordered(1, item: "b", keys: [])
+
+        relay.shown(["a", "b"])
+
+        XCTAssertEqual(log, [])
+        XCTAssertTrue(relay.waits)
+    }
+
     func testAnotherFieldLosingTheKeyboardKeepsTheOneThatHasIt() {
         relay.taken("b") { _ in }
 
