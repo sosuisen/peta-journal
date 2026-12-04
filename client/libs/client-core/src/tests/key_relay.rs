@@ -361,3 +361,14 @@ fn keys_held_across_a_reload_come_with_the_orders_of_the_split() {
     );
     assert!(!h.view().outline.key_relay_holding);
 }
+
+// シェルが番号を付けたキーをコアが処理し終えると、viewの`pressed`がその番号になる。シェルは、送ったキーの番号以上の`pressed`を見るまで、キーを預ける（ADR 104 決定3）。
+#[test]
+fn the_view_shows_the_number_of_the_last_press() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::Pressed { pressed: 3 });
+
+    assert_eq!(h.view().outline.pressed, 3);
+}
