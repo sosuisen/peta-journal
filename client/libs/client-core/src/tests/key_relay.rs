@@ -384,3 +384,62 @@ fn the_number_of_the_press_starts_at_zero_and_never_goes_down() {
 
     assert_eq!(h.view().outline.pressed, 5);
 }
+
+/// The item that the core edits, and the item of its last request to put the cursor.
+fn edited(h: &Harness) -> (Option<String>, Option<String>) {
+    (
+        h.model.state.focused_item_id().map(str::to_string),
+        h.model.state.focus_request().map(|r| r.item_id.clone()),
+    )
+}
+
+// 分けたあと、答えの前に、新しい項目の名で上の矢印が届くと、コアは上の項目へ移る。そのあと届く`FocusEditor`の答えは、編集を新しい項目へ戻さない（#1575）。
+#[test]
+fn an_arrow_up_from_the_new_item_before_the_answer_goes_to_the_item_above() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::NavigateUp {
+        item_id: "inserted1".into(),
+        cursor: 0,
+    });
+    h.take_focus();
+
+    let a = Some("a".to_string());
+    assert_eq!(edited(&h), (a.clone(), a));
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 分けたあと、答えの前に、元の項目の名で上の矢印が届くと、コアは元の項目から移ろうとする。元の項目が最初の項目なら、どこへも移らず、編集は新しい項目に残る。利用者には、矢印が効かなかったように見える（#1575）。コアは、どの欄で押したかを、イベントの項目でしか知らない。
+#[test]
+fn an_arrow_up_from_the_old_item_before_the_answer_moves_from_the_old_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::NavigateUp {
+        item_id: "a".into(),
+        cursor: 0,
+    });
+    h.take_focus();
+
+    let new = Some("inserted1".to_string());
+    assert_eq!(edited(&h), (new.clone(), new));
+}
+
+// 預ける間に、シェルが上の矢印をキーとして預けると、コアは新しい項目への注文で返す。シェルはそのキーを新しい項目の欄に入れ、欄がもう一度コアに渡すので、上の項目へ移る（ADR 104 決定3、#1575）。
+#[test]
+fn an_arrow_up_held_before_the_answer_comes_back_to_the_new_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::KeyHeld(key("ArrowUp")));
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h),
+        [
+            (Some("inserted1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec!["ArrowUp".to_string()]),
+        ]
+    );
+}
