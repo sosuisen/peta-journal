@@ -1302,7 +1302,7 @@ fn a_task_cycled_twice_on_the_other_device_arrives_without_a_conflict() {
 
 // 移動を知らない端末があとで書いた元のページのファイルが届いても、別のページへ移した項目は元のページに戻らない。
 #[test]
-#[ignore = "the shape 2 of #1661: a later file of a device that did not see the move brings the moved item back"]
+#[ignore = "#1683: a later file of a device that did not see the move brings the moved item back"]
 fn an_item_moved_to_another_page_does_not_come_back_from_a_later_file_that_did_not_see_the_move() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b, page, x, y) = two_devices_with_items(dir.path());

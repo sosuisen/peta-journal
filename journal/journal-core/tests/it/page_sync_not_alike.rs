@@ -1,5 +1,5 @@
 //! A page renamed or deleted on one device while a file of the other device is on its way
-//! (the shape 3 of #1661). The two devices should end alike.
+//! (#1684, and #1685 for a deleted page). The two devices should end alike.
 
 use hmtid::Hmtid;
 use journal_core::domain::model::ItemPosition;
@@ -109,7 +109,7 @@ fn a_page_deleted_while_edited_is_gone_on_both_when_the_editor_deletes_it() {
 
 // 改名と同時の編集でファイルが行き違っても、2台は改名後の名前の1つのページに編集を持つ。
 #[test]
-#[ignore = "the shape 3 of #1661: a page renamed on one device and edited on the other ends under two names"]
+#[ignore = "#1684: a page renamed on one device and edited on the other ends under two names"]
 fn a_page_renamed_while_edited_ends_as_one_page_under_the_new_name() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
@@ -132,7 +132,7 @@ fn a_page_renamed_while_edited_ends_as_one_page_under_the_new_name() {
 
 // 待たない端末でも、改名と同時の編集の行き違いは、同じ本文の項目を2つずつ持つページを作らない。
 #[test]
-#[ignore = "the shape 3 of #1661: after the wait, the file of the old name may come back as a copy"]
+#[ignore = "#1684: after the wait, the file of the old name may come back as a copy"]
 fn a_page_renamed_while_edited_does_not_end_as_a_copy_after_the_wait() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices_made(dir.path(), Device::not_waiting, Device::not_waiting);

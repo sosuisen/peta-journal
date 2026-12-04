@@ -247,7 +247,7 @@ fn a_list_property_missing_from_a_newer_file_goes_and_the_tags_stay() {
 
 // 時計が合っていても、Bがあとで変えたタグは、Aが同じページの別の項目を編集したファイルが届いたあとも残る。
 #[test]
-#[ignore = "the shape 1 of #1661: the tags of a page are taken whole from the file with the newer page date"]
+#[ignore = "#1682: the tags of a page are taken whole from the file with the newer page date"]
 fn a_later_tag_on_b_stays_when_a_file_with_an_edit_of_another_item_comes() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
@@ -271,7 +271,7 @@ fn a_later_tag_on_b_stays_when_a_file_with_an_edit_of_another_item_comes() {
 
 // 時計が合っていても、Bがあとで変えたプロパティの値は、Aが同じページの別の項目を編集したファイルが届いたあとも残る。
 #[test]
-#[ignore = "the shape 1 of #1661: the properties of a page are taken whole from the file with the newer page date"]
+#[ignore = "#1682: the properties of a page are taken whole from the file with the newer page date"]
 fn a_later_property_on_b_stays_when_a_file_with_an_edit_of_another_item_comes() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
