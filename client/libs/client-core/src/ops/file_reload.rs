@@ -146,7 +146,6 @@ pub fn show_replaced_page(
     if asked_at.is_overtaken(model) {
         return read_again(model, page_id);
     }
-    let edited_before = edited_body(model);
     let ids_before: Vec<String> = model.state.items().iter().map(|i| i.id.clone()).collect();
     let mut items = loaded.items;
     keep_typed_bodies(model, &mut items);
@@ -158,7 +157,7 @@ pub fn show_replaced_page(
     if let Some(focus) = end_lost_edits(model, &ids_before) {
         return Command::all([made_again, focus]);
     }
-    Command::all([made_again, reopen_changed_edit(model, edited_before)])
+    made_again
 }
 
 /// Puts back, among the items read again, the items of the page that have unsaved typing
@@ -313,38 +312,6 @@ fn keep_typed_bodies(model: &Model, items: &mut [Item]) {
             }
         }
     }
-}
-
-/// The focused item that is being edited, and its body.
-fn edited_body(model: &Model) -> Option<(String, String)> {
-    let id = model.state.focused_item_id()?;
-    if !model.state.is_editing(id) {
-        return None;
-    }
-    let item = model.state.get_item_by_id(id)?;
-    Some((id.to_string(), item.body.clone()))
-}
-
-/// Opens the editor of the edited item again when the page read again changed its body, so
-/// the editor shows the new body. The cursor stays inside it.
-fn reopen_changed_edit(model: &mut Model, before: Option<(String, String)>) -> Cmd {
-    let Some((id, body)) = before else {
-        return done();
-    };
-    let Some(now) = model.state.get_item_by_id(&id).map(|i| i.body.clone()) else {
-        return done();
-    };
-    if now == body {
-        return done();
-    }
-    let length = now.chars().count();
-    let cursor = model
-        .state
-        .focus_request()
-        .filter(|r| r.item_id == id)
-        .and_then(|r| r.cursor)
-        .map_or(length, |c| c.min(length));
-    open_editor_at(model, &id, cursor)
 }
 
 /// Puts the given items in place of the items of one page. The items of the other pages keep

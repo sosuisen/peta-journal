@@ -42,34 +42,6 @@ fn a_file_change_while_editing_shows_the_other_items_as_the_server_has_them() {
     assert_eq!(h.bodies(), ["a=", "b=from the file"]);
 }
 
-// 打っていない編集中の項目は、サーバーの版の本文になり、カーソルは本文の長さに収まる。
-#[test]
-fn an_edited_item_not_typed_into_takes_the_server_body_and_the_cursor_stays_inside_it() {
-    let mut h = Harness::with_items(vec![item("a", 1, "0123456789")]);
-    h.model.state.add_editing_item("a");
-    h.model.state.set_focused_item("a", Some(10));
-    server_has(&mut h, vec![item("a", 1, "abc")]);
-
-    file_changed(&mut h);
-
-    assert_eq!(h.bodies(), ["a=abc"]);
-    assert_eq!(h.focus_cursor(), Some(3));
-    assert_eq!(h.focused_editor_requests(), [Some("a".to_string())]);
-}
-
-// 打っていない編集中の項目の本文が変わっても、カーソルが新しい本文の中にあれば、同じ位置に残る。
-#[test]
-fn the_cursor_inside_the_new_body_stays_where_it_was() {
-    let mut h = Harness::with_items(vec![item("a", 1, "0123456789")]);
-    h.model.state.add_editing_item("a");
-    h.model.state.set_focused_item("a", Some(1));
-    server_has(&mut h, vec![item("a", 1, "abc")]);
-
-    file_changed(&mut h);
-
-    assert_eq!(h.focus_cursor(), Some(1));
-}
-
 // 打っていない編集中の項目の本文が読み直しで変わっても、コアは入力欄を開き直さない。本文は行で届き、シェルが番号で比べて入力欄を書き換える。カーソルはシェルのまま（ADR 104 決定1、#1614）。
 #[test]
 fn a_changed_body_of_an_untouched_edit_comes_as_a_row_and_no_order() {
