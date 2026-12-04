@@ -184,3 +184,134 @@ fn a_key_held_with_no_item_edited_goes_nowhere() {
     assert!(!h.view().outline.key_relay_holding);
     assert!(replayed(&h).is_empty());
 }
+
+/// The cursor of the last request to put the cursor in an editor, with its item.
+fn cursor_asked(h: &Harness) -> Option<(String, Option<usize>)> {
+    h.model
+        .state
+        .focus_request()
+        .map(|request| (request.item_id.clone(), request.cursor))
+}
+
+// サーバーが分割を断ると、預かったキーは、Enterを押した項目の、押した所に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_split_the_server_refused_come_back_where_enter_was_pressed() {
+    let mut h = harness();
+    h.hold("ApplyBatch");
+    h.api.fail_next("ApplyBatch", "offline");
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("a".to_string(), Some(5))));
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// サーバーが結合を断ると、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_the_server_refused_come_back_where_backspace_was_pressed() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.hold("ApplyBatch");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// サーバーが移動を断ると、預かったキーは、動かそうとした項目に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_move_the_server_refused_come_back_to_the_item() {
+    let mut h = harness();
+    h.hold("MoveItems");
+    h.api.fail_next("MoveItems", "offline");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+}
+
+// 結合の確認で「いいえ」を選ぶと、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_while_the_join_is_asked_come_back_at_a_no() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.confirm = false;
+    h.api.answer_next(
+        "TranscludedItems",
+        Ok(crate::effects::ApiOutput::ItemIds(vec!["b".into()])),
+    );
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// 結合した本文が閉じていないブロックで終わるときは、結合せず、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_into_an_unclosed_block_come_back_where_backspace_was_pressed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```"), item("b", 1, "code")]);
+    h.model.state.add_editing_item("b");
+    h.focus_takes_time = true;
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// 預かっている間に、注文した入力欄の編集が終わると、預かったキーは、預かりを始めた項目に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_when_the_edit_of_the_ordered_item_ends_come_back_where_the_hold_started() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+
+    h.send(Event::EditFinished {
+        item_id: "inserted1".into(),
+    });
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+}
