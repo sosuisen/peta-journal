@@ -336,7 +336,7 @@ final class ShellTests: JournalTestCase {
         var given: [String] = []
         repeat {
             waitUntil("the core orders a field to take the keyboard") { self.shell.waitsForTheKeyboard }
-            given += names(shell.keyboardTaken())
+            given += names(shell.keyboardTaken(id(of: "")))
             waitUntil("the core orders again or no longer holds") {
                 self.shell.waitsForTheKeyboard || !self.shell.holdsKeys
             }
@@ -362,10 +362,10 @@ final class ShellTests: JournalTestCase {
         XCTAssertTrue(shell.holdsKeys)
 
         shell.hold("c")
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
 
         waitUntil("the core orders the field again") { self.shell.waitsForTheKeyboard }
-        XCTAssertEqual(names(shell.keyboardTaken()), ["c"])
+        XCTAssertEqual(names(shell.keyboardTaken(id(of: ""))), ["c"])
         waitUntil("the core no longer holds") { !self.shell.holdsKeys }
     }
 
@@ -388,7 +388,7 @@ final class ShellTests: JournalTestCase {
         try pressEnterAtTheEndOfFirst()
         waitForTheOrderOfTheNewItem()
 
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
 
         XCTAssertFalse(shell.holdsKeys)
     }
@@ -414,7 +414,7 @@ final class ShellTests: JournalTestCase {
 
         XCTAssertFalse(shell.waitsForTheKeyboard)
         waitUntil("the core no longer holds") { !self.shell.holdsKeys }
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
         XCTAssertEqual(bodies(), ["first", ""])
     }
 
@@ -492,7 +492,9 @@ final class ShellTests: JournalTestCase {
         _ what: String, _ holds: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line
     ) {
         let answering = {
-            _ = self.shell.keyboardTaken()
+            if let edited = self.shell.view.outline.rows.first(where: \.isEditing)?.item.id {
+                _ = self.shell.keyboardTaken(edited)
+            }
             return holds()
         }
         waitUntil(what, answering, file: file, line: line)
