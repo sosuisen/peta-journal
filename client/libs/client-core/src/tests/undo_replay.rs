@@ -504,9 +504,9 @@ fn redo_of_a_create_makes_the_item_again_with_its_id_where_its_index_puts_it() {
     assert_eq!(h.items_ids(), ["a", "n"]);
 }
 
-// 削除の undo は、項目を元のIDのまま、元の位置に作り直す。サーバーが決めた並び順の値を受け取る。
+// 削除の undo は、項目を元のIDのまま、元の位置に戻す。新しい項目を作る操作ではなく、消した項目を戻す操作で送る（ADR 098）。サーバーが決めた並び順の値を受け取る。
 #[test]
-fn undo_of_a_delete_makes_the_item_again_with_its_id_where_it_was() {
+fn undo_of_a_delete_restores_the_item_with_its_id_where_it_was() {
     // The index of an item of these tests is its id: b goes back between a and c
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("c", 1, "")]);
     h.model.undo.begin("delete-selection", None);
@@ -517,7 +517,7 @@ fn undo_of_a_delete_makes_the_item_again_with_its_id_where_it_was() {
 
     assert_eq!(
         batch_calls(&h.api),
-        [[BatchOpInput::Create {
+        [[BatchOpInput::Restore {
             id: "b".into(),
             page_id: "page1".into(),
             position: ItemPosition::after("a"),
