@@ -100,7 +100,7 @@ final class KeyRelayTests: XCTestCase {
                 hold: { shellLog.append("shell keyHeld \($0.key)") },
                 answer: { _ in shellLog.append("shell answer focusEditor") })
             // The field of the edited item has the keyboard at the start
-            shell.taken(example.start.editing) { _ in }
+            shell.taken(example.start.editing, insert: { _ in }, press: { _ in }, later: { $0() })
             var expected: [String] = []
 
             for step in example.steps {
@@ -123,7 +123,11 @@ final class KeyRelayTests: XCTestCase {
                     shellLog += lines(step)
                 case "os":
                     shellLog += lines(step)
-                    shell.taken(ordered ?? "") { keys in shellLog += keys.map { "shell insert \($0.key)" } }
+                    // The keys go in, and the order is answered, through the function the screens
+                    // call, with its next turn at once
+                    shell.taken(
+                        ordered ?? "", insert: { letters in shellLog += letters.map { "shell insert \($0)" } },
+                        press: { shellLog.append("shell insert \($0.key)") }, later: { $0() })
                 default:
                     continue
                 }
