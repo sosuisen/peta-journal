@@ -1542,6 +1542,16 @@ test('a test that passed only on a rerun on main opens an issue of its own, once
   assert.equal(calls.filter((a) => a.includes('status=Backlog')).length, 2);
 });
 
+// シャードのアーティファクトは、回し直したシャードが上書きする。同じ名前のものが2つ残ると、
+// まとめのジョブ（pattern）が古い回のものを取り、回し直したシャードが通っても落ちる（#1583）。
+test('a shard that runs again replaces its artifacts, so that the jobs after it take the new ones', () => {
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const uploads = [...ci.matchAll(/uses: actions\/upload-artifact@v\d+\n {8}with:\n((?: {10}.*\n)+)/g)].map((m) => m[1]);
+  const ofShards = uploads.filter((u) => /name: .*\$\{\{ matrix\.shard \}\}/.test(u));
+  assert.equal(ofShards.length, 5);
+  for (const upload of ofShards) assert.match(upload, /\n {10}overwrite: true\n/, upload.split('\n')[0]);
+});
+
 // シャードのジョブは、回し直して通ったテストの名前を、小さなアーティファクト（reruns-<モジュール>-<シャード>）で渡す。issuesのジョブは、それを読む。
 test('the shards hand the tests that passed on a rerun to the issues job of main', () => {
   for (const [job, path] of [
