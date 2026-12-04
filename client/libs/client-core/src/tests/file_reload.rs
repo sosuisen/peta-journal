@@ -1,6 +1,8 @@
 //! Reloading the shown page when its Markdown file changes on disk.
 
 use crate::app::Event;
+use crate::effects::ApiOp;
+use crate::harness::op_name;
 use crate::harness::{batch_calls, create_calls, item, typed, update_calls, Harness};
 use crate::model::PageWithItems;
 use crate::model::{BatchOpInput, ItemPosition};
@@ -263,6 +265,66 @@ fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
     file_changed(&mut h);
     assert_eq!(create_calls(&h.api).len(), 2);
     assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
+}
+
+// 作成の答えを待つ間に項目の字下げを変えても、古いidへは送られない。答えが来てから、新しいidで送られる（#1545）。
+#[test]
+fn a_change_of_level_while_the_new_item_is_made_goes_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    assert!(!h.api.called("ShiftItemLevels"));
+
+    h.release_held();
+    let shifted: Vec<&ApiOp> = h.api.calls_named("ShiftItemLevels");
+    assert!(
+        matches!(shifted[..], [ApiOp::ShiftItemLevels { ref item_ids, .. }] if item_ids == &["new1".to_string()])
+    );
+}
+
+// 作成の答えを待つ間にページを読み直すことになっても、読み直しは答えを待ち、待たせたほかの要求のあとに送られる。読み直しが先に届くと、古い本文が返るためである（ADR 104）。
+#[test]
+fn a_reload_while_the_new_item_is_made_waits_behind_the_requests_held_before_it() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    let reads = h.api.calls_named("GetPageById").len();
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    file_changed(&mut h);
+    assert_eq!(h.api.calls_named("GetPageById").len(), reads);
+
+    h.release_held();
+    let after_made: Vec<&str> = (h.api.calls.iter().map(op_name))
+        .skip_while(|name| *name != "CreateItem")
+        .skip(1)
+        .collect();
+    assert_eq!(after_made[..2], ["ShiftItemLevels", "GetPageById"]);
+}
+
+// サーバーが作成を断ったら、待たせた要求のうち、その項目のidを含むものは捨て、ほかの要求は順に送る（ADR 104）。
+#[test]
+fn a_refused_make_drops_the_held_requests_with_the_item_and_sends_the_others() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    h.api.fail_next("CreateItem", "refused");
+    file_changed(&mut h);
+    let reads = h.api.calls_named("GetPageById").len();
+
+    h.send(Event::Outdent {
+        item_id: "b".into(),
+    });
+    file_changed(&mut h);
+    h.release_held();
+
+    assert!(!h.api.called("ShiftItemLevels"));
+    assert_eq!(h.api.calls_named("GetPageById").len(), reads + 1);
 }
 
 // 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。
