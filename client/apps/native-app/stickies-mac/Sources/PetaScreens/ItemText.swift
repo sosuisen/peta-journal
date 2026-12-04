@@ -213,11 +213,7 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// once; the rest waits for the next turn of the main queue, as the screen may be drawn now
     /// (`KeyRelay.taken`).
     private func keyboardTaken(by view: ItemTextView) {
-        // A later order for this item, while the view keeps the keyboard, is answered here too
-        shell.onKeyboardOrder = { [weak self, weak view] item in
-            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
-            keyboardTaken(by: view)
-        }
+        answersOrders(in: view)
         shell.keyboardTaken(
             itemId,
             insert: { [weak self, weak view] letters in
@@ -277,8 +273,18 @@ final class Editor: NSObject, NSTextViewDelegate {
         texts.redraw()
     }
 
+    /// An order of the core for this item, while the view has the keyboard, is answered by
+    /// this editor, which the screen asks (`Shell.onKeyboardOrder`).
+    private func answersOrders(in view: ItemTextView) {
+        shell.onKeyboardOrder = { [weak self, weak view] item in
+            guard let self, let view, item == itemId, view.window?.firstResponder === view else { return }
+            keyboardTaken(by: view)
+        }
+    }
+
     /// The text view got the cursor, by a click or by an order of the core.
     func gotCursor(in view: ItemTextView) {
+        answersOrders(in: view)
         if !view.isMarkdown { view.showMarkdown(body, font: font) }
         // Only the user puts the cursor here while items are selected. The core ends the
         // selection then (ADR 057), and still names this item as the one with the cursor
