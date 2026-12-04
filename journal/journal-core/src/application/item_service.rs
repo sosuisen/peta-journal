@@ -247,6 +247,7 @@ impl ItemService {
         client_id: Option<Hmtid>,
         effects: &mut AfterCommit,
     ) -> Result<Item, AppError> {
+        check_level(level).map_err(AppError::bad_request)?;
         let id = match client_id {
             Some(id) => {
                 // The undo of a deletion makes the item again with its id: it is not a
@@ -256,7 +257,6 @@ impl ItemService {
             }
             None => self.ids.generate_item_id(),
         };
-        check_level(level).map_err(AppError::bad_request)?;
         let now = self.items.db().now_millis();
         let parsed = ItemBody::accept(body).map_err(AppError::bad_request)?;
 
