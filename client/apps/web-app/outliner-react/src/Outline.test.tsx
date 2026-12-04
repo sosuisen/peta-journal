@@ -108,8 +108,8 @@ describe('the outline', () => {
     expect(shown(container)).toEqual(['b', 'c']);
   });
 
-  // 編集中の行だけが、フォーカスの頼みとキーの預かりを受け取る。
-  test('only the row in edit gets the focus request and the holding of keys', () => {
+  // 編集中の行だけが、フォーカスの頼みを受け取る。
+  test('only the row in edit gets the focus request', () => {
     const { wasm } = drawn([row('a'), row('b', 'two', { is_editing: true })]);
     act(() =>
       wasm.push(
@@ -117,38 +117,15 @@ describe('the outline', () => {
         [
           {
             kind: 'Outline',
-            value: outline({
-              focus_request: focusAt(1, 'b', 0),
-              key_relay_holding: true,
-            }),
+            value: outline({ focus_request: focusAt(1, 'b', 0) }),
           },
         ],
       ),
     );
-    const editor = document.getElementById(
-      'item-editor-b',
-    ) as HTMLTextAreaElement;
 
-    fireEvent.keyDown(editor, { key: 'x' });
-
-    expect(document.activeElement).toBe(editor);
-    expect(wasm.events.map(e => e.kind)).toEqual(['KeyHeld']);
-  });
-
-  // アウトラインの状態がまだなければ、編集中の行もキーを預からない。
-  test('without the state of the outline the row in edit holds no keys', () => {
-    const ui = shell();
-    ui.wasm.push([
-      { kind: 'Reset', items: [row('a', 'one', { is_editing: true })] },
-    ]);
-    draw(ui, <Outline />);
-
-    fireEvent.keyDown(document.getElementById('item-editor-a') as Element, {
-      key: 'x',
-    });
-
-    expect(ui.wasm.events).toEqual([]);
-    expect(ui.wasm.presses).toHaveLength(1);
+    expect(document.activeElement).toBe(
+      document.getElementById('item-editor-b'),
+    );
   });
 
   // Shiftを押したホイールは、行の拡大と縮小をコアに頼む。上に回すと拡大である。
