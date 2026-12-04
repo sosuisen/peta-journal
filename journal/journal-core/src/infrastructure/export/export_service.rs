@@ -19,9 +19,13 @@ use crate::infrastructure::files::{delete_quietly, write_atomic};
 use crate::infrastructure::persistence::{ItemRepository, PageRepository, PropertyRepository};
 
 use super::export_queue_repository::{ExportQueueRepository, BATCH};
-use super::file_sync_state::FileSyncStateRepository;
+use super::file_sync_state::{FileSyncState, FileSyncStateRepository};
 use super::path_mapper::ConflictSide;
 use super::{page_link_converter, path_mapper};
+
+/// The file time recorded before the file is written. No file has it, so a scan reads the
+/// file and finds the hash of this device's own write.
+const NOT_WRITTEN_YET: i64 = -1;
 
 pub struct MarkdownExportService {
     config: Arc<ConfigService>,
@@ -196,7 +200,8 @@ impl MarkdownExportService {
         }
 
         let file_path = root.join(&rel_path);
-        if let Some(state) = self.file_sync_state.find_by_path(&rel_path)? {
+        let before = self.file_sync_state.find_by_path(&rel_path)?;
+        if let Some(state) = &before {
             if !state.is_missing() && hash == state.content_hash && file_path.exists() {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
                 return Ok(());
@@ -221,7 +226,24 @@ impl MarkdownExportService {
         if let Some(parent) = file_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        let content_date = items
+            .iter()
+            .map(|i| i.modified_date)
+            .fold(page.modified_date, i64::max);
+        // Recorded before the file is written: a scan that reads the file before the export
+        // is done takes it as this device's own write. Without the record it would take the
+        // file as one from elsewhere, and the first file of a page would drop the items added
+        // since it was made (#1436). The size and the time of the file come after the write
+        self.file_sync_state.upsert_synced(
+            &rel_path,
+            page_id,
+            &hash,
+            markdown.len() as i64,
+            NOT_WRITTEN_YET,
+            content_date,
+        )?;
         if let Err(e) = write_atomic(&file_path, &markdown) {
+            self.put_back(&rel_path, before.as_ref())?;
             // File locked by another process, write to alternate name
             let alt = file_path.with_file_name(format!("{}.conflict.md", page.name));
             tracing::warn!(
@@ -244,13 +266,25 @@ impl MarkdownExportService {
             &hash,
             meta.len() as i64,
             mtime_millis(&meta),
-            items
-                .iter()
-                .map(|i| i.modified_date)
-                .fold(page.modified_date, i64::max),
+            content_date,
         )?;
         tracing::debug!("Exported page {} to {}", page.name, file_path.display());
         Ok(())
+    }
+
+    /// Puts the sync state of the file back as it was before a write that failed.
+    fn put_back(&self, rel_path: &str, before: Option<&FileSyncState>) -> Result<(), AppError> {
+        let Some(s) = before else {
+            return self.file_sync_state.delete_by_path(rel_path);
+        };
+        self.file_sync_state.upsert_synced(
+            rel_path,
+            &s.page_id,
+            &s.content_hash,
+            s.file_size,
+            s.file_mtime,
+            s.last_synced,
+        )
     }
 
     /// Whether the file has content that was neither written here nor taken in: it differs

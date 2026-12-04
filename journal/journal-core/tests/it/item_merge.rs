@@ -340,6 +340,47 @@ fn an_item_added_while_the_first_file_is_written_stays_when_a_scan_takes_the_fil
     assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
 }
 
+// ページのファイルを書けなかったときは、そのファイルがあるとは記録しない。走査は、ページを消すかを尋ねない。
+// A folder that may not be written to; Windows has no such mode bits
+#[cfg(unix)]
+#[test]
+fn a_page_whose_file_cannot_be_written_is_not_offered_for_deletion() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let folder = a.root.join("docs/d");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    assert!(a.core.export.export_page(&page).is_err());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// ページのファイルを書き直せなかったときは、前のファイルが書いたままのものだと分かる。走査はそれを取り込まない。
+#[cfg(unix)]
+#[test]
+fn the_file_left_by_a_write_that_failed_is_not_taken_in_as_a_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+    let folder = a.root.join("docs/d");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    assert!(a.core.export.export_page(&page).is_err());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(a.sync(PAGE), Outcome::Unchanged);
+}
+
 // ここより新しいファイルにあれば、ここに無い項目は足される。
 #[test]
 fn an_item_only_in_a_newer_file_is_added() {
