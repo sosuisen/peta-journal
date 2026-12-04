@@ -459,6 +459,34 @@ mod tests {
         assert!(hold.take(update("a")).is_err());
     }
 
+    // 待たせた要求が出きる前に来た要求は、そのあとに並ぶ。
+    #[test]
+    fn a_call_that_comes_while_the_held_calls_leave_goes_behind_them() {
+        let mut hold = held();
+        let first = hold.take(update("a")).unwrap();
+        hold.settle("b", Some("b2"));
+
+        let late = hold.take(update("a")).unwrap();
+
+        assert!(matches!(turn(&mut hold, late), Turn::Wait));
+        assert!(gone(turn(&mut hold, first)).is_some());
+        assert!(gone(turn(&mut hold, late)).is_some());
+    }
+
+    // 新しいidを待つほかのページがあっても、待ち終えたページの要求は、それを待たない。
+    #[test]
+    fn the_calls_of_a_settled_page_do_not_wait_for_another_page() {
+        let mut hold = held();
+        hold.start("q", ["c".to_string()], "c");
+        let first = hold.take(update("a")).unwrap();
+        hold.settle("b", Some("b2"));
+        let late = hold.take(update("a")).unwrap();
+
+        turn(&mut hold, first);
+
+        assert!(gone(turn(&mut hold, late)).is_some());
+    }
+
     // 作成が断られたら、その項目のidを含む要求は捨てられ、ほかの要求は出る。
     #[test]
     fn a_refusal_drops_the_calls_that_name_the_item() {
