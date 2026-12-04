@@ -425,7 +425,7 @@ const CLIENT_CORE_WRAPPERS = ['client-core-api', 'client-api-http', 'client-api-
 test('a change to the manifest of any crate of client picks a job that runs cargo deny on the direct dependents of client-core', () => {
   const step = JOBS.client.steps.find((s) => s.run === 'cargo deny check bans');
   assert.ok(step, 'client: no step of cargo deny');
-  assert.deepEqual(Object.keys(step), ['run'], 'client: the step of cargo deny is for one os or left to the ci');
+  assert.deepEqual(Object.keys(step), ['does', 'run'], 'client: the step of cargo deny is for one os or left to the ci');
 
   const deny = read('client/deny.toml');
   const ban = deny.match(/\{ crate = "client-core", wrappers = \[([^\]]*)\]/);
@@ -831,7 +831,7 @@ test('the hook runs only the test of coverage.mjs for outliner-android, and the 
   const steps = [job, ...job.then.map((part) => JOBS[part])].flatMap((owner) => owner.steps);
   assert.deepEqual(
     steps.filter((s) => !s.ciOnly && !s.screen),
-    [{ run: 'node --test coverage.test.mjs' }],
+    [{ does: 'tooling', run: 'node --test coverage.test.mjs' }],
   );
   assert.deepEqual(
     steps.map((s) => s.run),
@@ -847,7 +847,7 @@ test('the hook runs only the test of coverage.mjs for outliner-android, and the 
 
 // 段に書けるのは、段を回す側が読む値だけである。読まれない印（消した`hookOnly`など）の付いた段は、印が効かないまま、どこでも回る（#1342）。
 test('a step has only the values that the runner reads', () => {
-  const known = ['run', 'os', 'cwd', 'needs', 'programs', 'env', 'screen', 'ciOnly', 'publish'];
+  const known = ['does', 'run', 'os', 'cwd', 'needs', 'programs', 'env', 'screen', 'ciOnly', 'publish'];
   for (const [job, { steps }] of Object.entries(JOBS)) {
     for (const step of steps) {
       assert.deepEqual(
