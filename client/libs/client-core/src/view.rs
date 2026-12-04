@@ -106,6 +106,8 @@ pub struct OutlineView<B> {
     pub focus_order: Option<FocusOrder>,
     pub focused_item_id: Option<String>,
     pub key_relay_holding: bool,
+    /// The number of the last key press that the core took (ADR 104, decision 3).
+    pub pressed: u64,
     pub wiki: WikiView,
     pub scrolled_from_top: bool,
 }
@@ -727,6 +729,7 @@ fn outline<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> OutlineView<B> {
         focus_order: state.focus_order().cloned(),
         focused_item_id: state.focused_item_id().map(str::to_string),
         key_relay_holding: model.key_relay.is_holding(),
+        pressed: model.pressed,
         wiki: WikiView {
             item_id: model.wiki.item_id.clone(),
             suggestions: model.wiki.suggestions.clone(),

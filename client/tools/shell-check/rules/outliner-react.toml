@@ -72,3 +72,15 @@ excluded = "the core runs in the thread of the field and takes each typed body a
 
 [common.focus-races]
 test = "client/apps/web-app/outliner-react/src/focusRaces.test.ts"
+
+[common.renamed-races]
+pending = 1612
+
+[common.move-races]
+pending = 1601
+
+[common.pressed-races]
+pending = 1614
+
+[common.reload-races]
+pending = 1614

@@ -116,3 +116,15 @@ test = "client/apps/native-app/outliner-android/app/src/test/kotlin/com/sosuisha
 
 [common.focus-races]
 test = "client/apps/native-app/outliner-android/app/src/test/kotlin/com/sosuisha/petajournal/shell/KeyRelayTest.kt"
+
+[common.renamed-races]
+pending = 1612
+
+[common.move-races]
+pending = 1566
+
+[common.pressed-races]
+pending = 1614
+
+[common.reload-races]
+pending = 1614

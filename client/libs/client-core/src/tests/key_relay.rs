@@ -137,9 +137,155 @@ fn the_answer_to_an_order_that_a_later_move_overtook_does_not_end_the_hold() {
     assert!(!h.view().outline.key_relay_holding);
 }
 
-// 注文の項目の編集が、欄がキーボードを取らないまま終わると、コアは預かるのをやめる。注文のあとに預けたキーは、どこにも渡らない。
+// 預かりが終わったあとに預けたキーは、編集中の項目への注文で戻る。シェルは、預かりが終わったことを次の描き直しで知るためである（#1610）。
 #[test]
-fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
+fn a_key_held_after_the_hold_ended_comes_back_with_an_order_to_the_edited_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.take_focus();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(h.view().outline.key_relay_holding);
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 編集中の項目がないときに預けたキーは、どこにも渡らず、コアは預からない。キーを受け取る欄がないためである。
+#[test]
+fn a_key_held_with_no_item_edited_goes_nowhere() {
+    let mut h = harness();
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(!h.view().outline.key_relay_holding);
+    assert!(replayed(&h).is_empty());
+}
+
+/// The cursor of the last request to put the cursor in an editor, with its item.
+fn cursor_asked(h: &Harness) -> Option<(String, Option<usize>)> {
+    h.model
+        .state
+        .focus_request()
+        .map(|request| (request.item_id.clone(), request.cursor))
+}
+
+// サーバーが分割を断ると、預かったキーは、Enterを押した項目の、押した所に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_split_the_server_refused_come_back_where_enter_was_pressed() {
+    let mut h = harness();
+    h.hold("ApplyBatch");
+    h.api.fail_next("ApplyBatch", "offline");
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("a".to_string(), Some(5))));
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// サーバーが結合を断ると、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_the_server_refused_come_back_where_backspace_was_pressed() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.hold("ApplyBatch");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// サーバーが移動を断ると、預かったキーは、動かそうとした項目に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_move_the_server_refused_come_back_to_the_item() {
+    let mut h = harness();
+    h.hold("MoveItems");
+    h.api.fail_next("MoveItems", "offline");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+}
+
+// 結合の確認で「いいえ」を選ぶと、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_while_the_join_is_asked_come_back_at_a_no() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.confirm = false;
+    h.api.answer_next(
+        "TranscludedItems",
+        Ok(crate::effects::ApiOutput::ItemIds(vec!["b".into()])),
+    );
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// 結合した本文が閉じていないブロックで終わるときは、結合せず、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_into_an_unclosed_block_come_back_where_backspace_was_pressed() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```"), item("b", 1, "code")]);
+    h.model.state.add_editing_item("b");
+    h.focus_takes_time = true;
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// 預かっている間に、注文した入力欄の編集が終わると、預かったキーは、預かりを始めた項目に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_when_the_edit_of_the_ordered_item_ends_come_back_where_the_hold_started() {
     let mut h = harness();
     enter(&mut h, "a", 5);
     h.send(Event::KeyHeld(key("x")));
@@ -147,8 +293,153 @@ fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
     h.send(Event::EditFinished {
         item_id: "inserted1".into(),
     });
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 結合を確かめている間に結合の相手がなくなると、預かったキーは、Backspaceを押した項目の先頭に返る（ADR 104、3a）。
+#[test]
+fn the_keys_held_for_a_join_whose_other_item_went_come_back_where_backspace_was_pressed() {
+    let mut h = harness();
+    h.model.state.add_editing_item("b");
+    h.hold("TranscludedItems");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    h.send(Event::KeyHeld(key("x")));
+    // Another client deleted the item above while the core asked the server
+    h.model.state.delete_item("a");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), vec!["x".to_string()]))
+    );
+    assert_eq!(cursor_asked(&h), Some(("b".to_string(), Some(0))));
+}
+
+// 預かっている間に、ファイルの読み直しで新しい項目の本文が変わっても、コアは入力欄を開き直さない。預かったキーは、Enterで始めた注文のとおりに渡る（ADR 104 決定1、#1614）。
+#[test]
+fn keys_held_across_a_reload_come_with_the_orders_of_the_split() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+    h.api.answer_next(
+        "GetPageById",
+        Ok(crate::effects::ApiOutput::Page(
+            crate::model::PageWithItems {
+                items: vec![
+                    item("a", 1, "hello"),
+                    item("inserted1", 1, " world, changed"),
+                    item("b", 1, "body of b"),
+                ],
+                ..Default::default()
+            },
+        )),
+    );
+    h.send(Event::Sse(crate::effects::SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+    assert_eq!(h.bodies()[1], "inserted1= world, changed");
+    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
+
+    h.take_focus();
     h.take_focus();
 
+    assert_eq!(
+        replayed(&h),
+        [
+            (Some("inserted1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec!["x".to_string()]),
+        ]
+    );
     assert!(!h.view().outline.key_relay_holding);
-    assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
+}
+
+// シェルが番号を付けたキーをコアが処理し終えると、viewの`pressed`がその番号になる。シェルは、送ったキーの番号以上の`pressed`を見るまで、キーを預ける（ADR 104 決定3）。
+#[test]
+fn the_view_shows_the_number_of_the_last_press() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::Pressed { pressed: 3 });
+
+    assert_eq!(h.view().outline.pressed, 3);
+}
+
+// 番号のないシェルでは、viewの`pressed`は0のままである。古い番号が後から届いても、`pressed`は下がらない。シェルは、送った番号以上かで比べるためである。
+#[test]
+fn the_number_of_the_press_starts_at_zero_and_never_goes_down() {
+    let mut h = harness();
+    assert_eq!(h.view().outline.pressed, 0);
+
+    h.send(Event::Pressed { pressed: 5 });
+    h.send(Event::Pressed { pressed: 4 });
+
+    assert_eq!(h.view().outline.pressed, 5);
+}
+
+/// The item that the core edits, and the item of its last request to put the cursor.
+fn edited(h: &Harness) -> (Option<String>, Option<String>) {
+    (
+        h.model.state.focused_item_id().map(str::to_string),
+        h.model.state.focus_request().map(|r| r.item_id.clone()),
+    )
+}
+
+// 分けたあと、答えの前に、新しい項目の名で上の矢印が届くと、コアは上の項目へ移る。そのあと届く`FocusEditor`の答えは、編集を新しい項目へ戻さない（#1575）。
+#[test]
+fn an_arrow_up_from_the_new_item_before_the_answer_goes_to_the_item_above() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::NavigateUp {
+        item_id: "inserted1".into(),
+        cursor: 0,
+    });
+    h.take_focus();
+
+    let a = Some("a".to_string());
+    assert_eq!(edited(&h), (a.clone(), a));
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 分けたあと、答えの前に、元の項目の名で上の矢印が届くと、コアは元の項目から移ろうとする。元の項目が最初の項目なら、どこへも移らず、編集は新しい項目に残る。利用者には、矢印が効かなかったように見える（#1575）。コアは、どの欄で押したかを、イベントの項目でしか知らない。
+#[test]
+fn an_arrow_up_from_the_old_item_before_the_answer_moves_from_the_old_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::NavigateUp {
+        item_id: "a".into(),
+        cursor: 0,
+    });
+    h.take_focus();
+
+    let new = Some("inserted1".to_string());
+    assert_eq!(edited(&h), (new.clone(), new));
+}
+
+// 預ける間に、シェルが上の矢印をキーとして預けると、コアは新しい項目への注文で返す。シェルはそのキーを新しい項目の欄に入れ、欄がもう一度コアに渡すので、上の項目へ移る（ADR 104 決定3、#1575）。
+#[test]
+fn an_arrow_up_held_before_the_answer_comes_back_to_the_new_item() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+
+    h.send(Event::KeyHeld(key("ArrowUp")));
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h),
+        [
+            (Some("inserted1".to_string()), vec![]),
+            (Some("inserted1".to_string()), vec!["ArrowUp".to_string()]),
+        ]
+    );
 }

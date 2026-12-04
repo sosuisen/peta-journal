@@ -8,8 +8,9 @@
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
-use crate::model::Item;
+use crate::model::{DeferredKey, Item};
 use crate::ops::{blocks, draft};
+use crate::outline::KeyTarget;
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
@@ -48,6 +49,23 @@ pub fn record_typing(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
 }
 
 /// Marks an item as needing a save on the next edit end, e.g. after a paste changed its body.
+/// Drops the numbers that the shell gave the bodies of the items that are not in the rows
+/// now, as after another page opened or an item was deleted. The shell drops its own numbers
+/// then too, and counts again from 1: a number kept here could be the same as a new one, and
+/// a row behind the typing would overwrite it (ADR 104, #1607).
+pub fn forget_told_of_hidden(model: &mut Model) {
+    if model.edits.told.is_empty() {
+        return;
+    }
+    let shown: std::collections::HashSet<&str> = model
+        .state
+        .visible_items()
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
+    model.edits.told.retain(|id, _| shown.contains(id.as_str()));
+}
+
 pub fn mark_dirty(model: &mut Model, item_id: &str) {
     model.edits.dirty_item_ids.insert(item_id.to_string());
 }
@@ -362,15 +380,23 @@ impl DirtyEdit {
 /// with a block that is still open, and switches the item to view mode. Does nothing while
 /// a handover runs or when another handler already ended the edit.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
-    // No field takes the keyboard for the item of the order now. Without this, the keys held
-    // after the order would come with an order of their own, which no field answers (#1219)
+    // No field takes the keyboard for the item of the order now, so the hold ends. The keys
+    // held go back to another editor: an order of their own to this one no field would answer
+    // (#1219, ADR 104, 3a)
     let ordered = model
         .state
         .focus_order()
         .and_then(|order| order.item_id.as_deref());
-    if ordered == Some(item_id) {
-        model.key_relay.release();
-    }
+    let back = if ordered == Some(item_id) {
+        keys_back_to_the_edited_item(model, item_id)
+    } else {
+        done()
+    };
+    Command::all([back, end_the_edit(model, item_id)])
+}
+
+/// Ends the edit of the item, as `finish_edit` says.
+fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
     if !model.state.is_editing(item_id) {
         // The editor that ends may be one that is no item: its draft goes, with its page names
         return match draft::ended(model, item_id) {
@@ -489,11 +515,67 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
     }
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
-        model.key_relay.release();
+        model.key_relay.release(None);
         return done();
     }
     model.state.order_focus(item_id.as_deref());
     run(move |api| async move { api.focus_editor(item_id, keys).await })
+}
+
+/// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
+/// After the hold ended, the key is handed back: the shell learns that the hold ended only at
+/// the next draw, and a key it held before that would be lost (#1610).
+pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
+    let edited = edited(model, None);
+    match model.key_relay.hold(key, edited) {
+        Some(target) => focus_editor(model, Some(target.item_id)),
+        None => done(),
+    }
+}
+
+/// The editor that is edited now, other than that of `leaving`, with its cursor where it is.
+fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
+    model
+        .state
+        .focused_item_id()
+        .filter(|id| Some(*id) != leaving)
+        .map(|id| KeyTarget::new(id, None))
+}
+
+/// The editor where the hold started, while its item is still there.
+fn origin(model: &Model) -> Option<KeyTarget> {
+    model
+        .key_relay
+        .origin()
+        .filter(|origin| model.state.get_item_by_id(&origin.item_id).is_some())
+        .cloned()
+}
+
+/// Ends the hold for an edit that did not move after all: the server refused it, or it was
+/// not done. The keys go back where the hold started, as if the user had not pressed the key
+/// that moves the edit (ADR 104, 3a).
+pub fn keys_back_where_the_hold_started(model: &mut Model) -> Cmd {
+    let target = origin(model).or_else(|| edited(model, None));
+    give_back(model, target)
+}
+
+/// Ends the hold as the edit of the item `leaving` ended: the keys go to the item edited now,
+/// else where the hold started (ADR 104, 3a).
+pub fn keys_back_to_the_edited_item(model: &mut Model, leaving: &str) -> Cmd {
+    let target = edited(model, Some(leaving)).or_else(|| origin(model));
+    give_back(model, target)
+}
+
+/// Ends the hold, and orders the editor that the held keys go back to.
+fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
+    let Some(target) = model.key_relay.release(target) else {
+        return done();
+    };
+    if let Some(cursor) = target.cursor {
+        model.state.set_focused_item(&target.item_id, Some(cursor));
+    }
+    model.state.add_editing_item(&target.item_id);
+    focus_editor(model, Some(target.item_id))
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were

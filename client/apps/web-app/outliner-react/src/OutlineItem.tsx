@@ -428,12 +428,20 @@ function ItemEditor({
   /** A paste has no keys held: the Shift of Ctrl+Shift+V comes from the keys before it. */
   const shiftHeld = useRef(false);
 
-  // The body as the core has it: a paste, an undo and the completion change it from outside
+  // The body as the core has it: a paste, an undo, the completion and a reload change it from
+  // outside. The browser puts the cursor at the end when the text is written; it goes back
+  // where the user had it, inside the new body (ADR 104, decision 1). An order of the core that
+  // places the cursor comes after this, in the effect below
   // The editor always draws its textarea, so the ref is set by its layout effects
   useLayoutEffect(() => {
     const el = area.current as HTMLTextAreaElement;
     if (el.value !== body) {
+      const { selectionStart: start, selectionEnd: end } = el;
       el.value = body;
+      el.setSelectionRange(
+        Math.min(start, body.length),
+        Math.min(end, body.length),
+      );
       autoResize(el);
     }
   }, [body]);
