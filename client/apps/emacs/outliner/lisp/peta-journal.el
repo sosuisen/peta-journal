@@ -617,8 +617,12 @@ Two edits of one item overwrite each other."
   "Apply the CHANGES of the rows of PAGE-ID in order (ADR 078).
 Only the rows that a change names are rewritten, so what does not change stays
 where it is."
-  (let* ((handlers (peta-journal--change-handlers (peta-journal--shown-bodies)))
-         (new-page (not (equal page-id peta-journal--page-id)))
+  (let* ((new-page (not (equal page-id peta-journal--page-id)))
+         (handlers (progn
+                     ;; The numbers are of the items of the page left (ADR 104)
+                     (when new-page
+                       (setq peta-journal--told nil))
+                     (peta-journal--change-handlers (peta-journal--shown-bodies))))
          (windows (get-buffer-window-list (current-buffer) nil t))
          (window-places (mapcar (lambda (w) (cons w (peta-journal--place-of (window-point w))))
                                 windows))
