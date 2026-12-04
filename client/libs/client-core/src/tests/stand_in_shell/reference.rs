@@ -9,8 +9,6 @@ pub struct Reference {
     edited: usize,
     /// In characters.
     cursor: usize,
-    /// True after a click outside every field.
-    outside: bool,
 }
 
 impl Reference {
@@ -23,17 +21,12 @@ impl Reference {
                 .collect(),
             edited,
             cursor: items[edited].1.chars().count(),
-            outside: false,
         }
     }
 
     /// The id of the item the user is in, when it was there at the start.
     pub fn edited_id(&self) -> Option<String> {
         self.items[self.edited].0.clone()
-    }
-
-    pub fn outside(&self) -> bool {
-        self.outside
     }
 
     pub fn bodies(&self) -> Vec<String> {
@@ -83,9 +76,8 @@ impl Reference {
                     self.cursor = self.cursor.min(len(&self.items, self.edited));
                 }
             }
-            Act::ClickOutside => self.outside = true,
+            Act::ClickOutside => {}
             Act::Click(id) => {
-                self.outside = false;
                 if let Some(n) = self
                     .items
                     .iter()

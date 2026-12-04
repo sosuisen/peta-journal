@@ -31,6 +31,12 @@ const ANY_ORDER: Bounds = Bounds {
     arrive_in_order: false,
 };
 
+/// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
+/// user left.
+const LATE_VIEW: &str = "new: a late view moves the field";
+/// Rule (f) broken without a late view: the order of #1670 and #1695 leaves the edit behind.
+const LEFT_OPEN: &str = "(f) an item left stays edited";
+
 fn two(acts: Vec<Act>, may_fail: &'static [&'static str], bounds: Bounds) -> Scenario {
     Scenario {
         items: TWO,
@@ -98,11 +104,11 @@ fn letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_
     every_order_finds(&case, 1_000, &["#1610", "#1670"]);
 }
 
-// 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（mainでは#1695で落ちる）。
+// 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（mainでは#1695と、遅れたviewで落ちる）。
 #[test]
 fn an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order() {
     let case = two(vec![Letter('x'), Click("b"), Click("a")], &[], IN_ORDER);
-    every_order_finds(&case, 2_000, &["#1695"]);
+    every_order_finds(&case, 2_000, &["#1695", LATE_VIEW]);
 }
 
 // 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。
@@ -112,11 +118,11 @@ fn the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order() {
     every_order_finds(&case, 1_000, &["#1696"]);
 }
 
-// 打った項目を出て、その保存が届く前に取り消しても、サーバーは見えている本文を持つ（mainでは#1697で落ちる）。
+// 打った項目を出て、その保存が届く前に取り消しても、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1695、#1697、(f)で落ちる）。
 #[test]
 fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text() {
     let case = two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER);
-    every_order_finds(&case, 1_000, &["#1697"]);
+    every_order_finds(&case, 1_000, &["#1695", "#1697", LEFT_OPEN]);
 }
 
 // 項目を動かす間に押したEnterと文字は、種で選んだどの順でも、新しい項目に入る（mainでは#1610と#1636で落ちる）。
@@ -139,7 +145,7 @@ fn every_order_to_focus_an_editor_comes_with_a_number_in_seeded_orders_of_a_move
 #[test]
 #[ignore = "long: about a minute; run with --ignored"]
 fn long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones() {
-    const REPORTED: &[&str] = &["new: a late view moves the field", "new: saves overtake"];
+    const REPORTED: &[&str] = &[LATE_VIEW, "new: saves overtake"];
     let lists: Vec<Vec<Act>> = vec![
         vec![Letter('x'), Enter, Letter('y'), Down, Letter('z')],
         vec![Letter('x'), Up, Letter('y'), Enter, Letter('z')],
@@ -191,7 +197,7 @@ fn every_order_of_a_move_and_an_undo_up_to_a_hundred_thousand_finds_1700() {
     assert!(found.causes().contains(&"#1700"), "{}", found.report());
 }
 
-// 打った項目を出て、戻り、入力欄の外をクリックすると、種で選んだどの順でも、どの項目も編集中のまま残らない（mainでは#1695と、遅れたviewで落ちる）。
+// 打った項目を出て、戻り、入力欄の外をクリックすると、種で選んだどの順でも、どの項目も編集中のまま残らない（mainでは遅れたviewで落ちる）。
 #[test]
 fn no_item_stays_edited_after_a_click_outside_in_seeded_orders() {
     let found = seeded(&click_back_and_outside(), 1, 300);
@@ -205,7 +211,7 @@ fn no_item_stays_edited_after_a_click_outside_in_any_order() {
     every_order_finds(&click_back_and_outside(), 20_000, CLICK_OUTSIDE_HOLES);
 }
 
-const CLICK_OUTSIDE_HOLES: &[&str] = &["#1695", "new: a late view moves the field"];
+const CLICK_OUTSIDE_HOLES: &[&str] = &[LATE_VIEW];
 
 fn click_back_and_outside() -> Scenario {
     two(

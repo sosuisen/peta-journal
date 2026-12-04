@@ -71,13 +71,15 @@ pub enum Broken {
     Letters,
     /// (b) The core still holds keys, or an order is never answered, after everything arrived.
     StillHolding,
-    /// (c) The view names an item as the one with the cursor, and no row of it is edited.
+    /// (c) The field that has the keyboard is not of an item the core edits, after everything
+    /// arrived.
     FocusWithoutEdit,
     /// (d) An order to focus an editor came without one more number in the view.
     OrderWithoutNumber,
     /// (e) The core shows a body that the server does not have.
     ServerDiffers,
-    /// (f) An item the user left is still edited after everything arrived.
+    /// (f) Another item than the one whose field has the keyboard is still edited, after
+    /// everything arrived.
     LeftOpen,
 }
 
@@ -343,22 +345,30 @@ impl World {
                 self.broke(Broken::Letters, message);
             }
         }
-        if let Some(reference) = &self.reference {
-            let meant = reference.edited_id();
-            if reference.outside() || meant.is_some() {
-                let mut left: Vec<String> = (self.model.state.editing_item_ids().iter())
-                    .filter(|id| meant.as_ref() != Some(*id) || reference.outside())
-                    .cloned()
-                    .collect();
-                left.sort();
-                if !left.is_empty() {
-                    let message = match reference.outside() {
-                        true => format!("{left:?} still edited, the user clicked outside"),
-                        false => format!("{left:?} still edited, the user is in {meant:?}"),
-                    };
-                    self.broke(Broken::LeftOpen, message);
-                }
+        // (c) and (f): the core edits the item whose field has the keyboard, and no other
+        let field = self.shell.field.as_ref().map(|f| f.item_id.clone());
+        let mut edited: Vec<String> = self
+            .model
+            .state
+            .editing_item_ids()
+            .iter()
+            .cloned()
+            .collect();
+        edited.sort();
+        if let Some(field) = &field {
+            if !edited.contains(field) {
+                let message =
+                    format!("the field of {field} has the keyboard, the core edits {edited:?}");
+                self.broke(Broken::FocusWithoutEdit, message);
             }
+        }
+        let left: Vec<&String> = edited
+            .iter()
+            .filter(|id| Some(*id) != field.as_ref())
+            .collect();
+        if !left.is_empty() {
+            let message = format!("{left:?} still edited, the keyboard is in {field:?}");
+            self.broke(Broken::LeftOpen, message);
         }
         let differ: Vec<String> = (self.model.state.items().iter())
             .filter(|it| self.server.get(&it.id) != Some(&it.body))
@@ -426,7 +436,6 @@ impl World {
             }
         }
         self.view = self.app.view(&self.model).outline;
-        self.check_the_cursor();
     }
 
     fn handle(&mut self, effect: Effect) {
@@ -499,23 +508,6 @@ impl World {
             }
             Effect::Navigate(mut request) => {
                 let _ = request.resolve(());
-            }
-        }
-    }
-
-    /// (c) The item the view gives the cursor is edited.
-    fn check_the_cursor(&mut self) {
-        let outline = &self.view;
-        if let Some(focused) = &outline.focused_item_id {
-            let edited = outline
-                .rows
-                .iter()
-                .any(|row| &row.item.id == focused && row.is_editing);
-            if !edited {
-                self.broke(
-                    Broken::FocusWithoutEdit,
-                    format!("the view gives {focused} the cursor and no row of it is edited"),
-                );
             }
         }
     }
@@ -719,11 +711,12 @@ impl World {
                 if !same {
                     let meant = self.reference.as_ref().and_then(|r| r.edited_id());
                     let field = self.shell.field.as_ref().map(|f| f.item_id.clone());
-                    if meant.is_some() && meant == field {
+                    // The field is where the user is, or the user left every field
+                    if field.is_none() || (meant.is_some() && meant == field) {
                         self.trace.push(format!(
                             "  {MOVED_AWAY}: to {}, from {}",
                             request.item_id,
-                            field.unwrap()
+                            field.as_deref().unwrap_or("no field")
                         ));
                     }
                     let body = self.text_of(&view, &request.item_id).unwrap_or_default();

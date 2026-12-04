@@ -41,6 +41,9 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
     let has = |mark: &str| run.trace.iter().any(|line| line.contains(mark));
     match rule {
         Broken::OrderWithoutNumber => "#1700",
+        Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) => {
+            "new: a late view moves the field"
+        }
         Broken::FocusWithoutEdit => "#1695",
         Broken::Letters if has(DROPPED) => "#1610",
         Broken::Letters if has(MOVED_AWAY) => "new: a late view moves the field",
@@ -52,8 +55,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::ServerDiffers => "new: saves overtake",
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
-        Broken::LeftOpen if has(MOVED_AWAY) => "new: a late view moves the field",
-        Broken::LeftOpen => "new: an item left stays edited",
+        Broken::LeftOpen => "(f) an item left stays edited",
     }
 }
 
