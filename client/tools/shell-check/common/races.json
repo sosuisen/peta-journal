@@ -759,56 +759,6 @@
       ]
     }
   ],
-  "renamed": [
-    {
-      "id": "a-body-told-with-the-old-id-goes-to-the-new-id",
-      "start": {
-        "editing": "b",
-        "items": [
-          [
-            "a",
-            "a"
-          ],
-          [
-            "b",
-            "ab"
-          ]
-        ],
-        "last": 2
-      },
-      "steps": [
-        {
-          "by": "core",
-          "renamed": {
-            "from": "b",
-            "to": "new1"
-          }
-        },
-        {
-          "by": "shell",
-          "tell": {
-            "body": "abc",
-            "item": "b",
-            "told": 3
-          }
-        },
-        {
-          "by": "core",
-          "row": {
-            "body": "abc",
-            "item": "new1",
-            "told": 3
-          },
-          "saved": [
-            {
-              "body": "abc",
-              "item": "new1"
-            }
-          ]
-        }
-      ]
-    }
-  ],
   "move": [
     {
       "id": "a-key-after-arrow-down-goes-to-the-item-below",
@@ -1119,6 +1069,166 @@
             "field": "hello worldxbody of b",
             "item": "a"
           }
+        }
+      ]
+    }
+  ],
+  "pressed": [
+    {
+      "id": "a-key-before-the-view-after-enter-goes-to-the-new-item",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "shell",
+          "press": 1
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": []
+          }
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": " world",
+            "cursor": 0,
+            "item": "inserted1"
+          }
+        },
+        {
+          "by": "core",
+          "pressed": 1
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "inserted1",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 1,
+            "field": "x world",
+            "item": "inserted1"
+          }
+        }
+      ]
+    }
+  ],
+  "renamed": [
+    {
+      "id": "a-body-told-with-the-old-id-goes-to-the-new-id",
+      "start": {
+        "editing": "b",
+        "items": [
+          [
+            "a",
+            "a"
+          ],
+          [
+            "b",
+            "ab"
+          ]
+        ],
+        "last": 2
+      },
+      "steps": [
+        {
+          "by": "core",
+          "renamed": {
+            "from": "b",
+            "to": "new1"
+          }
+        },
+        {
+          "by": "shell",
+          "tell": {
+            "body": "abc",
+            "item": "b",
+            "told": 3
+          }
+        },
+        {
+          "by": "core",
+          "row": {
+            "body": "abc",
+            "item": "new1",
+            "told": 3
+          },
+          "saved": [
+            {
+              "body": "abc",
+              "item": "new1"
+            }
+          ]
         }
       ]
     }

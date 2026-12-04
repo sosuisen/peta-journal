@@ -265,6 +265,10 @@ core sends, so no value of the core is written by hand.
   editor and holds keys as in `focus`. A key that the core does not hold goes into the field at
   its cursor (`insertKeys`). The last step (`end`) is the item, the text and the cursor that the
   field must end with.
+- The part `pressed` (the common test `pressed-races`): the user presses a key that can move the
+  edit and types before the view of the core comes. The shell numbers the press (`press`), and
+  gives the keys to the core (`keyHeld`) until a view shows that number (`pressed`) and while
+  the core holds keys. The rest is as in `move`.
 
 To write the file again after the core changed, run in `client/`:
 

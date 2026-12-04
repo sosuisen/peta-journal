@@ -565,6 +565,10 @@ struct MoveShell {
     field: String,
     /// The cursor in the field, in characters.
     cursor: usize,
+    /// The number of the last key press that the shell numbered (ADR 104, decision 3).
+    pressed: u64,
+    /// The number of the last key press that the view showed.
+    seen: u64,
     start: Value,
     steps: Vec<Value>,
 }
@@ -584,6 +588,8 @@ impl MoveShell {
             item: editing.into(),
             field: field.into(),
             cursor,
+            pressed: 0,
+            seen: 0,
             start: json!({ "items": items, "editing": editing, "cursor": cursor }),
             steps: Vec::new(),
         }
@@ -631,6 +637,11 @@ impl MoveShell {
                 }));
             }
         }
+        if view.outline.pressed != self.seen {
+            self.seen = view.outline.pressed;
+            self.steps
+                .push(json!({ "by": "core", "pressed": self.seen }));
+        }
         self.steps.push(json!({
             "by": "core",
             "keyRelayHolding": view.outline.key_relay_holding,
@@ -666,18 +677,32 @@ impl MoveShell {
         self.steps.push(json!({ "by": "user", "key": k }));
         if self.h.view().outline.key_relay_holding {
             self.steps.push(json!({ "by": "shell", "keyHeld": k }));
-            self.h.send(Event::KeyHeld(DeferredKey {
-                key: k.into(),
-                code: format!("Key{}", k.to_uppercase()),
-                shift_key: false,
-                ctrl_key: false,
-                alt_key: false,
-                meta_key: false,
-            }));
+            self.h.send(Event::KeyHeld(letter(k)));
         } else {
             self.insert(&[k.to_string()]);
             self.steps.push(json!({ "by": "shell", "insertKeys": [k] }));
         }
+    }
+
+    /// The user presses the key of `how` in the field, and types `k` before the view of the
+    /// core comes. The shell numbers the press; until a view shows that number, it gives the
+    /// keys to the core (ADR 104, decision 3). The core takes the press, then the key.
+    fn user_moves_and_types_before_the_view(&mut self, how: Move, k: &str) {
+        let now = self.h.now_ms;
+        self.pressed += 1;
+        self.steps.push(
+            json!({ "by": "user", how.name(): { "item": self.item, "cursor": self.cursor } }),
+        );
+        self.steps
+            .push(json!({ "by": "shell", "press": self.pressed }));
+        self.steps.push(json!({ "by": "user", "key": k }));
+        self.steps.push(json!({ "by": "shell", "keyHeld": k }));
+        self.h.send(how.event(&self.item, self.cursor, now));
+        self.h.send(Event::Pressed {
+            pressed: self.pressed,
+        });
+        self.h.send(Event::KeyHeld(letter(k)));
+        self.core_sends();
     }
 
     /// The field of the oldest order takes the keyboard. The shell puts the keys of the order
@@ -723,6 +748,30 @@ impl MoveShell {
     }
 }
 
+/// The key `k` pressed alone, as the shell gives it to the core.
+fn letter(k: &str) -> DeferredKey {
+    DeferredKey {
+        key: k.into(),
+        code: format!("Key{}", k.to_uppercase()),
+        shift_key: false,
+        ctrl_key: false,
+        alt_key: false,
+        meta_key: false,
+    }
+}
+
+/// The examples where the user types after a key that can move the edit, before the view of
+/// the core comes (#1614).
+fn pressed_examples() -> Vec<Value> {
+    let mut shell = MoveShell::new("a", 5);
+    shell.user_moves_and_types_before_the_view(Move::Enter, "x");
+    shell.os_gives_the_keyboard();
+    shell.os_gives_the_keyboard();
+    let enter = shell.example("a-key-before-the-view-after-enter-goes-to-the-new-item");
+
+    vec![enter]
+}
+
 /// The examples where the user moves between items and types right after.
 fn move_examples() -> Vec<Value> {
     let mut shell = MoveShell::new("a", 5);
@@ -758,6 +807,7 @@ struct Races {
     focus: Value,
     renamed: Value,
     moves: Value,
+    pressed: Value,
 }
 
 /// The examples, as the file holds them.
@@ -767,10 +817,11 @@ fn races() -> Races {
         focus: Value::Array(focus_examples()),
         renamed: Value::Array(renamed_examples()),
         moves: Value::Array(move_examples()),
+        pressed: Value::Array(pressed_examples()),
     }
 }
 
-// 例のファイルの`told`と`focus`と`renamed`と`move`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
+// 例のファイルの`told`と`focus`と`renamed`と`move`と`pressed`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
 #[test]
 fn the_race_examples_are_current() {
     let races = races();
@@ -778,13 +829,20 @@ fn the_race_examples_are_current() {
     is_current(&races_file(), "focus", races.focus).unwrap();
     is_current(&races_file(), "renamed", races.renamed).unwrap();
     is_current(&races_file(), "move", races.moves).unwrap();
+    is_current(&races_file(), "pressed", races.pressed).unwrap();
 }
 
 // 例のidは、節の中で重ならない。シェルは、回した例をidで数える。
 #[test]
 fn the_race_examples_have_ids_of_their_own() {
     let races = races();
-    for part in [races.told, races.focus, races.renamed, races.moves] {
+    for part in [
+        races.told,
+        races.focus,
+        races.renamed,
+        races.moves,
+        races.pressed,
+    ] {
         let examples = part.as_array().unwrap();
         let ids: BTreeSet<&str> = examples
             .iter()
