@@ -377,14 +377,14 @@ internal sealed class Screen : IAsyncDisposable
                 "the element heard the button go down",
                 () => UserInput.ButtonDown(right)
             );
-            // A button that closes its window takes the element away before it hears the
-            // button come up
+            // A button that closes its window, and an entry of a menu or a button of a dialog
+            // that closes its popup, take the element away before it hears the button come up
             await Heard(
                 element,
                 UIElement.PointerReleasedEvent,
                 "the element heard the button come up",
                 () => UserInput.ButtonUp(right),
-                gone: () => !Desk.Stickies.Contains(sticky)
+                gone: () => !Desk.Stickies.Contains(sticky) || !element.IsLoaded
             );
         }
         finally
@@ -938,6 +938,11 @@ internal sealed class Screen : IAsyncDisposable
             && !Shell.View.Outline.KeyRelayHolding
         );
         await Until("the editor of the first item has told that it lost the cursor", () => lost);
+        // Why a time still: with the waits above and no time, Shift+Up right after this did not
+        // start a selection now and then in the CI (#1609, run 47319880851). Something else
+        // that WinUI sends late is not seen yet, and this machine cannot run the screen tests
+        // to find it. A user is not that fast
+        await Task.Delay(100);
     }
 
     /// <summary>
