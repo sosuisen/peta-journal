@@ -1,5 +1,6 @@
 //! The sockets the server takes its connections on.
 
+use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -40,16 +41,34 @@ impl From<TcpListener> for Listeners {
 /// On Windows, `localhost` is `::1` first. A client then waits about 2s for a refused IPv6
 /// connect before it tries IPv4, each time it opens a new connection.
 pub async fn this_machine(port: u16) -> io::Result<Listeners> {
+    let (listeners, warning) = loopbacks(port, TcpListener::bind::<SocketAddr>).await?;
+    if let Some(warning) = warning {
+        tracing::warn!("{warning}");
+    }
+    Ok(listeners)
+}
+
+/// Listens on both loopbacks with `bind`, and gives a warning to log when it listens on IPv4
+/// only. A test gives a `bind` that fails for IPv6, as on a machine without it.
+async fn loopbacks<F>(
+    port: u16,
+    bind: impl Fn(SocketAddr) -> F,
+) -> io::Result<(Listeners, Option<String>)>
+where
+    F: Future<Output = io::Result<TcpListener>>,
+{
     // `::1` is not `127.0.0.1` mapped to IPv6, so one socket cannot take both
-    let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+    let v4 = bind((Ipv4Addr::LOCALHOST, port).into()).await?;
     let port = v4.local_addr()?.port();
-    match TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await {
-        Ok(v6) => Ok(Listeners(vec![v6, v4])),
-        Err(e) => {
-            // A machine with IPv6 turned off must still run the server
-            tracing::warn!("IPv6 is not available, listening on IPv4 only: {e}");
-            Ok(Listeners(vec![v4]))
-        }
+    match bind((Ipv6Addr::LOCALHOST, port).into()).await {
+        Ok(v6) => Ok((Listeners(vec![v6, v4]), None)),
+        // A machine with IPv6 turned off must still run the server
+        Err(e) => Ok((
+            Listeners(vec![v4]),
+            Some(format!(
+                "IPv6 is not available, listening on IPv4 only: {e}"
+            )),
+        )),
     }
 }
 
@@ -76,35 +95,83 @@ impl axum::serve::Listener for Listeners {
 mod tests {
     use super::*;
     use axum::serve::Listener;
+    use std::net::IpAddr;
 
     /// Connects to the address and checks that the listeners take the connection.
     async fn taken(listeners: &mut Listeners, address: SocketAddr) -> bool {
-        let connect = TcpStream::connect(address);
-        let accept = tokio::time::timeout(std::time::Duration::from_secs(5), listeners.accept());
-        let (connected, accepted) = tokio::join!(connect, accept);
-        connected.is_ok() && accepted.is_ok()
+        // A connection waits in the queue of its socket until it is accepted. One that is
+        // refused, as to a loopback the machine does not have, is not waited for
+        let Ok(_connection) = TcpStream::connect(address).await else {
+            return false;
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), listeners.accept())
+            .await
+            .is_ok()
     }
 
-    // この機械だけから受けるサーバーは、IPv6とIPv4のループバックのどちらからの接続も受ける。
+    /// Whether this machine has IPv6. A container in the cloud may have none: the server
+    /// listens on IPv4 only there, and the tests check that.
+    fn has_ipv6() -> bool {
+        std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_ok()
+    }
+
+    /// The loopback addresses of this machine
+    fn loopbacks_of_this_machine() -> Vec<IpAddr> {
+        if has_ipv6() {
+            vec![Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()]
+        } else {
+            vec![Ipv4Addr::LOCALHOST.into()]
+        }
+    }
+
+    // この機械だけから受けるサーバーは、IPv6とIPv4のループバックのどちらからの接続も受ける。IPv6のない機械では、IPv4のループバックからだけ受ける。
     #[tokio::test]
     async fn a_server_for_this_machine_takes_connections_to_both_loopbacks() {
         let mut listeners = this_machine(0).await.unwrap();
         let port = listeners.local_addr().unwrap().port();
 
-        assert!(taken(&mut listeners, (Ipv6Addr::LOCALHOST, port).into()).await);
+        let ipv6_taken = taken(&mut listeners, (Ipv6Addr::LOCALHOST, port).into()).await;
+        assert_eq!(ipv6_taken, has_ipv6());
         assert!(taken(&mut listeners, (Ipv4Addr::LOCALHOST, port).into()).await);
     }
 
-    // この機械だけから受けるサーバーは、ループバックのアドレスでだけ待ち受ける。
+    // この機械だけから受けるサーバーは、ループバックのアドレスでだけ待ち受ける。IPv6のない機械では、IPv4のループバックだけである。
     #[tokio::test]
     async fn a_server_for_this_machine_listens_on_the_loopbacks_only() {
         let listeners = this_machine(0).await.unwrap();
 
+        let addresses: Vec<IpAddr> = listeners
+            .local_addrs()
+            .unwrap()
+            .iter()
+            .map(SocketAddr::ip)
+            .collect();
+        assert_eq!(addresses, loopbacks_of_this_machine());
+    }
+
+    // IPv6のループバックで待ち受けられない機械では、サーバーはIPv4のループバックだけで待ち受け、その理由を警告として知らせる。
+    #[tokio::test]
+    async fn a_server_that_cannot_listen_on_the_ipv6_loopback_listens_on_ipv4_only_and_warns() {
+        let without_ipv6 = |address: SocketAddr| async move {
+            if address.is_ipv6() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrNotAvailable,
+                    "no IPv6 on this machine",
+                ));
+            }
+            TcpListener::bind(address).await
+        };
+
+        let (mut listeners, warning) = loopbacks(0, without_ipv6).await.unwrap();
+
         let addresses = listeners.local_addrs().unwrap();
-        assert_eq!(addresses.len(), 2);
-        assert!(
-            addresses.iter().all(|a| a.ip().is_loopback()),
-            "{addresses:?}"
+        let port = addresses[0].port();
+        assert_ne!(port, 0);
+        assert_eq!(addresses, [SocketAddr::from((Ipv4Addr::LOCALHOST, port))]);
+        assert!(taken(&mut listeners, (Ipv4Addr::LOCALHOST, port).into()).await);
+        assert_eq!(
+            warning.as_deref(),
+            Some("IPv6 is not available, listening on IPv4 only: no IPv6 on this machine")
         );
     }
 
