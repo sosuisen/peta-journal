@@ -232,6 +232,35 @@ fn the_old_file_of_a_renamed_page_not_written_yet_that_goes_elsewhere_is_asked_a
     assert_eq!(a.missing(), [PAGE]);
 }
 
+// 中身を変えずに時刻だけが変わったファイル（同期の道具が触れた）は、走査のあとも、そのページを書き直させない。
+#[test]
+fn a_file_touched_elsewhere_with_the_same_content_does_not_make_its_page_be_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.export();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(a.root.join(PAGE))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+
+    a.scan();
+
+    let conn = a.core.db.conn().unwrap();
+    let queued: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM export_queue WHERE page_id = ?",
+            [page.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, 0);
+}
+
 // ---- A device that stopped while it wrote a file ----
 
 // 最初のファイルを書く前に止まった端末は、次の走査でそのページを消すかを尋ねず、ファイルを書く。
