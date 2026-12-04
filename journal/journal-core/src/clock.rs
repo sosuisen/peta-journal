@@ -58,6 +58,12 @@ impl RisingClock {
         self.under.now_millis().saturating_add(RISE_LIMIT_MILLIS)
     }
 
+    /// The latest date the clock gave or followed. A later date in the data of this device
+    /// is no date of its own: a clock too far ahead to follow gave it.
+    pub fn latest_given(&self) -> i64 {
+        self.last.load(Ordering::SeqCst)
+    }
+
     /// Shows the clock a date read from the data of another device: the dates it gives from
     /// now on are after that date. What this device changes after it took in the change of
     /// another device is then the newer of the two, also when its own clock is behind. A
@@ -262,6 +268,20 @@ mod tests {
         assert_eq!(clock.latest_followed(), 601_000);
         under.advance(5);
         assert_eq!(clock.latest_followed(), 601_005);
+    }
+
+    // 上がる時計は、返した日付と従った日付のうち、いちばん後のものを覚えている。無視した日付は覚えない。
+    #[test]
+    fn a_rising_clock_remembers_the_latest_date_it_gave_or_followed() {
+        let under = Arc::new(SteppedClock::stopped_at(1_000));
+        let clock = RisingClock::new(under.clone());
+
+        assert_eq!(clock.now_millis(), 1_000);
+        assert_eq!(clock.latest_given(), 1_000);
+        clock.sees(5_000);
+        assert_eq!(clock.latest_given(), 5_000);
+        clock.sees(1_000 + RISE_LIMIT_MILLIS + 1);
+        assert_eq!(clock.latest_given(), 5_000);
     }
 
     // 時刻を決めて止めた時計は、その時刻を返す。

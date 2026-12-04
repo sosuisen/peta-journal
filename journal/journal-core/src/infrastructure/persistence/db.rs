@@ -108,6 +108,11 @@ impl Db {
         self.clock.latest_followed()
     }
 
+    /// The latest date the clock of the journal gave or followed.
+    pub fn latest_given(&self) -> i64 {
+        self.clock.latest_given()
+    }
+
     fn connect(&self) -> anyhow::Result<Connection> {
         let conn = Connection::open_with_flags(
             &self.path,

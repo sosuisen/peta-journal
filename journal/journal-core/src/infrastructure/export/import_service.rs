@@ -9,7 +9,8 @@
 //!   file goes, or as a copy when the old file is still there after a while.
 //! - Last writer wins by `modified`, for each item; see `ItemMerger`. When a change in the file
 //!   that was not seen here loses, the file is backed up as
-//!   `name.conflict-remote-yyyyMMdd-HHmmss.md`.
+//!   `name.conflict-remote-yyyyMMdd-HHmmss.md`. When a change made here that no file holds yet
+//!   loses, the page as it was is backed up as `name.conflict-local-yyyyMMdd-HHmmss.md`.
 //! - The tags and the other properties of a page come from the front matter of a file newer
 //!   than the page. A device that got a page only from its file must hold them, or the file
 //!   loses them when that device writes it.
@@ -32,7 +33,7 @@ use crate::error::AppError;
 use super::definitions_file::{self, DefinitionsFileService, DEFINITIONS_FILE};
 use super::export_service::{mtime_millis, MarkdownExportService};
 use super::file_sync_state::FileSyncStateRepository;
-use super::item_merger::{ItemMerger, MergeMode};
+use super::item_merger::{ItemMerger, MergeMode, MergeResult};
 use super::outline_parser::{OutlineMarkdownParser, ParseResult, ParsedItem};
 use super::page_matcher::{parse_instant, Matched, PageMatch, PageMatcher};
 use super::path_mapper::{self, ConflictSide, PageLocation};
@@ -279,6 +280,7 @@ impl MarkdownImportService {
         let merge = self
             .item_merger
             .merge(&page, &parsed.items, file_modified, mode, now)?;
+        let lost_here = self.keep_page_before(root, rel_path, loc, &page, &merge)?;
         let waits = !merge.waiting_transclusions.is_empty();
         self.waiting_transclusions
             .lock()
@@ -289,7 +291,7 @@ impl MarkdownImportService {
         );
         let page_tags_before = self.page_service.replace_page_tags(&page.id, &page_tags)?;
         if merge.file_lost {
-            self.write_conflict_backup(root, rel_path, loc, &content);
+            self.write_conflict_backup(root, rel_path, loc, ConflictSide::Remote, &content);
         }
         if merge.changed || page_tags_before != page_tags {
             let page = self.page_matcher.touch(&page, loc, now)?;
@@ -304,7 +306,7 @@ impl MarkdownImportService {
         }
         std::fs::remove_file(&file)?;
         tracing::info!("Merged and deleted {rel_path}");
-        Ok(if merge.file_lost {
+        Ok(if merge.file_lost || lost_here {
             Outcome::Conflict
         } else {
             Outcome::Imported
@@ -411,6 +413,7 @@ impl MarkdownImportService {
         let merge = self
             .item_merger
             .merge(&page, items, file_modified, mode, now)?;
+        let lost_here = self.keep_page_before(root, rel_path, loc, &page, &merge)?;
         let waits = !merge.waiting_transclusions.is_empty();
         self.waiting_transclusions
             .lock()
@@ -431,7 +434,7 @@ impl MarkdownImportService {
         let properties_changed =
             !file_is_older && self.page_service.replace_page_properties(&page.id, fm)?;
         if merge.file_lost {
-            self.write_conflict_backup(root, rel_path, loc, &content);
+            self.write_conflict_backup(root, rel_path, loc, ConflictSide::Remote, &content);
         }
 
         // The file is the page, as the whole file was taken (`MergeMode::WholeFile`): the page
@@ -526,7 +529,7 @@ impl MarkdownImportService {
                 started.elapsed().as_millis()
             );
         }
-        Ok(if merge.file_lost {
+        Ok(if merge.file_lost || lost_here {
             Outcome::Conflict
         } else {
             Outcome::Imported
@@ -544,24 +547,47 @@ impl MarkdownImportService {
         Ok(())
     }
 
-    /// Keeps the content of a file next to it, as it loses to the database.
+    /// Keeps the page as it was before the merge next to its file, when a change made here
+    /// that no file holds yet lost to the file (ADR 105). The page is written as an export
+    /// writes it. Returns whether there was such a change.
+    fn keep_page_before(
+        &self,
+        root: &Path,
+        rel_path: &str,
+        loc: &PageLocation,
+        page: &Page,
+        merge: &MergeResult,
+    ) -> Result<bool, AppError> {
+        let Some(before) = &merge.lost_here else {
+            return Ok(false);
+        };
+        let content =
+            self.export
+                .serialize_with(page, &before.items, &before.scalars, &before.lists)?;
+        self.write_conflict_backup(root, rel_path, loc, ConflictSide::Local, &content);
+        Ok(true)
+    }
+
+    /// Keeps the content of the side that loses next to the file of the page: the file, as
+    /// it loses to the database, or the page of the database, as it loses to the file.
     fn write_conflict_backup(
         &self,
         root: &Path,
         rel_path: &str,
         loc: &PageLocation,
+        side: ConflictSide,
         content: &str,
     ) {
         let file = root.join(rel_path);
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let backup = file.with_file_name(path_mapper::conflict_file_name(
-            &loc.name,
-            ConflictSide::Remote,
-            &ts,
-        ));
+        let backup = file.with_file_name(path_mapper::conflict_file_name(&loc.name, side, &ts));
+        let what = match side {
+            ConflictSide::Remote => "lost to the database version; kept it",
+            ConflictSide::Local => "replaced a change made here; kept the page as it was",
+        };
         match std::fs::write(&backup, content) {
             Ok(_) => tracing::warn!(
-                "{rel_path} lost to the database version; kept it as {}",
+                "{rel_path} {what} as {}",
                 backup
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())

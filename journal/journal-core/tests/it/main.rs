@@ -26,6 +26,7 @@ mod following_links;
 mod group_delete;
 mod item_merge;
 mod journals;
+mod lost_content;
 mod markdown_conversions;
 mod moving_items;
 mod new_database;

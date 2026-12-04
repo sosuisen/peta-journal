@@ -292,6 +292,21 @@ impl MarkdownExportService {
         page: &Page,
         items: &[Item],
     ) -> Result<String, AppError> {
+        let item_ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
+        let scalar_props = self.properties.find_scalar_by_targets("item", &item_ids)?;
+        let list_props = self.properties.find_list_by_targets("item", &item_ids)?;
+        self.serialize_with(page, items, &scalar_props, &list_props)
+    }
+
+    /// The markdown of the page with the items and the item properties given, which may be
+    /// those of an earlier moment. The properties of the page itself are read now.
+    pub fn serialize_with(
+        &self,
+        page: &Page,
+        items: &[Item],
+        scalar_props: &BTreeMap<String, BTreeMap<String, String>>,
+        list_props: &BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    ) -> Result<String, AppError> {
         let mut sb = String::new();
         let page_id = page.id.to_string();
         let page_scalars = self
@@ -306,15 +321,12 @@ impl MarkdownExportService {
             page_scalars.get(&page_id),
             page_lists.get(&page_id),
         );
-        let item_ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
-        let scalar_props = self.properties.find_scalar_by_targets("item", &item_ids)?;
-        let list_props = self.properties.find_list_by_targets("item", &item_ids)?;
         // Links are written relative to this file so the exported Markdown works on its own
         let rel_path = path_mapper::to_rel_path_of(page);
         sb.push_str(&flat_markdown_serializer::serialize_with(
             items,
-            &scalar_props,
-            &list_props,
+            scalar_props,
+            list_props,
             &|body| page_link_converter::to_markdown_links(body, &rel_path),
             &|item| Some(format_instant(item.modified_date)),
         ));
