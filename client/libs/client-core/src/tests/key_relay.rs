@@ -597,3 +597,109 @@ fn the_hold_ends_at_the_answers_to_the_orders_after_a_click_when_an_older_order_
     );
     assert!(!h.view().outline.key_relay_holding);
 }
+
+/// Items `p`, `a` and `b`, `a` edited, whose split or join waits for the server.
+fn harness_with_an_item_above() -> Harness {
+    let mut h = Harness::with_items(vec![
+        item("p", 1, "above"),
+        item("a", 1, "hello world"),
+        item("b", 1, "body of b"),
+    ]);
+    h.model.state.add_editing_item("a");
+    h.model.state.set_focused_item("a", None);
+    h.focus_takes_time = true;
+    h.hold("ApplyBatch");
+    h
+}
+
+/// The page is read again, and the server has `items` only.
+fn read_again(h: &mut Harness, items: Vec<crate::model::Item>) {
+    h.api.answer_next(
+        "GetPageById",
+        Ok(crate::effects::ApiOutput::Page(
+            crate::model::PageWithItems {
+                items,
+                ..Default::default()
+            },
+        )),
+    );
+    h.send(Event::Sse(crate::effects::SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+}
+
+// 分割を待つ間に、読み直しで分けた項目が消え、上の項目が開かれると、そのあとに預けたキーは、分割の答えが届いたときに、上の項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_split_of_an_item_a_reload_removed_go_back_to_the_item_edited_now() {
+    let mut h = harness_with_an_item_above();
+    enter(&mut h, "a", 5);
+    read_again(
+        &mut h,
+        vec![item("p", 1, "above"), item("b", 1, "body of b")],
+    );
+    assert_eq!(h.model.state.focused_item_id(), Some("p"));
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("p".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 結合を待つ間に、読み直しでBackspaceを押した項目が消え、上の項目が開かれると、そのあとに預けたキーは、結合の答えが届いたときに、上の項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_join_of_an_item_a_reload_removed_go_back_to_the_item_edited_now() {
+    let mut h = harness_with_an_item_above();
+    h.model.state.add_editing_item("b");
+    h.model.state.set_focused_item("b", None);
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    read_again(
+        &mut h,
+        vec![item("p", 1, "above"), item("a", 1, "hello world")],
+    );
+    assert_eq!(h.model.state.focused_item_id(), Some("a"));
+    h.send(Event::KeyHeld(key("x")));
+
+    h.release_held();
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// トランスクルージョンの中の分割で、読み直しの答えが届いたときに、分けた項目も作った項目もなければ、預けたキーは、今編集している項目に返る（ADR 104、3a）。
+#[test]
+fn keys_held_for_a_split_whose_items_are_gone_when_the_page_is_read_go_back_to_the_item_edited_now()
+{
+    let mut h = harness_with_an_item_above();
+    enter(&mut h, "a", 5);
+    read_again(
+        &mut h,
+        vec![item("p", 1, "above"), item("b", 1, "body of b")],
+    );
+    h.send(Event::KeyHeld(key("x")));
+
+    let asked_at = crate::ops::file_reload::AskedAt::now(&h.model);
+    h.send(Event::SplitPageReloaded {
+        item_id: "a".into(),
+        created_id: "made".into(),
+        asked_at,
+    });
+    h.take_focus();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("p".to_string()), vec!["x".to_string()]))
+    );
+}
