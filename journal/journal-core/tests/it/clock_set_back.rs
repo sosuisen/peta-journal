@@ -14,9 +14,15 @@ use std::time::Duration;
 
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{time_passes, two_devices};
+use crate::common::devices::{a_back_millis, time_passes, two_devices, Device};
 
 const PAGE: &str = "docs/d/a.md";
+
+/// Sets the clock of A back until it is behind by the milliseconds given, whatever a run by
+/// hand set it back by already (`A_BACK_MILLIS`).
+fn set_back(a: &Device, millis: i64) {
+    a.set_clock_back(millis - a_back_millis());
+}
 
 /// A moment of the real time passes. The file system dates a file by the real time, which
 /// no clock of a test moves, so a test that needs a file dated after a date of a device
@@ -36,7 +42,7 @@ fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_dev
     let page = a.page_in("d/", "a").unwrap();
     let x = a.add(&page, "x");
     let y = a.add(&page, "y");
-    a.set_clock_back(3_000);
+    set_back(&a, 3_000);
     // The file of A reaches B a moment after A dated its items
     real_time_passes();
     b.receive(&a, PAGE);
@@ -59,7 +65,7 @@ fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_f
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     let page = a.page_in("d/", "a").unwrap();
-    a.set_clock_back(3_000);
+    set_back(&a, 3_000);
     b.add(&page, "from B");
     b.export();
     // The file of B reaches A a moment after B wrote it
@@ -89,7 +95,7 @@ fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_a_day_reaches_th
     a.add(&page, "x");
     let y = a.add(&page, "y");
     b.receive(&a, PAGE);
-    a.set_clock_back(86_400_000);
+    set_back(&a, 86_400_000);
     let a = a.started_again();
 
     a.write(&y, "y from A");
@@ -110,7 +116,7 @@ fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_five_minutes_rea
     a.add(&page, "x");
     let y = a.add(&page, "y");
     b.receive(&a, PAGE);
-    a.set_clock_back(300_000);
+    set_back(&a, 300_000);
     let a = a.started_again();
 
     a.write(&y, "y from A");
