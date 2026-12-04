@@ -7,8 +7,8 @@
 use crate::app::Event;
 use crate::changes::examples::is_current;
 use crate::effects::UiOp;
-use crate::harness::{item, Harness};
-use crate::model::DeferredKey;
+use crate::harness::{item, update_calls, Harness};
+use crate::model::{DeferredKey, PageWithItems};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -349,27 +349,79 @@ fn focus_examples() -> Vec<Value> {
     vec![none, before, after, late]
 }
 
+/// The example where the shell tells a body with the old id of an item that the core has just
+/// given a new id (#1612): the core saves it on the new id, and its row tells the number.
+fn renamed_examples() -> Vec<Value> {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "")]);
+    h.model.state.add_editing_item("b");
+    let tell = |h: &mut Harness, body: &str, told: u64| {
+        let now = h.now_ms;
+        h.send(Event::BodyChanged {
+            item_id: "b".into(),
+            body: body.into(),
+            now_ms: now,
+            told,
+        });
+    };
+    tell(&mut h, "ab", 2);
+    h.api.answer_next(
+        "GetPageById",
+        Ok(crate::effects::ApiOutput::Page(PageWithItems {
+            items: vec![item("a", 1, "a")],
+            ..Default::default()
+        })),
+    );
+    h.send(Event::Sse(crate::effects::SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+    let new_id = h.model.edits.renamed["b"].clone();
+    let mut steps = vec![json!({ "by": "core", "renamed": { "from": "b", "to": new_id } })];
+    tell(&mut h, "abc", 3);
+    steps.push(json!({ "by": "shell", "tell": { "item": "b", "body": "abc", "told": 3 } }));
+    h.fire_timers();
+    let saved: Vec<Value> = update_calls(&h.api)
+        .into_iter()
+        .map(|(id, body)| json!({ "item": id, "body": body }))
+        .collect();
+    let view = h.view();
+    let row = view.outline.rows.iter().find(|row| row.item.id == new_id);
+    let row = row.expect("the row of the new id is shown");
+    steps.push(json!({
+        "by": "core",
+        "saved": saved,
+        "row": { "item": row.item.id, "body": row.item.body, "told": row.told },
+    }));
+    let start = json!({ "items": [["a", "a"], ["b", "ab"]], "editing": "b", "last": 2 });
+    vec![json!({
+        "id": "a-body-told-with-the-old-id-goes-to-the-new-id",
+        "start": start,
+        "steps": steps,
+    })]
+}
+
 /// The examples, as the file holds them.
-fn races() -> (Value, Value) {
+fn races() -> (Value, Value, Value) {
     (
         Value::Array(told_examples()),
         Value::Array(focus_examples()),
+        Value::Array(renamed_examples()),
     )
 }
 
-// 例のファイルの`told`と`focus`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
+// 例のファイルの`told`と`focus`と`renamed`の節は、今のコアが作る例と同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
 #[test]
 fn the_race_examples_are_current() {
-    let (told, focus) = races();
+    let (told, focus, renamed) = races();
     is_current(&races_file(), "told", told).unwrap();
     is_current(&races_file(), "focus", focus).unwrap();
+    is_current(&races_file(), "renamed", renamed).unwrap();
 }
 
 // 例のidは、節の中で重ならない。シェルは、回した例をidで数える。
 #[test]
 fn the_race_examples_have_ids_of_their_own() {
-    let (told, focus) = races();
-    for part in [told, focus] {
+    let (told, focus, renamed) = races();
+    for part in [told, focus, renamed] {
         let examples = part.as_array().unwrap();
         let ids: BTreeSet<&str> = examples
             .iter()
@@ -394,7 +446,7 @@ fn steps(part: &Value, id: &str) -> Vec<Value> {
 // 打った本文より古い行が届くと、シェルは入力欄を書き換えない。番号を伝えたあとの行で書き換える。
 #[test]
 fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
-    let (told, _) = races();
+    let (told, _, _) = races();
 
     let rows: Vec<(Value, Value)> = steps(&told, "a-row-behind-the-typed-body-keeps-the-field")
         .iter()
@@ -414,7 +466,7 @@ fn a_row_behind_the_typed_body_keeps_the_field_until_the_shell_told_it() {
 // 項目が行から消えて戻ると、シェルもコアも番号を捨てる。シェルが1から数え直しても、打った本文より古い行は番号0なので、入力欄を書き換えない（#1607）。
 #[test]
 fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
-    let (told, _) = races();
+    let (told, _, _) = races();
 
     let rows: Vec<(Value, Value)> = steps(
         &told,
@@ -437,7 +489,7 @@ fn a_row_behind_the_typing_after_the_item_came_back_keeps_the_field() {
 // コアが自分で本文を変えると、番号は変わらず、シェルはコアの本文で入力欄を書き換える。
 #[test]
 fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
-    let (told, _) = races();
+    let (told, _, _) = races();
 
     let last = steps(
         &told,
@@ -455,7 +507,7 @@ fn a_body_the_core_changed_keeps_the_number_and_writes_the_field() {
 // 預けたキーは、入力欄がキーボードを取ったあとの注文で戻り、その注文に答えるまで、コアは預かり続ける。
 #[test]
 fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
-    let (_, focus) = races();
+    let (_, focus, _) = races();
 
     let steps = steps(&focus, "keys-held-before-the-keyboard-come-back-after-it");
 
@@ -485,7 +537,7 @@ fn held_keys_come_back_only_after_the_field_took_the_keyboard() {
 // 預かりが終わったあと、シェルがまだ知らずに預けたキーは、捨てられず、編集中の項目への注文で戻る（#1610）。
 #[test]
 fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
-    let (_, focus) = races();
+    let (_, focus, _) = races();
 
     let steps = steps(
         &focus,
@@ -505,4 +557,19 @@ fn a_key_held_after_the_hold_ended_comes_back_with_an_order() {
     );
     assert!(steps.contains(&json!({"by": "shell", "insertKeys": ["x"]})));
     assert_eq!(steps.last().unwrap()["keyRelayHolding"], false);
+}
+
+// 新しいidになった直後に、シェルが古いidで本文を伝えても、コアは新しいidに保存し、その行は伝えた番号を持つ（#1612）。
+#[test]
+fn a_body_told_with_the_old_id_is_saved_and_told_on_the_new_id() {
+    let (_, _, renamed) = races();
+
+    let steps = steps(&renamed, "a-body-told-with-the-old-id-goes-to-the-new-id");
+
+    let last = steps.last().unwrap();
+    assert_eq!(last["saved"], json!([{"item": "new1", "body": "abc"}]));
+    assert_eq!(
+        last["row"],
+        json!({"item": "new1", "body": "abc", "told": 3})
+    );
 }
