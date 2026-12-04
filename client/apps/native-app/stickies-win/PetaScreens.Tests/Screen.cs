@@ -222,6 +222,8 @@ internal sealed class Screen : IAsyncDisposable
                     $"never happened: {what}\n{current?.Describe()}"
                         + (more is null ? "" : $"\n{more()}")
                 );
+            // The time between two looks at the state, not a wait for time: the windows go on
+            // in it. A turn of the UI thread at once would keep the thread busy
             await Task.Delay(10);
         }
     }
@@ -331,15 +333,136 @@ internal sealed class Screen : IAsyncDisposable
         bool twice = false
     )
     {
-        var target = await PlaceToPress(element, sticky ?? Window, across);
+        sticky ??= Window;
+        var target = await PlaceToPress(element, sticky, across);
         // A place beside the element, such as the title bar, is not in it: the element hears
         // no mouse there
         if (across is >= 0 and <= 1)
-            await Hover(element, sticky ?? Window, target);
-        if (twice)
-            await UserInput.DoubleClick(target.X, target.Y);
+            await ClickIn(element, sticky, target, held, right, twice);
         else
-            await UserInput.Click(target.X, target.Y, held, right);
+            await ClickTitleBarAt(sticky, target, held, right, twice);
+    }
+
+    /// <summary>
+    /// Clicks the element at the place, and waits until it has heard each step: the mouse
+    /// there, the button down, and the button up. A step sent before the element heard the one
+    /// before is not seen as a part of a tap.
+    /// </summary>
+    private async Task ClickIn(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target,
+        Held held,
+        bool right,
+        bool twice
+    )
+    {
+        await Hover(element, sticky, target);
+        if (twice)
+        {
+            await Heard(
+                element,
+                UIElement.DoubleTappedEvent,
+                "the element heard the double click",
+                UserInput.DoubleClick
+            );
+            return;
+        }
+        UserInput.HoldDown(held);
+        try
+        {
+            await Heard(
+                element,
+                UIElement.PointerPressedEvent,
+                "the element heard the button go down",
+                () => UserInput.ButtonDown(right)
+            );
+            // A button that closes its window takes the element away before it hears the
+            // button come up
+            await Heard(
+                element,
+                UIElement.PointerReleasedEvent,
+                "the element heard the button come up",
+                () => UserInput.ButtonUp(right),
+                gone: () => !Desk.Stickies.Contains(sticky)
+            );
+        }
+        finally
+        {
+            UserInput.LetGo(held);
+        }
+    }
+
+    /// <summary>
+    /// Clicks the title bar of the sticky at the place, and waits until its window got each
+    /// press. No element hears a click there (<see cref="WindowMessages"/>).
+    /// </summary>
+    private static async Task ClickTitleBarAt(
+        StickyWindow sticky,
+        (int X, int Y) target,
+        Held held,
+        bool right,
+        bool twice
+    )
+    {
+        if (held != Held.None)
+            throw new ArgumentException("no key is held with a click on the title bar");
+        using var messages = new WindowMessages(Handle(sticky));
+        UserInput.Place(target.X, target.Y);
+        if (twice)
+        {
+            UserInput.DoubleClick();
+            await Until("the title bar got the double click", () =>
+                messages.Got(WindowMessages.LeftDoubleClick)
+            );
+            return;
+        }
+        var (down, up) = right
+            ? (WindowMessages.RightDown, WindowMessages.RightUp)
+            : (WindowMessages.LeftDown, WindowMessages.LeftDown);
+        UserInput.ButtonDown(right);
+        try
+        {
+            await Until("the title bar got the button down", () => messages.Got(down));
+        }
+        finally
+        {
+            UserInput.ButtonUp(right);
+        }
+        // Windows takes the left button up while it waits in the press for a move of the
+        // window: the press is done then
+        await Until("the title bar got the button up", () =>
+            right ? messages.Got(up) : messages.Done(up)
+        );
+    }
+
+    /// <summary>
+    /// Does <paramref name="act"/>, and waits until the element has heard the event, also one
+    /// that a part of it handled. A wait whose element is <paramref name="gone"/> is done.
+    /// </summary>
+    private static async Task Heard(
+        UIElement element,
+        RoutedEvent happened,
+        string what,
+        Action act,
+        Func<bool>? gone = null
+    )
+    {
+        var heard = false;
+        Delegate handler =
+            happened == UIElement.DoubleTappedEvent
+                ? new DoubleTappedEventHandler((_, _) => heard = true)
+                : new PointerEventHandler((_, _) => heard = true);
+        element.AddHandler(happened, handler, true);
+        try
+        {
+            act();
+            await Until(what, () => heard || gone?.Invoke() == true);
+        }
+        finally
+        {
+            element.RemoveHandler(happened, handler);
+        }
     }
 
     /// <summary>
@@ -468,8 +591,57 @@ internal sealed class Screen : IAsyncDisposable
         Func<Task>? held = null
     )
     {
-        var start = await PlaceToPress(from, Window, 0.5);
-        await UserInput.Drag(start, ScreenPlace(to, Window, 0.5, down), held);
+        var sticky = Window;
+        var start = await PlaceToPress(from, sticky, 0.5);
+        var end = ScreenPlace(to, sticky, 0.5, down);
+        await Hover(from, sticky, start);
+        await Heard(from, UIElement.PointerPressedEvent, "the item heard the button go down", () =>
+            UserInput.ButtonDown()
+        );
+        var root = (UIElement)sticky.Content;
+        // A sticky closed during the drag hears no more of the mouse
+        bool Gone() => !Desk.Stickies.Contains(sticky);
+        var released = false;
+        var up = new PointerEventHandler((_, _) => released = true);
+        root.AddHandler(UIElement.PointerReleasedEvent, up, true);
+        // A button that stays down after a failed test holds the mouse of the whole desktop
+        try
+        {
+            const int steps = 10;
+            var last = start;
+            for (var step = 1; step <= steps; step++)
+            {
+                var place = (
+                    start.X + (end.X - start.X) * step / steps,
+                    start.Y + (end.Y - start.Y) * step / steps
+                );
+                // Windows tells of no move to where the mouse already is
+                if (place == last)
+                    continue;
+                last = place;
+                await Heard(
+                    root,
+                    UIElement.PointerMovedEvent,
+                    $"the window heard step {step} of the drag",
+                    () => UserInput.MoveTo(place.Item1, place.Item2),
+                    Gone
+                );
+            }
+            if (held is not null)
+                await held();
+        }
+        finally
+        {
+            UserInput.ButtonUp();
+        }
+        try
+        {
+            await Until("the window heard the button come up", () => released || Gone());
+        }
+        finally
+        {
+            root.RemoveHandler(UIElement.PointerReleasedEvent, up);
+        }
     }
 
     /// <summary>
@@ -733,6 +905,14 @@ internal sealed class Screen : IAsyncDisposable
     {
         await Edit(0);
         await Type("first");
+        // Why: the editor of the first item tells the core that it lost the cursor a moment after
+        // the next one got it. A key pressed before that ends a selection that it starts. A user
+        // is not that fast. The view heard it first: it took this event before the test did
+        var first = EditorOf(Items()[0]);
+        var lost = false;
+        void Lost(object sender, RoutedEventArgs e) => lost = true;
+        first.LostFocus += Lost;
+        untie.Add(() => first.LostFocus -= Lost);
         Press(VirtualKey.Enter);
         await Until("the cursor is in the new item", () => Items().Count == 2 && Focused == 1);
         await Type("second");
@@ -742,15 +922,45 @@ internal sealed class Screen : IAsyncDisposable
             && Shell.View.Outline.FocusedItemId == Rows[1].Item.Id
             && Focused == 1
         );
-        await Settle();
+        await Until("the editor of the first item has told that it lost the cursor", () => lost);
     }
 
     /// <summary>
-    /// Waits for the focus events that WinUI sends late. The editor of the first item tells
-    /// the core that it lost the cursor a moment after the next one got it. A key pressed
-    /// before that ends a selection that it starts. A user is not that fast.
+    /// Moves, sizes or minimizes the window of the sticky by <paramref name="change"/>, and waits
+    /// until the window has heard it. WinUI tells the sticky of the change late, and the sticky
+    /// keeps its place then. The window heard it first: it took this event before the test did.
     /// </summary>
-    private static Task Settle() => Task.Delay(100);
+    public static async Task Changed(StickyWindow sticky, Action change)
+    {
+        var heard = false;
+        void Heard(
+            Microsoft.UI.Windowing.AppWindow window,
+            Microsoft.UI.Windowing.AppWindowChangedEventArgs e
+        )
+        {
+            if (e.DidPositionChange || e.DidSizeChange)
+                heard = true;
+        }
+        sticky.AppWindow.Changed += Heard;
+        try
+        {
+            change();
+            await Until("the window has heard that it changed", () => heard);
+        }
+        finally
+        {
+            sticky.AppWindow.Changed -= Heard;
+        }
+    }
+
+    /// <summary>Whether the search box of the first sticky has the cursor, where the keys go.</summary>
+    public bool SearchBoxHasTheCursor()
+    {
+        var view = FocusManager.GetFocusedElement(Window.Content.XamlRoot) as DependencyObject;
+        while (view is not null and not SearchBox)
+            view = VisualTreeHelper.GetParent(view);
+        return view is not null;
+    }
 
     /// <summary>The bodies of the selected items.</summary>
     public List<string> Selected() =>
@@ -816,6 +1026,8 @@ internal sealed class Screen : IAsyncDisposable
                 Assert.Fail(
                     $"the clipboard never had {text}: it has {found}\n{current?.Describe()}"
                 );
+            // The time between two looks at the clipboard, as in Until: Windows tells this
+            // process of no change to it
             await Task.Delay(10);
             var content = Clipboard.GetContent();
             found = content.Contains(StandardDataFormats.Text)
@@ -852,7 +1064,7 @@ internal sealed class Screen : IAsyncDisposable
             handlers();
         Desk.End();
         // The windows close on a later turn of the UI thread
-        await Task.Delay(50);
+        await Until("the stickies are closed", () => Desk.Stickies.Count == 0);
         server.Dispose();
         try
         {
