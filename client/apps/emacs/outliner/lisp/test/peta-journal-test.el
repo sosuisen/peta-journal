@@ -1964,6 +1964,17 @@ sends a row."
     (peta-journal-test--type "y")
     (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
 
+;; 項目のidが変わると、新しいidの項目は、coreが移した番号を行の`told`から受け取り、その次から数える（ADR 104、#1464）。
+(ert-deftest peta-journal-the-number-moves-to-the-new-id-of-an-item ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "lost" 1 "x"))
+    (peta-journal-test--goto "lost" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--change "page" (list :Update (list :at 0 :item (peta-journal-test--row
+                                                                       "made" 1 "xyz" :told 2))))
+    (peta-journal-test--goto "made" 3)
+    (peta-journal-test--type "w")
+    (should (equal (peta-journal-test--last-told-body) '("made" "xyzw" 3)))))
+
 ;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
 (ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
   (let ((examples (peta-journal-test--told-examples))
