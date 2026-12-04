@@ -670,6 +670,18 @@ The shell tells the place in the Markdown with a focus."
     (should (equal peta-journal-test--sent
                    '(("body_changed" :id "a" :body "x日y"))))))
 
+;; 送る本文には、項目ごとに1から1ずつ増える番号が付く（ADR 104）。
+(ert-deftest peta-journal-the-bodies-of-an-item-are-numbered-from-one ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
+                                      (peta-journal-test--row "b" 1 "y"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "12")
+    (peta-journal-test--goto "b" 1)
+    (peta-journal-test--type "3")
+    (should (equal (mapcar (lambda (line) (plist-get (cdr line) :told))
+                           (peta-journal-test--sent-of "body_changed"))
+                   '(1 2 1)))))
+
 ;; 編集を始める前に入力されても、先に編集を始めてから本文を送る。
 (ert-deftest peta-journal-typing-starts-the-edit-first ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy"))
