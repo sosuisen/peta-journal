@@ -3,7 +3,7 @@
 
 use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
 use crate::model::Item;
-use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
+use crate::ops::edit::{begin_handover, leave, record_typing, save_target_id, take_dirty};
 use crate::ops::{action, draft, level, moves, undo_replay};
 use crate::outline::tree::{index_of, transclusion_context_of};
 use crate::util::auto_close;
@@ -123,18 +123,20 @@ pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> 
     let from: Item = (*items[idx]).clone();
     let to_id = items[target as usize].id.clone();
     let from_id = from.id.clone();
-    let Some((edit, discard)) = take_dirty(model, &from) else {
-        return switch_editor(model, &from_id, &to_id, cursor);
+    let taken = take_dirty(model, &from);
+    let switch = switch_editor(model, &from_id, &to_id, cursor);
+    let Some((edit, discard)) = taken else {
+        return switch;
     };
+    // The edit moves at once and the typed text is saved behind it, as when the user clicks
+    // another item (`edit_requested`): a key typed before the save is over goes to the item
+    // the edit moved to (#1670)
+    begin_handover(model);
     let save = run(move |api| async move {
         edit.save(&api).await;
-        api.send_event(Event::EditorSwitched {
-            from_id,
-            to_id,
-            cursor,
-        });
+        api.send_event(Event::HandoverEnded);
     });
-    Command::all([discard, save])
+    Command::all([discard, switch, save])
 }
 
 /// Moves the edit from one item to another, with the cursor at `cursor` in the new one.
