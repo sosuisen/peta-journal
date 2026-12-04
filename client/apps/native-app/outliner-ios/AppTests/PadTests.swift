@@ -47,13 +47,16 @@ final class PadTests: XCTestCase {
         let ended = expectation(description: "the touch ended")
         // The touch ends a moment after it began, while the main thread is stopped for longer than
         // a touch is held before its arrow repeats. The end is heard of after the stop
+        // A time wait on purpose: the test is about the time the pad counts while the thread stops
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             touch.cancel()
             ended.fulfill()
         }
+        // A time wait on purpose: it is the stop of the main thread
         DispatchQueue.main.async { Thread.sleep(forTimeInterval: 0.6) }
 
         await fulfillment(of: [ended], timeout: 5)
+        // A time wait on purpose: a second arrow would come within the time of a repeat
         try await Task.sleep(for: .milliseconds(300))
 
         XCTAssertEqual(arrows, [.right])
@@ -65,6 +68,7 @@ final class PadTests: XCTestCase {
         var arrows: [Arrow] = []
         let touch = Pad.held(.left) { arrows.append($0) }
 
+        // A time wait on purpose: the touch is held for longer than the pad waits before it repeats
         try await Task.sleep(for: .milliseconds(800))
         touch.cancel()
 
