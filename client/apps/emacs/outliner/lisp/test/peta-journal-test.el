@@ -22,13 +22,13 @@ Its shown text is BODY with no looks, unless MORE gives a :text."
           (list :id id :level level :body body :text (list :text (concat body "\n") :spans [])
                 :bullet "plain" :collapsed nil :header nil)))
 
-(defun peta-journal-test--show (rows page-id ack)
-  "Show the vector ROWS of PAGE-ID, as one reset of the rows sent with ACK."
-  (peta-journal--apply-rows (vector (list :Reset (list :items rows))) page-id ack))
+(defun peta-journal-test--show (rows page-id)
+  "Show the vector ROWS of PAGE-ID, as one reset of the rows."
+  (peta-journal--apply-rows (vector (list :Reset (list :items rows))) page-id))
 
 (defun peta-journal-test--change (page-id &rest changes)
-  "Apply CHANGES of the rows of PAGE-ID, sent with the ack 0."
-  (peta-journal--apply-rows (vconcat changes) page-id 0))
+  "Apply CHANGES of the rows of PAGE-ID."
+  (peta-journal--apply-rows (vconcat changes) page-id))
 
 ;; Bound by a test that answers by itself
 (defvar peta-journal-test--focus-place #'identity
@@ -56,7 +56,7 @@ The shell tells the place in the Markdown with a focus."
                           (append peta-journal-test--sent (list (cons type fields))))
                     (peta-journal-test--answer type fields)))
                  ((symbol-function 'peta-journal--wait) #'ignore))
-         (peta-journal-test--show (vconcat ,rows) "page" 0)
+         (peta-journal-test--show (vconcat ,rows) "page")
          ,@body))))
 
 (defun peta-journal-test--goto (id cursor)
@@ -205,9 +205,9 @@ The shell tells the place in the Markdown with a focus."
 ;; 空のページに行が届いても、すべての行が消えても、見える行は届いた行と同じである。
 (ert-deftest peta-journal-rows-can-go-from-none-to-some-and-back ()
   (peta-journal-test--with-rows nil
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")) "page" 0)
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")) "page")
     (should (equal (peta-journal-test--shown) "• x\n"))
-    (peta-journal-test--show (vector) "page" 0)
+    (peta-journal-test--show (vector) "page")
     (should (equal (peta-journal-test--shown) ""))))
 
 ;; 行が書き換えられても、カーソルは同じ項目の同じ文字の位置に残る。
@@ -218,7 +218,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal-test--show (vector (peta-journal-test--row "z" 1 "新")
                                      (peta-journal-test--row "a" 2 "x")
                                      (peta-journal-test--row "b" 2 "abc"))
-                             "page" 0)
+                             "page")
     (should (equal (peta-journal--id-at (point)) "b"))
     (should (= (peta-journal--cursor) 2))))
 
@@ -230,7 +230,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal--goto-item "b" 0)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
                                      (peta-journal-test--row "c" 1 "z"))
-                             "page" 0)
+                             "page")
     (should (equal (peta-journal--id-at (point)) "c"))))
 
 ;; 別のページが開くと、カーソルは先頭の項目へ移る。
@@ -240,7 +240,7 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal--goto-item "b" 1)
     (peta-journal-test--show (vector (peta-journal-test--row "p" 1 "別")
                                      (peta-journal-test--row "q" 1 "頁"))
-                             "other" 0)
+                             "other")
     (should (equal (peta-journal--id-at (point)) "p"))
     (should (= (peta-journal--cursor) 0))))
 
@@ -320,7 +320,7 @@ The shell tells the place in the Markdown with a focus."
                                         z)
       (peta-journal-test--goto "b" 0)
       (setq peta-journal-test--sent nil)
-      (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x") z) "page" 0)
+      (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x") z) "page")
       (should (equal (peta-journal-test--shown) "• x\n• *z*\n"))
       (should (equal (peta-journal--id-at (point)) "c"))
       (peta-journal--post-command)
@@ -496,7 +496,7 @@ The shell tells the place in the Markdown with a focus."
                                       (peta-journal-test--row "b" 1 "yz"))
     (peta-journal-test--goto "a" 1)
     (setq peta-journal-test--sent nil)
-    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "yz")) "page" 0)
+    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "yz")) "page")
     (peta-journal--post-command)
     (should (equal peta-journal-test--sent
                    '(("edit_requested" :id "b" :cursor 0))))))
@@ -528,12 +528,12 @@ The shell tells the place in the Markdown with a focus."
                                       (peta-journal-test--row "b" 1 "y"))
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :selected t)
                                      (peta-journal-test--row "b" 1 "y"))
-                             "page" 0)
+                             "page")
     (should peta-journal-selection-mode)
     (should buffer-read-only)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
                                      (peta-journal-test--row "b" 1 "y"))
-                             "page" 0)
+                             "page")
     (should-not peta-journal-selection-mode)
     (should-not buffer-read-only)))
 
@@ -668,7 +668,19 @@ The shell tells the place in the Markdown with a focus."
     (setq peta-journal-test--sent nil)
     (insert "日")
     (should (equal peta-journal-test--sent
-                   '(("body_changed" :id "a" :body "x日y"))))))
+                   '(("body_changed" :id "a" :body "x日y" :told 1))))))
+
+;; 送る本文には、項目ごとに1から1ずつ増える番号が付く（ADR 104）。
+(ert-deftest peta-journal-the-bodies-of-an-item-are-numbered-from-one ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
+                                      (peta-journal-test--row "b" 1 "y"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "12")
+    (peta-journal-test--goto "b" 1)
+    (peta-journal-test--type "3")
+    (should (equal (mapcar (lambda (line) (plist-get (cdr line) :told))
+                           (peta-journal-test--sent-of "body_changed"))
+                   '(1 2 1)))))
 
 ;; 編集を始める前に入力されても、先に編集を始めてから本文を送る。
 (ert-deftest peta-journal-typing-starts-the-edit-first ()
@@ -685,24 +697,23 @@ The shell tells the place in the Markdown with a focus."
     (insert "\ny")
     (should (equal (get-text-property (line-beginning-position) 'line-prefix) "    "))))
 
-;; 届いた行が自分の入力より古いとき、入力中の本文を上書きしない。
-(ert-deftest peta-journal-an-old-answer-does-not-overwrite-typed-text ()
+;; 行の`told`が、項目に付けた最後の番号より古いとき、打った本文を上書きしない。ほかの項目の行は書き換える（ADR 104）。
+(ert-deftest peta-journal-a-row-behind-the-last-number-does-not-overwrite-typed-text ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
                                       (peta-journal-test--row "b" 1 "y"))
     (peta-journal-test--goto "a" 1)
     (insert "z")
-    (setq peta-journal--seq 5)
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :told 0)
                                      (peta-journal-test--row "b" 1 "yy"))
-                             "page" 4)
+                             "page")
     (should (equal (peta-journal-test--shown) "• xz\n• yy\n"))))
 
-;; 同じ番号まで処理された答えは、入力中の項目にも反映する。
-(ert-deftest peta-journal-a-current-answer-replaces-the-body ()
+;; 行の`told`が、項目に付けた最後の番号と等しいとき、打っている項目も行の本文で書き換える（ADR 104）。
+(ert-deftest peta-journal-a-row-at-the-last-number-replaces-the-body ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
     (peta-journal-test--goto "a" 1)
-    (setq peta-journal--seq 5)
-    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "new")) "page" 5)
+    (insert "z")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "new" :told 1)) "page")
     (should (equal (peta-journal-test--shown) "• new\n"))))
 
 ;; RETは、カーソルの位置を添えてcoreへ送る。
@@ -1847,17 +1858,143 @@ LINE is the text of a line of the rows with one reset, read as
           (rows (vector (peta-journal-test--row "b" 1 "y")))
           (messages nil))
       (peta-journal-test--with-rows (list (peta-journal-test--row "b" 1 "y"))
-        (peta-journal-test--show rows "other" 0)
+        (peta-journal-test--show rows "other")
         (cl-letf (((symbol-function 'message)
                    (lambda (format-string &rest args)
                      (push (apply #'format format-string args) messages))))
-          (peta-journal-test--show rows "another" 0)
+          (peta-journal-test--show rows "another")
           (should-not messages)
-          (peta-journal-test--show rows "page" 0)
+          (peta-journal-test--show rows "page")
           (should (= (length messages) 1))
           (should (string-search first (car messages)))
-          (peta-journal-test--show rows "page" 0)
+          (peta-journal-test--show rows "page")
           (should (= (length messages) 1)))))))
+
+;;;; The numbers of the told bodies
+
+(defconst peta-journal-test--race-examples
+  (expand-file-name "../../../../../tools/shell-check/common/races.json"
+                    (file-name-directory (or load-file-name buffer-file-name)))
+  "The file of the examples of the races between a shell and the core (ADR 104).")
+
+(defun peta-journal-test--told-examples ()
+  "The part `told' of the examples of the races, as a vector of plists."
+  (with-temp-buffer
+    (let ((coding-system-for-read 'utf-8))
+      (insert-file-contents peta-journal-test--race-examples))
+    (plist-get (json-parse-buffer :object-type 'plist :false-object nil) :told)))
+
+(defun peta-journal-test--last-told-body ()
+  "The last body sent to the shell, as (ID BODY TOLD)."
+  (let ((line (cdr (car (last (peta-journal-test--sent-of "body_changed"))))))
+    (list (plist-get line :id) (plist-get line :body) (plist-get line :told))))
+
+(defun peta-journal-test--play-told-step (step)
+  "Play STEP of an example of the part `told' of the races in the current page.
+The user types at the end of the body, the shell tells the core, or the core
+sends a row."
+  (let ((by (plist-get step :by)))
+    (cond
+     ((and (equal by "user") (plist-get step :type))
+      (let* ((typed (plist-get step :type))
+             (start (peta-journal--row-start (point)))
+             (body (peta-journal--body-at start)))
+        (should (string-prefix-p body typed))
+        (goto-char (peta-journal--body-end start))
+        (peta-journal-test--type (substring typed (length body)))
+        (should (equal (nth 2 (peta-journal-test--last-told-body)) (plist-get step :last)))))
+     ;; An undo changes the body in the core: the row of the core shows it
+     ((equal by "user") (should (eq (plist-get step :undo) t)))
+     ((equal by "shell")
+      (let ((tell (plist-get step :tell)))
+        (should (equal (peta-journal-test--last-told-body)
+                       (list (plist-get tell :item) (plist-get tell :body)
+                             (plist-get tell :told))))))
+     ((equal by "core")
+      (let* ((shown (plist-get step :row))
+             (row (peta-journal-test--row (plist-get shown :item) 1 (plist-get shown :body)
+                                          :told (plist-get shown :told))))
+        (should (eq (peta-journal--may-overwrite-p row) (plist-get step :overwrite)))
+        (peta-journal-test--change "page" (list :Update (list :at 0 :item row)))))
+     (t (ert-fail (format "a step by %s" by))))))
+
+;; 番号を付けていない項目の行が届くと、その行の`told`を項目の最後の番号にする。次の本文は、その次の番号で送る。coreは番号を捨てないので、1から数え直すと、古い行が打った本文と同じ番号を持つためである（ADR 104）。
+(ert-deftest peta-journal-an-item-without-a-number-counts-on-from-its-row ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x" :told 4))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 5)))))
+
+;; シェルを起動し直すと、番号を捨てる。新しいcoreは番号を0から数えるので、その行で本文を書き換える（ADR 104）。
+(ert-deftest peta-journal-a-new-shell-forgets-the-numbers ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "z")
+    (let ((stand-in (peta-journal-test--emacs-process #'ignore)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'peta-journal--program) #'ignore)
+                    ((symbol-function 'make-process) (lambda (&rest _) stand-in)))
+            (peta-journal--start-shell "/today"))
+        (delete-process stand-in)))
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "saved" :told 0)) "page")
+    (should (equal (peta-journal-test--shown) "• saved
+"))))
+
+;; 別のページを開くと、番号を捨てる。戻ったページの項目は、行の`told`から数える（ADR 104）。
+(ert-deftest peta-journal-another-page-forgets-the-numbers ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--show (vector (peta-journal-test--row "b" 1 "w")) "other")
+    (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "x" :told 7)) "page")
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
+
+;; 行から消えた項目の番号は捨てる。戻ってきた項目は、行の`told`から数える（ADR 104）。
+(ert-deftest peta-journal-an-item-that-left-the-rows-forgets-its-number ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x")
+                                      (peta-journal-test--row "b" 1 "w"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--change "page" (list :Remove (list :at 0)))
+    (peta-journal-test--change "page" (list :Insert (list :at 0 :item (peta-journal-test--row
+                                                                       "a" 1 "x" :told 7))))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal-test--type "y")
+    (should (equal (peta-journal-test--last-told-body) '("a" "xy" 8)))))
+
+;; 項目のidが変わると、新しいidの項目は、coreが移した番号を行の`told`から受け取り、その次から数える（ADR 104、#1464）。
+(ert-deftest peta-journal-the-number-moves-to-the-new-id-of-an-item ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "lost" 1 "x"))
+    (peta-journal-test--goto "lost" 1)
+    (peta-journal-test--type "yz")
+    (peta-journal-test--change "page" (list :Update (list :at 0 :item (peta-journal-test--row
+                                                                       "made" 1 "xyz" :told 2))))
+    (peta-journal-test--goto "made" 3)
+    (peta-journal-test--type "w")
+    (should (equal (peta-journal-test--last-told-body) '("made" "xyzw" 3)))))
+
+;; races.jsonの`told`のどの例でも、Emacsは、行の`told`が項目の最後の番号と等しいときだけ、画面の本文を行の本文で書き換える。回した例のidは、ファイルの一覧と同じである（ADR 104の決定1、共通のテスト`told-races`）。
+(ert-deftest peta-journal-every-told-example-of-the-core-writes-the-body-only-at-the-last-number ()
+  (let ((examples (peta-journal-test--told-examples))
+        (ran nil))
+    (seq-doseq (example examples)
+      (ert-info ((plist-get example :id) :prefix "example: ")
+        (let* ((start (plist-get example :start))
+               (item (plist-get start :item)))
+          (peta-journal-test--with-rows (list (peta-journal-test--row item 1 (plist-get start :field)
+                                                                      :told (plist-get start :last)))
+            ;; The row gives the item its last number, as the item had none
+            (peta-journal-test--goto item 0)
+            (seq-doseq (step (plist-get example :steps))
+              (peta-journal-test--play-told-step step)
+              (when-let* ((field (plist-get step :field)))
+                (should (equal (peta-journal-test--shown) (format "• %s\n" field)))))
+            (push (plist-get example :id) ran)))))
+    (should ran)
+    (should (equal (reverse ran)
+                   (mapcar (lambda (example) (plist-get example :id)) examples)))))
 
 ;;;; Closing what was typed
 
@@ -1867,9 +2004,20 @@ LINE is the text of a line of the rows with one reset, read as
     (peta-journal-test--goto "a" 0)
     (peta-journal-test--type "x[]`")
     (should (equal (peta-journal-test--sent-of "typed")
-                   '(("typed" :id "a" :cursor 2)
-                     ("typed" :id "a" :cursor 3)
-                     ("typed" :id "a" :cursor 4))))))
+                   '(("typed" :id "a" :cursor 2 :told 3)
+                     ("typed" :id "a" :cursor 3 :told 5)
+                     ("typed" :id "a" :cursor 4 :told 7))))))
+
+;; 打った文字を伝えるときも、その項目の次の番号を付ける。直前の本文とは別の番号である（ADR 104）。
+(ert-deftest peta-journal-what-was-typed-has-the-next-number-of-its-item ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 ""))
+    (peta-journal-test--goto "a" 0)
+    (peta-journal-test--type "[")
+    (should (equal (mapcar (lambda (line) (cons (car line) (plist-get (cdr line) :told)))
+                           (cl-remove-if-not (lambda (line)
+                                               (member (car line) '("body_changed" "typed")))
+                                             peta-journal-test--sent))
+                   '(("body_changed" . 1) ("typed" . 2))))))
 
 ;;;; The color of what was typed
 
@@ -1897,8 +2045,8 @@ LINE is the text of a line of the rows with one reset, read as
     (should (peta-journal-test--body-has-no-color-p "a"))
     (should (equal peta-journal-test--sent
                    '(("edit_requested" :id "a" :cursor 0)
-                     ("body_changed" :id "a" :body "axy")
-                     ("body_changed" :id "a" :body "abxy"))))
+                     ("body_changed" :id "a" :body "axy" :told 1)
+                     ("body_changed" :id "a" :body "abxy" :told 2))))
     (should (eq (get-text-property (+ (peta-journal--find-row "a") 2) 'font-lock-face)
                 'peta-journal-done))))
 
@@ -2088,11 +2236,11 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (peta-journal--image-arrived (peta-journal-test--asset-url "p.png") peta-journal-test--png)
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                      (peta-journal-test--image-row "b" 1))
-                             "page" 0)
+                             "page")
     (should (peta-journal-test--image-of "b"))
     (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                      (peta-journal-test--row "b" 1 "文字だけ"))
-                             "page" 0)
+                             "page")
     (should-not (peta-journal-test--image-of "b"))))
 
 ;; シェルの指示でpointが別の項目へ移っても、Markdownと画像が入れ替わる。
@@ -2171,7 +2319,7 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (peta-journal--image-arrived (peta-journal-test--asset-url "p.png") nil)
     (peta-journal-test--show (vector (peta-journal-test--row "c" 1 "上")
                                      (peta-journal-test--image-row "d" 1))
-                             "other-page" 0)
+                             "other-page")
     (should (= (length peta-journal-test--fetched) 2))))
 
 ;; Emacsが読めない形式のファイルは、代わりの文字のままである。
@@ -2187,7 +2335,7 @@ Nothing is fetched: a test hands over the answer with `peta-journal--image-arriv
     (cl-letf (((symbol-function 'display-images-p) #'ignore))
       (peta-journal-test--show (vector (peta-journal-test--row "a" 1 "上")
                                        (peta-journal-test--image-row "b" 1))
-                               "page" 0)
+                               "page")
       (should-not (peta-journal-test--image-of "b"))
       (should-not peta-journal-test--fetched))))
 
@@ -2522,7 +2670,7 @@ DATE is a list of the month, the day and the year."
       (should (equal (peta-journal-test--sent-of "page_names")
                      '(("page_names" :id "a" :query "To"))))
       (should (equal (car (last (peta-journal-test--sent-of "body_changed")))
-                     '("body_changed" :id "a" :body "see [[Tokyo]] now")))
+                     '("body_changed" :id "a" :body "see [[Tokyo]] now" :told 1)))
       (should (looking-at-p "\\]\\] now")))))
 
 ;; カーソルが名前の途中にあっても、`[[`と`]]`の間の全体で尋ね、全体を置き換える。

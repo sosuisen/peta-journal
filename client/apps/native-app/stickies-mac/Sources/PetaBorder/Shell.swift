@@ -22,6 +22,9 @@ public final class Shell: ObservableObject {
     /// next question only after that.
     @Published public private(set) var question: Question?
     private let border: Border
+    /// The numbers of the bodies told to the core, by which a field takes a body of the core
+    /// (ADR 104, decision 1).
+    private var told = ToldBodies()
     private let clipboard: () -> String?
     private let image: () -> URL?
     private let copy: (String, String?) -> Void
@@ -70,6 +73,7 @@ public final class Shell: ObservableObject {
         images = AssetImages(server: server)
         view = ViewModel(first: Shell.must { try border.changes() })
         title = view.title
+        told.follow(view.outline.rows)
         inbox.shell = self
         if let url { open(url) }
     }
@@ -170,13 +174,13 @@ public final class Shell: ObservableObject {
 
     /// The user changed the text of the item. The core saves it a moment later.
     public func typed(_ body: String, into itemId: String) {
-        typed(.changed(itemId: itemId, body: body, told: 0))
+        typed(.changed(itemId: itemId, body: body, told: told.next(for: itemId)))
     }
 
     /// The user typed into the item, and the cursor is `cursor` UTF-16 units into `body`. The
     /// core closes an opening just typed (ADR 057), and saves the body a moment later.
     public func typed(_ body: String, into itemId: String, cursor: Int) {
-        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: 0))
+        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: told.next(for: itemId)))
     }
 
     /// True while the core moves the edit to another item, as after Enter until the item is
@@ -372,6 +376,14 @@ public final class Shell: ObservableObject {
         let changes = Shell.must { try border.changes() }
         guard !changes.isEmpty else { return }
         view.apply(changes)
+        if !changes.rows.isEmpty { told.follow(view.outline.rows) }
+    }
+
+    /// Whether the field of the item takes the body of a row that tells `told`, while the input
+    /// method does or does not compose a word in it (ADR 104, decision 1). Not when the field
+    /// has text that the core has not taken yet.
+    public func mayOverwrite(_ itemId: String, told number: UInt64, composing: Bool) -> Bool {
+        told.mayOverwrite(itemId, told: number, composing: composing)
     }
 
     /// Runs what crosses the border. The types on both sides are generated from one source, so

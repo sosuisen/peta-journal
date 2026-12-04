@@ -57,20 +57,68 @@ test('one shard runs every test, and skips nothing', () => {
   assert.deepEqual(plan(ALL, 0, 1, {}), { mine: ALL, args: [] });
 });
 
-test('the log tells which tests passed, which failed, and which failed first and passed on the retry', () => {
-  const log = [
-    "Test Case '-[PetaBorderTests.ShellTests testA]' started.",
-    "Test Case '-[PetaBorderTests.ShellTests testA]' passed (0.5 seconds).",
-    "Test Case '-[PetaJournalUITests.JournalScreenTests testB]' failed (3.0 seconds).",
-    "2026-12-03 PetaJournal[1:2]Test Case '-[PetaJournalUITests.JournalScreenTests testB]' passed (2.0 seconds).",
-    "Test Case '-[PetaJournalUITests.JournalScreenTests testA]' failed (3.0 seconds).",
-    "Test Case '-[PetaJournalUITests.JournalScreenTests testA]' failed (3.0 seconds).",
-  ].join('\n');
-  assert.deepEqual(outcomes(log), {
+// The shape of `xcrun xcresulttool get test-results tests`: a test that failed and passed on the
+// retry has a repetition for each try. The log of xcodebuild does not tell this well: the app
+// writes into the same output, and once split the line of a result of a test (#1583)
+const RESULTS = {
+  testNodes: [
+    {
+      nodeType: 'Test Plan',
+      name: 'PetaJournal',
+      children: [
+        {
+          nodeType: 'Unit test bundle',
+          name: 'PetaBorderTests',
+          children: [
+            { nodeType: 'Test Suite', name: 'ShellTests', children: [{ nodeType: 'Test Case', name: 'testA()', result: 'Passed' }] },
+          ],
+        },
+        {
+          nodeType: 'UI test bundle',
+          name: 'PetaJournalUITests',
+          children: [
+            {
+              nodeType: 'Test Suite',
+              name: 'JournalScreenTests',
+              children: [
+                {
+                  nodeType: 'Test Case',
+                  name: 'testB()',
+                  result: 'Passed',
+                  children: [
+                    { nodeType: 'Repetition', name: 'First Run', result: 'Failed' },
+                    { nodeType: 'Repetition', name: 'Retry 1', result: 'Passed' },
+                  ],
+                },
+                {
+                  nodeType: 'Test Case',
+                  name: 'testA()',
+                  result: 'Failed',
+                  children: [
+                    { nodeType: 'Repetition', name: 'First Run', result: 'Failed' },
+                    { nodeType: 'Repetition', name: 'Retry 1', result: 'Failed' },
+                  ],
+                },
+                { nodeType: 'Test Case', name: 'testC()', result: 'Skipped' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+test('the result bundle tells which tests passed, which failed, and which failed first and passed on the retry', () => {
+  assert.deepEqual(outcomes(RESULTS), {
     ran: ['PetaBorderTests/ShellTests/testA', 'PetaJournalUITests/JournalScreenTests/testA', 'PetaJournalUITests/JournalScreenTests/testB'],
     passed: ['PetaBorderTests/ShellTests/testA', 'PetaJournalUITests/JournalScreenTests/testB'],
     flaky: ['PetaJournalUITests/JournalScreenTests/testB'],
   });
+});
+
+test('a shard that ran no test has no results', () => {
+  assert.deepEqual(outcomes({ testNodes: [] }), { ran: [], passed: [], flaky: [] });
 });
 
 const shard = (index, mine, passed = mine) => ({ shard: index, shards: 2, all: ['a', 'b', 'c'], mine, passed, flaky: [] });
