@@ -117,7 +117,7 @@ final class KeyRelayTests: XCTestCase {
                     } else if let order = step.focusEditor {
                         orders += 1
                         ordered = order.item
-                        _ = shell.ordered(orders, item: order.item, keys: order.replayKeys.map(key))
+                        shell.ordered(orders, item: order.item, keys: order.replayKeys.map(key))
                     }
                 case "server":
                     shellLog += lines(step)
@@ -159,7 +159,7 @@ final class KeyRelayTests: XCTestCase {
     // MARK: - The orders
 
     func testAnOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() {
-        XCTAssertFalse(relay.ordered(1, item: "b", keys: []))
+        relay.ordered(1, item: "b", keys: [])
         XCTAssertTrue(relay.waits)
         relay.taken("a") { _ in }
         XCTAssertEqual(log, [])
@@ -172,17 +172,11 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertFalse(relay.hasKeyboard("a"))
     }
 
-    func testAnOrderForAFieldThatHasTheKeyboardSaysSo() {
-        relay.taken("b") { _ in }
-
-        XCTAssertTrue(relay.ordered(1, item: "b", keys: []))
-    }
-
     // コアが、キーボードを持つ入力欄の項目に、渡し直すキーだけを持つ注文を出すとき（#1630 の hand_back）も、キーを入れてから答える。
     func testAnOrderWithKeysForTheFieldThatHasTheKeyboardPlaysThemAndIsAnsweredWhenTheFieldSaysItHasIt() {
         relay.taken("b") { _ in }
 
-        XCTAssertTrue(relay.ordered(1, item: "b", keys: [key("x"), key("y")]))
+        relay.ordered(1, item: "b", keys: [key("x"), key("y")])
         XCTAssertTrue(relay.waits)
         XCTAssertEqual(log, [])
 
@@ -260,14 +254,14 @@ final class KeyRelayTests: XCTestCase {
     }
 
     func testAnOrderForNoItemIsAnsweredAtOnce() {
-        XCTAssertFalse(relay.ordered(1, item: nil, keys: [key("x")]))
+        relay.ordered(1, item: nil, keys: [key("x")])
 
         XCTAssertEqual(log, ["shell answer 1"])
     }
 
     func testTheKeysOfTheOrdersArePlayedOnceBeforeTheAnswers() {
-        _ = relay.ordered(1, item: "b", keys: [key("x")])
-        _ = relay.ordered(2, item: "b", keys: [key("y")])
+        relay.ordered(1, item: "b", keys: [key("x")])
+        relay.ordered(2, item: "b", keys: [key("y")])
 
         relay.taken("b") { keys in self.log.append(keys.map(\.key).joined()) }
         relay.taken("b") { _ in self.log.append("again") }
@@ -277,7 +271,7 @@ final class KeyRelayTests: XCTestCase {
 
     func testAnOrderForAFieldThatLostTheKeyboardIsAnsweredAndItsKeysGo() {
         relay.taken("b") { _ in }
-        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        relay.ordered(1, item: "b", keys: [key("x")])
 
         relay.lost("b")
         relay.taken("b") { _ in self.log.append("played") }
@@ -288,9 +282,9 @@ final class KeyRelayTests: XCTestCase {
 
     // ほかの項目への新しい注文が来たら、待っていた注文には答え、そのキーは捨てる。stickies-win の FocusOrders と同じ、開発者が決めるまでの仮の形である。名前のあるキー（Enter など）が、ほかの項目で効かない。
     func testAnOrderThatANewerOrderForAnotherItemTookThePlaceOfIsAnsweredAndItsKeysAreDropped() {
-        _ = relay.ordered(1, item: "b", keys: [key("x"), key("Enter")])
+        relay.ordered(1, item: "b", keys: [key("x"), key("Enter")])
 
-        _ = relay.ordered(2, item: "c", keys: [key("y")])
+        relay.ordered(2, item: "c", keys: [key("y")])
 
         XCTAssertEqual(log, ["shell answer 1"])
         XCTAssertTrue(relay.waits)
@@ -301,18 +295,18 @@ final class KeyRelayTests: XCTestCase {
 
     // 古い項目が行からなくなるのが、新しい注文の前でもあとでも、結果は同じである。古い注文には答え、そのキーは捨てる。
     func testAnOrderForAnItemGoneBeforeANewerOrderEndsAsWhenTheNewerOrderCameFirst() {
-        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        relay.ordered(1, item: "b", keys: [key("x")])
         relay.shown(["a", "c"])
 
-        _ = relay.ordered(2, item: "c", keys: [key("y")])
+        relay.ordered(2, item: "c", keys: [key("y")])
 
         relay.taken("c") { keys in self.log.append("play \(keys.map(\.key).joined())") }
         XCTAssertEqual(log, ["shell answer 1", "play y", "shell answer 2"])
     }
 
-    // 注文の項目が、描き直しで行からなくなったら（読み直しで消えた、id が変わった）、その注文には答える。その入力欄は、もうキーボードを取らない。
+    // 注文の項目が、描き直しで行からなくなったら（読み直しで消えた）、その注文には答える。その入力欄は、もうキーボードを取らない。id が変わった項目も行からなくなるので、ここで答え、そのキーは捨てる（新しい id の入力欄には渡らない。直っていない窓）。
     func testAnOrderForAnItemThatIsNoLongerInTheRowsIsAnswered() {
-        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        relay.ordered(1, item: "b", keys: [key("x")])
 
         relay.shown(["a", "c"])
 
@@ -322,7 +316,7 @@ final class KeyRelayTests: XCTestCase {
 
     // 行にある項目への注文は、描き直しのあとも、その入力欄がキーボードを取るまで待つ。
     func testAnOrderForAnItemInTheRowsGoesOnWaiting() {
-        _ = relay.ordered(1, item: "b", keys: [])
+        relay.ordered(1, item: "b", keys: [])
 
         relay.shown(["a", "b"])
 
