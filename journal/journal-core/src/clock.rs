@@ -181,6 +181,20 @@ mod tests {
         assert!(!Wait::new(clock, Duration::ZERO).is_over(since));
     }
 
+    // 待つ間に時計が大きく戻ると、待ちは戻った時刻から数え直す。戻った分まで待たない。
+    #[test]
+    fn a_wait_starts_again_from_the_time_the_clock_went_back_to() {
+        let clock = Arc::new(SteppedClock::stopped_at(10_000_000));
+        let wait = Wait::new(clock.clone(), Duration::from_millis(300));
+        let mut since = wait.now();
+
+        clock.advance(-3_600_000);
+        assert!(!wait.is_over(&mut since));
+        clock.advance(300);
+
+        assert!(wait.is_over(&mut since));
+    }
+
     // 待つ時間が0のときは、すぐ終わる。
     #[test]
     fn a_wait_of_no_time_is_over_at_once() {
