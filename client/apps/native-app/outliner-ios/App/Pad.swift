@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// An arrow of a pad, as an arrow key of a desktop.
 enum Arrow: CaseIterable {
@@ -20,5 +21,23 @@ enum Pad {
         if abs(across) < middle, abs(down) < middle { return nil }
         if abs(across) >= abs(down) { return across < 0 ? .left : .right }
         return down < 0 ? .up : .down
+    }
+
+    /// How long a touch is held before an arrow repeats, and how often it repeats then.
+    private static let hold = Duration.milliseconds(400)
+    private static let repeating = Duration.milliseconds(100)
+
+    /// What a touch on `arrow` does until it ends, when the task is cancelled: the arrow once, and
+    /// again and again once the touch is held.
+    @MainActor
+    static func held(_ arrow: Arrow, _ onArrow: @escaping @MainActor (Arrow) -> Void) -> Task<Void, Never> {
+        Task { @MainActor in
+            onArrow(arrow)
+            try? await Task.sleep(for: hold)
+            while !Task.isCancelled {
+                onArrow(arrow)
+                try? await Task.sleep(for: repeating)
+            }
+        }
     }
 }
