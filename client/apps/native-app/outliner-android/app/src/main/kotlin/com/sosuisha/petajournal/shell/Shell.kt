@@ -278,7 +278,9 @@ class Shell(
                     }
             },
             hold = { send(Event.KeyHeld(it)) },
-            answer = { border.answer(it, UiOutput.Done) },
+            // A field that loses the keyboard while the screen is taken down answers too, after
+            // the core has closed
+            answer = { if (!closed) border.answer(it, UiOutput.Done) },
         )
 
     /**
