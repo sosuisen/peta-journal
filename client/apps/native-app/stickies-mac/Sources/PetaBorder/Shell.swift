@@ -244,9 +244,9 @@ public final class Shell: ObservableObject {
         relay.lost(itemId)
     }
 
-    /// The core ordered the cursor into the editor of the item, which has the keyboard already.
-    /// That editor answers (`keyboardTaken`): it becomes the first responder no more. The
-    /// editor that took the keyboard last sets it.
+    /// The core ordered the cursor into the editor of the item. The editor answers at once
+    /// (`keyboardTaken`) when it is the first responder now: it becomes the first responder no
+    /// more. The editor that took the keyboard last sets it, by a click or by an order.
     public var onKeyboardOrder: (String) -> Void = { _ in }
 
     /// True while an order of the core to put the cursor in an editor waits for its answer.
@@ -353,10 +353,13 @@ public final class Shell: ObservableObject {
         // here: no render request has to come with the order
         // The editor of the item answers, once it has the keyboard (`keyboardTaken`): it carries
         // out the order when it is drawn, even when it has the keyboard already
-        // An order for the editor that has the keyboard already is answered by that editor
-        // now: it takes the keyboard no more. Not left to the number of the order, which an
-        // address that comes with no number (`leave_the_edit`, #1700) does not move
-        for order in cursors where relay.ordered(order.id, item: order.itemId, keys: order.keys) {
+        // The editor that has the keyboard now answers an order for its item at once: it takes
+        // the keyboard no more. The screen is asked, and not what the relay last heard: an editor
+        // clicked into took the keyboard with no order. Not left to the number of the order
+        // either, which an address that comes with no number (`leave_the_edit`, #1700) does not
+        // move
+        for order in cursors {
+            _ = relay.ordered(order.id, item: order.itemId, keys: order.keys)
             if let item = order.itemId { onKeyboardOrder(item) }
         }
         if !cursors.isEmpty {

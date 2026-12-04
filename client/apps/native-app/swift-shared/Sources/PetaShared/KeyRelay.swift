@@ -1,3 +1,4 @@
+import OSLog
 import PetaTypes
 
 /// The keys typed while the core moves the edit to another item, and the orders of the core to put
@@ -59,23 +60,24 @@ public final class KeyRelay {
     /// once: no field takes the keyboard for it.
     ///
     /// An order for another item that waits is answered now: the newer order took its place, and
-    /// the field of the older item takes the keyboard no more. Its keys go with the newer order,
-    /// as the core does not drop the keys it held (ADR 104, 3a).
+    /// the field of the older item takes the keyboard no more. Its keys are dropped, as
+    /// stickies-win drops them, so that a named key does not act in another item. This is for
+    /// now: where they go is the developer's to decide (ADR 104, 3a says that the core drops no
+    /// key it held).
     public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) -> Bool {
         guard let item else {
             answer(id)
             return false
         }
-        let older = unanswered.filter { $0.item != item }
-        unanswered.removeAll { $0.item != item }
-        unanswered.append(Order(id: id, item: item, keys: older.flatMap(\.keys) + keys))
-        for order in older { answer(order.id) }
+        for other in Set(unanswered.map(\.item)) where other != item { lost(other) }
+        unanswered.append(Order(id: id, item: item, keys: keys))
         return keyboardIn == item
     }
 
     /// The rows of the view are now those of `items`. An order for an item that is no longer
-    /// in them, gone in a reload or made anew under another id, is answered as when its field
-    /// lost the keyboard: no field takes the keyboard for it now.
+    /// in them, as one gone in a reload, is answered as when its field lost the keyboard, and
+    /// its keys are dropped. An item made anew under another id is not one of them: the core
+    /// moves its order to the new id.
     public func shown(_ items: Set<String>) {
         for item in Set(unanswered.map(\.item)) where !items.contains(item) { lost(item) }
     }
@@ -102,8 +104,14 @@ public final class KeyRelay {
         if keyboardIn == item { keyboardIn = nil }
         let orders = unanswered.filter { $0.item == item }
         unanswered.removeAll { $0.item == item }
+        let keys = orders.flatMap(\.keys)
+        if !keys.isEmpty {
+            KeyRelay.log.notice("Dropped \(keys.count) keys held for an item that takes the keyboard no more")
+        }
         for order in orders { answer(order.id) }
     }
+
+    private static let log = Logger(subsystem: "PetaShared", category: "KeyRelay")
 
     /// A key that is not a letter, by the name the core keeps it under (the `key` of a keyboard
     /// event of the web).
