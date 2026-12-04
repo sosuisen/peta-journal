@@ -291,6 +291,42 @@ D2は、これをゴールデンファイルのテストで確かめる。</p>
   </tbody>
 </table>
 
+<h2>Race condition verification（ADR 106）</h2>
+<p>race conditionは、出来事の届く順や、時刻のずれによって、結果が変わることである。<br>
+2つの側が、それぞれ自分の状態を持ち、相手の今の状態を見られず、変更を遅れて、決まっていない順で知る所で起きる。<br>
+race conditionの検証は、その順とずれを、テストが操って確かめる。<br>
+TLA+のような、模型を調べる道具は使わない。本物のコードを、テストから動かす（ADR 106）。<br>
+小さい大きさでは、すべての順を数え上げる。大きい大きさでは、乱数の種から順を選び、落ちたら種を出す。</p>
+<p>race conditionが起きる所は、2つある。</p>
+<table>
+  <thead>
+    <tr><th>所</th><th>2つの側</th><th>何がずれるか</th><th>決まり</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>端末の間のrace condition</td><td>Dropboxを介して、Markdownのファイルで同期する2台以上の端末。それぞれの<code>journal-core</code>とDB</td><td>端末ごとの時計。ファイルを書き出す順と、届く順</td><td>ADR 006、ADR 105</td></tr>
+    <tr><td>シェルとコアの間のrace condition</td><td>入力欄とキーボードを持つシェルと、<code>client-core</code></td><td>利用者が打つ時期。コアの描き直しと注文（<code>FocusEditor</code>）がシェルに届く順。サーバーの答えの順</td><td>ADR 087、ADR 104</td></tr>
+  </tbody>
+</table>
+<p>検証は、3つの層に分かれる。層ごとに、確かめるものが違う。<br>
+下の層が通っても、上の層が正しいとは言えない。</p>
+<p class="legend"><span class="swatch ok" style="margin-left:0"></span>回る<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証</p>
+<table>
+  <thead>
+    <tr><th>所</th><th>層</th><th>確かめるもの</th><th>中身</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td rowspan="3">端末の間</td><td>コードの中の、2台の端末</td><td>本物の<code>journal-core</code></td><td>テストが、端末ごとの時計と、共有フォルダの写しを持つ（<code>journal/journal-core/tests/common/devices.rs</code>の<code>time_passes</code>、<code>acts_after</code>）。どちらの端末が後に動くかを、テストが明示する</td><td class="ok"><code>cargo test</code>で回る（<code>tests/it</code>）<span class="note">片方の端末の時計だけをずらして回す道具は、まだ<code>main</code>にない（#1642で入れる）</span></td></tr>
+    <tr><td>すべての組み合わせ</td><td>本物の<code>journal-core</code></td><td>変更の組、順番のあるなし、どちらの時計が遅れているか、書き出しと届く順の、656通り。結果の表は<code>docs/adr/adr-105-cases.md</code>にある</td><td class="missing">まだ（#1642）<span class="note">2026-12-04に、使い捨てのテストで1度測った。回した仕組みは、リポジトリにない。テストとして入れる</span></td></tr>
+    <tr><td>種から選ぶ順</td><td>本物の<code>journal-core</code></td><td>3台の端末、長い操作の並びを、乱数の種から作る。2台が同じ中身に落ち着くこと、順番のある変更が消えないことを確かめる</td><td class="missing">まだ（#1657）</td></tr>
+    <tr><td rowspan="4">シェルとコアの間</td><td>コードの中の、模型のシェル</td><td>本物の<code>client-core</code></td><td>決まりどおりに動く模型のシェルを相手に、キー、描き直し、注文、サーバーの答えの届く順を、数え上げるか、種から選ぶ。打った文字が失われないこと、コアが預かったまま止まらないことを確かめる</td><td class="missing">まだ（#1658）<span class="note">今のハーネス（<code>client/libs/client-core/src/harness.rs</code>）は、止めた答えを古い順に返す。順を入れ替える仕組みは、ない</span></td></tr>
+    <tr><td>race examples（D系統）</td><td>各シェルの、判断の部品</td><td>コアが作った場面（<code>client/tools/shell-check/common/races.json</code>の<code>told</code>と<code>focus</code>）を、各シェルのテストで回す。人が1つずつ書いた場面である</td><td class="ok">回る<span class="note">回すシェルは、<code>rules/&lt;シェル&gt;.toml</code>の<code>told-races</code>と<code>focus-races</code>が決める。まだのシェルは<code>pending</code>。画面のコードは通らないので、例が通っても、シェルが決まりを守っているとは言えない（#1644、#1645）</span></td></tr>
+    <tr><td>画面のテスト</td><td>本物のシェル</td><td>本物の入力欄に打ちながら、描き直しを受ける場面を通す</td><td class="ok">回る（シェルごとのジョブ）<span class="note">場面は、シェルごとに違う。届く順を、テストから決めることはできない</span></td></tr>
+    <tr><td>守りの点検</td><td>画面のテストが、決まりを守っているか</td><td>ADR 104の決まりを1つずつ、本物の画面のコードで破り、どのテストが落ちるかを見る。破り方は#1644のコメントにある</td><td class="missing">まだ（#1644）<span class="note">2026-12-04に、6つのシェルで、手で1度行った。繰り返せる道具は、ない。決まりのいくつかは、破ってもどのテストも落ちなかった</span></td></tr>
+  </tbody>
+</table>
+<p>測った結果を文書に残すときは、それを出したテストか道具も、リポジトリに入れる（ADR 106）。<br>
+文書には、その場所と、回し方を書く。</p>
+
 <h2>手元だけで回すもの</h2>
 <p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブ（今はない）である。</p>
 
