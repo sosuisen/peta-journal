@@ -626,6 +626,20 @@ final class OutlineScreenTests: XCTestCase {
         try await waitUntil("there is one editor again") { self.editors().map(\.string) == ["firstsecond"] }
     }
 
+    // 末尾の Delete で次の項目を結んだ直後に打った文字は、結んだ本文の継ぎ目に入る。結ぶ前の本文に入れて答え、次の項目の文を消すことはない（3 度目の見直しの高1）。
+    func testLettersTypedRightAfterDeleteJoinsTheNextItemGoInAtTheJoint() async throws {
+        try await twoItems()
+        let first = editors()[0]
+        window.makeFirstResponder(first)
+        first.setSelectedRange(NSRange(location: 5, length: 0))
+
+        first.doCommand(by: #selector(NSResponder.deleteForward(_:)))
+        first.insertText("xy", replacementRange: first.selectedRange())
+
+        try await waitUntil("the letters are at the joint", { self.bodies() == ["firstxysecond"] }, more: held)
+        try await waitUntil("the editor shows them", { self.editors().map(\.string) == ["firstxysecond"] }, more: held)
+    }
+
     // メニューの「取り消す」とControl+Zは、コアの操作を元に戻す。Shiftを足すと、やり直す。
     func testUndoOfTheMenuAndControlZTakeBackAChangeOfTheOutline() async throws {
         try await twoItems()
