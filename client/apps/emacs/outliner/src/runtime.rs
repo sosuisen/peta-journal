@@ -14,8 +14,45 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// The server the web frontend talks to, unless Emacs says otherwise.
+const DEFAULT_SERVER: &str = "http://localhost:8087";
+
 /// How long typed text may take to reach the server once Emacs has gone away.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+
+/// What the program is started with.
+#[derive(Debug)]
+pub struct Settings {
+    /// The address of the journal server.
+    pub server: String,
+    /// How long typed text may take to reach the server once Emacs has gone away.
+    pub shutdown_limit: Duration,
+}
+
+impl Settings {
+    /// Reads the arguments after the name of the program: the server, then the shutdown limit in
+    /// milliseconds. Emacs gives the server only. A test gives a short limit, not to wait the
+    /// 5 seconds of the product.
+    ///
+    /// # Errors
+    ///
+    /// When the limit is not a whole number of milliseconds.
+    pub fn from_args(mut arguments: impl Iterator<Item = String>) -> Result<Settings, String> {
+        let server = arguments
+            .next()
+            .unwrap_or_else(|| DEFAULT_SERVER.to_string());
+        let shutdown_limit = match arguments.next() {
+            Some(ms) => Duration::from_millis(ms.parse().map_err(|e| {
+                format!("the shutdown limit is not a number of milliseconds: {ms}: {e}")
+            })?),
+            None => SHUTDOWN_LIMIT,
+        };
+        Ok(Settings {
+            server,
+            shutdown_limit,
+        })
+    }
+}
 
 enum Message {
     Input(Input),
@@ -128,7 +165,11 @@ fn read_emacs(to_main: &Sender<Message>) {
 }
 
 /// Runs the shell until Emacs has gone away and what it typed is saved.
-pub fn run(server: String) {
+pub fn run(settings: Settings) {
+    let Settings {
+        server,
+        shutdown_limit,
+    } = settings;
     let (to_main, from_threads) = channel();
     // One ID for this process: the server hears it in the requests, and the core from the shell
     let client_id = ClientId::new();
@@ -150,7 +191,7 @@ pub fn run(server: String) {
             }
         }
     }
-    let deadline = Instant::now() + SHUTDOWN_LIMIT;
+    let deadline = Instant::now() + shutdown_limit;
     while !shell.may_end() {
         let left = deadline.saturating_duration_since(Instant::now());
         match from_threads.recv_timeout(left) {

@@ -84,3 +84,24 @@ pending = 1614
 
 [common.reload-races]
 pending = 1614
+
+# The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
+# state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
+[waits]
+tests = ["client/apps/web-app/outliner-react/e2e"]
+
+[[waits.allowed]]
+reason = "longer than the auto-save waits, to show that nothing more is saved or on its way"
+waits = { "client/apps/web-app/outliner-react/e2e/tests/journal.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/outline-logical-outdent.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/outline-structure.spec.ts" = 3, "client/apps/web-app/outliner-react/e2e/tests/outline.spec.ts" = 4, "client/apps/web-app/outliner-react/e2e/tests/transclusion-enter.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/transclusion-move.spec.ts" = 1 }
+
+[[waits.allowed]]
+reason = "time enough for an answer or a request to arrive, to show that it changes nothing"
+waits = { "client/apps/web-app/outliner-react/e2e/tests/journal.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/outline-structure.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/request-order.spec.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/transclusion-enter.spec.ts" = 1 }
+
+[[waits.allowed]]
+reason = "the first frames of the canvas of the atlas, or the next frame after a click"
+waits = { "client/apps/web-app/outliner-react/e2e/tests/atlas-alone.ts" = 1, "client/apps/web-app/outliner-react/e2e/tests/atlas-canvas.spec.ts" = 2 }
+
+[[waits.allowed]]
+reason = "the time over which the timing test measures the browser"
+waits = { "client/apps/web-app/outliner-react/e2e/tests/timing.spec.ts" = 1 }

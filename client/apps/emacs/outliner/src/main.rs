@@ -1,11 +1,18 @@
-//! The process `peta-journal.el` starts. It takes the address of the journal server.
+//! The process `peta-journal.el` starts. It takes the address of the journal server, and then,
+//! from a test, the shutdown limit in milliseconds.
 
-/// The server the web frontend talks to, unless Emacs says otherwise.
-const DEFAULT_SERVER: &str = "http://localhost:8087";
+use outliner_emacs::runtime::{run, Settings};
+use std::process::ExitCode;
 
-fn main() {
-    let server = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| DEFAULT_SERVER.to_string());
-    outliner_emacs::runtime::run(server);
+fn main() -> ExitCode {
+    match Settings::from_args(std::env::args().skip(1)) {
+        Ok(settings) => {
+            run(settings);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("[outliner-emacs] {e}");
+            ExitCode::from(2)
+        }
+    }
 }

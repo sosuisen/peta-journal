@@ -136,3 +136,24 @@ pending = 1614
 
 [common.reload-races]
 pending = 1614
+
+# The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
+# state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).
+[waits]
+tests = ["client/apps/native-app/stickies-mac/Tests"]
+
+[[waits.allowed]]
+reason = "the 5 to 50 ms between two looks of a wait for a state (waitUntil, the server, the long page)"
+waits = { "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/AssetImagesTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/BorderTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/JournalScreenTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/JournalServer.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/OutlineScreenTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/ShellTests.swift" = 2, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/StickyDeskTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/TypingSpeedTests.swift" = 2 }
+
+[[waits.allowed]]
+reason = "300 ms to 1 s for SwiftUI to draw a window that has just come, or to follow the core or the shell"
+waits = { "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/JournalScreenTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/OutlineScreenTests.swift" = 1, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/StickyDeskTests.swift" = 2, "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/TypingSpeedTests.swift" = 2 }
+
+[[waits.allowed]]
+reason = "1.5 s while the core, which found no server, waits to try again"
+waits = { "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/ShellTests.swift" = 1 }
+
+[[waits.allowed]]
+reason = "the pauses between two keys or two moves of the focus that the speed tests measure, as a user types"
+waits = { "client/apps/native-app/stickies-mac/Tests/PetaBorderTests/TypingSpeedTests.swift" = 4 }
