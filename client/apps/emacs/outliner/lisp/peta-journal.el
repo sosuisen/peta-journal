@@ -467,6 +467,16 @@ letter (ADR 044)."
     (put-text-property 0 1 'peta-row (plist-get row :id) text)
     text))
 
+(defun peta-journal--told-table ()
+  "The table `peta-journal--told', made when there is none yet."
+  (or peta-journal--told (setq peta-journal--told (make-hash-table :test #'equal))))
+
+(defun peta-journal--next-told (id)
+  "The number of the next body of the item ID told to the shell.
+It is the last number of the item from now on (ADR 104)."
+  (let ((table (peta-journal--told-table)))
+    (puthash id (1+ (gethash id table 0)) table)))
+
 (defun peta-journal--may-overwrite-p (row)
   "Non-nil when the body of ROW may replace the body of its item on screen.
 ROW must tell the last number given to a body of its item (ADR 104).  Else
@@ -489,8 +499,7 @@ behind the typing never has the number of the typed body (ADR 104)."
   (let ((id (plist-get row :id))
         (told (or (plist-get row :told) 0)))
     (when (and (> told 0) (not (and peta-journal--told (gethash id peta-journal--told))))
-      (puthash id told (or peta-journal--told
-                           (setq peta-journal--told (make-hash-table :test #'equal)))))))
+      (puthash id told (peta-journal--told-table)))))
 
 (defun peta-journal--keep-shown (row shown)
   "ROW, with its body on screen from SHOWN when it may not replace it.
@@ -1098,13 +1107,6 @@ into the place in the Markdown, and tells it with a focus (ADR 077)."
     (remove-list-of-text-properties body-start body-end
                                     '(peta-bullet peta-marks peta-row peta-header font-lock-face))
     (add-text-properties body-start body-end (list 'line-prefix prefix 'wrap-prefix prefix))))
-
-(defun peta-journal--next-told (id)
-  "The number of the next body of the item ID told to the shell.
-It is the last number of the item from now on (ADR 104)."
-  (let ((table (or peta-journal--told
-                   (setq peta-journal--told (make-hash-table :test #'equal)))))
-    (puthash id (1+ (gethash id table 0)) table)))
 
 (defun peta-journal--after-change (beg _end _length)
   "Send the core the body changed at BEG."
