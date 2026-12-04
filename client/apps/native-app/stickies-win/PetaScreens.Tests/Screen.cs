@@ -262,7 +262,22 @@ internal sealed class Screen : IAsyncDisposable
         return $"front={GetForegroundWindow() == Handle(Window)} focus={focused?.GetType().Name} "
             + $"cursor={Focused?.ToString(CultureInfo.InvariantCulture) ?? "none"} views={Items().Count} "
             + $"rows=[{string.Join(" | ", rows)}] selecting={Shell.View.Outline.SelectionMode} "
-            + $"focus moves=[{string.Join(" > ", moves.TakeLast(12))}]";
+            + $"focus moves=[{string.Join(" > ", moves.TakeLast(12))}] "
+            + Orders();
+    }
+
+    /// <summary>
+    /// What the core asked of the editors: whether it holds keys, its last order to put the
+    /// cursor in an editor, and its last request of a cursor (ADR 104).
+    /// </summary>
+    private string Orders()
+    {
+        var outline = Shell.View.Outline;
+        var order = outline.FocusOrder;
+        var request = outline.FocusRequest;
+        return $"holding={outline.KeyRelayHolding} "
+            + $"order={order?.Number.ToString(CultureInfo.InvariantCulture) ?? "none"}:{order?.ItemId} "
+            + $"request={request?.Seq.ToString(CultureInfo.InvariantCulture) ?? "none"}:{request?.ItemId}@{request?.Cursor}";
     }
 
     /// <summary>Brings the first sticky to the front, where the keys of Windows go.</summary>
@@ -893,10 +908,26 @@ internal sealed class Screen : IAsyncDisposable
     public async Task Type(string text)
     {
         var editor = Editor;
-        UserInput.Type(text);
-        await Until($"the editor shows {text}", () =>
-            editor.Text.Contains(text, StringComparison.Ordinal)
-        );
+        // What the editor showed on the way, for the report when the text does not come
+        // (#1301): letters that never came, or letters that came and were written over
+        List<string> shown = [];
+        void Changed(object sender, TextChangedEventArgs e) => shown.Add(editor.Text);
+        editor.TextChanged += Changed;
+        try
+        {
+            UserInput.Type(text);
+            await Until(
+                $"the editor shows {text}",
+                () => editor.Text.Contains(text, StringComparison.Ordinal),
+                () =>
+                    $"the editor showed=[{string.Join(" > ", shown.TakeLast(20))}] "
+                    + $"its item in the core={(Focused is { } at && at < Rows.Count ? Rows[at].Item.Body : "none")}"
+            );
+        }
+        finally
+        {
+            editor.TextChanged -= Changed;
+        }
     }
 
     /// <summary>
