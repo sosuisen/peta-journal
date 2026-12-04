@@ -1,6 +1,7 @@
 package com.sosuisha.petajournal.screen
 
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -26,6 +27,23 @@ class HoldTest {
     /** A touch on [arrow] that begins now, on the main thread. [arrows] gets what it does. */
     private fun touch(arrow: Arrow, arrows: MutableList<Arrow>): Job =
         CoroutineScope(onMain).launch { hold(arrow) { arrows += it } }
+
+    // 押してすぐ離したタッチは、矢印を1回だけ行う。項目をまたいだ直後のように、メインスレッドが止まっていて、離したことが遅れて届いても、2回目は行わない（#1298）。
+    @Test
+    fun a_touch_that_ends_while_the_main_thread_is_stopped_acts_once() = runBlocking {
+        val arrows = mutableListOf<Arrow>()
+        val touch = touch(Arrow.Right, arrows)
+
+        // The touch ends a moment after it began, while the main thread is stopped for longer than
+        // a touch is held before its arrow repeats. The end is heard of after the stop
+        // A time wait on purpose: the test is about the time the pad counts while the thread stops
+        main.schedule({ touch.cancel() }, 500, MILLISECONDS)
+        // A time wait on purpose: it is the stop of the main thread
+        main.execute { Thread.sleep(600) }
+        touch.join()
+
+        assertEquals(listOf(Arrow.Right), arrows)
+    }
 
     // 押し続けたタッチは、少し待ってから、矢印を繰り返す。
     @Test
