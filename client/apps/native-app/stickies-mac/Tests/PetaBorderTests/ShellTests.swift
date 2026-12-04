@@ -505,6 +505,20 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(shell.waitsForTheKeyboard)
     }
 
+    // クリックでキーボードを取った入力欄（注文によらない）にも、番号のない宛先が来れば、その入力欄が答える。シェルは、KeyRelay の覚えではなく、本当にキーボードを持つ入力欄に尋ねる。
+    func testAnAddressWithNoNumberForAnEditorClickedIntoIsAskedOfTheScreen() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        var asked: [String] = []
+        shell.onKeyboardOrder = { asked.append($0) }
+
+        let x = DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
+        shell.handle([Request(id: 4243, effect: .ui(.focusEditor(itemId: first, replayKeys: [x])))])
+
+        XCTAssertEqual(asked, [first])
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+    }
+
     // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
     func testEnterSplitsTheItemAtTheCursor() async throws {
         let shell = try await shellWithPage()

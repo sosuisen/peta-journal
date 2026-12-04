@@ -278,26 +278,36 @@ final class KeyRelayTests: XCTestCase {
     func testAnOrderForAFieldThatLostTheKeyboardIsAnsweredAndItsKeysGo() {
         relay.taken("b") { _ in }
         _ = relay.ordered(1, item: "b", keys: [key("x")])
-        _ = relay.ordered(2, item: "c", keys: [])
 
         relay.lost("b")
         relay.taken("b") { _ in self.log.append("played") }
 
         XCTAssertEqual(log, ["shell answer 1"])
-        XCTAssertFalse(relay.hasKeyboard("c"))
+        XCTAssertTrue(relay.hasKeyboard("b"))
     }
 
-    // ほかの項目への新しい注文が来たら、待っていた注文には答え、そのキーは新しい注文の入力欄に入れる。古い項目の入力欄は、もうキーボードを取らない（ADR 104 の 3a：預かったキーを捨てない）。
-    func testAnOrderThatANewerOrderForAnotherItemTookThePlaceOfIsAnsweredAndItsKeysGoToTheNewer() {
-        _ = relay.ordered(1, item: "b", keys: [key("x")])
+    // ほかの項目への新しい注文が来たら、待っていた注文には答え、そのキーは捨てる。stickies-win の FocusOrders と同じ、開発者が決めるまでの仮の形である。名前のあるキー（Enter など）が、ほかの項目で効かない。
+    func testAnOrderThatANewerOrderForAnotherItemTookThePlaceOfIsAnsweredAndItsKeysAreDropped() {
+        _ = relay.ordered(1, item: "b", keys: [key("x"), key("Enter")])
 
         _ = relay.ordered(2, item: "c", keys: [key("y")])
 
         XCTAssertEqual(log, ["shell answer 1"])
         XCTAssertTrue(relay.waits)
         relay.taken("c") { keys in self.log.append("play \(keys.map(\.key).joined())") }
-        XCTAssertEqual(log, ["shell answer 1", "play xy", "shell answer 2"])
+        XCTAssertEqual(log, ["shell answer 1", "play y", "shell answer 2"])
         XCTAssertFalse(relay.waits)
+    }
+
+    // 古い項目が行からなくなるのが、新しい注文の前でもあとでも、結果は同じである。古い注文には答え、そのキーは捨てる。
+    func testAnOrderForAnItemGoneBeforeANewerOrderEndsAsWhenTheNewerOrderCameFirst() {
+        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        relay.shown(["a", "c"])
+
+        _ = relay.ordered(2, item: "c", keys: [key("y")])
+
+        relay.taken("c") { keys in self.log.append("play \(keys.map(\.key).joined())") }
+        XCTAssertEqual(log, ["shell answer 1", "play y", "shell answer 2"])
     }
 
     // 注文の項目が、描き直しで行からなくなったら（読み直しで消えた、id が変わった）、その注文には答える。その入力欄は、もうキーボードを取らない。
