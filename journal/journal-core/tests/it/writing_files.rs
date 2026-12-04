@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use journal_core::domain::model::ItemPosition;
 use journal_core::infrastructure::export::export_service::Step;
 use journal_core::infrastructure::export::import_service::Outcome;
-use journal_core::infrastructure::export::reconcile_service::ScanSummary;
+use journal_core::infrastructure::export::reconcile_service::{Gone, ScanSummary};
 use parking_lot::Mutex;
 
 use crate::common::devices::Device;
@@ -35,10 +35,12 @@ impl Device {
         let export = self.core.export.clone();
         self.core.export.at_next(step, move || {
             let scan = std::thread::spawn(scan);
-            let until = Instant::now() + Duration::from_secs(10);
+            // Ten seconds at most
+            let mut looks = 0;
             while export.files().waiting() == 0 && !scan.is_finished() {
-                assert!(Instant::now() < until, "the scan neither waited nor ended");
-                std::thread::yield_now();
+                looks += 1;
+                assert!(looks < 10_000, "the scan neither waited nor ended");
+                std::thread::sleep(Duration::from_millis(1));
             }
             *slot.lock() = Some(scan);
         });
@@ -57,6 +59,14 @@ impl Device {
         let import = self.core.import.clone();
         let root = self.root.clone();
         self.scan_at(step, move || import.sync_file(&root, PAGE))
+    }
+
+    /// Asks at `step` of the next change of a file what the file of the page being gone
+    /// means, as the scan and the watcher do
+    fn gone_asked_at(&self, step: Step) -> Started<Gone> {
+        let reconcile = self.core.reconcile.clone();
+        let root = self.root.clone();
+        self.scan_at(step, move || reconcile.file_gone(&root, PAGE))
     }
 
     /// Adds an item dated long before the file of its page, as an item taken in from a
@@ -143,8 +153,9 @@ fn an_item_added_while_the_first_file_is_written_stays_when_a_scan_takes_the_fil
     let scan = a.file_taken_in_at(Step::AfterWrite);
 
     a.core.export.export_page(&page).unwrap();
-    join(scan);
 
+    // The scan waited for the export: it found the file and its record agree
+    assert_eq!(join(scan), Outcome::Unchanged);
     assert_eq!(a.bodies(&page), ["x", "added meanwhile"]);
 }
 
@@ -180,6 +191,20 @@ fn a_page_whose_first_file_is_being_written_is_not_offered_for_deletion() {
     assert_eq!(join(scan).new_missing, 0);
     assert!(a.missing().is_empty(), "{:?}", a.missing());
     assert!(a.holds(PAGE, "x"));
+}
+
+// ページの最初のファイルを書いている間に、ファイルが無いことの意味を尋ねると、書き終えるのを待ってから答える。書いたファイルがあるので、何もしない。
+#[test]
+fn a_file_being_written_is_found_there_once_the_write_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let gone = a.gone_asked_at(Step::BeforeWrite);
+
+    a.core.export.export_page(&page).unwrap();
+
+    assert_eq!(join(gone), Gone::Nothing);
 }
 
 // 名前を変えたページのファイルを書いている間に走査が来ても、そのページを消すかは尋ねない（#1689）。
@@ -240,10 +265,11 @@ fn a_file_touched_elsewhere_with_the_same_content_does_not_make_its_page_be_writ
     let page = a.doc("a");
     a.add(&page, "x");
     a.export();
-    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let file = a.root.join(PAGE);
+    let later = std::fs::metadata(&file).unwrap().modified().unwrap() + Duration::from_secs(60);
     std::fs::File::options()
         .write(true)
-        .open(a.root.join(PAGE))
+        .open(&file)
         .unwrap()
         .set_modified(later)
         .unwrap();
@@ -419,6 +445,145 @@ fn an_item_deleted_here_after_the_write_does_not_come_back_from_the_file() {
     assert_eq!(a.bodies(&page), ["x", "z"]);
     a.export();
     assert!(!a.holds(PAGE, "y"));
+}
+
+// 書き直す前か、書いた直後に止まった端末のファイルが、止まっている間によそで消されたら、次の走査は、そのページを消すかを尋ねる。書き直しは、同じ名前のファイルを消さないためである。
+#[test]
+fn a_file_deleted_elsewhere_while_the_device_was_stopped_in_a_write_again_is_asked_about() {
+    for step in [Step::BeforeWrite, Step::AfterWrite] {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Device::new(dir.path());
+        let page = a.doc("a");
+        a.add(&page, "x");
+        a.core.export.export_page(&page).unwrap();
+        a.add(&page, "y");
+
+        let a = a.stopped_while_writing(&page, step);
+        std::fs::remove_file(a.root.join(PAGE)).unwrap();
+
+        assert_eq!(a.missing(), [PAGE], "{step:?}");
+    }
+}
+
+// 書き直す前に止まった端末の次の走査は、前のファイルのままのファイルを見て、そのページを書き出しに戻す。書き出しが書くまで、書いている途中の印は残る。
+#[test]
+fn the_mark_of_a_write_that_did_not_end_stays_until_the_page_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+    a.scan();
+
+    let marked = |a: &Device| {
+        a.core
+            .file_sync_state
+            .find_by_path(PAGE)
+            .unwrap()
+            .unwrap()
+            .is_being_written()
+    };
+    assert!(marked(&a));
+    a.export();
+    assert!(!marked(&a));
+    assert!(a.holds(PAGE, "y"));
+}
+
+// 書き直した直後に止まった端末は、書いたあとに足した項目を、次の走査のあとも持っている。
+#[test]
+fn an_item_added_after_a_write_again_stays_when_the_device_stopped_right_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+    let items = a.core.item_service.clone();
+    let added_to = page.clone();
+    a.core.export.at_next(Step::AfterWrite, move || {
+        items
+            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
+            .unwrap();
+    });
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x", "y", "added meanwhile"]);
+    a.export();
+    assert!(a.holds(PAGE, "added meanwhile"));
+}
+
+// 名前を変えたページを、新しい名前で書く前か、書いた直後に止まった端末は、次の走査のあと、項目を失わず、新しい名前で書く。そのページを消すかは尋ねない。
+#[test]
+fn a_device_that_stopped_in_the_write_of_a_renamed_page_writes_it_under_the_new_name() {
+    for step in [Step::BeforeWrite, Step::AfterWrite] {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Device::new(dir.path());
+        let page = a.doc("a");
+        a.add(&page, "x");
+        a.core.export.export_page(&page).unwrap();
+        a.rename_to_b(&page);
+        a.add(&page, "y");
+
+        let a = a.stopped_while_writing(&page, step);
+        a.scan();
+
+        assert!(a.missing().is_empty(), "{step:?}: {:?}", a.missing());
+        assert_eq!(a.bodies(&page), ["x", "y"], "{step:?}");
+        a.export();
+        assert!(a.holds("docs/d/b.md", "y"), "{step:?}");
+        assert!(!a.root.join(PAGE).exists(), "{step:?}");
+    }
+}
+
+// 名前の変更が交差しても（ページ A の a.md を書く前に、ページ B を a に改名した）、B を a.md に書いた直後に止まった端末は、書いたあとに B に足した項目を失わない。
+#[test]
+fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_stopped_after_its_write(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let first = a.doc("a");
+    a.add(&first, "x");
+    a.core.export.export_page(&first).unwrap();
+    let second = a.doc("c");
+    a.add(&second, "y");
+    a.core.export.export_page(&second).unwrap();
+    a.core
+        .journal
+        .update_page(
+            first.as_str(),
+            Some("z"),
+            Some("d/"),
+            false,
+            &by_the_client(),
+        )
+        .unwrap();
+    a.core
+        .journal
+        .update_page(
+            second.as_str(),
+            Some("a"),
+            Some("d/"),
+            false,
+            &by_the_client(),
+        )
+        .unwrap();
+    let items = a.core.item_service.clone();
+    let added_to = second.clone();
+    a.core.export.at_next(Step::AfterWrite, move || {
+        items
+            .create_item(&added_to, &ItemPosition::Last, 1, "added meanwhile")
+            .unwrap();
+    });
+
+    let a = a.stopped_while_writing(&second, Step::AfterWrite);
+    a.scan();
+
+    assert_eq!(a.bodies(&second), ["y", "added meanwhile"]);
 }
 
 // 書き直した直後に止まった端末は、次の走査で自分のファイルを取り込んでも、項目を失わない。
