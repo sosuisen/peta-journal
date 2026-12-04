@@ -15,16 +15,21 @@ import { tempFolder } from './temp-folder.mjs';
 
 const HOOK = '.claude/hooks/verify-before-pr.mjs';
 
-// A list of checks with one job per entry of `jobs`. Each run appends the name of the job to RAN.
-// `beta` are the jobs that it leaves out as beta
+// The real list of checks, for what the stubs take from it
+const CHECKS = JSON.stringify(pathToFileURL(join(ROOT, 'scripts', 'checks.mjs')).href);
+
+// A list of checks with one job per entry of `jobs`. Each run appends the name of the job to RAN,
+// and runs one test. `beta` are the jobs that it leaves out as beta. The lines of the answer come
+// from the real list of checks
 const stub = (jobs, beta = []) => `import { appendFileSync } from 'node:fs';
+export { reportOf } from ${CHECKS};
 export const JOBS = ${JSON.stringify(Object.fromEntries(jobs.map((j) => [j, { dir: '.' }])))};
 export const jobsFor = () => Object.keys(JOBS);
 export const betaLeftOut = () => ${JSON.stringify(beta)};
 export const logFileFor = () => process.env.RAN + '.log';
 export function runJob(name) {
   appendFileSync(process.env.RAN, name + '\\n');
-  return { skipped: [] };
+  return { ran: [{ step: 'test', does: 'test' }], skipped: [] };
 }
 `;
 
@@ -253,13 +258,15 @@ test('the hook uses no other machine, skips the steps on the screen, and leaves 
   write(
     repo.branch,
     'scripts/checks.mjs',
-    `export const JOBS = { win: { dir: '.' } };
+    `export { reportOf } from ${CHECKS};
+export const JOBS = { win: { dir: '.' } };
 export const jobsFor = () => ['win'];
 export const betaLeftOut = () => [];
 export const remoteFor = () => ({ platform: 'darwin' });
 export const logFileFor = () => process.env.RAN + '.log';
 export const runJob = (name, { remote, screen }) => ({
-  skipped: [{ step: 'press keys', why: JSON.stringify({ remote: remote ?? null, screen }) }],
+  ran: [{ step: 'build', does: 'build' }],
+  skipped: [{ step: 'press keys', does: 'test', why: JSON.stringify({ remote: remote ?? null, screen }) }],
 });
 `,
   );
@@ -268,6 +275,7 @@ export const runJob = (name, { remote, screen }) => ({
   const answer = runHook(repo);
   assert.equal(answer.permissionDecision, undefined);
   assert.match(answer.additionalContext, /win: press keys（\{"remote":null,"screen":false\}）/);
+  assert.match(answer.additionalContext, /^win: 通りました。2段のうち1段（ビルド1）を回しました。残りの1段（テスト1）は、CIが回します。$/m);
   assert.match(answer.additionalContext, /PRのCIが回し/);
   assert.doesNotMatch(answer.additionalContext, /issue/);
 });
@@ -292,7 +300,14 @@ export const jobsFor = (files) => touched(files).filter((name) => name === 'outl
 
   const answer = runHook(repo);
   assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
-  assert.match(answer.additionalContext, /CIと同じ検証が通りました（outliner-android）。/);
+  // It ran no build and no test: the Kotlin is compiled only in the CI (#1648)
+  assert.doesNotMatch(answer.additionalContext, /通りました/);
+  assert.deepEqual(
+    answer.additionalContext.split('\n').filter((line) => line.startsWith('outliner-android: ')),
+    [
+      'outliner-android: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のうち1段（段の道具のテスト1）を回しました。残りの5段（準備1、検査1、テスト3）は、CIが回します。ほかのモジュールの公開の段4段（準備2、ビルド2）も、CIが回します。',
+    ],
+  );
   assert.match(answer.additionalContext, /PRのCIが回し/);
   const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
@@ -338,10 +353,10 @@ export const jobsFor = () => touched(['rust-toolchain.toml']).filter((name) => [
   const answer = runHook(repo);
   assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
   const lines = answer.additionalContext.split('\n');
-  assert.equal(lines[0], 'CIと同じ検証が通りました（outliner-android）。');
+  assert.doesNotMatch(answer.additionalContext, /通りました/);
   assert.deepEqual(
-    lines.filter((line) => line.includes('1つも回していません')),
-    ['次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: outliner-react-e2e。'],
+    lines.filter((line) => line.startsWith('outliner-react-e2e: ')),
+    ['outliner-react-e2e: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。6段のどれも回していません。残りの6段（準備4、テスト2）は、CIが回します。'],
   );
   const ci = '（CIが回すので、フックは回さない）';
   assert.deepEqual(
@@ -363,8 +378,8 @@ test('the hook names no check as passed when it ran no step at all', () => {
 
   const answer = runHook(repo);
   assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
-  assert.doesNotMatch(answer.additionalContext, /検証が通りました/);
-  assert.match(answer.additionalContext, /この機械では段を1つも回していません。通ったことにはなりません: outliner-react-e2e。/);
+  assert.doesNotMatch(answer.additionalContext, /通りました/);
+  assert.match(answer.additionalContext, /^outliner-react-e2e: 通ったことにはなりません。/m);
   assert.match(answer.additionalContext, /PRのCIが回し/);
 });
 
@@ -382,6 +397,18 @@ test('the hook tells in one line which jobs it left out as beta', () => {
   assert.match(lines[0], /beta/);
   assert.match(lines[0], /ADR 092/);
   assert.match(lines[0], /node scripts\/checks\.mjs run slow/);
+});
+
+// 段をすべて回したジョブは、通ったことを、回した段の数と種類とともに1行で知らせる（#1648）。
+test('the hook tells in one line that a job passed, with the steps it ran', () => {
+  const repo = repository();
+
+  const answer = runHook(repo);
+  assert.equal(answer.permissionDecision, undefined, answer.permissionDecisionReason);
+  assert.deepEqual(
+    answer.additionalContext.split('\n').filter((line) => line.startsWith('old: ')),
+    ['old: 通りました。1段（テスト1）をすべて回しました。'],
+  );
 });
 
 // betaのために外したジョブがなければ、フックはbetaに触れない。
