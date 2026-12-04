@@ -1075,9 +1075,11 @@ test('the ci runs the tests on the device of outliner-android in shards, a job f
 });
 
 // CIは、outliner-iosのシミュレーターのテストを5つのシャードに分け、シャードごとのジョブで同時に回す。シャードの番号は0から4までで、欠けも重なりもない（#1524）。
+// シャードの数と、それを渡す環境変数は、ジョブの定義にある。手で1つずつ回すシャード（`run outliner-ios-shard --shard <番号>`）も、CIと同じ分け方になる（#1558）。
 // シャードは、作るジョブが1回だけ作ったもの（build-for-testing）を、同じ回のアーティファクトで受け取る。カバレッジのジョブは、すべてのシャードの結果を集めてから、9割を見る。
 test('the ci runs the tests in the simulator of outliner-ios in shards, a job for each, on what the build job built once', () => {
   const SHARDS = 5;
+  assert.deepEqual(JOBS['outliner-ios-shard'].shards, { count: SHARDS, index: 'PETA_IOS_SHARD', of: 'PETA_IOS_SHARDS' });
   const dir = 'client/apps/native-app/outliner-ios';
   const block = ciJob('outliner-ios-shard');
   assert.match(block, /\n {6}fail-fast: false\n/);
@@ -1122,6 +1124,51 @@ test('the shards use what the build job built, and the coverage job adds up the 
   const coverage = ciJob('outliner-android-coverage');
   assert.match(coverage, new RegExp(build));
   assert.match(coverage, new RegExp(`\\n {10}pattern: outliner-android-device-\\*\\n {10}merge-multiple: true\\n {10}path: ${app}/device-tests\\n`));
+});
+
+// ひとりで（alone）回すと、続きのジョブ（then）の段は回らず、そのジョブの段だけが回る。重い続きのジョブを、手で1つずつ別の段として回すため（#1558）。
+test('a job run alone runs its own steps and not those of the jobs that go on with it', async () => {
+  const quiet = { log: () => {} };
+  JOBS['test-first'] = { dir: '.', modules: [], then: ['test-then'], steps: [{ run: 'node -e "process.exit(0)"' }] };
+  JOBS['test-then'] = { dir: '.', steps: [{ run: 'node -e "process.exit(3)"' }] };
+  try {
+    const alone = await runJob('test-first', { ...quiet, alone: true });
+    assert.equal(alone.failed, undefined);
+    assert.deepEqual(alone.skipped, []);
+  } finally {
+    delete JOBS['test-first'];
+    delete JOBS['test-then'];
+  }
+});
+
+// シャードのあるジョブに番号を渡すと、段は、ジョブの定義にあるシャードの数のうちの、その番号のシャードとして回る。CIのmatrixと同じ分け方で、手で1つずつ回すため（#1558）。
+test('a job with shards runs its steps as the shard of the number given, out of the count of its definition', async () => {
+  const quiet = { log: () => {} };
+  const told = 'node -e "process.exit(process.env.PETA_TEST_SHARD + \'/\' + process.env.PETA_TEST_SHARDS === \'2/3\' ? 0 : 3)"';
+  JOBS['test-shards'] = { dir: '.', shards: { count: 3, index: 'PETA_TEST_SHARD', of: 'PETA_TEST_SHARDS' }, steps: [{ run: told }] };
+  try {
+    assert.equal((await runJob('test-shards', { ...quiet, shard: 2 })).failed, undefined);
+    assert.equal((await runJob('test-shards', { ...quiet, shard: 1 })).failed?.step, told);
+  } finally {
+    delete JOBS['test-shards'];
+  }
+});
+
+// シャードのないジョブや、シャードの範囲の外の番号には、段を1つも回さずに失敗する。全件のうちの一部を、気づかずに回したことにしないため（#1558）。
+test('a shard number for a job without shards, or out of its shards, fails before any step', async () => {
+  const quiet = { log: () => {} };
+  const step = { run: 'node -e "process.exit(0)"' };
+  JOBS['test-shards'] = { dir: '.', shards: { count: 3, index: 'PETA_TEST_SHARD', of: 'PETA_TEST_SHARDS' }, steps: [step] };
+  JOBS['test-no-shards'] = { dir: '.', steps: [step] };
+  try {
+    assert.notEqual((await runJob('test-no-shards', { ...quiet, shard: 0 })).failed, undefined);
+    for (const shard of [3, -1, 1.5, Number.NaN]) {
+      assert.notEqual((await runJob('test-shards', { ...quiet, shard })).failed, undefined, String(shard));
+    }
+  } finally {
+    delete JOBS['test-shards'];
+    delete JOBS['test-no-shards'];
+  }
 });
 
 // 続きのジョブ（then）の段は、手で回すときとフックでは、そのジョブのあとにこの機械で回る。CIでは、それぞれのジョブで回る。続きのジョブだけが選ばれることはない（#1333）。

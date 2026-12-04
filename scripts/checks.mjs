@@ -29,7 +29,9 @@
 // A job can name the jobs that go on with its checks (`then`). The CI runs each of them as a job of
 // its own after it, to run them at the same time on more runners: outliner-android runs its tests
 // on the device in shards, and outliner-ios its tests in the simulator. Anywhere else, the job runs their steps after its own, on this machine,
-// and nothing picks them alone (`jobsFor`).
+// and nothing picks them alone (`jobsFor`). By hand, `run <job> --alone` runs the job without them, and each of
+// them can then run as a stage of its own; a job with shards (`shards`) runs one of them with
+// `--shard <number>`, in the split of the matrix of the CI (#1558).
 //
 // A job can be beta (`beta: true`, ADR 092). Neither the hook nor the CI runs a beta job, whatever
 // files changed: the rule that picks the jobs (`jobsFor`) leaves it out, and says so. Its steps
@@ -561,9 +563,12 @@ export const JOBS = {
     ],
   },
   // The tests in the simulator. In the CI, each job of a matrix runs one shard of them
-  // (PETA_IOS_SHARD of PETA_IOS_SHARDS). A test that fails runs once more, in its shard
+  // (PETA_IOS_SHARD of PETA_IOS_SHARDS). A test that fails runs once more, in its shard. By hand,
+  // each shard runs as a stage of its own, in the same split: `run outliner-ios-shard --shard <i>`
+  // after `run outliner-ios --alone`, and `run outliner-ios-coverage` at the end (#1558)
   'outliner-ios-shard': {
     dir: 'client/apps/native-app/outliner-ios',
+    shards: { count: 5, index: 'PETA_IOS_SHARD', of: 'PETA_IOS_SHARDS' },
     steps: [{ os: 'darwin', run: './coverage.sh shard' }],
   },
   // Checks that the shards ran each test once, merges what they counted, and fails below 90% of
@@ -854,12 +859,14 @@ export function streamed(program, args, options, log) {
 // other machine runs the job by its own list of checks, from its first step. `remote` lists them.
 // With `screen: false`, a step that touches the screen is skipped too. With `ciOnly: false`, a
 // step for the CI only is skipped too. It follows `screen` unless it is given: the hook gives
-// `screen: false` alone, and skips both
+// `screen: false` alone, and skips both. With `alone: true`, the jobs that go on with it (`then`)
+// do not run: each can then run by hand as a stage of its own (#1558). With `shard`, a job with
+// shards (`shards`) runs as that shard of them, as a job of the matrix of the CI does
 export async function runJob(
   name,
-  { root = ROOT, strict = false, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
+  { root = ROOT, strict = false, alone = strict, shard, remote, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s) } = {},
 ) {
-  const here = await runHere(name, { root, strict, screen, ciOnly, published, log });
+  const here = await runHere(name, { root, strict, alone, shard, screen, ciOnly, published, log });
   // A publish stage skipped here has no `of`: no other machine runs it
   const forRemote = (s) => remote && s.of !== undefined && commandOf(s.of, remote.platform) !== undefined;
   const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
@@ -880,14 +887,19 @@ export async function runJob(
 }
 
 // Runs the steps of a job that this OS can run. The skipped ones keep their step in `of`
-async function runHere(name, { root, strict, screen, ciOnly, published, log }) {
+async function runHere(name, { root, strict, alone, shard, screen, ciOnly, published, log }) {
   const job = JOBS[name];
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = stepEnv();
   const skipped = [];
-  // Out of the CI, the jobs that go on with this one run here, after it
-  const steps = [job, ...(strict ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
-    owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir })),
+  // A wrong number would run a part of the tests as if it were the shard
+  if (shard !== undefined && !(job.shards && Number.isInteger(shard) && shard >= 0 && shard < job.shards.count)) {
+    const why = job.shards ? `シャードは0から${job.shards.count - 1}まで` : 'シャードのないジョブ';
+    return { failed: { step: `--shard ${shard}`, tail: why }, skipped };
+  }
+  // Out of the CI, and unless it runs alone, the jobs that go on with this one run here, after it
+  const steps = [job, ...(alone ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
+    owner.steps.map((step) => ({ ...step, cwd: step.cwd ?? owner.dir, env: { ...step.env, ...shardEnv(owner, shard) } })),
   );
   for (const step of steps) {
     const left = leftOut(step, { screen, ciOnly });
@@ -951,6 +963,13 @@ function stepEnv() {
   return env;
 }
 
+// The variables that make the steps of a job with shards run one of them: its number, and how many
+// there are. Nothing without a number
+function shardEnv(job, shard) {
+  if (shard === undefined || !job.shards) return {};
+  return { [job.shards.index]: String(shard), [job.shards.of]: String(job.shards.count) };
+}
+
 // Why the hook leaves out a step, or undefined
 function leftOut(step, { screen, ciOnly }) {
   if (step.screen && !screen) return '画面に触れる';
@@ -975,10 +994,13 @@ async function runStep(step, { root, env, log }) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
   const result = args.includes('--result');
-  const names = args.filter((a) => a !== '--result');
+  const alone = args.includes('--alone');
+  const at = args.indexOf('--shard');
+  const shard = at < 0 ? undefined : Number(args[at + 1]);
+  const names = args.filter((a, i) => a !== '--result' && a !== '--alone' && (at < 0 || (i !== at && i !== at + 1)));
   if (command === 'run' && names.length === 1) {
     const strict = process.env.CI === 'true';
-    const outcome = await runJob(names[0], { strict, remote: strict ? undefined : remoteFor() });
+    const outcome = await runJob(names[0], { strict, alone: strict || alone, shard, remote: strict ? undefined : remoteFor() });
     const { failed, skipped } = outcome;
     for (const s of outcome.remote) console.log(`on the other machine: ${s}`);
     for (const s of skipped) console.log(`skipped: ${s.step} (${s.why})`);
@@ -1007,7 +1029,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (command === 'log' && args.length === 0) {
     console.log(logFileFor());
   } else {
-    console.error('usage: node scripts/checks.mjs run <job> | publish <job>... | jobs <file>... | log');
+    console.error('usage: node scripts/checks.mjs run <job> [--alone] [--shard <number>] | publish <job>... | jobs <file>... | log');
     process.exit(2);
   }
 }
