@@ -135,4 +135,22 @@ public sealed class FocusOrdersTests
 
         Assert.Equal(["s", "answer 7"], events);
     }
+
+    // 入力欄がキーボードを失ったあとに届いた、その項目への注文は、入力欄がもう一度キーボードを取るまで待つ。
+    [Fact]
+    public void An_order_for_a_field_that_lost_the_keyboard_waits_until_it_takes_it_again()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        void Insert(IReadOnlyList<DeferredKey> keys) =>
+            events.AddRange(keys.Select(key => key.Key));
+        orders.KeyboardTaken("a", Insert);
+        orders.KeyboardLeft("a");
+
+        orders.Given(7, "a", [Key("s")]);
+        Assert.Empty(events);
+
+        orders.KeyboardTaken("a", Insert);
+        Assert.Equal(["s", "answer 7"], events);
+    }
 }

@@ -71,4 +71,7 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
             answer(order.Id);
         }
     }
+
+    /// <summary>The field of the item lost the keyboard.</summary>
+    public void KeyboardLeft(string itemId) { }
 }
