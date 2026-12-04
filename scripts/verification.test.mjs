@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
+import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, reportOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
 import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle, runJobs } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
@@ -283,7 +283,7 @@ test('each job measures the coverage in a step that the ci never skips', () => {
 
 // What a step does, as the hook tells it (#1648). A job passes in the hook only when it ran a step
 // that builds or tests its code. A change to these lists shows in the diff of this file
-const STEP_KINDS = ['prepare', 'check', 'build', 'test', 'tooling'];
+const STEP_KINDS = ['prepare', 'check', 'build', 'test', 'coverage', 'tooling'];
 const PASSING_KINDS = ['build', 'test'];
 
 // どのジョブのどの段も、何をする段かを名乗る。フックは、ビルドかテストの段を1つも回していないジョブを、通ったと言わない（#1648）。
@@ -293,6 +293,54 @@ test('every step of every job says what it does, and only a build or a test make
   for (const [name, job] of Object.entries(JOBS)) {
     for (const step of job.steps) assert.ok(STEP_KINDS.includes(step.does), `${name}: "${step.run}" does ${step.does}`);
   }
+});
+
+// 回ったテストの数を集めて基準と比べるだけの段は、カバレッジの集計の段で、ジョブを通ったことにしない。ciOnlyの印を外しても、集計だけでは通ったと言わない（#1656の見直し）。
+test('a step that only adds up the coverage of tests run before it is a coverage step, which does not make a job pass', () => {
+  const adding = [
+    ['outliner-react-e2e', 'node atlas-coverage.mjs'],
+    ['outliner-ios-coverage', './coverage.sh report'],
+    ['outliner-android-coverage', 'node coverage.mjs report'],
+  ];
+  for (const [job, run] of adding) {
+    const step = JOBS[job]?.steps.find((s) => s.run === run);
+    assert.ok(step, `${job}: no step "${run}"`);
+    assert.equal(step.does, 'coverage', `${job}: "${run}"`);
+  }
+  assert.ok(!PASSES.includes('coverage'));
+  const line = reportOf('job', { ran: [{ step: 'add up', does: 'coverage' }], skipped: [{ step: 'tests', why: 'ciOnly', does: 'test' }] });
+  assert.match(line, /^job: 通ったことにはなりません。/);
+});
+
+// ビルドとテストの段を持たないジョブは、すべての段を回すと、そう言う。通ったとも、通ったことにはならないとも言わない（#1656の見直し）。
+test('the hook says a job has no build or test step when it ran all of its steps and has none', () => {
+  const prepare = (n) => ({ step: `copy ${n}`, does: 'prepare' });
+  assert.equal(
+    reportOf('atlas-web', { ran: [1, 2, 3, 4].map(prepare), skipped: [] }),
+    'atlas-web: ビルドとテストの段はありません。4段（準備4）をすべて回しました。',
+  );
+  // One left to the CI: what ran is still not a build or a test
+  assert.match(reportOf('atlas-web', { ran: [1, 2, 3].map(prepare), skipped: [{ ...prepare(4), why: 'ciOnly' }] }), /^atlas-web: 通ったことにはなりません。/);
+});
+
+// ほかのモジュールの公開の段を、この機械で回したら、そう言う。その段では、ジョブは通ったことにならない（#1656の見直し）。
+test('the hook names the publish stages of other modules that ran here, and they do not make a job pass', () => {
+  const line = reportOf('outliner-react', {
+    ran: [
+      { step: 'client-web-bridge: wasm-pack build', does: 'build', publish: true },
+      { step: 'npm ci', does: 'prepare' },
+    ],
+    skipped: [{ step: 'npm test', why: 'ciOnly', does: 'test' }],
+  });
+  assert.equal(
+    line,
+    'outliner-react: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。2段のうち1段（準備1）を回しました。残りの1段（テスト1）は、CIが回します。ほかのモジュールの公開の段1段（ビルド1）を回しました。',
+  );
+});
+
+// 何をするかを名乗らない段があっても、空の括弧を出さない。
+test('the hook prints no empty brackets for a step that does not say what it does', () => {
+  assert.equal(reportOf('old', { ran: [{ step: 'x' }], skipped: [] }), 'old: 通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。1段をすべて回しました。');
 });
 
 // ルールのあるどのシェルも、共通のテストを回す段をジョブに持つか、ジョブを作るissueを持つ。共通のテストの例が変われば、そのジョブが回る（ADR 089）。
@@ -1818,9 +1866,16 @@ test('publish runs the publish stages of what the jobs use, once each, and no st
     const result = await publishFor(['test-shell', 'test-both'], { log: () => {}, published });
     assert.deepEqual(result, { failed: undefined, skipped: [] });
     assert.equal(written(), 'bridge other ');
+    // A job that publishes before its first step says which publish stages ran
+    const fresh = await runJob('test-shell', { log: () => {}, published: new Set() });
+    assert.deepEqual(
+      fresh.ran.filter((s) => s.publish).map((s) => s.step),
+      [`test-bridge: ${write('bridge')}`],
+    );
+    assert.equal(written(), 'bridge other bridge shell ');
     // A job run after it does not publish again
     assert.equal((await runJob('test-shell', { log: () => {}, published })).failed, undefined);
-    assert.equal(written(), 'bridge other shell ');
+    assert.equal(written(), 'bridge other bridge shell shell ');
     await assert.rejects(publishFor(['test-shell', 'no-such-job'], { log: () => {}, published: new Set() }));
   } finally {
     delete JOBS['test-bridge'];
