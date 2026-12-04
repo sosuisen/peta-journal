@@ -172,6 +172,9 @@ Completion sorts a plain list by name, which would hide the newest pages."
 (defvar-local peta-journal--seq 0 "The number of the last line sent to the shell.")
 (defvar-local peta-journal--ack 0 "The number of the last line the shell has handled.")
 (defvar-local peta-journal--holding nil "Non-nil while the core waits for an item to focus.")
+(defvar-local peta-journal--told nil
+  "The last number given to a body told to the shell, by the id of its item (ADR 104).
+A hash table, or nil before the first body.")
 (defvar-local peta-journal--output "" "The part of a line from the shell that is not complete yet.")
 (defvar-local peta-journal--backlinks nil "The pages that link to the shown page.")
 (defvar-local peta-journal--sidebar nil "What the sidebar lists for the shown page.")
@@ -1075,6 +1078,13 @@ into the place in the Markdown, and tells it with a focus (ADR 077)."
                                     '(peta-bullet peta-marks peta-row peta-header font-lock-face))
     (add-text-properties body-start body-end (list 'line-prefix prefix 'wrap-prefix prefix))))
 
+(defun peta-journal--next-told (id)
+  "The number of the next body of the item ID told to the shell.
+It is the last number of the item from now on (ADR 104)."
+  (let ((table (or peta-journal--told
+                   (setq peta-journal--told (make-hash-table :test #'equal)))))
+    (puthash id (1+ (gethash id table 0)) table)))
+
 (defun peta-journal--after-change (beg _end _length)
   "Send the core the body changed at BEG."
   (when-let* ((start (peta-journal--row-start beg))
@@ -1084,7 +1094,7 @@ into the place in the Markdown, and tells it with a focus (ADR 077)."
     (peta-journal--restyle-body start (plist-get row :level))
     (let ((body (peta-journal--body-at start)))
       (plist-put row :body body)
-      (peta-journal--send "body_changed" :id id :body body))
+      (peta-journal--send "body_changed" :id id :body body :told (peta-journal--next-told id)))
     (restore-buffer-modified-p nil)))
 
 (defun peta-journal--close-typed ()

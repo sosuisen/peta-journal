@@ -668,7 +668,7 @@ The shell tells the place in the Markdown with a focus."
     (setq peta-journal-test--sent nil)
     (insert "日")
     (should (equal peta-journal-test--sent
-                   '(("body_changed" :id "a" :body "x日y"))))))
+                   '(("body_changed" :id "a" :body "x日y" :told 1))))))
 
 ;; 送る本文には、項目ごとに1から1ずつ増える番号が付く（ADR 104）。
 (ert-deftest peta-journal-the-bodies-of-an-item-are-numbered-from-one ()
@@ -1909,8 +1909,8 @@ LINE is the text of a line of the rows with one reset, read as
     (should (peta-journal-test--body-has-no-color-p "a"))
     (should (equal peta-journal-test--sent
                    '(("edit_requested" :id "a" :cursor 0)
-                     ("body_changed" :id "a" :body "axy")
-                     ("body_changed" :id "a" :body "abxy"))))
+                     ("body_changed" :id "a" :body "axy" :told 1)
+                     ("body_changed" :id "a" :body "abxy" :told 2))))
     (should (eq (get-text-property (+ (peta-journal--find-row "a") 2) 'font-lock-face)
                 'peta-journal-done))))
 
@@ -2534,7 +2534,7 @@ DATE is a list of the month, the day and the year."
       (should (equal (peta-journal-test--sent-of "page_names")
                      '(("page_names" :id "a" :query "To"))))
       (should (equal (car (last (peta-journal-test--sent-of "body_changed")))
-                     '("body_changed" :id "a" :body "see [[Tokyo]] now")))
+                     '("body_changed" :id "a" :body "see [[Tokyo]] now" :told 1)))
       (should (looking-at-p "\\]\\] now")))))
 
 ;; カーソルが名前の途中にあっても、`[[`と`]]`の間の全体で尋ね、全体を置き換える。
