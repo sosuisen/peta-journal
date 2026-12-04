@@ -152,3 +152,61 @@ fn the_end_of_the_edit_of_the_ordered_item_ends_the_hold_and_the_keys_go() {
     assert!(!h.view().outline.key_relay_holding);
     assert_eq!(replayed(&h), [(Some("inserted1".to_string()), vec![])]);
 }
+
+// 注文のキーは、文字を打たない最初のキーまでである。そのキーは、Enterのように、編集をさらに別の欄へ移すことがある。あとのキーは、どの欄のものかが決まるまで、コアが預かり続ける。
+#[test]
+fn the_keys_of_an_order_end_at_the_first_key_that_types_no_character() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+    h.send(Event::KeyHeld(DeferredKey {
+        key: "Enter".into(),
+        code: "Enter".into(),
+        ..key("x")
+    }));
+    h.send(Event::KeyHeld(key("y")));
+
+    h.take_focus_of_the_oldest_order();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(
+            Some("inserted1".to_string()),
+            vec!["x".to_string(), "Enter".to_string()]
+        ))
+    );
+    assert!(h.view().outline.key_relay_holding);
+}
+
+// シェルが注文のEnterを押して編集が次の項目へ移り始めたら、その注文の答えでは、預かったキーを同じ欄へ渡さない。キーは、次の項目の注文で渡る。2回続けて押したEnterのあとに打った文字が、2つ目ではなく1つ目の新しい項目に入っていた（outliner-reactのe2e、two quick Enters）。
+#[test]
+fn the_keys_held_when_a_played_key_moves_the_edit_on_come_with_the_order_of_the_next_editor() {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(DeferredKey {
+        key: "Enter".into(),
+        code: "Enter".into(),
+        ..key("x")
+    }));
+    h.send(Event::KeyHeld(key("y")));
+    h.take_focus_of_the_oldest_order();
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), vec!["Enter".to_string()]))
+    );
+    // The shell plays the Enter into inserted1 before it answers; the server takes a while
+    h.hold("ApplyBatch");
+    enter(&mut h, "inserted1", 0);
+
+    h.take_focus_of_the_oldest_order();
+    assert!(h.view().outline.key_relay_holding);
+    assert_eq!(replayed(&h).len(), 2, "no order carries y to inserted1");
+
+    h.release_held();
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted2".to_string()), vec!["y".to_string()]))
+    );
+    h.take_focus();
+    assert!(!h.view().outline.key_relay_holding);
+}

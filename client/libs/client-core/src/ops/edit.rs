@@ -477,9 +477,11 @@ pub fn end_handover(model: &mut Model) -> Cmd {
 /// same editor with an order of their own, and the core holds on until that order is answered
 /// too: the field may have taken the keyboard before the order reached the shell, and a key
 /// typed into it before the next order would overtake them. The core stops holding at an answer
-/// with no keys held since its order (ADR 087).
+/// with no keys held since its order (ADR 087). When a key of the order moved the edit on, as a
+/// played Enter does, the keys held are for the editor it moves to: they come with the order of
+/// that editor, and the core holds on until then.
 pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
-    if !model.key_relay.answered() {
+    if !model.key_relay.answered() || model.key_relay.moved_after_order() {
         return done();
     }
     let keys = model.key_relay.hand_over();
