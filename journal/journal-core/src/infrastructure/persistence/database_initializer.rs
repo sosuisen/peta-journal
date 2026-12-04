@@ -38,8 +38,30 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
     let conn = db.conn()?;
     run(&conn, ids).context("Failed to initialize database")?;
+    if let Some(date) = latest_date(&conn, db.latest_followed())? {
+        db.sees(date);
+    }
     tracing::info!("Database initialized");
     Ok(())
+}
+
+/// The latest date the database holds that is not after `limit`: of an item, a page, a
+/// deleted item, a definition or a deleted definition. The clock starts from it, so that a
+/// device does not forget the dates it took in when it starts again (ADR 105). A date past
+/// the limit is one the clock ignores, here as when it is read from a file.
+fn latest_date(conn: &Connection, limit: i64) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT MAX(date) FROM (
+             SELECT MAX(modified_date) AS date FROM items WHERE modified_date <= ?1
+             UNION ALL SELECT MAX(modified_date) FROM pages WHERE modified_date <= ?1
+             UNION ALL SELECT MAX(deleted_date) FROM deleted_items WHERE deleted_date <= ?1
+             UNION ALL SELECT MAX(modified) FROM property_definitions WHERE modified <= ?1
+             UNION ALL SELECT MAX(deleted_date) FROM deleted_property_definitions
+                 WHERE deleted_date <= ?1
+         )",
+        [limit],
+        |r| r.get(0),
+    )
 }
 
 fn run(conn: &Connection, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -120,7 +142,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 /// Version 9: an index on the dates of the items, so that a start finds the latest date
 /// without reading every item (ADR 105).
 fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch("CREATE INDEX idx_items_modified ON items(modified_date);")
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_items_modified ON items(modified_date);")
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
