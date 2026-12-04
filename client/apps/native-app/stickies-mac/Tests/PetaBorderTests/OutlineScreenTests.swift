@@ -290,8 +290,7 @@ final class OutlineScreenTests: XCTestCase {
         let focused = editors.firstIndex { $0 === self.focused }.map(String.init) ?? "none"
         return "items: \(bodies()), the core holds keys: \(shell.holdsKeys), editors: \(editors.count), "
             + "the editor with the cursor: \(focused), in the editors: \(editors.map(\.string)), "
-            // Taken: the test ends with this message
-            + "the keys to replay that no editor took: \(shell.takeKeysToReplay().map(\.key))"
+            + "an order waits for its editor: \(shell.waitsForTheKeyboard)"
     }
 
     // 上矢印は、前の項目へ、同じ位置のまま移る。

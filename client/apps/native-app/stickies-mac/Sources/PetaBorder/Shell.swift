@@ -186,16 +186,23 @@ public final class Shell: ObservableObject {
     /// True while the core moves the edit to another item, as after Enter until the item is
     /// split. What is typed then is for the item the edit moves to, not for the editor that
     /// still has the cursor.
-    public var holdsKeys: Bool { view.outline.keyRelayHolding }
+    ///
+    /// It reads the core afresh: an answer to an order (`keyboardTaken`) may have ended the
+    /// holding a moment ago, and the render that tells the view of it comes a turn of the main
+    /// queue later. A key held meanwhile would wait for an order that never comes.
+    public var holdsKeys: Bool {
+        refresh()
+        return view.outline.keyRelayHolding
+    }
 
     /// The user pressed a key while the core moves the edit. The core holds it, and gives it
-    /// back with the order to put the cursor in the next item (`takeKeysToReplay`).
+    /// back with the order to put the cursor in the next item (`keyboardTaken`).
     public func hold(_ key: DeferredKey) {
         send(.keyHeld(key))
     }
 
     /// The order of the core to put the cursor in an editor, once the keys the core held for it
-    /// are here (`takeKeysToReplay`). The order is in the view model as soon as the core gives
+    /// are here (`keyboardTaken`). The order is in the view model as soon as the core gives
     /// it, and its keys come a turn of the main queue later, with its request. A screen drawn
     /// in between would carry out the order without them, and the keys would go to no editor
     /// (#1224).
@@ -207,14 +214,31 @@ public final class Shell: ObservableObject {
     /// orders from 1, and gives each with one request (`UiOp.focusEditor`).
     @Published private var ordersGiven: UInt64 = 0
 
-    /// The keys the core held, to be played into the editor that takes the cursor now. They
-    /// are given out once.
-    public func takeKeysToReplay() -> [DeferredKey] {
-        defer { keysToReplay = [] }
-        return keysToReplay
+    /// The editor of the item took the keyboard: it became the first responder, or had it
+    /// already. The orders for it are answered, and the core stops holding keys, or gives the
+    /// keys held since with an order of its own (ADR 104, decision 2). Returns the keys that the
+    /// core held for the editor, once.
+    public func keyboardTaken(_ itemId: String) -> [DeferredKey] {
+        var keys: [DeferredKey] = []
+        relay.taken(itemId) { keys = $0 }
+        return keys
     }
 
-    private var keysToReplay: [DeferredKey] = []
+    /// The editor of the item lost the keyboard, or cannot take it. An order for it is answered:
+    /// no editor takes the keyboard for it now, and the keys held for it are for no item.
+    public func keyboardLost(_ itemId: String) {
+        relay.lost(itemId)
+    }
+
+    /// True while an order of the core to put the cursor in an editor waits for its answer.
+    public var waitsForTheKeyboard: Bool { relay.waits }
+
+    /// The orders of the core to put the cursor in an editor, answered once that editor has the
+    /// keyboard.
+    private lazy var relay = KeyRelay(
+        holding: { [unowned self] in view.outline.keyRelayHolding },
+        hold: { [unowned self] in hold($0) },
+        answer: { [unowned self] id in Shell.must { try border.answer(id, with: .done) } })
 
     /// The user pasted into the item, with the cursor `cursor` UTF-16 units into `body`. An
     /// image on the clipboard goes to the core as a file, which links it at the cursor. Else the
@@ -292,17 +316,15 @@ public final class Shell: ObservableObject {
     }
 
     private func handle(_ requests: [Request]) {
-        var cursors: [UInt32] = []
-        var replay: [DeferredKey] = []
+        var cursors: [(id: UInt32, itemId: String?, keys: [DeferredKey])] = []
         for request in requests {
             switch request.effect {
             case .render:
                 refresh()
             case .navigate(let op):
                 open(op.url)
-            case .ui(.focusEditor(_, let keys)):
-                cursors.append(request.id)
-                replay += keys
+            case .ui(.focusEditor(let itemId, let keys)):
+                cursors.append((request.id, itemId, keys))
             case .ui(let op):
                 show(op, asked: request.id)
             }
@@ -310,15 +332,14 @@ public final class Shell: ObservableObject {
         // After the render: the item to put the cursor in may have come with these very requests
         // The order itself is in the view model, as `outline.focusOrder`. It is read again
         // here: no render request has to come with the order
+        // The editor of the item answers, once it has the keyboard (`keyboardTaken`): it carries
+        // out the order when it is drawn, even when it has the keyboard already
+        for order in cursors {
+            _ = relay.ordered(order.id, item: order.itemId, keys: order.keys)
+        }
         if !cursors.isEmpty {
-            // Not added to the keys of an order before: the editor of that order took them, or
-            // no editor took the cursor and they are for no item now
-            keysToReplay = replay
             ordersGiven += UInt64(cursors.count)
             refresh()
-        }
-        for id in cursors {
-            Shell.must { try border.answer(id, with: .done) }
         }
     }
 

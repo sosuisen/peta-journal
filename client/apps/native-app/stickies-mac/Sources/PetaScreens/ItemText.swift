@@ -201,13 +201,15 @@ final class Editor: NSObject, NSTextViewDelegate {
         return true
     }
 
-    /// Types the keys that the core held into the view, which took the cursor. Not while the
-    /// screen is drawn: a letter changes what the screen draws.
-    private func replayHeldKeys(into view: ItemTextView) {
-        let keys = shell.takeKeysToReplay()
+    /// The view took the keyboard for an order of the core: the order is answered at once, and the
+    /// keys that the core held are typed into the view (ADR 104, decision 2). A key typed next
+    /// reads whether the core still holds, so the answer does not wait.
+    private func keyboardTaken(by view: ItemTextView) {
+        let keys = shell.keyboardTaken(itemId)
         guard !keys.isEmpty else { return }
-        // A played Enter splits the item again: the keys after it are held again, and come to
-        // the editor of the item after it
+        // Not while the screen is drawn: a letter changes what the screen draws. A played Enter
+        // splits the item again: the keys after it are held again, and come to the editor of the
+        // item after it
         DispatchQueue.main.async {
             for key in keys { HeldKeys.play(key, into: view) }
         }
@@ -221,6 +223,7 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// The cursor left the text view: the edit of the item is over.
     func lostCursor() {
         shell.finishEditing(itemId)
+        shell.keyboardLost(itemId)
         // The core may have ended the edit before, while the cursor was still here. Then
         // nothing changes for the row now, and it would go on to show Markdown
         texts.redraw()
@@ -262,7 +265,11 @@ final class Editor: NSObject, NSTextViewDelegate {
         guard asked != nil || ordered != nil else { return }
         guard let window = view.window else {
             // The editor of a new item is not in its window yet when the order comes with it
-            guard tries > 0 else { return }
+            guard tries > 0 else {
+                // It never came: no editor takes the keyboard for the order
+                if ordered != nil { shell.keyboardLost(itemId) }
+                return
+            }
             DispatchQueue.main.async { [self] in
                 putCursor(in: view, request: request, order: order, tries: tries - 1)
             }
@@ -271,13 +278,16 @@ final class Editor: NSObject, NSTextViewDelegate {
         if let asked { cursors.request = asked.seq }
         if let ordered { cursors.order = ordered.number }
         // A cursor in an editor would end the selection
-        guard !shell.view.outline.selectionMode else { return }
+        guard !shell.view.outline.selectionMode else {
+            if ordered != nil { shell.keyboardLost(itemId) }
+            return
+        }
         window.makeFirstResponder(view)
         if let cursor = asked?.cursor {
             let place = Int(utf16OfChars(text: view.string, chars: cursor))
             view.setSelectedRange(NSRange(location: place, length: 0))
         }
-        replayHeldKeys(into: view)
+        if window.firstResponder === view { keyboardTaken(by: view) }
     }
 }
 

@@ -399,12 +399,14 @@ final class ShellTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.01)
             shell.dayMayHaveChanged()
         }
-        if shell.readyOrder == shell.view.outline.focusOrder {
-            XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"], "the order came without its keys")
+        if let order = shell.readyOrder, order == shell.view.outline.focusOrder {
+            XCTAssertEqual(
+                shell.keyboardTaken(try XCTUnwrap(order.itemId)).map(\.key), ["x"], "the order came without its keys")
+            return
         }
 
         try await waitUntil("the order comes to the editors") { shell.readyOrder == shell.view.outline.focusOrder }
-        XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"])
+        XCTAssertEqual(shell.keyboardTaken(try XCTUnwrap(shell.readyOrder?.itemId)).map(\.key), ["x"])
     }
 
     // カーソルを置く注文には、その項目の入力欄がキーボードを取ったときに答える。それまで、コアはキーを預かり続け、取ったときに入力欄へ渡す（ADR 104 の決定2）。
@@ -428,6 +430,14 @@ final class ShellTests: XCTestCase {
         }
         XCTAssertTrue(shell.holdsKeys)
 
+        // The key was held after the order: the core gives it with an order of its own, once the
+        // first is answered
+        XCTAssertEqual(shell.keyboardTaken(second).map(\.key), [])
+        let answered = try XCTUnwrap(shell.readyOrder?.number)
+        try await waitUntil("the core gives the held key with an order of its own") {
+            shell.dayMayHaveChanged()
+            return (shell.readyOrder?.number ?? 0) > answered
+        }
         XCTAssertEqual(shell.keyboardTaken(second).map(\.key), ["x"])
         try await waitUntil("the core stops holding keys") {
             shell.dayMayHaveChanged()
