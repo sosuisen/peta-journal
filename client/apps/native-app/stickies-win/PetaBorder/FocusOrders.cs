@@ -17,6 +17,11 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
 
     private readonly List<Order> waiting = [];
 
+    // A field that took the keyboard when no order waited for it, and how keys go into it. The
+    // window may carry out an order before its address comes: the number of the order is in
+    // the view at once, and the address comes later by the main thread (#1301)
+    private (string ItemId, Action<IReadOnlyList<DeferredKey>> Insert)? early;
+
     /// <summary>Whether the core holds the keys now (<c>keyRelayHolding</c>).</summary>
     public bool Holding { get; set; }
 
@@ -24,8 +29,12 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     /// The core ordered the cursor into the editor of the item, the first editor when it names
     /// none, with the keys it held for it.
     /// </summary>
-    public void Given(uint id, string? itemId, IReadOnlyList<DeferredKey> keys) =>
+    public void Given(uint id, string? itemId, IReadOnlyList<DeferredKey> keys)
+    {
         waiting.Add(new Order(id, itemId, keys));
+        if (early is var (field, insert))
+            KeyboardTaken(field, insert);
+    }
 
     /// <summary>
     /// The user pressed a key. True when the core holds it: then it must not go to the field
@@ -48,7 +57,11 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     {
         var last = waiting.FindLastIndex(order => order.ItemId is null || order.ItemId == itemId);
         if (last < 0)
+        {
+            early = (itemId, insert);
             return;
+        }
+        early = null;
         var done = waiting.Take(last + 1).ToList();
         waiting.RemoveRange(0, last + 1);
         foreach (var order in done)
