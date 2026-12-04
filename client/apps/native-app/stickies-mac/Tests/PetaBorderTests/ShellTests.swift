@@ -442,6 +442,51 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    // 注文のキーは、入力欄がキーボードを取ったとき、文字を入れ、名前のあるキーをコアへ押してから、答える。押して答えるのは次の番で、その間に打った文字は、コアが預かり、注文のキーの後ろに並ぶ（ADR 104 の決定2と3、PR #826）。
+    func testTheKeysOfAnOrderGoInBeforeTheAnswerAndAKeyTypedMeanwhileComesAfterThem() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        // Typed before the split: an x and an Enter, which the core gives with the order
+        shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+        shell.hold(
+            DeferredKey(key: "Enter", code: "Enter", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        let second = try XCTUnwrap(shell.readyOrder?.itemId)
+        var body = ""
+
+        shell.keyboardTaken(
+            second, insert: { body += $0 },
+            press: { [self] key in
+                // The editor tells the letters before the key, as the screen does
+                shell.typed(body, into: second)
+                XCTAssertEqual(key.key, "Enter")
+                XCTAssertTrue(press(shell, .enter, in: second, editor(body, cursor: UInt64(body.count))))
+            })
+        // The letter is in at once; the Enter and the answer wait for the next turn
+        XCTAssertEqual(body, "x")
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+        XCTAssertTrue(shell.holdsKeys)
+        // A y typed in that turn goes to the core, as the editor does while the core holds
+        shell.hold(DeferredKey(key: "y", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+
+        try await waitUntil("the core gives the y for the item after the second") {
+            shell.readyOrder.map { $0.itemId != first && $0.itemId != second } ?? false
+        }
+        let third = try XCTUnwrap(shell.readyOrder?.itemId)
+        var after = ""
+        shell.keyboardTaken(third, insert: { after += $0 }, press: { _ in XCTFail("the order has only a letter") })
+        XCTAssertEqual(after, "y")
+        shell.typed(after, into: third)
+        try await waitUntil("the letters are in two new items, in the order they were typed") {
+            bodies(shell) == ["first", "x", "y"]
+        }
+    }
+
     // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
     func testEnterSplitsTheItemAtTheCursor() async throws {
         let shell = try await shellWithPage()
