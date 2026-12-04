@@ -16,7 +16,8 @@
 #           fails under the floor
 # The CI runs each shard in a job of its own (.github/workflows/ci.yml, #1524). A test that fails
 # runs once more, in its shard, and passes when it passes then (-retry-tests-on-failure), as on
-# Android. The log names each test that passed only the second time.
+# Android. The log names each test that passed only the second time. Which tests ran and passed
+# is read from the result bundle, not from the log, which the app writes into too (#1583).
 #
 # --device runs in another simulator, as `xcrun simctl list devices` names it. Without it, in
 # "iPhone 18 Pro", or the first iPhone without it.

@@ -658,6 +658,8 @@ jobs:
       # What the coverage job adds up: the result of the shard with its counts of the lines, and
       # the tests it ran. With them, the whole log of the tests, with the time of each. The tests
       # of the screens fail now and then on the runner, and the time tells why (#1174)
+      # A shard that runs again (a rerun of the failed jobs) replaces it: with two of one name, the
+      # coverage job took the old one, and failed though the shard had passed (#1583)
       - if: always()
         uses: actions/upload-artifact@v7
         with:
