@@ -248,12 +248,18 @@ pub fn outline_scrolled(
     if total == 0 {
         return done();
     }
-    // Walk backward from the top item to the owning journal page item
-    let top_name = (0..=top_visible_index.min(total - 1))
-        .rev()
-        .find(|&j| model.state.is_own_item(&items[j].id))
-        .map(|j| items[j].name.clone());
-    let last_name = items[total - 1].name.clone();
+    // The journal of the last of the first `rows` rows: that of the own item at or above it, as
+    // a transcluded row has the name of the page it comes from (#1257)
+    let journal_of_first = |rows: usize| {
+        items
+            .iter()
+            .take(rows)
+            .rev()
+            .find(|item| model.state.is_own_item(&item.id))
+            .map(|item| item.name.clone())
+    };
+    let top_name = journal_of_first(top_visible_index + 1);
+    let last_name = journal_of_first(total).unwrap_or_default();
     let weekly = journal(model).and_then(|j| j.journal_type) == Some(JournalType::Weekly);
     let loading = journal(model).map(|j| j.loading).unwrap_or(true);
     if let (Some(name), Some(j)) = (top_name, journal_mut(model)) {

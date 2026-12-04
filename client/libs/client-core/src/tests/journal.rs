@@ -3,7 +3,7 @@
 use crate::app::{Event, JournalNav, Route};
 use crate::effects::{ApiOp, ApiOutput, UiOp};
 use crate::harness::Harness;
-use crate::model::{JournalBefore, JournalPage, Page, WeekNumbering};
+use crate::model::{JournalBefore, JournalPage, Page, TranscludedTrees, WeekNumbering};
 use crate::testing::{item_with, plain_item};
 use crate::view::ScreenView;
 
@@ -339,6 +339,51 @@ fn scrolling_to_the_end_again_and_again_reaches_the_oldest_journal_past_collapse
             h.items_ids().contains(&"item-2026-02-07".to_string()),
             "collapsed: {collapsed}, asked for the journals before {:?}",
             before_calls(&h)
+        );
+    }
+}
+
+/// The server's answer to "the journal before": the journal `name`, whose one item shows the
+/// item "s" of the page `source` and its child.
+fn journal_ending_in_a_transclusion_of(name: &str, source: &str) -> ApiOutput {
+    let mut root = journal_item(&format!("item-{name}"), name);
+    root.transclude_item_id = Some("s".into());
+    let of_source = |id: &str, level| {
+        item_with(id, level, |i| {
+            i.page_id = format!("page-{source}");
+            i.name = source.into();
+        })
+    };
+    ApiOutput::JournalBefore(JournalBefore {
+        found: true,
+        page: Some(journal_page(name)),
+        items: vec![root],
+        transcluded_trees: TranscludedTrees::from([(
+            "s".to_string(),
+            vec![of_source("s", 1), of_source("c", 2)],
+        )]),
+    })
+}
+
+// スクロールで最後の行がトランスクルージョンの子のとき、その行を持つジャーナルより前のジャーナルが読み込まれる。トランスクルージョンの元が、日誌でないページでも、ほかの日の日誌でも同じである（#1257）。
+#[test]
+fn scrolling_to_a_transcluded_row_at_the_end_loads_the_journal_before_the_one_that_shows_it() {
+    for source in ["notes", "2026-01-15"] {
+        let mut h = Harness::new();
+        h.api.answer_next(
+            "GetMostRecentJournalBefore",
+            Ok(journal_ending_in_a_transclusion_of("2026-02-09", source)),
+        );
+        visit(&mut h, TODAY);
+        assert_eq!(h.view().outline.rows.last().unwrap().item.id, "c");
+        assert_eq!(before_calls(&h), ["2026-02-10", "2026-02-09"]);
+
+        scroll_to_the_end(&mut h);
+
+        assert_eq!(
+            before_calls(&h),
+            ["2026-02-10", "2026-02-09", "2026-02-09"],
+            "the source is {source}"
         );
     }
 }
