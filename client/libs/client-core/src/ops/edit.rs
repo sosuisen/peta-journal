@@ -363,8 +363,9 @@ impl DirtyEdit {
 /// with a block that is still open, and switches the item to view mode. Does nothing while
 /// a handover runs or when another handler already ended the edit.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
-    // No field takes the keyboard for the item of the order now. Without this, the keys held
-    // after the order would come with an order of their own, which no field answers (#1219)
+    // No field takes the keyboard for the item of the order now, so the hold ends. The keys
+    // held go back to another editor: an order of their own to this one no field would answer
+    // (#1219, ADR 104, 3a)
     let ordered = model
         .state
         .focus_order()
