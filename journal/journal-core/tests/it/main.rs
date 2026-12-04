@@ -39,5 +39,6 @@ mod split;
 mod stash;
 mod tasks;
 mod transclusion;
+mod two_blocks;
 mod unclosed_blocks;
 mod updating_items;

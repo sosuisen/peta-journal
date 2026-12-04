@@ -76,6 +76,22 @@ fn the_stash_heading_itself_is_not_sent_to_the_stash() {
     assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:# Stash"]));
 }
 
+// スタッシュの要求の本文が2つ以上のブロックを持てば、スタッシュは断られ、見出しもできない（ADR 098）。
+#[test]
+fn a_stash_with_a_body_of_two_blocks_is_refused() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-stash-two-blocks");
+    let rows = notes.fill(&page, &["a", "b"]);
+
+    let stashed = notes.stash(&id(&rows[0]), Some("para\n- item"));
+
+    assert!(
+        matches!(stashed, Err(AppError::BadRequest(_))),
+        "{stashed:?}"
+    );
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:b"]));
+}
+
 // スタッシュへ送ると、そのページの変更がクライアントに1回知らされる。見出しを作ったときも1回である。
 #[test]
 fn the_clients_hear_once_of_the_page_when_an_item_goes_to_the_stash() {
