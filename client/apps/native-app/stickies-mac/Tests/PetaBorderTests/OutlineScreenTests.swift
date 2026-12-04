@@ -263,8 +263,8 @@ final class OutlineScreenTests: XCTestCase {
         XCTAssertTrue(focused === editor)
         editor.insertText("x", replacementRange: editor.selectedRange())
 
-        try await waitUntil("the letter is in the new item") { self.bodies() == ["first", "x"] }
-        try await waitUntil("the cursor is in the new item") { self.focused === self.editors()[1] }
+        try await waitUntil("the letter is in the new item", { self.bodies() == ["first", "x"] }, more: held)
+        try await waitUntil("the cursor is in the new item", { self.focused === self.editors()[1] }, more: held)
         XCTAssertEqual(editors().map(\.string), ["first", "x"])
         XCTAssertEqual(focused?.selectedRange(), NSRange(location: 1, length: 0))
     }
@@ -283,6 +283,37 @@ final class OutlineScreenTests: XCTestCase {
         try await waitUntil("the cursor is in the last item", { self.focused === self.editors().last }, more: held)
     }
 
+    // 項目が分かれたあと、新しい項目の入力欄がキーボードを取る前に打ったキーも、順に新しい項目で押したことになる。
+    func testTheKeysTypedBeforeTheNewItemTakesTheKeyboardFollowTheKeysOfItsOrder() async throws {
+        let editor = editors()[0]
+        type("first", into: editor)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("x", replacementRange: editor.selectedRange())
+
+        // Right after the order with the "x" came to the shell, before the screen carries it out:
+        // the main queue runs the waits one after another, and the screen is drawn after them
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            @Sendable func typeOnceOrdered() {
+                MainActor.assumeIsolated {
+                    // A busy Mac may draw the screen first: the keys are typed after the order then
+                    let carriedOut = editors().count == 2 && focused === editors()[1]
+                    guard shell.waitsForTheKeyboard || carriedOut else {
+                        return DispatchQueue.main.async(execute: typeOnceOrdered)
+                    }
+                    // The keys go where the keyboard is, as a user's keys do
+                    let typing = focused ?? editor
+                    press(36, "\r", [], in: typing)
+                    typing.insertText("y", replacementRange: typing.selectedRange())
+                    done.resume()
+                }
+            }
+            DispatchQueue.main.async(execute: typeOnceOrdered)
+        }
+
+        try await waitUntil("the letters are in two new items", { self.bodies() == ["first", "x", "y"] }, more: held)
+        try await waitUntil("the cursor is in the last item", { self.focused === self.editors().last }, more: held)
+    }
+
     /// What the test of the keys held while the edit moves saw: it fails now and then in the CI,
     /// and never on a developer's Mac (#1224).
     private func held() -> String {
@@ -290,8 +321,7 @@ final class OutlineScreenTests: XCTestCase {
         let focused = editors.firstIndex { $0 === self.focused }.map(String.init) ?? "none"
         return "items: \(bodies()), the core holds keys: \(shell.holdsKeys), editors: \(editors.count), "
             + "the editor with the cursor: \(focused), in the editors: \(editors.map(\.string)), "
-            // Taken: the test ends with this message
-            + "the keys to replay that no editor took: \(shell.takeKeysToReplay().map(\.key))"
+            + "an order waits for its editor: \(shell.waitsForTheKeyboard)"
     }
 
     // 上矢印は、前の項目へ、同じ位置のまま移る。
@@ -308,8 +338,22 @@ final class OutlineScreenTests: XCTestCase {
 
         second.doCommand(by: #selector(NSResponder.moveUp(_:)))
 
-        try await waitUntil("the cursor is in the first item") { self.focused === self.editors()[0] }
+        try await waitUntil("the cursor is in the first item", { self.focused === self.editors()[0] }, more: moved)
         XCTAssertEqual(focused?.selectedRange(), NSRange(location: 3, length: 0))
+    }
+
+    /// What the test of an arrow across items saw: it failed now and then in the CI (#1575).
+    private func moved() -> String {
+        let editors = editors()
+        let focused = editors.firstIndex { $0 === self.focused }.map(String.init) ?? "none"
+        let outline = shell.view.outline
+        let rows = outline.rows.map { "\($0.item.body)\($0.isEditing ? " (edited)" : "")" }
+        let place = { (id: String) in outline.rows.firstIndex { $0.item.id == id }.map(String.init) ?? id }
+        return "rows: \(rows), the core focuses: \(outline.focusedItemId.map(place) ?? "none"), "
+            + "the order: \(String(describing: outline.focusOrder)), ready: \(String(describing: shell.readyOrder)), "
+            + "the core holds keys: \(shell.holdsKeys), an order waits: \(shell.waitsForTheKeyboard), "
+            + "the editor with the cursor: \(focused), its selection: \(String(describing: self.focused?.selectedRange())), "
+            + "in the editors: \(editors.map(\.string))"
     }
 
     // Command+Enterは、項目をタスクにし、押すたびに状態を進める。Control+Enterも同じである。

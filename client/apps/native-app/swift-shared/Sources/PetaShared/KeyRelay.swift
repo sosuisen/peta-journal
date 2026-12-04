@@ -1,0 +1,170 @@
+import PetaTypes
+
+/// The keys typed while the core moves the edit to another item, and the orders of the core to put
+/// the keyboard in the field of an item (ADR 087, ADR 104 decisions 2 and 3).
+///
+/// While `holding` says the core holds keys, what is typed goes to the core with `hold`, and not
+/// into the field that still has the keyboard. An order is answered with `answer` only once the
+/// field of its item took the keyboard: it became the first responder, or it had the keyboard
+/// already. The keys that the core gave with the order are played into the field first.
+public final class KeyRelay {
+    /// An order of the core with the number `id`, for the item `item`, and its keys.
+    private struct Order {
+        let id: UInt32
+        let item: String
+        let keys: [DeferredKey]
+    }
+
+    private let holding: () -> Bool
+    private let hold: (DeferredKey) -> Void
+    private let answer: (UInt32) -> Void
+
+    /// The orders not answered yet, the first first.
+    private var unanswered: [Order] = []
+
+    /// The item whose field has the keyboard, or nil.
+    private var keyboardIn: String?
+
+    public init(
+        holding: @escaping () -> Bool, hold: @escaping (DeferredKey) -> Void, answer: @escaping (UInt32) -> Void
+    ) {
+        self.holding = holding
+        self.hold = hold
+        self.answer = answer
+    }
+
+    /// True while an order waits for the field of its item to take the keyboard.
+    public var waits: Bool { !unanswered.isEmpty || answering > 0 }
+
+    /// How many takings of the keyboard play the keys of their orders, and answer them, a turn
+    /// later.
+    private var answering = 0
+
+    /// The user typed `text` where the field would take it. True when the core holds it: each
+    /// letter, and a line break as the key Enter. The field takes nothing then.
+    public func typed(_ text: String) -> Bool {
+        guard holding() else { return false }
+        for letter in text {
+            hold(letter == "\n" ? KeyRelay.named("Enter") : KeyRelay.letter(letter))
+        }
+        return true
+    }
+
+    /// The user pressed Backspace. True when the core holds it.
+    public func backspace() -> Bool {
+        guard holding() else { return false }
+        hold(KeyRelay.named("Backspace"))
+        return true
+    }
+
+    /// The core ordered the field of `item` to take the keyboard, with the number `id`, and gave
+    /// `keys` to play into it. True when that field has the keyboard already: it becomes the first
+    /// responder no more, so it should call `taken` by itself. An order for no item is answered at
+    /// once: no field takes the keyboard for it.
+    public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) -> Bool {
+        guard let item else {
+            answer(id)
+            return false
+        }
+        unanswered.append(Order(id: id, item: item, keys: keys))
+        return keyboardIn == item
+    }
+
+    /// Whether the field of `item` has the keyboard.
+    public func hasKeyboard(_ item: String) -> Bool { keyboardIn == item }
+
+    /// The field of `item` took the keyboard. The keys of its orders go to `play`, and then the
+    /// orders are answered: the core stops holding, or gives the keys held since with an order of
+    /// its own.
+    public func taken(_ item: String, play: ([DeferredKey]) -> Void) {
+        keyboardIn = item
+        let orders = unanswered.filter { $0.item == item }
+        guard !orders.isEmpty else { return }
+        unanswered.removeAll { $0.item == item }
+        let keys = orders.flatMap(\.keys)
+        if !keys.isEmpty { play(keys) }
+        for order in orders { answer(order.id) }
+    }
+
+    /// The field of `item` took the keyboard. The keys of its orders go in as they were typed:
+    /// the letters into the field with `insert`, and each other key, as Enter, straight to the
+    /// core with `press`. A key that the core gave back is not held again (ADR 104, decision 3).
+    /// The orders are answered last, once their keys are in (decision 2): a pressed key may move
+    /// the edit, and the core reads at the answer where the keys it still holds go.
+    ///
+    /// The letters before the first other key go in at once: a keyboard reads the letters before
+    /// the cursor as the field takes it. The rest, and the answer, wait for `later`, a turn of
+    /// the main queue: the field may take the keyboard while the screen is drawn, and a pressed
+    /// key changes what the core shows (PR #826). The core holds a key typed meanwhile, behind
+    /// the keys of the order, as the order is not answered yet.
+    public func taken(
+        _ item: String, insert: @escaping (String) -> Void, press: @escaping (DeferredKey) -> Void,
+        later: (@escaping () -> Void) -> Void
+    ) {
+        keyboardIn = item
+        let orders = unanswered.filter { $0.item == item }
+        guard !orders.isEmpty else { return }
+        unanswered.removeAll { $0.item == item }
+        let keys = orders.flatMap(\.keys)
+        let letters = keys.prefix(while: KeyRelay.isLetter).map(\.key).joined()
+        let rest = Array(keys.drop(while: KeyRelay.isLetter))
+        if !letters.isEmpty { insert(letters) }
+        guard !rest.isEmpty else {
+            for order in orders { answer(order.id) }
+            return
+        }
+        answering += 1
+        later { [self] in
+            play(rest, insert: insert, press: press)
+            answering -= 1
+            for order in orders { answer(order.id) }
+        }
+    }
+
+    /// Plays keys that start with one that is not a letter. A pressed key may move the edit to
+    /// another item: while the core holds then, the keys behind it are held, for the field of
+    /// that item.
+    private func play(_ keys: [DeferredKey], insert: (String) -> Void, press: (DeferredKey) -> Void) {
+        var letters = ""
+        var pressed = false
+        for key in keys {
+            if pressed && holding() {
+                hold(key)
+            } else if KeyRelay.isLetter(key) {
+                letters += key.key
+            } else {
+                if !letters.isEmpty { insert(letters) }
+                letters = ""
+                press(key)
+                pressed = true
+            }
+        }
+        if !letters.isEmpty { insert(letters) }
+    }
+
+    /// Whether the core holds the key as a letter, which has no code, and not as a key such as
+    /// Enter.
+    private static func isLetter(_ key: DeferredKey) -> Bool {
+        key.code.isEmpty
+    }
+
+    /// The field of `item` lost the keyboard. An order for it that waits is answered: the field no
+    /// longer takes the keyboard for it, and the keys held for it are for no field.
+    public func lost(_ item: String) {
+        if keyboardIn == item { keyboardIn = nil }
+        let orders = unanswered.filter { $0.item == item }
+        unanswered.removeAll { $0.item == item }
+        for order in orders { answer(order.id) }
+    }
+
+    /// A key that is not a letter, by the name the core keeps it under (the `key` of a keyboard
+    /// event of the web).
+    public static func named(_ name: String) -> DeferredKey {
+        DeferredKey(key: name, code: name, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
+    }
+
+    /// A letter, which has no code.
+    public static func letter(_ letter: Character) -> DeferredKey {
+        DeferredKey(key: String(letter), code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
+    }
+}
