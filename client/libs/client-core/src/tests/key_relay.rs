@@ -372,3 +372,15 @@ fn the_view_shows_the_number_of_the_last_press() {
 
     assert_eq!(h.view().outline.pressed, 3);
 }
+
+// 番号のないシェルでは、viewの`pressed`は0のままである。古い番号が後から届いても、`pressed`は下がらない。シェルは、送った番号以上かで比べるためである。
+#[test]
+fn the_number_of_the_press_starts_at_zero_and_never_goes_down() {
+    let mut h = harness();
+    assert_eq!(h.view().outline.pressed, 0);
+
+    h.send(Event::Pressed { pressed: 5 });
+    h.send(Event::Pressed { pressed: 4 });
+
+    assert_eq!(h.view().outline.pressed, 5);
+}
