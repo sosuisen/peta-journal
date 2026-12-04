@@ -154,4 +154,31 @@ public sealed class FocusOrdersTests
         orders.Given(6, "b", []);
         Assert.True(orders.Ready(2));
     }
+
+    // 項目を名指さない注文の、預けたキーは、キーボードを取った入力欄に入る。コアは、最初の項目の入力欄を意味する。
+    [Fact]
+    public void The_keys_of_an_order_for_no_item_go_into_the_field_that_takes_the_keyboard()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        orders.Given(3, null, [Key("x")]);
+
+        orders.KeyboardTaken("a", keys => events.AddRange(keys.Select(key => key.Key)));
+
+        Assert.Equal(["x", "answer 3"], events);
+    }
+
+    // あとの注文に置き換えられた、ほかの項目への注文は、答えるが、そのキーはこの入力欄に入れない。
+    [Fact]
+    public void The_keys_of_an_order_that_a_later_one_replaced_do_not_go_into_the_field()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        orders.Given(3, "b", [Key("x")]);
+        orders.Given(4, "a", [Key("y")]);
+
+        orders.KeyboardTaken("a", keys => events.AddRange(keys.Select(key => key.Key)));
+
+        Assert.Equal(["answer 3", "y", "answer 4"], events);
+    }
 }
