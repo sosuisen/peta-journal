@@ -197,16 +197,14 @@ pub fn run_waits(root: &Path, rules: &Path, shell: &str) -> Result<Vec<waits::Pr
     let mut found = BTreeMap::new();
     for file in files {
         let n = waits::count(&read(&file)?, language);
-        if n > 0 {
-            // With `/` on Windows too, as the rules write it
-            let path: Vec<_> = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect();
-            found.insert(PathBuf::from(path.join("/")), n);
-        }
+        // With `/` on Windows too, as the rules write it
+        let path: Vec<_> = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect();
+        found.insert(PathBuf::from(path.join("/")), n);
     }
     Ok(waits::check(&found, &shell_waits.allowed))
 }

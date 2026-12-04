@@ -108,7 +108,8 @@ pub fn count(code: &str, language: Language) -> usize {
         .sum()
 }
 
-/// Checks the waits `found` in each file against the groups `allowed`.
+/// Checks the waits `found` in each file against the groups `allowed`. A file with no wait
+/// and none allowed finds nothing.
 pub fn check(found: &BTreeMap<PathBuf, usize>, allowed: &[Allowed]) -> Vec<Problem> {
     let mut limits: BTreeMap<&PathBuf, usize> = found.keys().map(|file| (file, 0)).collect();
     for (file, n) in allowed.iter().flat_map(|group| &group.waits) {
