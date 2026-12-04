@@ -825,3 +825,80 @@ fn keys_held_for_a_refused_split_of_an_item_given_a_new_id_come_back_where_enter
     );
     assert_eq!(cursor_asked(&h), Some(("new1".to_string(), Some(3))));
 }
+
+/// A key that types no character, as the shell holds it: `ArrowUp`, `Enter`.
+fn named(k: &str) -> DeferredKey {
+    DeferredKey {
+        key: k.into(),
+        code: k.into(),
+        ..key("x")
+    }
+}
+
+/// Enter in `a`, then `keys` held before the field of the new item took the keyboard: the
+/// first order is answered, and the second one carries the keys up to the first named key.
+fn held_after_enter(keys: &[DeferredKey]) -> Harness {
+    let mut h = harness();
+    enter(&mut h, "a", 5);
+    for k in keys {
+        h.send(Event::KeyHeld(k.clone()));
+    }
+    h.take_focus_of_the_oldest_order();
+    h
+}
+
+// 預かり中に上の矢印と「x」を打つと、シェルが矢印を新しい項目の欄で押し、編集が上の項目へ移る。「x」はその上の項目に入り、編集は新しい項目へ戻らない（ADR 104 決定3、#1636）。
+#[test]
+#[ignore = "#1704: the keys after a played arrow go to the item of the order"]
+fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
+    let mut h = held_after_enter(&[named("ArrowUp"), key("x")]);
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), vec!["ArrowUp".to_string()]))
+    );
+    // The shell presses the arrow in the field of inserted1, then answers
+    h.send(Event::NavigateUp {
+        item_id: "inserted1".into(),
+        cursor: 0,
+    });
+
+    h.take_focus();
+    h.take_focus();
+
+    let a = Some("a".to_string());
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(a.clone(), vec!["x".to_string()]))
+    );
+    assert_eq!(edited(&h), (a.clone(), a));
+}
+
+// 預かり中にShift+上の矢印と「x」を打つと、シェルがShift+矢印を新しい項目の欄で押し、項目の選択に移る。編集している項目はなくなるので、「x」はどの欄にも渡らず、コアは選択の画面から編集へ引き戻さない（ADR 104、3a「選択の画面に移ったとき」）。
+#[test]
+#[ignore = "#1704 L6: 3a reopens the item where the hold began; for the developer to decide"]
+fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
+    let mut h = held_after_enter(&[
+        DeferredKey {
+            shift_key: true,
+            ..named("ArrowUp")
+        },
+        key("x"),
+    ]);
+    // The shell presses Shift+ArrowUp in the field of inserted1, then answers
+    h.send(Event::ShiftSelect {
+        item_id: "inserted1".into(),
+    });
+    h.take_focus();
+    h.take_focus();
+
+    assert!(h.model.state.item_selection_mode());
+    assert!(h.model.state.editing_item_ids().is_empty());
+    assert!(
+        replayed(&h)
+            .iter()
+            .all(|(_, keys)| !keys.contains(&"x".to_string())),
+        "{:?}",
+        replayed(&h)
+    );
+    assert!(!h.view().outline.key_relay_holding);
+}
