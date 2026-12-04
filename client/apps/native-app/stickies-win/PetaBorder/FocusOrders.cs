@@ -63,8 +63,6 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     public void KeyboardTaken(string itemId, Action<IReadOnlyList<DeferredKey>> insert)
     {
         var last = waiting.FindLastIndex(order => order.ItemId is null || order.ItemId == itemId);
-        if (last < 0)
-            return;
         var done = waiting.Take(last + 1).ToList();
         waiting.RemoveRange(0, last + 1);
         foreach (var order in done)
