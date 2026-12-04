@@ -190,3 +190,27 @@ fn every_order_of_a_move_and_an_undo_up_to_a_hundred_thousand_finds_1700() {
     );
     assert!(found.causes().contains(&"#1700"), "{}", found.report());
 }
+
+// 打った項目を出て、戻り、入力欄の外をクリックすると、種で選んだどの順でも、どの項目も編集中のまま残らない（mainでは#1695と、遅れたviewで落ちる）。
+#[test]
+fn no_item_stays_edited_after_a_click_outside_in_seeded_orders() {
+    let found = seeded(&click_back_and_outside(), 1, 300);
+    assert_eq!(found.causes(), CLICK_OUTSIDE_HOLES, "{}", found.report());
+}
+
+// 同じ筋書きの、すべての順を並べる。
+#[test]
+#[ignore = "long: about 15s; run with --ignored"]
+fn no_item_stays_edited_after_a_click_outside_in_any_order() {
+    every_order_finds(&click_back_and_outside(), 20_000, CLICK_OUTSIDE_HOLES);
+}
+
+const CLICK_OUTSIDE_HOLES: &[&str] = &["#1695", "new: a late view moves the field"];
+
+fn click_back_and_outside() -> Scenario {
+    two(
+        vec![Letter('x'), Click("b"), Click("a"), ClickOutside],
+        &[],
+        IN_ORDER,
+    )
+}

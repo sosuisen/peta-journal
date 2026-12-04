@@ -52,6 +52,8 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::ServerDiffers => "new: saves overtake",
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
+        Broken::LeftOpen if has(MOVED_AWAY) => "new: a late view moves the field",
+        Broken::LeftOpen => "new: an item left stays edited",
     }
 }
 

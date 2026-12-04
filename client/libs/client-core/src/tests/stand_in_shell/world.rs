@@ -60,6 +60,8 @@ pub enum Act {
     Undo,
     /// Moves the edited item below the next one.
     MoveDown,
+    /// A click outside every field: the edit ends.
+    ClickOutside,
 }
 
 /// A rule that did not hold, and where.
@@ -75,6 +77,8 @@ pub enum Broken {
     OrderWithoutNumber,
     /// (e) The core shows a body that the server does not have.
     ServerDiffers,
+    /// (f) An item the user left is still edited after everything arrived.
+    LeftOpen,
 }
 
 /// What the driver may deliver next.
@@ -339,6 +343,23 @@ impl World {
                 self.broke(Broken::Letters, message);
             }
         }
+        if let Some(reference) = &self.reference {
+            let meant = reference.edited_id();
+            if reference.outside() || meant.is_some() {
+                let mut left: Vec<String> = (self.model.state.editing_item_ids().iter())
+                    .filter(|id| meant.as_ref() != Some(*id) || reference.outside())
+                    .cloned()
+                    .collect();
+                left.sort();
+                if !left.is_empty() {
+                    let message = match reference.outside() {
+                        true => format!("{left:?} still edited, the user clicked outside"),
+                        false => format!("{left:?} still edited, the user is in {meant:?}"),
+                    };
+                    self.broke(Broken::LeftOpen, message);
+                }
+            }
+        }
         let differ: Vec<String> = (self.model.state.items().iter())
             .filter(|it| self.server.get(&it.id) != Some(&it.body))
             .map(|it| {
@@ -584,6 +605,14 @@ impl World {
             self.click(item_id);
             return;
         }
+        if act == Act::ClickOutside {
+            if let Some(field) = self.shell.field.take() {
+                self.send(Event::EditFinished {
+                    item_id: field.item_id,
+                });
+            }
+            return;
+        }
         if self.holds_keys() {
             self.send(Event::KeyHeld(key_of(&act)));
             return;
@@ -642,7 +671,7 @@ impl World {
             Act::Up => Event::NavigateUp { item_id, cursor },
             Act::Undo => Event::Undo,
             Act::MoveDown => Event::MoveDown { item_id },
-            Act::Letter(_) | Act::Click(_) => unreachable!(),
+            Act::Letter(_) | Act::Click(_) | Act::ClickOutside => unreachable!(),
         };
         let number = self.send(event);
         self.shell.pressing = Some(number);
@@ -816,7 +845,7 @@ fn key_of(act: &Act) -> DeferredKey {
         Act::Up => ("ArrowUp".into(), false),
         Act::Undo => ("z".into(), true),
         Act::MoveDown => ("ArrowDown".into(), false),
-        Act::Click(_) => unreachable!("a click is no key"),
+        Act::Click(_) | Act::ClickOutside => unreachable!("a click is no key"),
     };
     let alt = matches!(act, Act::MoveDown);
     DeferredKey {
