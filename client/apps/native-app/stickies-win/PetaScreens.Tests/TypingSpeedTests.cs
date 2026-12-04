@@ -64,6 +64,8 @@ public sealed class TypingSpeedTests
         while (rows.Count < Items)
         {
             Assert.IsTrue(waited.Elapsed < TimeSpan.FromSeconds(10), "the long page never came");
+            // The time between two looks at the core, as in Screen.Until: this core has no shell
+            // to tell when the page came
             Thread.Sleep(10);
             TakeTheChanges();
         }
@@ -110,7 +112,9 @@ public sealed class TypingSpeedTests
             // The editor tells the shell while it changes, as it does for a key
             shell.Add(Timed(() => editor.Text = body));
             drawn.Add(Timed(root.UpdateLayout));
-            // Lets the render request of the core arrive, as between two keys
+            // Lets the render request of the core arrive, as between two keys. A time, not a
+            // state: the test measures keys typed at the pace of a user, and a user waits for
+            // nothing
             await Task.Delay(5);
         }
         Report("C#: the shell takes the key and applies the changes", shell);

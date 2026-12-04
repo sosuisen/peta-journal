@@ -53,9 +53,9 @@ public sealed class StickyDeskTests
             .GetFromWindowId(screen.Window.AppWindow.Id, DisplayAreaFallback.Nearest)
             .WorkArea;
         var first = new PointInt32(work.X + 200, work.Y);
-        screen.Window.AppWindow.Move(first);
-        screen.Desk.Stickies[1].AppWindow.Move(new(work.X + 700, work.Y + 200));
-        await Task.Delay(100);
+        await Screen.Changed(screen.Window, () => screen.Window.AppWindow.Move(first));
+        var second = screen.Desk.Stickies[1];
+        await Screen.Changed(second, () => second.AppWindow.Move(new(work.X + 700, work.Y + 200)));
         screen.ToFront();
 
         Screen.Press(VirtualKey.N, Held.Control);
@@ -73,8 +73,9 @@ public sealed class StickyDeskTests
         await using var screen = await Screen.Open(Port);
         var window = screen.Window.AppWindow;
         var work = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Nearest).WorkArea;
-        window.Move(new(work.X + work.Width - 50, work.Y + work.Height - 50));
-        await Task.Delay(100);
+        await Screen.Changed(screen.Window, () =>
+            window.Move(new(work.X + work.Width - 50, work.Y + work.Height - 50))
+        );
         screen.ToFront();
 
         Screen.Press(VirtualKey.N, Held.Control);
@@ -147,8 +148,7 @@ public sealed class StickyDeskTests
         Screen.Press(VirtualKey.N, Held.Control);
         await Screen.Until("a second sticky is open", () => screen.Desk.Stickies.Count == 2);
         var ids = screen.Desk.Stickies.Select(sticky => sticky.Id).ToArray();
-        screen.Window.AppWindow.Move(new(120, 130));
-        await Task.Delay(100);
+        await Screen.Changed(screen.Window, () => screen.Window.AppWindow.Move(new(120, 130)));
         screen.ToFront();
 
         Screen.Press(VirtualKey.Q, Held.Control);
@@ -168,17 +168,16 @@ public sealed class StickyDeskTests
     public async Task A_minimized_sticky_comes_back_at_the_place_and_size_before_it_was_minimized()
     {
         await using var screen = await Screen.Open(Port);
-        screen.Window.AppWindow.Move(new(120, 130));
-        await Task.Delay(100);
+        await Screen.Changed(screen.Window, () => screen.Window.AppWindow.Move(new(120, 130)));
         var size = screen.Window.AppWindow.Size;
         var presenter = (OverlappedPresenter)screen.Window.AppWindow.Presenter;
 
-        presenter.Minimize();
+        // Windows puts a minimized window outside the screen: the sticky hears that it moved
+        await Screen.Changed(screen.Window, presenter.Minimize);
 
         await Screen.Until("the sticky is minimized", () =>
             presenter.State == OverlappedPresenterState.Minimized
         );
-        await Task.Delay(100);
         screen.RunAgain();
         var next = screen.Desk.Stickies[0];
         Assert.AreEqual(new Windows.Graphics.PointInt32(120, 130), next.AppWindow.Position);
