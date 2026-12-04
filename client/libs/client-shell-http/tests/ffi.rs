@@ -114,6 +114,7 @@ fn closing_from_the_entrance_saves_the_body_waiting_to_be_saved() {
         item_id: "a".into(),
         body: "typed into a".into(),
         cursor: 12,
+        told: 0,
     };
     let mut typed = Vec::new();
     BincodeFfiFormat::serialize(&mut typed, &typing).unwrap();
