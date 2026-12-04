@@ -82,6 +82,16 @@ public sealed class ShellTests : IDisposable
             (text, html) => (copied, copiedHtml) = (text, html),
             uri => browsed = uri
         );
+        // As a window: the field of the ordered item takes the keyboard, and the order is
+        // answered then (ADR 104)
+        shell.FocusChanged += () =>
+        {
+            if (
+                (shell.Focus?.ItemId ?? shell.View.Outline.Rows.FirstOrDefault()?.Item.Id) is
+                { } item
+            )
+                shell.KeyboardTaken(item, _ => { });
+        };
         shells.Add(shell);
         return shell;
     }
