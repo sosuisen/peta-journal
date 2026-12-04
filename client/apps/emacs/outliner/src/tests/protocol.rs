@@ -46,6 +46,20 @@ fn a_line_from_emacs_has_a_sequence_number_and_a_message() {
     );
 }
 
+// Emacsが伝える本文は、Emacsがその項目の本文に付けた番号を持つ（ADR 104）。
+#[test]
+fn a_body_from_emacs_carries_its_number() {
+    let line = r#"{"seq":7,"type":"body_changed","id":"a","body":"x","told":3}"#;
+    assert_eq!(
+        read_line(line).unwrap().message,
+        Inbound::BodyChanged {
+            id: "a".into(),
+            body: "x".into(),
+            told: 3,
+        }
+    );
+}
+
 // 質問への答えは、はいかいいえとして届く。
 #[test]
 fn an_answer_is_yes_or_no() {
