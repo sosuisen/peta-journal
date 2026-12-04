@@ -66,3 +66,9 @@ excluded = "the web shell reads the border of client-web-bridge, not that of cli
 
 [common.border-emacs]
 excluded = "the web shell reads the border of client-web-bridge, not the JSON Lines of the Emacs shell"
+
+[common.told-races]
+excluded = "the core runs in the thread of the field and takes each typed body at once, so no row is behind the field (ADR 104)"
+
+[common.focus-races]
+pending = 1567
