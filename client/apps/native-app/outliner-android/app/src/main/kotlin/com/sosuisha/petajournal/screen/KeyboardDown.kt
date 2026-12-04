@@ -43,7 +43,7 @@ internal class KeyboardDown {
      */
     fun editStarted() {
         // A keyboard that is down arms the edit too: it goes down only after it came up for it
-        armed = search
+        armed = armed || search
         search = false
     }
 
