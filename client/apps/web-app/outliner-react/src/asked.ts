@@ -90,11 +90,12 @@ export class AskedOps {
   }
 
   /**
-   * Plays the held keys into the editor, and answers the order. The core says what each key
-   * does there: a letter goes into the text, a key that deletes or moves does that, and any
-   * other key is pressed. The answer comes after the keys that only the field takes (ADR 104,
-   * decision 2), and before the first pressed key: that key goes to the core, which may start
-   * to hold keys for another editor, and the keys after it then belong to that editor.
+   * Plays the held keys into the editor, and then answers the order (ADR 104, decision 2). The
+   * core says what each key does there: a letter goes into the text, a key that deletes or
+   * moves does that, and any other key is pressed. A pressed key goes to the core, which may
+   * start to move the edit to another editor, as Enter does. So the core gives no key after the
+   * first one that is not a letter: the keys after it come with the order of the editor they
+   * belong to, which the core knows once this order is answered.
    */
   private replay(
     editor: HTMLTextAreaElement,
@@ -108,20 +109,9 @@ export class AskedOps {
       autoResize(editor);
       checkWikiLink(core, itemId, editor);
     };
-    const holding = () =>
-      core.current().panels.Outline?.key_relay_holding === true;
-    // Whether the core held keys right after the answer; null before the answer. A hold that
-    // is there then is for a later order: the keys were pressed before that move, and are this
-    // editor's
-    let holdingAtAnswer: boolean | null = null;
     this.replaying = true;
     try {
       for (const key of keys) {
-        // A played Enter holds the keys again: those after it belong to the item it makes
-        if (holdingAtAnswer === false && holding()) {
-          core.send({ kind: 'KeyHeld', value: key });
-          continue;
-        }
         const replay = core.replayOf(
           key,
           editor.value,
@@ -154,10 +144,6 @@ export class AskedOps {
             );
             break;
           case 'Press':
-            if (holdingAtAnswer === null) {
-              answer();
-              holdingAtAnswer = holding();
-            }
             editor.dispatchEvent(
               new KeyboardEvent('keydown', {
                 key: key.key,
@@ -176,9 +162,7 @@ export class AskedOps {
     } finally {
       this.replaying = false;
     }
-    if (holdingAtAnswer === null) {
-      answer();
-    }
+    answer();
   }
 
   /**

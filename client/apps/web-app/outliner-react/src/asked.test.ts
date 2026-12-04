@@ -182,29 +182,6 @@ describe('the replay of the held keys', () => {
     expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
   });
 
-  // 再生したEnterでコアが預かり始めると、残りのキーはコアに預ける。Enterが作る項目のキーだからである。
-  test('the keys after a replayed Enter go to the core once it starts to hold keys', () => {
-    const { wasm } = shell();
-    const el = editorOf('a');
-    // The core splits the item at the Enter, and holds the keys until the new editor is focused
-    el.addEventListener('keydown', () =>
-      wasm.push(
-        [],
-        [{ kind: 'Outline', value: outline({ key_relay_holding: true }) }],
-      ),
-    );
-
-    wasm.ask(1, {
-      kind: 'FocusEditor',
-      item_id: 'a',
-      replay_keys: [held('Enter'), held('b')],
-    });
-    vi.runAllTimers();
-
-    expect(wasm.replays.map(r => r.key.key)).toEqual(['Enter']);
-    expect(wasm.events).toEqual([{ kind: 'KeyHeld', value: held('b') }]);
-  });
-
   // 答えたあとも、コアがあとの注文のためにキーを預かっていれば、預けたキーはこの編集欄に入る。あとの移動より前に押したキーだからである。
   test('the keys play into the editor while the core still holds keys for a later order', () => {
     const { wasm } = shell();
@@ -226,10 +203,14 @@ describe('the replay of the held keys', () => {
     expect(wasm.events.filter(e => e.kind === 'KeyHeld')).toEqual([]);
   });
 
-  // 押すキーの前に答える。押すキーはコアに渡り、コアがほかの編集欄のためにキーを預かり始めることがあるためである。
-  test('the answer goes before a pressed key', () => {
+  // 注文のキーをすべて入れてから答える。押すキーはコアに渡り、Enterのように編集を別の欄へ移し始めることがある。答えのときにコアがそれを知っていれば、答えまでに預かったキーをどの欄へ渡すかを決められる。
+  test('the answer comes after the keys, a pressed key too', () => {
     const { wasm } = shell();
     const el = editorOf('a');
+    wasm.replay = key =>
+      key.key === 'Enter'
+        ? { kind: 'Press' }
+        : { kind: 'Type', value: key.key };
     const answeredAtPress: number[] = [];
     el.addEventListener('keydown', () =>
       answeredAtPress.push(wasm.answers.length),
@@ -238,11 +219,12 @@ describe('the replay of the held keys', () => {
     wasm.ask(1, {
       kind: 'FocusEditor',
       item_id: 'a',
-      replay_keys: [held('Tab'), held('Tab')],
+      replay_keys: [held('b'), held('Enter')],
     });
     vi.runAllTimers();
 
-    expect(answeredAtPress).toEqual([1, 1]);
+    expect(el.value).toBe('b');
+    expect(answeredAtPress).toEqual([0]);
     expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
   });
 
