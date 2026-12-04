@@ -527,7 +527,7 @@ fn typed_text_is_saved_before_the_shell_ends() {
     let mut emacs = Emacs::opens_notes(&server);
     emacs.waits_for_rows(&["first"]);
     emacs.sends(&json!({ "type": "edit_requested", "id": "a", "cursor": 5 }));
-    emacs.sends(&json!({ "type": "body_changed", "id": "a", "body": "first typed" }));
+    emacs.sends(&json!({ "type": "body_changed", "id": "a", "body": "first typed", "told": 1 }));
 
     let (code, _) = emacs.goes_away();
 
@@ -608,7 +608,7 @@ fn the_shell_ends_after_a_limit_when_the_server_does_not_answer_the_save() {
     let mut emacs = Emacs::opens_notes(&server);
     emacs.waits_for_rows(&["first"]);
     emacs.sends(&json!({ "type": "edit_requested", "id": "a", "cursor": 5 }));
-    emacs.sends(&json!({ "type": "body_changed", "id": "a", "body": "first typed" }));
+    emacs.sends(&json!({ "type": "body_changed", "id": "a", "body": "first typed", "told": 1 }));
 
     let closed = Instant::now();
     let (code, _) = emacs.goes_away();

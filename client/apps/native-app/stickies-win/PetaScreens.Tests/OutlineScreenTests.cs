@@ -84,6 +84,27 @@ public sealed class OutlineScreenTests
         Assert.AreEqual(0, screen.Editor.SelectionStart);
     }
 
+    // Enterのすぐあとに打った文字は、分けてできた新しい項目に入る（ADR 104、#1146）。
+    [UITestMethod]
+    public async Task Letters_typed_right_after_Enter_go_into_the_new_item()
+    {
+        await using var screen = await Screen.Open(Port);
+        await screen.Edit(0);
+        await screen.Type("firstsecond");
+        await screen.MoveCursor(5);
+
+        // Not awaited in between: the letters come while the core splits the item
+        Screen.Press(VirtualKey.Enter);
+        Screen.Press(VirtualKey.X);
+        Screen.Press(VirtualKey.Y);
+
+        await Screen.Until("the letters are in the new item", () =>
+            screen.BodiesAre("first", "xysecond")
+        );
+        Assert.AreEqual(1, screen.Focused, screen.Looks);
+        Assert.AreEqual(2, screen.Editor.SelectionStart, screen.Looks);
+    }
+
     // 編集中でない空の項目には、行頭の点が見えない。文字のある項目と、編集中の項目には見える（#1042）。
     [UITestMethod]
     public async Task An_empty_item_that_is_not_edited_shows_no_bullet()

@@ -88,8 +88,9 @@ excluded = "the Emacs shell has a border of its own, the JSON Lines between its 
 [common.border-emacs]
 test = "client/apps/emacs/outliner/lisp/test/peta-journal-test.el"
 
+# The Lisp writes the body of a row into the buffer only at the last number it gave the item.
 [common.told-races]
-pending = 1585
+test = "client/apps/emacs/outliner/lisp/test/peta-journal-test.el"
 
 [common.focus-races]
 excluded = "Emacs reads no input before the core answered the one before, so no key reaches a field ahead of the core (ADR 104)"

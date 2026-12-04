@@ -133,6 +133,9 @@ pitest {
             "com.sosuisha.petajournal.screen.PadKt",
             "com.sosuisha.petajournal.shell.AppliedKt",
             "com.sosuisha.petajournal.shell.PastedImage*",
+            "com.sosuisha.petajournal.shell.KeyRelay*",
+            "com.sosuisha.petajournal.shell.Played*",
+            "com.sosuisha.petajournal.shell.ToldBodies*",
         ),
     )
     targetTests.set(listOf("com.sosuisha.petajournal.*Test"))

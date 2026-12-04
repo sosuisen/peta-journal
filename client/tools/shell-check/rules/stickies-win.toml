@@ -48,7 +48,6 @@ Indent = "key: EditorKey::Tab or EditorKey::MoveIn"
 IndexSortsRestored = "none: no index pages"
 ItemMouseEnter = "drag: a drag selection over an item"
 JournalNav = "none: no header of a journal"
-KeyHeld = "not yet: the keys typed while the edit moves to another item are not held"
 MakeAtlas = "none: no atlas"
 MoveAtlasCards = "none: no atlas"
 MoveDown = "key: EditorKey::MoveDown"
@@ -120,10 +119,10 @@ test = "client/apps/native-app/stickies-win/PetaBorder.Tests/BorderValuesTests.c
 excluded = "a native shell reads the border of client-native-bridge, not the JSON Lines of the Emacs shell"
 
 [common.told-races]
-pending = 1566
+test = "client/apps/native-app/stickies-win/PetaBorder.Tests/ToldBodiesTests.cs"
 
 [common.focus-races]
-pending = 1566
+test = "client/apps/native-app/stickies-win/PetaBorder.Tests/FocusOrdersTests.cs"
 
 [common.move-races]
 pending = 1566

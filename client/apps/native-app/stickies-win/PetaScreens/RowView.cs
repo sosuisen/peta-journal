@@ -226,9 +226,18 @@ internal sealed partial class RowView : Grid
     /// <summary>The item that the view shows now. The list gives a view to another row later.</summary>
     internal string? ItemId => model?.Id;
 
+    /// <summary>
+    /// The item whose body the editor has, or nothing. The list gives the view to another row,
+    /// and the editor still has the body of the item before.
+    /// </summary>
+    private string? editorOf;
+
     /// <summary>The list gives the view to a row.</summary>
     public void Show(RowModel row)
     {
+        // The same item keeps what was typed into its editor
+        if (model?.Id != row.Id)
+            editorOf = null;
         Leave();
         model = row;
         row.View = this;
@@ -422,14 +431,16 @@ internal sealed partial class RowView : Grid
         // frontend has: the text keeps its size when the cursor goes in and out
         editor.FontSize = FontSize * Zoom * RowLook.EditedScale(row);
         editor.FontWeight = heading > 0 ? FontWeights.Bold : FontWeights.Normal;
-        // Text that is still being composed is not in the core yet, and must not be lost to
-        // what the core has
-        if (!composing && Markdown != row.Item.Body)
+        // Text that is still being composed, or typed and not taken by the core yet, must not be
+        // lost to what the core has (ADR 104)
+        var another = editorOf != row.Item.Id;
+        if ((another || Shell.MayOverwrite(row, composing)) && Markdown != row.Item.Body)
         {
             var cursor = Math.Min(editor.SelectionStart, row.Item.Body.Length);
             editor.Text = row.Item.Body.Replace('\n', '\r');
             editor.SelectionStart = cursor;
         }
+        editorOf = row.Item.Id;
         if (editor.Visibility == Visibility.Visible)
             return;
         editor.Visibility = Visibility.Visible;
@@ -454,6 +465,13 @@ internal sealed partial class RowView : Grid
         if (composing || e.Key == Input.InputMethod || model is not { } row)
             return;
         var held = Input.Held();
+        // The core moves the edit to another item: the key is for that item, and the core
+        // holds it until its editor takes the keyboard (ADR 087, ADR 104)
+        if (Input.Deferred(e.Key, held) is { } key && Shell.Hold(key))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Windows.System.VirtualKey.Enter && held == Held.Shift)
         {
             // A line break inside the item. Enter alone splits the item
@@ -544,6 +562,72 @@ internal sealed partial class RowView : Grid
             return;
         Draw();
         window.GotCursor(row.Id);
+        TookKeyboard();
+    }
+
+    /// <summary>
+    /// The field has the keyboard: the orders of the core to put the cursor here are answered,
+    /// after the keys it held for them went in (ADR 104).
+    /// </summary>
+    private void TookKeyboard()
+    {
+        if (model is { } row && editor.FocusState != FocusState.Unfocused)
+            Shell.KeyboardTaken(row.Id, Play);
+    }
+
+    /// <summary>A key that the core did not take, as the text box does it.</summary>
+    private void Move(Windows.System.VirtualKey key)
+    {
+        var at = editor.SelectionStart;
+        var length = editor.Text.Length;
+        switch (key)
+        {
+            case Windows.System.VirtualKey.Back when editor.SelectionLength == 0 && at > 0:
+                editor.Select(at - 1, 1);
+                editor.SelectedText = "";
+                break;
+            case Windows.System.VirtualKey.Delete when editor.SelectionLength == 0 && at < length:
+                editor.Select(at, 1);
+                editor.SelectedText = "";
+                break;
+            case Windows.System.VirtualKey.Back or Windows.System.VirtualKey.Delete:
+                editor.SelectedText = "";
+                break;
+            case Windows.System.VirtualKey.Left:
+                editor.Select(Math.Max(at - 1, 0), 0);
+                break;
+            case Windows.System.VirtualKey.Right:
+                editor.Select(Math.Min(at + editor.SelectionLength + 1, length), 0);
+                break;
+        }
+    }
+
+    /// <summary>Plays the keys the core held into the field, at its cursor.</summary>
+    private void Play(IReadOnlyList<DeferredKey> keys)
+    {
+        foreach (var key in keys)
+        {
+            if (Input.KeyOf(key) is not { } named)
+            {
+                var at = editor.SelectionStart;
+                editor.SelectedText = key.Key;
+                editor.Select(at + key.Key.Length, 0);
+                continue;
+            }
+            var held = Held.None;
+            if (key.ShiftKey)
+                held |= Held.Shift;
+            if (key.CtrlKey)
+                held |= Held.Control;
+            if (key.AltKey)
+                held |= Held.Alt;
+            var taken =
+                model is { } row
+                && Input.ChordOf(named, held) is { } chord
+                && Shell.Pressed(new KeyPress.InEditor(row.Id, chord, State()));
+            if (!taken)
+                Move(named);
+        }
     }
 
     private void LostCursor()
@@ -577,6 +661,8 @@ internal sealed partial class RowView : Grid
         }
         if (cursor is { } place)
             editor.Select(Math.Min(place, editor.Text.Length), 0);
+        // The field may have had the keyboard already: then no GotFocus comes
+        TookKeyboard();
         return true;
     }
 

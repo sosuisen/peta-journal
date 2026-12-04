@@ -472,6 +472,7 @@ fn typed_text_comes_back_only_as_its_emacs_text() {
     driver.send(Inbound::BodyChanged {
         id: "b".into(),
         body: "**xy**".into(),
+        told: 0,
     });
     assert_eq!(driver.rows_sent(), before + 1);
     let changes = driver.last_changes().unwrap();
@@ -484,6 +485,18 @@ fn typed_text_comes_back_only_as_its_emacs_text() {
     assert_eq!(rows[1].text.text, "xy\n");
 }
 
+// Emacsが本文に付けた番号は、coreの行の`told`として、Emacsに返る（ADR 104）。
+#[test]
+fn the_number_of_a_typed_body_comes_back_as_told() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "xy".into(),
+        told: 3,
+    });
+    assert_eq!(driver.last_rows().unwrap()[0].told, 3);
+}
+
 // 入力は、自動保存のタイマーを経て、一度だけ保存される。
 #[test]
 fn typed_text_is_saved_once_after_the_autosave_timer() {
@@ -491,6 +504,7 @@ fn typed_text_is_saved_once_after_the_autosave_timer() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
+        told: 0,
     });
     assert!(!driver.waiting(|op| matches!(op, ApiOp::UpdateItem { .. })));
 
@@ -506,11 +520,13 @@ fn a_cancelled_timer_that_fires_late_does_nothing() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
+        told: 0,
     });
     let (first, _) = *driver.shell.host.timers.last().unwrap();
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xyz".into(),
+        told: 0,
     });
     driver.shell.handle(Input::TimerFired { id: first });
     assert!(!driver.waiting(|op| matches!(op, ApiOp::UpdateItem { .. })));
@@ -629,16 +645,36 @@ fn typing_a_wiki_link_opening_closes_it_and_keeps_the_cursor_inside() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "see [[".into(),
+        told: 0,
     });
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 6,
+        told: 0,
     });
     assert_eq!(driver.last_rows().unwrap()[0].body, "see [[]]");
     assert_eq!(
         driver.focuses().last().unwrap(),
         &("a".to_string(), Some(6))
     );
+}
+
+// 打った文字を伝えるときも、Emacsは本文に番号を付ける。閉じた本文の行は、その番号を`told`として持つ（ADR 104）。
+#[test]
+fn the_number_of_what_was_typed_comes_back_with_the_closed_body() {
+    let mut driver = Driver::open(&[item("a", 1, "")]);
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "[[".into(),
+        told: 1,
+    });
+    driver.send(Inbound::Typed {
+        id: "a".into(),
+        cursor: 2,
+        told: 2,
+    });
+    let row = &driver.last_rows().unwrap()[0];
+    assert_eq!((row.body.as_str(), row.told), ("[[]]", 2));
 }
 
 // リンクの中で`]`を打ったと伝えると、増えた`]`のない本文が返り、カーソルは進んだ位置に留まる。
@@ -648,10 +684,12 @@ fn typing_over_the_closing_of_a_wiki_link_sends_the_body_back() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "[[x]]]".into(),
+        told: 0,
     });
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 4,
+        told: 0,
     });
     assert_eq!(driver.last_rows().unwrap()[0].body, "[[x]]");
     assert_eq!(
@@ -667,6 +705,7 @@ fn typing_with_nothing_to_close_changes_nothing() {
     driver.send(Inbound::Typed {
         id: "a".into(),
         cursor: 2,
+        told: 0,
     });
     assert!(driver.last_rows().is_none());
     assert!(driver.focuses().is_empty());
@@ -1003,6 +1042,7 @@ fn a_stash_carries_the_text_typed_into_the_item() {
     driver.send(Inbound::BodyChanged {
         id: "b".into(),
         body: "yz".into(),
+        told: 0,
     });
     driver.send(Inbound::SendToStash { id: "b".into() });
     assert!(driver.waiting(|op| matches!(
@@ -1869,6 +1909,7 @@ fn shutting_down_saves_the_edit_and_waits_for_the_answer() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "書きかけ".into(),
+        told: 0,
     });
 
     driver.shell.shutdown();
@@ -1895,6 +1936,7 @@ fn a_waiting_auto_save_keeps_the_shell_busy_but_the_clock_watch_does_not() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "書きかけ".into(),
+        told: 0,
     });
     driver.fail_all_waiting_calls();
 
@@ -1932,6 +1974,7 @@ fn a_save_sent_before_the_shutdown_keeps_the_shell_from_ending_until_it_is_answe
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
+        told: 0,
     });
     driver.send(Inbound::EditFinished { id: "a".into() });
     assert!(driver.waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "xy")));
@@ -1969,6 +2012,7 @@ fn ending_an_edit_saves_the_typed_text_at_once() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
+        told: 0,
     });
 
     driver.send(Inbound::EditFinished { id: "a".into() });
@@ -2351,6 +2395,7 @@ fn a_heading_whose_text_changed_is_told_in_the_sidebar() {
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "# Topic".into(),
+        told: 0,
     });
 
     let sidebar = sidebar_sent(&driver).unwrap();

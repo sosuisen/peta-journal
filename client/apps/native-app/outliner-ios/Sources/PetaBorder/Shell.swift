@@ -31,6 +31,9 @@ public final class Shell: ObservableObject {
     /// Takes in the files, one sync after the other, and closes the core after the last.
     private let worker = DispatchQueue(label: "peta-journal.take-in")
     private var closed = false
+    /// The numbers of the bodies told to the core, by which a field takes a body of the core
+    /// (ADR 104, decision 1).
+    private var toldBodies = ToldBodies()
 
     /// Opens the journal of the app. `dataDir` keeps its database, its index and its settings,
     /// and `markdownDir` is the folder the files from Dropbox are put in. The core tells the
@@ -52,6 +55,7 @@ public final class Shell: ObservableObject {
         self.copy = copy
         self.browse = browse
         view = ViewModel(first: Shell.must { try border.changes() })
+        toldBodies.follow(view.outline.rows)
         inbox.shell = self
     }
 
@@ -161,13 +165,31 @@ public final class Shell: ObservableObject {
 
     /// The user changed the Markdown of the item. The core saves it a moment later.
     public func type(_ itemId: String, _ body: String) {
-        typed(.changed(itemId: itemId, body: body, told: 0))
+        typed(.changed(itemId: itemId, body: body, told: toldBodies.next(for: itemId)))
     }
 
     /// The user typed into the item, and the cursor is `cursor` UTF-16 units into `body`. The
-    /// core closes an opening just typed (ADR 057), and saves the body a moment later.
-    public func type(_ itemId: String, _ body: String, cursor: Int) {
-        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: 0))
+    /// core closes an opening just typed (ADR 057), and saves the body a moment later. `told`
+    /// is the number of the body when the field took it before (`nextTold`). The body takes
+    /// the next number when it has none, or when a later body took one meanwhile.
+    public func type(_ itemId: String, _ body: String, cursor: Int, told: UInt64? = nil) {
+        let taken = told.flatMap { $0 == toldBodies.last(of: itemId) ? $0 : nil }
+        let number = taken ?? toldBodies.next(for: itemId)
+        typed(.typed(itemId: itemId, body: body, cursor: UInt64(max(cursor, 0)), told: number))
+    }
+
+    /// The number of the next body of the item, for a field whose text changes before it tells
+    /// the core (ADR 104, decision 1). From now on no row of the core behind that text writes
+    /// the field. The field tells the core of the text with the number (`type`).
+    public func nextTold(for itemId: String) -> UInt64 {
+        toldBodies.next(for: itemId)
+    }
+
+    /// Whether the field of the item takes the body of a row that tells `told`, while the
+    /// keyboard does or does not compose a word in it (ADR 104, decision 1). Not when the field
+    /// has text that the core has not taken yet.
+    public func mayOverwrite(_ itemId: String, told: UInt64, composing: Bool) -> Bool {
+        toldBodies.mayOverwrite(itemId, told: told, composing: composing)
     }
 
     /// The core adds the time, and counts the cursor in its own characters.
@@ -477,6 +499,7 @@ public final class Shell: ObservableObject {
         // Not set when nothing changed: everything that watches the view would be drawn
         guard !changes.isEmpty else { return }
         view.apply(changes)
+        if !changes.rows.isEmpty { toldBodies.follow(view.outline.rows) }
     }
 
     private func handle(_ requests: [Request]) {

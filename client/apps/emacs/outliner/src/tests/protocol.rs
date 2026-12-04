@@ -34,14 +34,29 @@ fn row(bullet: Bullet) -> RowView {
 // Emacsからの1行は、通し番号と操作に分けて読まれる。
 #[test]
 fn a_line_from_emacs_has_a_sequence_number_and_a_message() {
-    let line = r#"{"seq":7,"type":"body_changed","id":"a","body":"日本語"}"#;
+    let line = r#"{"seq":7,"type":"body_changed","id":"a","body":"日本語","told":1}"#;
     let envelope = read_line(line).unwrap();
     assert_eq!(envelope.seq, 7);
     assert_eq!(
         envelope.message,
         Inbound::BodyChanged {
             id: "a".into(),
-            body: "日本語".into()
+            body: "日本語".into(),
+            told: 1,
+        }
+    );
+}
+
+// Emacsが伝える本文は、Emacsがその項目の本文に付けた番号を持つ（ADR 104）。
+#[test]
+fn a_body_from_emacs_carries_its_number() {
+    let line = r#"{"seq":7,"type":"body_changed","id":"a","body":"x","told":3}"#;
+    assert_eq!(
+        read_line(line).unwrap().message,
+        Inbound::BodyChanged {
+            id: "a".into(),
+            body: "x".into(),
+            told: 3,
         }
     );
 }
