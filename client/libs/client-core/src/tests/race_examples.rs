@@ -576,7 +576,11 @@ struct MoveShell {
 impl MoveShell {
     /// Items `a` and `b`; the shell edits `editing` with the cursor at `cursor`.
     fn new(editing: &str, cursor: usize) -> MoveShell {
-        let items = [("a", "hello world"), ("b", "body of b")];
+        MoveShell::with(&[("a", "hello world"), ("b", "body of b")], editing, cursor)
+    }
+
+    /// The items `items`; the shell edits `editing` with the cursor at `cursor`.
+    fn with(items: &[(&str, &str)], editing: &str, cursor: usize) -> MoveShell {
         let mut h = Harness::with_items(items.iter().map(|(id, body)| item(id, 1, body)).collect());
         h.model.state.add_editing_item(editing);
         h.focus_takes_time = true;
@@ -769,7 +773,23 @@ fn pressed_examples() -> Vec<Value> {
     shell.os_gives_the_keyboard();
     let enter = shell.example("a-key-before-the-view-after-enter-goes-to-the-new-item");
 
-    vec![enter]
+    let mut shell = MoveShell::with(
+        &[
+            (
+                "a", ">>>
+ab",
+            ),
+            ("b", "body of b"),
+        ],
+        "a",
+        5,
+    );
+    shell.user_moves_and_types_before_the_view(Move::Enter, "x");
+    shell.os_gives_the_keyboard();
+    let open_block = shell
+        .example("a-key-before-the-view-after-enter-in-an-unclosed-block-goes-after-the-new-line");
+
+    vec![enter, open_block]
 }
 
 /// The examples where the user moves between items and types right after.
@@ -1073,7 +1093,9 @@ fn a_key_before_the_view_after_enter_goes_to_the_new_item() {
 #[test]
 fn a_key_before_the_view_after_enter_in_an_unclosed_block_goes_after_the_new_line() {
     assert_eq!(
-        end_of_pressed("a-key-before-the-view-after-enter-in-an-unclosed-block-goes-after-the-new-line"),
+        end_of_pressed(
+            "a-key-before-the-view-after-enter-in-an-unclosed-block-goes-after-the-new-line"
+        ),
         json!({"item": "a", "field": ">>>\na\nxb", "cursor": 7})
     );
 }

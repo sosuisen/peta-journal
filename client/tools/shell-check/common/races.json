@@ -1181,6 +1181,95 @@
           }
         }
       ]
+    },
+    {
+      "id": "a-key-before-the-view-after-enter-in-an-unclosed-block-goes-after-the-new-line",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            ">>>\nab"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "enter": {
+            "cursor": 5,
+            "item": "a"
+          }
+        },
+        {
+          "by": "shell",
+          "press": 1
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "a",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": ">>>\na\nb",
+            "cursor": 6,
+            "item": "a"
+          }
+        },
+        {
+          "by": "core",
+          "pressed": 1
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 7,
+            "field": ">>>\na\nxb",
+            "item": "a"
+          }
+        }
+      ]
     }
   ],
   "renamed": [
