@@ -51,12 +51,10 @@ impl KeyRelay {
     /// a held key goes.
     pub fn hand_back(&mut self, target: Option<&str>, keys: Vec<DeferredKey>) -> Option<String> {
         let Some(target) = target else {
-            if !keys.is_empty() {
-                crate::app::log_error(format!(
-                    "{} held keys went: no editor to hand them back to",
-                    keys.len()
-                ));
-            }
+            crate::app::log_error(format!(
+                "{} held keys went: no editor to hand them back to",
+                keys.len()
+            ));
             return None;
         };
         self.held.get_or_insert_with(Vec::new).extend(keys);
