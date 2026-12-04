@@ -49,6 +49,10 @@ impl Wait {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the real clock: the one place that reads the time of the system"
+    )]
     fn now_millis(&self) -> i64 {
         chrono::Utc::now().timestamp_millis()
     }

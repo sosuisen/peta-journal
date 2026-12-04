@@ -320,6 +320,10 @@ impl Generator {
     }
 
     /// Generates the next ID for the current time.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "for a caller without a clock; journal-core gives the time of its `Clock` to `generate_at`"
+    )]
     pub fn generate(&self) -> Hmtid {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

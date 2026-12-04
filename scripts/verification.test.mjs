@@ -774,12 +774,22 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
   ]);
 });
 
+// journalのclippyは、時計を直接読む呼び出し（journal/clippy.tomlのdisallowed-methods）を、警告でなくエラーにする。clippyは警告では落ちないからである（ADR 106、#1668）。
+test('the lint of the journal job fails on a method that journal/clippy.toml disallows', () => {
+  const clippy = JOBS.journal.steps.map((s) => s.run).filter((run) => run.startsWith('cargo clippy'));
+  assert.deepEqual(clippy, ['cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods']);
+  const disallowed = readFileSync(join(ROOT, 'journal/clippy.toml'), 'utf8');
+  for (const method of ['chrono::Utc::now', 'chrono::Local::now', 'std::time::SystemTime::now', 'std::time::Instant::now']) {
+    assert.ok(disallowed.includes(`path = "${method}"`), method);
+  }
+});
+
 // フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
 test('the hook keeps the format, the lint and the tests of the rust jobs, and the builds and the tests of emacs-e2e', () => {
   const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
   assert.deepEqual(kept('journal'), [
     'cargo fmt --check',
-    'cargo clippy --all-targets --workspace',
+    'cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods',
     'cargo test --workspace',
     'cargo test -p journal-core --no-default-features',
   ]);

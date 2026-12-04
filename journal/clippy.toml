@@ -1,0 +1,9 @@
+# The time is read only through the injected `Clock` (journal-core/src/clock.rs), so that a
+# test decides the time and a seeded test runs the same way each time (ADR 106, #1668).
+# A place that must read the time of the system allows the lint there, and gives the reason.
+disallowed-methods = [
+    { path = "chrono::Utc::now", reason = "read the time through the injected `Clock` (ADR 106)" },
+    { path = "chrono::Local::now", reason = "read the time through the injected `Clock` (ADR 106)" },
+    { path = "std::time::SystemTime::now", reason = "read the time through the injected `Clock` (ADR 106)" },
+    { path = "std::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
+]

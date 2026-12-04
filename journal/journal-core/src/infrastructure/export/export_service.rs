@@ -381,6 +381,10 @@ pub fn format_instant(millis: i64) -> String {
 /// Keeps the file that is to be written over as a conflict backup next to it. The file is
 /// not written over when this fails.
 fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the name of the `.conflict` file; #1642 changes this function and moves it to the `Clock`"
+    )]
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup = file.with_file_name(path_mapper::conflict_file_name(
         name,

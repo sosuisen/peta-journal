@@ -459,6 +459,10 @@ fn an_item_deleted_on_the_other_device_goes_when_the_file_is_dated_before_its_it
     let y = a.add(&page, "y");
     // The clock of the file system can be behind the clock that dates the items
     b.deliver(&a, PAGE);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the time of a file is a time of the file system, not of the `Clock`"
+    )]
     b.date_file(PAGE, SystemTime::now() - Duration::from_secs(60));
     b.sync(PAGE);
 

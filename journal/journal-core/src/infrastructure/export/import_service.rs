@@ -347,6 +347,10 @@ impl MarkdownImportService {
         hash: &str,
         attrs: &FileAttrs,
     ) -> Result<Outcome, AppError> {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "times the work for a log line only; nothing that is written takes this time"
+        )]
         let started = std::time::Instant::now();
         if content.trim().is_empty() {
             // Sync tools and some editors create an empty file first and fill it in later.
@@ -555,6 +559,10 @@ impl MarkdownImportService {
         content: &str,
     ) {
         let file = root.join(rel_path);
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the name of the `.conflict` file; #1642 changes this function and moves it to the `Clock`"
+        )]
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let backup = file.with_file_name(path_mapper::conflict_file_name(
             &loc.name,

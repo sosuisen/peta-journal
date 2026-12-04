@@ -40,6 +40,10 @@ impl Dir {
 }
 
 impl Drop for Dir {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the limit of a wait for the OS to let go of a folder, in real time"
+    )]
     fn drop(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(2);
         while let Err(error) = std::fs::remove_dir_all(self.path()) {
@@ -265,6 +269,10 @@ const FIRST_LOOK_AFTER: Duration = Duration::from_millis(100);
 /// Lets the watcher work until the condition holds. The watcher takes a file in within a
 /// second. The limit stays below the 20 seconds after which cargo-mutants stops a test, so a
 /// mutant that stops the watcher counts as caught, not as a timeout.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the limit of a test that waits for another thread, in real time"
+)]
 async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !condition() {

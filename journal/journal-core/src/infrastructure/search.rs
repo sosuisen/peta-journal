@@ -215,6 +215,10 @@ impl TantivySearchService {
     /// Commits and reloads the reader. The caller holds the writer lock, so no write can land in
     /// between; `dirty` is cleared only at the end, so a searcher that finds it set waits for the
     /// lock and therefore for this commit and reload.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "times the work for a log line only; nothing that is written takes this time"
+    )]
     fn commit(&self, writer: &mut IndexWriter<TantivyDocument>) {
         let t0 = std::time::Instant::now();
         if let Err(e) = writer.commit() {

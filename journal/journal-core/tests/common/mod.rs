@@ -224,6 +224,10 @@ impl Recorded {
     /// The first message the test looks for, waiting for it up to five seconds, as a
     /// thread of the core may send it a little later
     #[cfg(feature = "extensions")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the limit of a test that waits for another thread, in real time"
+    )]
     pub fn wait_for(&self, wanted: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {

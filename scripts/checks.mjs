@@ -133,10 +133,11 @@ function covEnv() {
   return { RUSTUP_TOOLCHAIN: `${channel}-x86_64-pc-windows-msvc` };
 }
 
-// `coverage` are more values of the coverage step: journal and client leave it to the CI
-const rust = (args, coverage = {}) => [
+// `coverage` are more values of the coverage step: journal and client leave it to the CI.
+// `lints` are arguments for clippy itself, after the ones for cargo
+const rust = (args, coverage = {}, lints = '') => [
   { run: 'cargo fmt --check' },
-  { run: `cargo clippy --all-targets ${args}` },
+  { run: `cargo clippy --all-targets ${args}${lints && ` -- ${lints}`}` },
   { run: `cargo test ${args}` },
   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
   { ...coverage, run: 'cargo cov --summary-only', env: covEnv() },
@@ -171,7 +172,10 @@ export const JOBS = {
       'journal/property-names',
     ],
     steps: [
-      ...rust('--workspace', COVERAGE_IN_CI),
+      // journal/clippy.toml disallows the methods that read the time of the system: the time comes
+      // from the injected `Clock` (ADR 106, #1668). clippy only warns of them and passes, so the
+      // lint is an error here
+      ...rust('--workspace', COVERAGE_IN_CI, '-D clippy::disallowed_methods'),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
       { run: 'cargo test -p journal-core --no-default-features' },
     ],
