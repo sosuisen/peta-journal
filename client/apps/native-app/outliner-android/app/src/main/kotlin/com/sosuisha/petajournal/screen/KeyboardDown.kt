@@ -11,8 +11,12 @@ internal class KeyboardDown {
      */
     private var armed = false
 
+    /** Whether the keyboard was up, or on its way up, when it last moved. */
+    private var up = false
+
     /** The keyboard moves, while an item is [editing] or not. True when the edit is to end. */
     fun moved(source: Int, target: Int, editing: Boolean): Boolean {
+        up = target > 0
         if (target > 0) {
             armed = editing
             return false
@@ -23,6 +27,14 @@ internal class KeyboardDown {
         val ends = armed && editing
         armed = false
         return ends
+    }
+
+    /**
+     * An edit started. A keyboard that is up already, as the one of the search, does not move for
+     * it, so the edit is armed here: when that keyboard goes down, the edit ends (#1372).
+     */
+    fun editStarted() {
+        armed = up
     }
 
     /** The edit ended otherwise, as by the tool: the keyboard that goes down belongs to it. */
