@@ -14,6 +14,7 @@ mod list_change_examples;
 mod list_changes;
 mod merge;
 mod moves;
+mod race_examples;
 mod split;
 mod typing;
 mod undo_replay;

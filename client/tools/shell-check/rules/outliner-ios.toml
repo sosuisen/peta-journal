@@ -112,3 +112,9 @@ test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/BorderValuesTe
 
 [common.border-emacs]
 excluded = "a native shell reads the border of client-native-bridge, not the JSON Lines of the Emacs shell"
+
+[common.told-races]
+pending = 1565
+
+[common.focus-races]
+pending = 1565

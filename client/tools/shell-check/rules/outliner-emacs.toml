@@ -87,3 +87,9 @@ excluded = "the Emacs shell has a border of its own, the JSON Lines between its 
 # examples: see core.toml.
 [common.border-emacs]
 test = "client/apps/emacs/outliner/lisp/test/peta-journal-test.el"
+
+[common.told-races]
+pending = 1585
+
+[common.focus-races]
+excluded = "Emacs reads no input before the core answered the one before, so no key reaches a field ahead of the core (ADR 104)"

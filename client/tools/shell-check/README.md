@@ -233,3 +233,26 @@ The lines that the Lisp sends (`Inbound`) have no examples. The Lisp writes them
 keys that nothing generates, so there is nothing of the Rust types to hold a line of the Lisp
 against. The tests of ERT check what each command sends, and the E2E tests send the lines to
 the real shell.
+
+`races.json` holds the states that the core has not confirmed, arriving out of order (ADR 104,
+decision 5). It is not of a border: its values are ids, bodies, numbers and keys, which every
+shell reads alike, so the core writes it once
+(`client-core/src/tests/race_examples.rs`). Each example has a `start` and `steps`. A step by
+`user`, `os` or `core` is what the test does to the shell; a step by `shell` is what the shell
+must do then. The test drives the core of the harness through the steps and writes down what the
+core sends, so no value of the core is written by hand.
+
+- The part `told` (the common test `told-races`): a row of the core tells the last number that
+  the shell gave a body of the item (`told`). The shell writes the body of the row into its field
+  only when `told` is its last number (`overwrite`), and `field` is the text of the field after.
+- The part `focus` (the common test `focus-races`): the core orders to focus an editor
+  (`focusEditor`), with the keys it held (`replayKeys`), and says whether it holds keys
+  (`keyRelayHolding`). The shell gives a key pressed while the core holds keys to the core
+  (`keyHeld`), and, after the field took the keyboard (`keyboardTaken`), puts the keys of the
+  order into it (`insertKeys`) and only then answers the order (`answer`).
+
+To write the file again after the core changed, run in `client/`:
+
+```
+PETA_WRITE_EXAMPLES=1 cargo test -p client-core race_examples
+```

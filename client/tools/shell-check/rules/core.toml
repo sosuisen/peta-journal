@@ -15,6 +15,12 @@
 #   (#1230). The Rust of the shell writes the examples, as the border is its own (ADR 078). The
 #   lines that the Lisp sends have none: the Lisp writes them by hand, from keys that nothing
 #   generates, so there is nothing to hold them against
+# - told-races: ADR 104 decision 1, the shell writes the body of a row into its field only when
+#   the row tells the last number that the shell gave a body of the item (#1564). The part
+#   `told` of the examples
+# - focus-races: ADR 104 decisions 2 and 3, the shell gives the keys to the core while it holds
+#   them, and answers an order to focus an editor only after its field took the keyboard
+#   (#1564). The part `focus` of the examples
 [common.list-changes]
 examples = "list-changes.json"
 
@@ -26,6 +32,12 @@ examples = "border-native.json"
 
 [common.border-emacs]
 examples = "border-emacs.json"
+
+[common.told-races]
+examples = "races.json"
+
+[common.focus-races]
+examples = "races.json"
 
 # S2: the kinds of `Event` that the core sends to itself. No shell sends them, so no shell
 # needs to name them. The reasons are of four kinds:
