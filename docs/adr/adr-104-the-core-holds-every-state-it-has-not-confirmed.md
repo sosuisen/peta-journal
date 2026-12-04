@@ -283,18 +283,31 @@ outliner-reactは、シェルの行列（`lateKeys`）をやめ、コアだけ�
 
 #### 印：`OutlineView.pressed`
 
-印として、次の2つの欄を足す。
+印として、番号つきの入口を1つと、viewの欄を1つ足す。
 名前は、決定1の`told`（`Event::Typed`と`Row.told`）と同じ形にする。
 
-- `KeyPress`の`InEditor`と`Named`に、欄`pressed`を足す。
-  シェルは、`press`を呼ぶたびに、コア1つにつき1から1ずつ増やした番号を付ける。
+- ブリッジに、番号つきでキーを渡す入口`press_numbered(key, pressed)`を足す。
+  シェルは、キーを渡すたびに、コア1つにつき1から1ずつ増やした番号を付ける。
   項目ごとではない。
-- コアは、`KeyPress`から作ったイベントを処理し終えたら、その`pressed`を覚える。
-  コアは、覚えた最後の番号を、viewの`OutlineView.pressed`（`changes/mod.rs`の`OutlinePanel.pressed`）に出す。
+  今の`press(key)`は、番号なしの入口として、しばらく残す。
+- `press_numbered`は、`press`と同じイベントを送ったあと、同じ呼び出しの中で`Event::Pressed { pressed }`を送る。
+  キーを取らなかったとき（`event_of`が`None`のとき）は、`Event::Pressed`を送らない。
+- コアは、受け取った`pressed`の大きいほうを覚える。
+  コアは、覚えた番号を、viewの`OutlineView.pressed`（`changes/mod.rs`の`OutlinePanel.pressed`）に出す。
+  番号を送らないシェルでは、0のままである。
 
-シェルは、`press`が真を返したときの番号をnとして持つ。
+`KeyPress`の`InEditor`と`Named`には、欄を足さない（2026-12-04、開発者が決めた）。
+ネイティブの4つのシェルは、生成した型のコンストラクターで`KeyPress`を作る。
+生成した型には既定値がないので、欄を足すと、どのシェルも、直すまでコンパイルが通らない。
+入口を足す形なら、今のシェルのコードは変わらず、シェルを1つずつ、別々のPRでこの決まりに移せる。
+
+全シェルが`press_numbered`に移ったら、番号なしの`press`を消す。
+入口が2つ残り続けると、番号を付け忘れたシェルを見逃すためである。
+消すまでの間は、どのシェルがまだ`press`を使っているかを、shell-checkで見張る。
+
+シェルは、`press_numbered`が真を返したときの番号をnとして持つ。
 `OutlineView.pressed`がn以上のviewを受け取ったら、預ける間を終える。
-`press`がキーを取らなかったときは、預ける間を始めない。
+`press_numbered`がキーを取らなかったときは、預ける間を始めない。
 番号が飛んでも、n以上かで比べるので困らない。
 
 印が要るのは、次の2つのためである。
@@ -308,7 +321,7 @@ outliner-reactは、シェルの行列（`lateKeys`）をやめ、コアだけ�
 
 outliner-emacsの`ack`と同じ考え方である。
 Emacsは、シェルに送る行すべてに通し番号（`peta-journal--seq`）を付け、Rustのシェルは、処理した最後の番号を`ack`として返す。
-`pressed`は、番号を付けるのを`press`に限り、コアがviewに出す。
+`pressed`は、番号を付けるのをキーを渡す入口に限り、コアがviewに出す。
 そのため、全シェルが同じ欄を読める。
 
 `press`がviewを同期で返すシェルでは、預ける間の長さは0である。
@@ -661,7 +674,8 @@ outliner-emacsは、この形である。
 - 1の比べ方は、Swift、Kotlin、C#の各シェルに、別々に書くことになる。
   5の例で、同じ決まりかを確かめる。
 - 新しいidを待つ間、そのページへの要求がすべて遅れる。
-- 3のために、`KeyPress`と`OutlineView`に`pressed`が増え、ブリッジと生成される型も変わる。
+- 3のために、ブリッジに`press_numbered`が、コアに`Event::Pressed`が、`OutlineView`に`pressed`が増える。
+  生成される型のうち、`OutlinePanel`が変わる。`KeyPress`は変わらない。
 - 3の預ける間に打ったキーは、コアを回って入力欄に入るので、`press`がviewを非同期で返すシェルでは、その分だけ遅れて見える。
 - 番号で比べるシェルは、入力欄を書き換えるときに、自分のカーソルを残し、新しい本文の長さに収める。
 - outliner-reactは、読み直しで入力欄を書き換えるときに、カーソルを置き直す手直しが要る（#1614）。
