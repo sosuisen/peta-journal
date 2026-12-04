@@ -205,9 +205,22 @@ fn a_device_that_stopped_before_the_first_file_was_written_writes_it_after_the_s
     let a = Device::new(dir.path());
     let page = a.doc("a");
     a.add(&page, "x");
+    // The index pages that came with the page have their files
+    for other in a.core.pages.find_all().unwrap() {
+        if other.id != page {
+            a.core.export.export_page(&other.id).unwrap();
+        }
+    }
 
     let a = a.stopped_while_writing(&page, Step::BeforeWrite);
 
+    assert_eq!(
+        a.core.reconcile.scan(),
+        ScanSummary {
+            exported: 1,
+            ..ScanSummary::default()
+        }
+    );
     assert!(a.missing().is_empty(), "{:?}", a.missing());
     a.export();
     assert!(a.holds(PAGE, "x"));
@@ -312,6 +325,34 @@ fn the_file_left_by_a_write_that_failed_is_not_taken_in_as_a_change() {
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     assert_eq!(a.sync(PAGE), Outcome::Unchanged);
+}
+
+// ファイルを書けなかった書き出しは、書いたあとの段に来ない。次に書くファイルでも、その段は来ない。
+#[cfg(unix)]
+#[test]
+fn a_write_that_failed_does_not_reach_the_step_after_the_write_with_the_next_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    let other = a.doc("b");
+    a.add(&other, "y");
+    let reached = Arc::new(Mutex::new(false));
+    let flag = reached.clone();
+    a.core
+        .export
+        .at_next(Step::AfterWrite, move || *flag.lock() = true);
+    let folder = a.root.join("docs/d");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let failed = a.core.export.export_page(&page);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    a.core.export.export_page(&other).unwrap();
+
+    assert!(failed.is_err());
+    assert!(!*reached.lock());
 }
 
 // 消えたファイルのページを書けなかったときは、消えたという記録も、いつ消えたかも、前のまま残る。
