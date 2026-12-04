@@ -148,12 +148,19 @@ shard() {
         -resultBundlePath "$dir/coverage.xcresult" -retry-tests-on-failure -test-iterations 2 \
         "$@" >"$dir/coverage.log" 2>&1; then
         failures "$dir/coverage.log"
-        node shards.mjs result "$dir" "$dir/coverage.log" || true
+        results "$dir" && node shards.mjs result "$dir" "$dir/tests.json" || true
         echo "The tests failed. The whole log is in $here/$dir/coverage.log" >&2
         exit 1
     fi
     grep -E "Executed [0-9]+ tests" "$dir/coverage.log" | tail -n 1
-    node shards.mjs result "$dir" "$dir/coverage.log"
+    results "$dir"
+    node shards.mjs result "$dir" "$dir/tests.json"
+}
+
+# The tests of the shard and their outcomes, from the result bundle. Not from the log: the app
+# writes into it too, and once split the line of the result of a test (#1583)
+results() {
+    xcrun xcresulttool get test-results tests --path "$1/coverage.xcresult" >"$1/tests.json"
 }
 
 report() {
