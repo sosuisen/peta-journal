@@ -1,0 +1,220 @@
+import Foundation
+import PetaTypes
+import XCTest
+
+@testable import PetaShared
+
+/// The keys typed while the core moves the edit, and the answers to its orders to put the keyboard
+/// in a field (ADR 104, decisions 2 and 3).
+final class KeyRelayTests: XCTestCase {
+    private var holding = false
+    private var log: [String] = []
+    private lazy var relay = KeyRelay(
+        holding: { [unowned self] in holding },
+        hold: { [unowned self] in log.append("shell keyHeld \($0.key)") },
+        answer: { [unowned self] in log.append("shell answer \($0)") })
+
+    private func key(_ name: String) -> DeferredKey {
+        DeferredKey(key: name, code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
+    }
+
+    // MARK: - The examples of the core
+
+    private struct Enter: Decodable {
+        let item: String
+        let cursor: Int
+    }
+
+    private struct Order: Decodable {
+        let item: String
+        let replayKeys: [String]
+    }
+
+    private struct Step: Decodable {
+        let by: String
+        let enter: Enter?
+        let key: String?
+        let focusEditor: Order?
+        let keyRelayHolding: Bool?
+        let keyboardTaken: Bool?
+        let keyHeld: String?
+        let insertKeys: [String]?
+        let answer: String?
+    }
+
+    private struct Start: Decodable {
+        let editing: String
+    }
+
+    private struct Example: Decodable {
+        let id: String
+        let start: Start
+        let steps: [Step]
+    }
+
+    private struct File: Decodable {
+        let focus: [Example]
+    }
+
+    /// The file of the examples, found from this file in the repository.
+    private func examplesFile() -> URL {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<6 {
+            url.deleteLastPathComponent()
+        }
+        return url.appendingPathComponent("tools/shell-check/common/races.json")
+    }
+
+    /// The lines a step of an example writes in the log: an inserted key is a line of its own.
+    private func lines(_ step: Step) -> [String] {
+        if let enter = step.enter { return ["user enter \(enter.item) \(enter.cursor)"] }
+        if let key = step.key { return ["user key \(key)"] }
+        if let order = step.focusEditor {
+            return ["core focusEditor \(order.item) [\(order.replayKeys.joined(separator: " "))]"]
+        }
+        if let holding = step.keyRelayHolding { return ["core keyRelayHolding \(holding)"] }
+        if let taken = step.keyboardTaken { return ["os keyboardTaken \(taken)"] }
+        if let held = step.keyHeld { return ["shell keyHeld \(held)"] }
+        if let keys = step.insertKeys { return keys.map { "shell insert \($0)" } }
+        return ["shell answer \(step.answer ?? "")"]
+    }
+
+    /// Every example of the part `focus` of `races.json` (the common test `focus-races`): the
+    /// shell holds the keys in the core while it holds them, and answers an order only after the
+    /// field of its item took the keyboard, once the keys of the order are in the field.
+    func testEveryFocusExampleOfTheCoreHoldsTheKeysAndAnswersAfterTheKeyboard() throws {
+        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: examplesFile()))
+        var ran: [String] = []
+
+        for example in file.focus {
+            var shellLog: [String] = []
+            var shellHolding = false
+            var orders: UInt32 = 0
+            var ordered: String?
+            let shell = KeyRelay(
+                holding: { shellHolding },
+                hold: { shellLog.append("shell keyHeld \($0.key)") },
+                answer: { _ in shellLog.append("shell answer focusEditor") })
+            // The field of the edited item has the keyboard at the start
+            shell.taken(example.start.editing) { _ in }
+            var expected: [String] = []
+
+            for step in example.steps {
+                expected += lines(step)
+                switch step.by {
+                case "user":
+                    shellLog += lines(step)
+                    // A key the core does not hold goes into the field, which the core hears of
+                    if let key = step.key { XCTAssertTrue(shell.typed(key), example.id) }
+                case "core":
+                    shellLog += lines(step)
+                    if let holding = step.keyRelayHolding {
+                        shellHolding = holding
+                    } else if let order = step.focusEditor {
+                        orders += 1
+                        ordered = order.item
+                        _ = shell.ordered(orders, item: order.item, keys: order.replayKeys.map(key))
+                    }
+                case "os":
+                    shellLog += lines(step)
+                    shell.taken(ordered ?? "") { keys in shellLog += keys.map { "shell insert \($0.key)" } }
+                default:
+                    continue
+                }
+            }
+            XCTAssertEqual(shellLog, expected, example.id)
+            ran.append(example.id)
+        }
+        XCTAssertFalse(ran.isEmpty)
+        XCTAssertEqual(ran, file.focus.map(\.id))
+    }
+
+    // MARK: - The keys
+
+    func testAKeyTypedWhileTheCoreDoesNotHoldGoesIntoTheField() {
+        XCTAssertFalse(relay.typed("x"))
+        XCTAssertFalse(relay.backspace())
+        XCTAssertEqual(log, [])
+    }
+
+    func testTheCoreHoldsEachLetterAndALineBreakAsEnter() {
+        holding = true
+
+        XCTAssertTrue(relay.typed("a😀\n"))
+        XCTAssertTrue(relay.backspace())
+
+        XCTAssertEqual(log, ["shell keyHeld a", "shell keyHeld 😀", "shell keyHeld Enter", "shell keyHeld Backspace"])
+    }
+
+    // MARK: - The orders
+
+    func testAnOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() {
+        XCTAssertFalse(relay.ordered(1, item: "b", keys: []))
+        XCTAssertTrue(relay.waits)
+        relay.taken("a") { _ in }
+        XCTAssertEqual(log, [])
+
+        relay.taken("b") { _ in }
+
+        XCTAssertEqual(log, ["shell answer 1"])
+        XCTAssertFalse(relay.waits)
+        XCTAssertTrue(relay.hasKeyboard("b"))
+        XCTAssertFalse(relay.hasKeyboard("a"))
+    }
+
+    func testAnOrderForAFieldThatHasTheKeyboardSaysSo() {
+        relay.taken("b") { _ in }
+
+        XCTAssertTrue(relay.ordered(1, item: "b", keys: []))
+    }
+
+    // コアが、キーボードを持つ入力欄の項目に、渡し直すキーだけを持つ注文を出すとき（#1630 の hand_back）も、キーを入れてから答える。
+    func testAnOrderWithKeysForTheFieldThatHasTheKeyboardPlaysThemAndIsAnsweredWhenTheFieldSaysItHasIt() {
+        relay.taken("b") { _ in }
+
+        XCTAssertTrue(relay.ordered(1, item: "b", keys: [key("x"), key("y")]))
+        XCTAssertTrue(relay.waits)
+        XCTAssertEqual(log, [])
+
+        relay.taken("b") { keys in self.log.append("play \(keys.map(\.key).joined())") }
+
+        XCTAssertEqual(log, ["play xy", "shell answer 1"])
+        XCTAssertFalse(relay.waits)
+    }
+
+    func testAnOrderForNoItemIsAnsweredAtOnce() {
+        XCTAssertFalse(relay.ordered(1, item: nil, keys: [key("x")]))
+
+        XCTAssertEqual(log, ["shell answer 1"])
+    }
+
+    func testTheKeysOfTheOrdersArePlayedOnceBeforeTheAnswers() {
+        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        _ = relay.ordered(2, item: "b", keys: [key("y")])
+
+        relay.taken("b") { keys in self.log.append(keys.map(\.key).joined()) }
+        relay.taken("b") { _ in self.log.append("again") }
+
+        XCTAssertEqual(log, ["xy", "shell answer 1", "shell answer 2"])
+    }
+
+    func testAnOrderForAFieldThatLostTheKeyboardIsAnsweredAndItsKeysGo() {
+        relay.taken("b") { _ in }
+        _ = relay.ordered(1, item: "b", keys: [key("x")])
+        _ = relay.ordered(2, item: "c", keys: [])
+
+        relay.lost("b")
+        relay.taken("b") { _ in self.log.append("played") }
+
+        XCTAssertEqual(log, ["shell answer 1"])
+        XCTAssertFalse(relay.hasKeyboard("c"))
+    }
+
+    func testAnotherFieldLosingTheKeyboardKeepsTheOneThatHasIt() {
+        relay.taken("b") { _ in }
+
+        relay.lost("a")
+
+        XCTAssertTrue(relay.hasKeyboard("b"))
+    }
+}
