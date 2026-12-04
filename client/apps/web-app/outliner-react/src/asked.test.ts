@@ -66,6 +66,7 @@ describe('the focus of an editor', () => {
     vi.runAllTimers();
 
     expect(document.activeElement).toBe(el);
+    expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
   });
 
   // 編集欄が画面になくても、Doneと答える。コアが待ち続けないためである。
@@ -225,85 +226,156 @@ describe('the replay of the held keys', () => {
     expect(wasm.events.filter(e => e.kind === 'KeyHeld')).toEqual([]);
   });
 
-  // フォーカスを待つ間に押したキーは、コアが預けたキーのあとに再生する。
-  test('a key pressed while the focus waits is played after the keys the core held', () => {
-    const { wasm, asked } = shell();
-    editorOf('a');
+  // 押すキーの前に答える。押すキーはコアに渡り、コアがほかの編集欄のためにキーを預かり始めることがあるためである。
+  test('the answer goes before a pressed key', () => {
+    const { wasm } = shell();
+    const el = editorOf('a');
+    const answeredAtPress: number[] = [];
+    el.addEventListener('keydown', () =>
+      answeredAtPress.push(wasm.answers.length),
+    );
+
+    wasm.ask(1, {
+      kind: 'FocusEditor',
+      item_id: 'a',
+      replay_keys: [held('Tab'), held('Tab')],
+    });
+    vi.runAllTimers();
+
+    expect(answeredAtPress).toEqual([1, 1]);
+    expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
+  });
+
+  // 編集欄が本当にフォーカスを取るまでは答えない。フォーカスのイベントで、キーを入れて答える（ADR 104の決定2）。
+  test('the answer waits for the focus event of the field', () => {
+    const { wasm } = shell();
+    const el = editorOf('a');
+    vi.spyOn(el, 'focus').mockImplementation(() => {});
+    wasm.replay = () => ({ kind: 'Type', value: 'x' });
 
     wasm.ask(1, {
       kind: 'FocusEditor',
       item_id: 'a',
       replay_keys: [held('x')],
     });
-    const kept = asked.keepForReplay(
-      new KeyboardEvent('keydown', { key: 'y' }),
-    );
     vi.runAllTimers();
+    const before = [el.value, wasm.answers.length];
+    el.dispatchEvent(new FocusEvent('focus'));
+    el.dispatchEvent(new FocusEvent('focus'));
 
-    expect(kept).toBe(true);
-    expect(wasm.replays.map(r => r.key.key)).toEqual(['x', 'y']);
+    expect(before).toEqual(['', 0]);
+    expect(el.value).toBe('x');
+    expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
   });
 
-  // フォーカスを待っていなければ、キーは預からない。Ctrl、Command、IMEのキーも預からない。
-  test('no key is kept without a wait, nor a Ctrl, a Command or an IME key', () => {
-    const { wasm, asked } = shell();
-    const keep = (init: KeyboardEventInit) =>
-      asked.keepForReplay(new KeyboardEvent('keydown', { key: 'y', ...init }));
+  // もうフォーカスを持つ編集欄にはフォーカスのイベントが来ないので、すぐ答える。
+  test('a field that has the keyboard already is answered at once', () => {
+    const { wasm } = shell();
+    const el = editorOf('a');
+    el.focus();
+    const focus = vi.spyOn(el, 'focus');
 
-    const before = keep({});
     wasm.ask(1, { kind: 'FocusEditor', item_id: 'a', replay_keys: [] });
-    const during = [
-      keep({ ctrlKey: true }),
-      keep({ metaKey: true }),
-      keep({ isComposing: true }),
-    ];
     vi.runAllTimers();
-    const after = keep({});
 
-    expect([before, ...during, after]).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
+    expect(focus).not.toHaveBeenCalled();
+    expect(wasm.answers).toEqual([{ id: 1, output: { kind: 'Done' } }]);
+  });
+});
+
+// コアがキーを預かる間のキー
+describe('a key while the core holds keys', () => {
+  /** A shell whose core holds keys, and a key pressed on `target`. */
+  function holding(holds = true) {
+    const drawn = shell();
+    drawn.wasm.push(
+      [],
+      [{ kind: 'Outline', value: outline({ key_relay_holding: holds }) }],
+    );
+    const press = (
+      init: KeyboardEventInit,
+      target: Element = document.body,
+    ) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'y',
+        code: 'KeyY',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      let held = false;
+      target.addEventListener(
+        'keydown',
+        () => (held = drawn.asked.holdKey(event)),
+        { once: true },
+      );
+      target.dispatchEvent(event);
+      return { held, prevented: event.defaultPrevented };
+    };
+    return { ...drawn, press };
+  }
+
+  // どこで押したキーも、コアに預け、ほかには渡さない。
+  test('goes to the core wherever it is pressed, and nowhere else', () => {
+    const { wasm, press } = holding();
+    const el = editorOf('a');
+
+    const results = [press({}), press({ key: 'z', code: 'KeyZ' }, el)];
+
+    expect(results).toEqual([
+      { held: true, prevented: true },
+      { held: true, prevented: true },
+    ]);
+    expect(wasm.events).toEqual([
+      { kind: 'KeyHeld', value: held('y', { code: 'KeyY' }) },
+      { kind: 'KeyHeld', value: held('z', { code: 'KeyZ' }) },
     ]);
   });
 
-  // 項目へのフォーカスを待つ間は、コアが預けたキーがなくても、キーを預かる。並べ替えた行の編集欄は、フォーカスを失っているためである。
-  test('a focus of an item keeps keys even without held keys', () => {
-    const { wasm, asked } = shell();
+  // Ctrl、Command、IMEのキーと、入力欄のキーは預けない。
+  test('is not held with Ctrl, Command or the IME, nor in an input', () => {
+    const { wasm, press } = holding();
+    const input = document.createElement('input');
+    document.body.append(input);
 
-    wasm.ask(1, { kind: 'FocusEditor', item_id: 'a', replay_keys: [] });
+    const results = [
+      press({ ctrlKey: true }),
+      press({ metaKey: true }),
+      press({ isComposing: true }),
+      press({}, input),
+    ].map(result => result.held);
 
-    expect(
-      asked.keepForReplay(new KeyboardEvent('keydown', { key: 'y' })),
-    ).toBe(true);
+    expect(results).toEqual([false, false, false, false]);
+    expect(wasm.events).toEqual([]);
   });
 
-  // 項目のないフォーカスでも、コアが預けたキーがあれば、キーを預かる。
-  test('a focus without an item keeps keys while the core held some', () => {
-    const { wasm, asked } = shell();
+  // コアが預かっていなければ、預けない。
+  test('is not held when the core does not hold keys', () => {
+    const { wasm, press } = holding(false);
+
+    expect(press({}).held).toBe(false);
+    expect(wasm.events).toEqual([]);
+  });
+
+  // シェルが再生して押すキーは、コアが預かっていても預けない。預けると、何度でもコアに戻るためである。
+  test('is not held when the shell plays it', () => {
+    const { wasm, asked } = holding();
+    const el = editorOf('a');
+    const hold = (event: KeyboardEvent) => asked.holdKey(event);
+    document.addEventListener('keydown', hold, true);
+    const pressed: string[] = [];
+    el.addEventListener('keydown', event => pressed.push(event.key));
 
     wasm.ask(1, {
       kind: 'FocusEditor',
-      item_id: null,
-      replay_keys: [held('x')],
+      item_id: 'a',
+      replay_keys: [held('Tab')],
     });
+    vi.runAllTimers();
+    document.removeEventListener('keydown', hold, true);
 
-    expect(
-      asked.keepForReplay(new KeyboardEvent('keydown', { key: 'y' })),
-    ).toBe(true);
-  });
-
-  // 項目のないフォーカスで、コアが預けたキーもなければ、キーは預からない。
-  test('a focus without an item and without held keys keeps no key', () => {
-    const { wasm, asked } = shell();
-
-    wasm.ask(1, { kind: 'FocusEditor', item_id: null, replay_keys: [] });
-
-    expect(
-      asked.keepForReplay(new KeyboardEvent('keydown', { key: 'y' })),
-    ).toBe(false);
+    expect(pressed).toEqual(['Tab']);
+    expect(wasm.events).toEqual([]);
   });
 });
 

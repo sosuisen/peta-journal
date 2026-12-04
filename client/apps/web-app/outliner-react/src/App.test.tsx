@@ -1112,66 +1112,30 @@ describe('the keys of the whole page', () => {
     expect(kept).toEqual([true, true]);
   });
 
-  /** The editor of the item a, which waits for its focus. */
-  function waiting() {
-    vi.useFakeTimers();
-    const drawn = app();
-    const editor = document.createElement('textarea');
-    editor.id = 'item-editor-a';
-    document.body.append(editor);
-    act(() =>
-      drawn.wasm.ask(1, { kind: 'FocusEditor', item_id: 'a', replay_keys: [] }),
-    );
-    const played = () => {
-      act(() => {
-        vi.runAllTimers();
-      });
-      editor.remove();
-      return drawn.wasm.replays.map(r => r.key.key);
-    };
-    return { ...drawn, played };
-  }
-
-  // 編集欄がフォーカスを待つ間、ページに来たキーはその編集欄のために取っておき、あとで再生する。
-  test('a key that reaches the page while an editor waits for its focus is played into it', () => {
-    const { played } = waiting();
-
-    const kept = !fireEvent.keyDown(document.body, { key: 'x' });
-
-    expect(kept).toBe(true);
-    expect(played()).toEqual(['x']);
-  });
-
-  // 入力欄のキーと、取り消されたキーは、取っておかない。
-  test('a key of an input and a prevented key are not kept', () => {
-    const { played } = waiting();
-    const input = document.createElement('input');
-    document.body.append(input);
-    const prevent = (event: Event) => event.preventDefault();
-
-    fireEvent.keyDown(input, { key: 'x' });
-    document.body.addEventListener('keydown', prevent);
-    fireEvent.keyDown(document.body, { key: 'y' });
-    document.body.removeEventListener('keydown', prevent);
-
-    expect(played()).toEqual([]);
-    input.remove();
-  });
-
-  // 編集欄のキーは、編集欄が自分で取っておくので、ページでは取っておかない。
-  test('a key of an editor is not kept by the page, as the editor keeps its own', () => {
-    const { played } = waiting();
+  // コアがキーを預かる間、ページのどこで押したキーも、フィールドより先にコアに預ける。
+  test('a key pressed while the core holds keys goes to the core before any field', () => {
+    const { wasm } = app();
     const other = document.createElement('textarea');
     document.body.append(other);
+    const reached: string[] = [];
+    other.addEventListener('keydown', event => reached.push(event.key));
+    act(() =>
+      wasm.push(
+        [],
+        [{ kind: 'Outline', value: outline({ key_relay_holding: true }) }],
+      ),
+    );
 
-    fireEvent.keyDown(other, { key: 'x' });
-
-    expect(played()).toEqual([]);
+    const kept = !fireEvent.keyDown(other, { key: 'x' });
     other.remove();
+
+    expect(kept).toBe(true);
+    expect(reached).toEqual([]);
+    expect(wasm.events.filter(e => e.kind === 'KeyHeld')).toHaveLength(1);
   });
 
-  // 待つ編集欄がなければ、キーは取っておかない。
-  test('no key is kept without an editor that waits', () => {
+  // コアが預かっていなければ、キーはそのまま通る。
+  test('a key goes its way while the core holds none', () => {
     app();
 
     expect(fireEvent.keyDown(document.body, { key: 'x' })).toBe(true);
