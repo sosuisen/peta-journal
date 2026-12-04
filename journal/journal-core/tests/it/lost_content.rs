@@ -5,10 +5,11 @@
 use std::path::Path;
 
 use hmtid::Hmtid;
-use journal_core::clock::RISE_LIMIT_MILLIS;
+use journal_core::clock::{Clock, RISE_LIMIT_MILLIS};
 use journal_core::infrastructure::export::import_service::Outcome;
+use journal_core::infrastructure::export::path_mapper::conflict_time;
 
-use crate::common::devices::{a_ahead_millis, two_devices, Device};
+use crate::common::devices::{a_ahead_millis, time_passes, two_devices, two_devices_made, Device};
 
 const PAGE: &str = "docs/d/a.md";
 
@@ -349,4 +350,107 @@ fn an_edit_after_the_deletion_brings_the_item_back_and_leaves_no_copy() {
 
     assert_eq!(a.bodies(&page), ["x", "y from B"]);
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+/// Two devices as `two_devices_with_items` makes them. The clock of A stands still, a
+/// minute ahead of the clock of B: what A changes is the later, and what it writes within
+/// the test is written within one second
+fn two_devices_with_a_standing_still(dir: &Path) -> (Device, Device, Hmtid, Hmtid, Hmtid) {
+    let (a, b) = two_devices_made(dir, Device::with_stopped_clock, Device::new);
+    let page = a.page_in("d/", "a").unwrap();
+    let x = a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    a.clock.advance(60_000 + a_ahead_millis().abs());
+    (a, b, page, x, y)
+}
+
+fn name_of(path: &str) -> String {
+    let name = Path::new(path).file_name().unwrap();
+    name.to_string_lossy().into_owned()
+}
+
+// 控えの名前の日時は、システムの時計ではなく、端末に渡した時計の時刻である。
+#[test]
+fn the_name_of_a_copy_carries_the_time_of_the_clock_of_the_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, _, x, y) = two_devices_with_a_standing_still(dir.path());
+    let a_year = 365 * 86_400_000;
+    a.clock.advance(a_year);
+    b.clock.advance(a_year);
+    a.write(&y, "y from A");
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+    b.write(&y, "y from B");
+    a.clock.advance(60_000);
+    a.write(&x, "x from A");
+    let time = conflict_time(a.clock.now_millis());
+
+    assert_eq!(a.receive(&b, PAGE), Outcome::Conflict);
+
+    let names: Vec<String> = a.conflicts().iter().map(|path| name_of(path)).collect();
+    assert_eq!(
+        names.iter().collect::<std::collections::BTreeSet<_>>(),
+        [
+            format!("a.conflict-local-{time}.md"),
+            format!("a.conflict-remote-{time}.md")
+        ]
+        .iter()
+        .collect()
+    );
+}
+
+// 同じ秒に2つのファイルが負けると、控えは2つとも残る。後の控えの名前には番号が付く。
+#[test]
+fn two_files_that_lose_in_the_same_second_are_both_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, _) = two_devices_with_a_standing_still(dir.path());
+    a.write(&x, "x from A");
+    a.export();
+    let time = conflict_time(a.clock.now_millis());
+    b.write(&x, "x from B");
+    assert_eq!(a.receive(&b, PAGE), Outcome::Conflict);
+
+    time_passes(&[&b]);
+    b.write(&x, "x again from B");
+    assert_eq!(a.receive(&b, PAGE), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x from A", "y"]);
+    let mut copies = a.remote_copies();
+    copies.sort();
+    let names: Vec<String> = copies.iter().map(|path| name_of(path)).collect();
+    assert_eq!(
+        names,
+        [
+            format!("a.conflict-remote-{time}-2.md"),
+            format!("a.conflict-remote-{time}.md")
+        ]
+    );
+    assert!(text_of(&copies[0]).contains("x again from B"));
+    assert!(text_of(&copies[1]).contains("x from B"));
+}
+
+// まだ取り込んでいないファイルを書き出しが上書きするときの控えも、端末に渡した時計の時刻を名前に持つ。
+#[test]
+fn the_copy_of_a_file_written_over_carries_the_time_of_the_clock_of_the_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::not_waiting(dir.path());
+    let page = a.doc("a");
+    let x = a.add(&page, "x");
+    a.export();
+    a.clock.advance(365 * 86_400_000);
+    std::fs::write(a.root.join(PAGE), "not taken in").unwrap();
+    a.write(&x, "x from A");
+    let time_before = conflict_time(a.clock.now_millis());
+
+    a.export();
+
+    let time_after = conflict_time(a.clock.now_millis());
+    let copies = a.remote_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    let name = name_of(&copies[0]);
+    let named = |time: &str| name == format!("a.conflict-remote-{time}.md");
+    assert!(named(&time_before) || named(&time_after), "{name}");
+    assert_eq!(text_of(&copies[0]), "not taken in");
+    assert!(a.on_disk(PAGE).contains("x from A"));
 }

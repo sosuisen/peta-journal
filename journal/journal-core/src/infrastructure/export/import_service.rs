@@ -31,7 +31,7 @@ use crate::domain::model::Page;
 use crate::error::AppError;
 
 use super::definitions_file::{self, DefinitionsFileService, DEFINITIONS_FILE};
-use super::export_service::{mtime_millis, MarkdownExportService};
+use super::export_service::{keep_conflict_copy, mtime_millis, MarkdownExportService};
 use super::file_sync_state::FileSyncStateRepository;
 use super::item_merger::{ItemMerger, MergeMode, MergeResult};
 use super::outline_parser::{OutlineMarkdownParser, ParseResult, ParsedItem};
@@ -579,21 +579,20 @@ impl MarkdownImportService {
         content: &str,
     ) {
         let file = root.join(rel_path);
-        let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let backup = file.with_file_name(path_mapper::conflict_file_name(&loc.name, side, &ts));
+        let now = self.file_sync_state.db().device_now_millis();
         let what = match side {
             ConflictSide::Remote => "lost to the database version; kept it",
             ConflictSide::Local => "replaced a change made here; kept the page as it was",
         };
-        match std::fs::write(&backup, content) {
-            Ok(_) => tracing::warn!(
+        match keep_conflict_copy(&file, &loc.name, side, now, content.as_bytes()) {
+            Ok(backup) => tracing::warn!(
                 "{rel_path} {what} as {}",
                 backup
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default()
             ),
-            Err(e) => tracing::error!("Could not write conflict backup {}: {e}", backup.display()),
+            Err(e) => tracing::error!("Could not write a conflict backup of {rel_path}: {e}"),
         }
     }
 }
