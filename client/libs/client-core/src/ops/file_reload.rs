@@ -230,6 +230,9 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     let cancel = cancel_save(model, lost_id);
     model.state.rename_item(lost_id, &made.id);
     (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
+    if let Some(told) = model.edits.told.remove(lost_id) {
+        model.edits.told.insert(made.id.clone(), told);
+    }
     let idx = made.idx.clone();
     model.state.update_item(&made.id, move |i| i.idx = idx);
     show_parsed(model, &made);
