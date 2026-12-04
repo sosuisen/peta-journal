@@ -152,12 +152,11 @@ fn indexes_grown_long_in_one_gap_are_reindexed_around_that_gap_only() {
     assert_eq!(notes.modified_date(&id(&rows[1])), b_before);
 }
 
-// クライアントが付けたIDがそのまま使われる。
+// 新しい項目のidは、サーバーだけが作る。要求にidがあっても使わない（ADR 098）。
 #[test]
-fn a_client_id_is_kept() {
+fn the_server_makes_the_id_of_a_new_item_even_when_the_request_has_one() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-client-id");
-    // What the frontend makes up for an optimistic item (npm hmtid default layout)
     let made_up = hmtid::Generator::new('_', false).generate().to_string();
 
     let created = notes
@@ -171,7 +170,8 @@ fn a_client_id_is_kept() {
         )
         .unwrap();
 
-    assert_eq!(created.item.item.id, made_up);
+    assert_ne!(created.item.item.id, made_up);
+    assert_eq!(notes.outline_of(&page), vs(&["1:mine"]));
 }
 
 // タスクの接頭辞で始まる本文で作った項目はタスクであり、本文に接頭辞は残らない。
