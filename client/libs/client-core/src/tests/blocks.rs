@@ -190,6 +190,46 @@ fn clicking_another_item_splits_the_body_of_the_one_left() {
     assert_eq!(h.model.edits.edit_handovers, 0);
 }
 
+// #1590より前に保存された、2つのブロックの本文を持つ項目は、何も打たずに編集を終えても、項目に分けて送られる（ADR 098）。分けないと、`.md`を読み直した端末とだけ並びが食い違う（#1454）。
+#[test]
+fn finishing_the_edit_of_a_stored_body_of_two_blocks_splits_it_without_typing() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para\n- item"), item("d", 1, "d")]);
+    h.model.state.add_editing_item("a");
+    finish(&mut h, "a");
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
+    );
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
+    assert!(!h.model.state.is_editing("a"));
+}
+
+// 何も打たずに別の項目をクリックして離れたときも、保存されていた2つのブロックの本文は項目に分けられ、編集はクリックした項目に移る。
+#[test]
+fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
+    let mut h = Harness::with_items(vec![item("a", 1, "para\n- item"), item("d", 1, "d")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Markdown(0),
+    });
+    h.send(Event::EditRequested {
+        item_id: "d".into(),
+        place: EditPlace::Markdown(0),
+    });
+    assert_eq!(
+        batch_calls(&h.api),
+        [vec![
+            update("a", "para"),
+            insert("$block2", "a", 1, "- item")
+        ]]
+    );
+    assert_eq!(h.outline(), ["a:1=para", "inserted1:1=- item", "d:1=d"]);
+    assert!(h.model.state.is_editing("d"));
+}
+
 // シェルが閉じると伝えたとき、エディタが閉じたあとも保存を待っている2つのブロックの本文は、項目に分けて送られる。
 #[test]
 fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
