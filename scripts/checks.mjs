@@ -120,13 +120,28 @@ function covEnv() {
   return { RUSTUP_TOOLCHAIN: `${channel}-x86_64-pc-windows-msvc` };
 }
 
-// `coverage` are more values of the coverage step: journal and client leave it to the CI
-const rust = (args, coverage = {}) => [
+// The tests of journal wait for the disk: each makes a database and a search index in a temporary
+// folder, and the threads of a test run fight over the disk. In the CI on Linux, their temporary
+// folder is on tmpfs, in memory: the tests of journal-core took 12.7 seconds there, and 17.5 on the
+// disk (#1629). The same tests run. Nothing changes on Windows and macOS, nor on the machine of a
+// developer, whose memory the folders would take
+export function tmpfsEnv(platform = process.platform, ci = process.env.CI === 'true') {
+  return ci && platform === 'linux' ? { TMPDIR: '/dev/shm' } : undefined;
+}
+
+// The variables of a step from two sets of them, or undefined without any
+function envOf(first, second) {
+  return first || second ? { ...first, ...second } : undefined;
+}
+
+// `coverage` are more values of the coverage step: journal and client leave it to the CI. `env` are
+// the variables of the steps that run the tests
+const rust = (args, coverage = {}, env = undefined) => [
   { run: 'cargo fmt --check' },
   { run: `cargo clippy --all-targets ${args}` },
-  { run: `cargo test ${args}` },
+  { run: `cargo test ${args}`, env },
   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
-  { ...coverage, run: 'cargo cov --summary-only', env: covEnv() },
+  { ...coverage, run: 'cargo cov --summary-only', env: envOf(env, covEnv()) },
 ];
 // The coverage step runs the tests once more, with the counting, in about 100 seconds here. The
 // hook leaves it to the CI, which runs the job faster (the developer decided, 2026-11-29, #1343)
@@ -158,9 +173,9 @@ export const JOBS = {
       'journal/property-names',
     ],
     steps: [
-      ...rust('--workspace', COVERAGE_IN_CI),
+      ...rust('--workspace', COVERAGE_IN_CI, tmpfsEnv()),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
-      { run: 'cargo test -p journal-core --no-default-features' },
+      { run: 'cargo test -p journal-core --no-default-features', env: tmpfsEnv() },
     ],
   },
   atlas: {

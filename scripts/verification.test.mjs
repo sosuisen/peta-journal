@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
+import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects, tmpfsEnv } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
 import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle, runJobs } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
@@ -812,6 +812,28 @@ test('the hook runs only the test of coverage.mjs for outliner-android, and the 
     read('client/apps/native-app/outliner-android/app/build.gradle.kts'),
     /tasks\.register\("coverageBuild"\) \{[^}]*\n {4}dependsOn\("testDebugUnitTest", "assembleDebug", "assembleDebugAndroidTest"\)\n\}/,
   );
+});
+
+// CIのLinuxでは、journalのテストの段とカバレッジの段は、一時フォルダーをtmpfs（/dev/shm）に置く。テストは1件ごとにデータベースと検索の索引を一時フォルダーに作り、ディスクを待つ（#1629）。回す検証は同じで、速くなるだけである。WindowsとmacOSと、開発者の機械では、何も変えない。
+test('in the ci on linux, the tests of journal make their temporary folders on tmpfs', () => {
+  assert.deepEqual(tmpfsEnv('linux', true), { TMPDIR: '/dev/shm' });
+  assert.equal(tmpfsEnv('linux', false), undefined);
+  for (const platform of ['win32', 'darwin']) {
+    assert.equal(tmpfsEnv(platform, true), undefined, platform);
+    assert.equal(tmpfsEnv(platform, false), undefined, platform);
+  }
+  // The steps are made when checks.mjs is read, for this OS, in the CI or not: the guard job of
+  // the CI runs on Linux, and sees the folder there
+  const here = tmpfsEnv()?.TMPDIR;
+  const temp = (job) => JOBS[job].steps.filter((s) => s.env?.TMPDIR !== undefined).map((s) => [s.run, s.env.TMPDIR]);
+  const tests = ['cargo test --workspace', 'cargo cov --summary-only', 'cargo test -p journal-core --no-default-features'];
+  assert.deepEqual(temp('journal'), here ? tests.map((run) => [run, here]) : []);
+  // Every step that runs the tests of journal is one of them
+  assert.deepEqual(
+    JOBS.journal.steps.map((s) => s.run).filter((run) => /^cargo (test|cov)\b/.test(run)),
+    tests,
+  );
+  for (const job of Object.keys(JOBS).filter((job) => job !== 'journal')) assert.deepEqual(temp(job), [], job);
 });
 
 // 段に書けるのは、段を回す側が読む値だけである。読まれない印（消した`hookOnly`など）の付いた段は、印が効かないまま、どこでも回る（#1342）。
