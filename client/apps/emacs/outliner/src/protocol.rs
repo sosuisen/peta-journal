@@ -416,6 +416,9 @@ pub struct RowView {
     /// The date above the first item of a journal day.
     pub header: Option<String>,
     pub selected: bool,
+    /// The last number the shell gave the body of the item, as on the row of the core
+    /// (ADR 104).
+    pub told: u64,
 }
 
 impl RowView {
@@ -435,6 +438,7 @@ impl RowView {
             collapsed: row.is_collapsed && row.has_children,
             header: row.date_header.clone(),
             selected: row.is_selected,
+            told: row.told,
         }
     }
 }

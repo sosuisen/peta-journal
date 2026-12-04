@@ -265,6 +265,11 @@ item is not a task."
   "The field selected of the type row-view."
   (plist-get value :selected))
 
+(defsubst peta-journal-protocol-row-view-told (value)
+  "The last number the shell gave the body of the item, as on the row of the
+core (ADR 104)."
+  (plist-get value :told))
+
 (defsubst peta-journal-protocol-search-entry-position (value)
   "The field position of the type search-entry."
   (plist-get value :position))

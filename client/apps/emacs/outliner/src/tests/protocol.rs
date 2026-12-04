@@ -27,6 +27,7 @@ fn row(bullet: Bullet) -> RowView {
         collapsed: false,
         header: None,
         selected: false,
+        told: 0,
     }
 }
 
@@ -196,7 +197,7 @@ fn the_changes_of_the_rows_are_written_as_json_for_emacs() {
             "changes": [
                 {"Update": {"at": 0, "item": {
                     "id": "a", "level": 2, "body": "本文", "bullet": "plain",
-                    "task": null, "collapsed": false, "header": null, "selected": false,
+                    "task": null, "collapsed": false, "header": null, "selected": false, "told": 0,
                     "text": {"text": "本文\n", "spans": [{
                         "from": 0, "to": 2, "looks": ["bold"], "link": null, "image": null,
                         "letters": true,
