@@ -168,6 +168,20 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertTrue(relay.ordered(1, item: "b", keys: []))
     }
 
+    // コアが、キーボードを持つ入力欄の項目に、渡し直すキーだけを持つ注文を出すとき（#1630 の hand_back）も、キーを入れてから答える。
+    func testAnOrderWithKeysForTheFieldThatHasTheKeyboardPlaysThemAndIsAnsweredWhenTheFieldSaysItHasIt() {
+        relay.taken("b") { _ in }
+
+        XCTAssertTrue(relay.ordered(1, item: "b", keys: [key("x"), key("y")]))
+        XCTAssertTrue(relay.waits)
+        XCTAssertEqual(log, [])
+
+        relay.taken("b") { keys in self.log.append("play \(keys.map(\.key).joined())") }
+
+        XCTAssertEqual(log, ["play xy", "shell answer 1"])
+        XCTAssertFalse(relay.waits)
+    }
+
     func testAnOrderForNoItemIsAnsweredAtOnce() {
         XCTAssertFalse(relay.ordered(1, item: nil, keys: [key("x")]))
 
