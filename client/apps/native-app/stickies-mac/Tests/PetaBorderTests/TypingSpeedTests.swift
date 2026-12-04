@@ -50,7 +50,7 @@ final class TypingSpeedTests: XCTestCase {
         let start = CFAbsoluteTimeGetCurrent()
         let id = try await newPage("/pages/long")
         for n in 1..<Self.items {
-            try await server.post("/api/items", ["pageId": id, "position": "last", "level": n % 3, "body": body(n)])
+            try await server.post("/api/items", ["pageId": id, "position": "last", "level": 1 + n % 3, "body": body(n)])
         }
         print(String(format: "SPEED the long page is made: %.2f s", CFAbsoluteTimeGetCurrent() - start))
         return LongPage(url: "/pages/long", id: id)
