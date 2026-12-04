@@ -91,9 +91,8 @@ impl MarkdownFolderWatcher {
         }
     }
 
-    /// Starts the periodic tasks: flushing debounced events (every 500 ms, unless the times say
-    /// otherwise) and (re)attaching the watcher (after 3 s, then every 15 s) until the folder
-    /// is configured and mounted.
+    /// Starts the periodic tasks, at the times of [`WatchTimes`]: flushing debounced events, and
+    /// (re)attaching the watcher until the folder is configured and mounted.
     ///
     /// The tasks hold the watcher weakly and end once it is let go: a task that held it kept
     /// it, the folders it watched and the database open after the state of the server was let
@@ -123,6 +122,11 @@ impl MarkdownFolderWatcher {
                 let _ = tokio::task::spawn_blocking(move || w.ensure_watching()).await;
             }
         });
+    }
+
+    /// Whether the watcher watches the folder: its `docs/` or `journals/`, and its `settings/`.
+    pub fn is_watching(&self) -> bool {
+        self.state.lock().watcher.is_some()
     }
 
     /// Called when the markdown directory setting changes.

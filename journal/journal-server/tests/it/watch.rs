@@ -320,10 +320,10 @@ async fn a_file_edited_in_a_docs_folder_made_after_the_start_is_taken_into_its_p
     let folder = Folder::watched_without_docs();
     std::fs::create_dir(folder.root.join("docs")).unwrap();
     let page = folder.page_with_file("edited", "before the edit\n");
-    // The watcher looks for the folders again a moment after its start. It makes settings/
-    // when it finds docs/ and watches it; without docs/ at the start, it made none
+    // The watcher looks for the folders again a moment after its start. Without docs/ at the
+    // start, it watched nothing
     eventually("the watcher has found docs/", || {
-        folder.root.join("settings").is_dir()
+        folder.state.watcher.is_watching()
     })
     .await;
 
