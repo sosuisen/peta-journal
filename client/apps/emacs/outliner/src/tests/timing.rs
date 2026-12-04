@@ -67,6 +67,7 @@ fn a_key_and_a_change_of_the_rows_on_pages_of_every_length() {
                     Inbound::BodyChanged {
                         id: "0000".into(),
                         body,
+                        told: 0,
                     },
                 )
             })
