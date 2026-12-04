@@ -190,6 +190,19 @@ public final class Shell: ObservableObject {
         send(.keyHeld(key))
     }
 
+    /// The order of the core to put the cursor in an editor, once the keys the core held for it
+    /// are here (`takeKeysToReplay`). The order is in the view model as soon as the core gives
+    /// it, and its keys come a turn of the main queue later, with its request. A screen drawn
+    /// in between would carry out the order without them, and the keys would go to no editor
+    /// (#1224).
+    public var readyOrder: FocusOrder? {
+        view.outline.focusOrder.flatMap { $0.number <= ordersGiven ? $0 : nil }
+    }
+
+    /// How many orders to put the cursor in an editor came with their keys. The core counts its
+    /// orders from 1, and gives each with one request (`UiOp.focusEditor`).
+    @Published private var ordersGiven: UInt64 = 0
+
     /// The keys the core held, to be played into the editor that takes the cursor now. They
     /// are given out once.
     public func takeKeysToReplay() -> [DeferredKey] {
@@ -297,6 +310,7 @@ public final class Shell: ObservableObject {
             // Not added to the keys of an order before: the editor of that order took them, or
             // no editor took the cursor and they are for no item now
             keysToReplay = replay
+            ordersGiven += UInt64(cursors.count)
             refresh()
         }
         for id in cursors {

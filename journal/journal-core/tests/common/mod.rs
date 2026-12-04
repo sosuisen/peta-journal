@@ -42,6 +42,9 @@ pub struct Core {
 /// the likely writer. This was not looked into further. `TempDir` tries once and says nothing
 /// when a file comes in under the removal, and the folder stayed then: about one run of the
 /// tests in four left one (#1407). The removal is tried again for up to two seconds.
+///
+/// A folder that stays fails the test: a line on the screen was not seen, and two folders
+/// stayed after each run on Windows (#1446).
 pub struct Folder(tempfile::TempDir);
 
 impl Folder {
@@ -68,8 +71,10 @@ impl Drop for Folder {
                 _ => return,
             }
         }
-        // No panic: this may run while a failed test unwinds
-        eprintln!("the temporary folder {} stays", self.0.path().display());
+        // No panic while a failed test unwinds: it would abort the process
+        if !std::thread::panicking() {
+            panic!("the temporary folder {} stays", self.0.path().display());
+        }
     }
 }
 
@@ -87,10 +92,25 @@ impl Core {
         Core::made(Recorded::listening(), install)
     }
 
+    /// A core whose clock stands still until the test moves it on: what it changes comes
+    /// within one millisecond.
+    pub fn with_stopped_clock() -> Core {
+        Core::with_clock(SteppedClock::stopped())
+    }
+
+    /// A core whose dates come from the clock given.
+    pub fn with_clock(clock: SteppedClock) -> Core {
+        Core::made_with(Recorded::default(), clock, |_| {})
+    }
+
     fn made(told: Recorded, install: impl FnOnce(&Path)) -> Core {
+        Core::made_with(told, SteppedClock::default(), install)
+    }
+
+    fn made_with(told: Recorded, clock: SteppedClock, install: impl FnOnce(&Path)) -> Core {
         let dir = Folder::new();
         let told = Arc::new(told);
-        let clock = Arc::new(SteppedClock::default());
+        let clock = Arc::new(clock);
         let core = build(dir.path(), WAIT, told.clone(), clock.clone(), install);
         let root = start_up_with_markdown_folder(&core, dir.path());
         Core {
@@ -103,14 +123,25 @@ impl Core {
     }
 
     /// A core whose user has not chosen a markdown folder yet, started up as an app starts
-    /// it, and the temporary folder that holds its data.
-    pub fn without_markdown_folder() -> (JournalCore, Folder) {
+    /// it, with the temporary folder that holds its data.
+    pub fn without_markdown_folder() -> Bare {
         let dir = Folder::new();
         let clock = Arc::new(SteppedClock::default());
         let core = build(dir.path(), WAIT, Arc::new(Quiet), clock, |_| {});
         core.start_up();
-        (core, dir)
+        Bare { core, _dir: dir }
     }
+}
+
+/// A core without a markdown folder, and its temporary folder.
+///
+/// Why one value, not a pair: a test that took the pair as `let (core, _dir)` dropped the
+/// folder first, as Rust drops the later names first. The folder was removed while the core
+/// still held its database and its index, and Windows kept it (#1446). The fields drop in
+/// their order: the core first.
+pub struct Bare {
+    pub core: JournalCore,
+    _dir: Folder,
 }
 
 /// A core with its data and its markdown folder under the folder, started up as an app

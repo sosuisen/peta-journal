@@ -227,27 +227,30 @@ impl UndoStacks {
     /// the server gave the item a new id (ADR 098): the item that an entry makes or deletes
     /// becomes `new`, and the updates and the cursors of the item take its id.
     pub fn repoint(&mut self, old_id: &str, new: &Item) {
+        self.rename(old_id, &new.id);
         let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
-        for entry in entries {
-            for op in &mut entry.ops {
-                match op {
-                    UndoOp::Update { before, after } => {
-                        for item in [before, after].into_iter().filter(|i| i.id == old_id) {
-                            item.id = new.id.clone();
-                        }
-                    }
-                    UndoOp::Create { item } | UndoOp::Delete { item } if item.id == old_id => {
-                        *item = new.clone();
-                    }
-                    UndoOp::Create { .. } | UndoOp::Delete { .. } => {}
+        for op in entries.flat_map(|entry| entry.ops.iter_mut()) {
+            if let UndoOp::Create { item } | UndoOp::Delete { item } = op {
+                if item.id == new.id {
+                    *item = new.clone();
                 }
             }
-            let cursors = [&mut entry.cursor_before, &mut entry.cursor_after];
-            for cursor in cursors.into_iter().flatten() {
-                if cursor.item_id == old_id {
-                    cursor.item_id = new.id.clone();
-                }
+        }
+    }
+
+    /// Gives the id `new_id` to the item `old_id` wherever the entries of both stacks name it:
+    /// in the items they hold and in their cursors. The items keep what they hold else, as the
+    /// server made the item again under a new id (ADR 098).
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        self.for_each_item(|item| {
+            if item.id == old_id {
+                item.id = new_id.to_string();
             }
+        });
+        let entries = self.undo_stack.iter_mut().chain(self.redo_stack.iter_mut());
+        let cursors = entries.flat_map(|e| [&mut e.cursor_before, &mut e.cursor_after]);
+        for cursor in cursors.flatten().filter(|c| c.item_id == old_id) {
+            cursor.item_id = new_id.to_string();
         }
     }
 
@@ -317,6 +320,52 @@ mod tests {
             ]
         );
         assert_eq!(entry.cursor_before, Some(CursorState::new("n", 1)));
+        assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
+    }
+
+    // idの付け替えは、両方の履歴の、その項目の記録とカーソルのidだけを変える。記録の本文はそのままで、ほかの項目には触れない。
+    #[test]
+    fn a_rename_changes_the_id_of_the_item_only() {
+        let mut undo = UndoStacks::default();
+        undo.begin("x", Some(CursorState::new("old", 1)));
+        undo.push_delete(&plain_item("old", 1, "deleted"));
+        undo.push_update(&plain_item("old", 1, "a"), &plain_item("c", 1, "c"));
+        undo.commit(Some(CursorState::new("c", 2)), 0);
+        undo.begin("y", None);
+        undo.push_create(&plain_item("old", 2, "made"));
+        undo.commit(Some(CursorState::new("old", 4)), 1000);
+        let redone = undo.pop_undo().unwrap();
+        undo.push_redo(redone);
+
+        undo.rename("old", "new");
+
+        let renamed = |id: &str, level: i32, body: &str| {
+            let mut item = plain_item("old", level, body);
+            item.id = id.into();
+            item
+        };
+        let redo = undo.pop_redo().unwrap();
+        assert_eq!(
+            redo.ops,
+            [UndoOp::Create {
+                item: renamed("new", 2, "made")
+            }]
+        );
+        assert_eq!(redo.cursor_after, Some(CursorState::new("new", 4)));
+        let entry = undo.pop_undo().unwrap();
+        assert_eq!(
+            entry.ops,
+            [
+                UndoOp::Delete {
+                    item: renamed("new", 1, "deleted")
+                },
+                UndoOp::Update {
+                    before: renamed("new", 1, "a"),
+                    after: plain_item("c", 1, "c"),
+                },
+            ]
+        );
+        assert_eq!(entry.cursor_before, Some(CursorState::new("new", 1)));
         assert_eq!(entry.cursor_after, Some(CursorState::new("c", 2)));
     }
 

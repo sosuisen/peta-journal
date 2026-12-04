@@ -1,23 +1,28 @@
 //! Search: page names, the text of items, tags, and the filters of the combined search.
 
 use chrono::TimeZone;
-use journal_core::clock::Clock;
+use journal_core::clock::{Clock, SteppedClock};
 use serde_json::{json, Value};
 
 use crate::common::items::{answer, field_of_each, id};
 use crate::common::Core;
 
 impl Core {
-    /// Sets the clock of the core to the local time given, such as `2026-03-12T10:00:00`. The
-    /// date filters read a day in the time zone of the OS, so the tests pass in any zone.
+    /// A core whose clock stands at the start of 2026, local time, so that a test can move
+    /// it on to the times it makes its items at. Dates only rise, so the clock starts before
+    /// them.
+    fn in_early_2026() -> Core {
+        Core::with_clock(SteppedClock::stopped_at(local_millis(
+            "2026-01-01T00:00:00",
+        )))
+    }
+
+    /// Moves the clock of the core on to the local time given, such as
+    /// `2026-03-12T10:00:00`. The date filters read a day in the time zone of the OS, so the
+    /// tests pass in any zone.
     fn set_time(&self, local: &str) {
-        let naive = chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M:%S").unwrap();
-        let at = chrono::Local
-            .from_local_datetime(&naive)
-            .earliest()
-            .unwrap()
-            .timestamp_millis();
-        self.clock.advance(at - self.clock.now_millis());
+        self.clock
+            .advance(local_millis(local) - self.clock.now_millis());
     }
 
     /// The ids of the items the combined search finds, in the order it gives them.
@@ -247,10 +252,20 @@ impl Core {
     }
 }
 
+/// The local time given, such as `2026-03-12T10:00:00`, in milliseconds since 1970 (UTC)
+fn local_millis(local: &str) -> i64 {
+    let naive = chrono::NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M:%S").unwrap();
+    chrono::Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .unwrap()
+        .timestamp_millis()
+}
+
 // `created:`に日を書くと、その日に作った項目だけが見つかる。
 #[test]
 fn created_with_a_day_finds_the_items_made_that_day() {
-    let notes = Core::new();
+    let notes = Core::in_early_2026();
     let items = items_made_at(
         &notes,
         &[
@@ -270,7 +285,7 @@ fn created_with_a_day_finds_the_items_made_that_day() {
 // `created:`に月を書くと、その月に作った項目だけが見つかる。
 #[test]
 fn created_with_a_month_finds_the_items_made_that_month() {
-    let notes = Core::new();
+    let notes = Core::in_early_2026();
     let items = items_made_at(
         &notes,
         &[
@@ -290,7 +305,7 @@ fn created_with_a_month_finds_the_items_made_that_month() {
 // 12月を書くと、その年の12月の項目だけが見つかり、翌年の1月の項目は見つからない。
 #[test]
 fn created_with_december_ends_at_the_new_year() {
-    let notes = Core::new();
+    let notes = Core::in_early_2026();
     let items = items_made_at(
         &notes,
         &[
@@ -309,7 +324,7 @@ fn created_with_december_ends_at_the_new_year() {
 // `..`は始めの日から終わりの日まで、`>`はその日のあと、`<`はその日の前に作った項目を見つける。
 #[test]
 fn a_range_after_and_before_find_the_items_made_in_them() {
-    let notes = Core::new();
+    let notes = Core::in_early_2026();
     let items = items_made_at(
         &notes,
         &[
@@ -337,7 +352,7 @@ fn a_range_after_and_before_find_the_items_made_in_them() {
 // `modified:`は、作った日ではなく、最後に変えた日で項目を見つける。
 #[test]
 fn modified_finds_the_items_by_the_day_they_were_last_changed() {
-    let notes = Core::new();
+    let notes = Core::in_early_2026();
     let items = items_made_at(&notes, &["2026-04-01T12:00:00", "2026-04-01T12:01:00"]);
     notes.set_time("2026-04-09T12:00:00");
     notes.update_item(items[0].as_str().unwrap(), json!({ "body": "changed" }));

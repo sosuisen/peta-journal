@@ -28,6 +28,7 @@ mod journals;
 mod markdown_conversions;
 mod merging_items;
 mod moving_items;
+mod new_database;
 mod page_properties;
 mod pages;
 mod paste;

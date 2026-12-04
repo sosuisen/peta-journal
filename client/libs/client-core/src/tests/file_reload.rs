@@ -1,8 +1,9 @@
 //! Reloading the shown page when its Markdown file changes on disk.
 
 use crate::app::Event;
-use crate::harness::{create_calls, item, typed, Harness};
+use crate::harness::{batch_calls, create_calls, item, typed, update_calls, Harness};
 use crate::model::PageWithItems;
+use crate::model::{BatchOpInput, ItemPosition};
 use crate::ops::file_reload::AskedAt;
 use crate::rest::ClientId;
 
@@ -110,12 +111,10 @@ fn an_edited_item_not_typed_into_that_the_server_lost_goes_and_the_focus_moves_u
     assert_eq!(h.model.state.focused_item_id(), Some("a"));
 }
 
-// 打っている編集中の項目がサーバーの版で消えていたら、同じidで、手元の並びの前の項目の後に作り直され、編集が続く。
+// 打っている編集中の項目がサーバーの版で消えていたら、idを渡さずに、手元の並びの前の項目の後に新しい項目として作られる。別の端末が消した項目を、同じidで生き返らせない（ADR 098）。
 #[test]
-fn an_edited_item_typed_into_that_the_server_lost_is_made_again_after_the_item_before_it() {
-    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 2, "")]);
-    typed(&mut h, "b", "typed here");
-    server_has(&mut h, vec![item("a", 1, "a")]);
+fn an_edited_item_typed_into_that_the_server_lost_is_made_as_a_new_item_after_the_item_before_it() {
+    let mut h = lost_while_typed("typed here");
 
     file_changed(&mut h);
 
@@ -126,16 +125,187 @@ fn an_edited_item_typed_into_that_the_server_lost_is_made_again_after_the_item_b
             "after:a".to_string(),
             2,
             "typed here".to_string(),
-            Some("b".to_string())
+            None
         )]
     );
-    assert_eq!(h.outline(), ["a:1=a", "b:2=typed here"]);
-    assert!(h.model.state.is_editing("b"));
 }
 
-// 手元の並びで前にあった項目もサーバーの版になければ、打っている項目はページの最初に作り直される。
+// 新しいidが返ると、項目はそのidになり、同じ場所に残る。打ちかけの文、編集中の印、フォーカス、カーソルの位置は変わらない。
 #[test]
-fn a_lost_typed_item_whose_item_before_went_too_is_made_again_first() {
+fn the_new_item_takes_the_new_id_in_the_same_place_with_the_typing_and_the_cursor() {
+    let mut h = lost_while_typed("typed here");
+
+    file_changed(&mut h);
+
+    assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
+    assert!(h.model.state.is_editing("new1"));
+    assert!(!h.model.state.is_editing("b"));
+    assert_eq!(h.model.state.focused_item_id(), Some("new1"));
+    let request = h.model.state.focus_request().unwrap();
+    assert_eq!(
+        (request.item_id.as_str(), request.cursor),
+        ("new1", Some(4))
+    );
+}
+
+// 新しいidが返ったあとに打った文は、新しいidに保存される。未保存の印も新しいidに移る。
+#[test]
+fn the_typing_after_the_new_id_came_is_saved_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+
+    typed(&mut h, "new1", "typed here and more");
+    h.fire_timers();
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+    assert!(h.model.edits.dirty_item_ids.contains("new1"));
+    assert!(!h.model.edits.dirty_item_ids.contains("b"));
+}
+
+// 作成の答えを待つ間に打った文は、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+#[test]
+fn the_typing_while_the_new_item_is_made_is_saved_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+
+    typed(&mut h, "b", "typed here and more");
+    h.fire_timers();
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+    h.fire_timers();
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+    assert_eq!(
+        h.outline(),
+        ["a:1=a", "new1:2=typed here and more", "c:1=c"]
+    );
+}
+
+// 作成の答えを待つ間に編集を終えても、古いidへは保存されない。答えが来てから、新しいidへ保存され、編集が閉じる。
+#[test]
+fn an_edit_ended_while_the_new_item_is_made_is_saved_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::EditFinished {
+        item_id: "b".into(),
+    });
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+    assert!(!h.model.state.is_editing("new1"));
+}
+
+// 作成の答えを待つ間に矢印で次の項目へ移っても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+#[test]
+fn an_arrow_out_of_the_item_while_it_is_made_saves_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::NavigateDown {
+        item_id: "b".into(),
+        cursor: 0,
+    });
+    assert!(update_calls(&h.api).is_empty());
+    assert!(h.model.state.is_editing("c"));
+
+    h.release_held();
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+}
+
+// 作成の答えを待つ間にアプリを閉じても、古いidへは保存されない。答えが来てから、新しいidへ保存される。
+#[test]
+fn closing_while_the_new_item_is_made_saves_to_the_new_id_after_the_answer() {
+    let mut h = lost_while_typed("typed here");
+    h.hold("CreateItem");
+    file_changed(&mut h);
+    typed(&mut h, "b", "typed here and more");
+
+    h.send(Event::Closing);
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+    assert_eq!(
+        update_calls(&h.api),
+        [("new1".to_string(), Some("typed here and more".to_string()))]
+    );
+}
+
+// サーバーが作成を断ったら、項目は古いidのまま、打ちかけの文と編集を残す。次の読み直しで、もう一度新しい項目として作られる。
+#[test]
+fn a_refused_make_keeps_the_typing_and_the_next_reload_makes_it_again() {
+    let mut h = lost_while_typed("typed here");
+    h.api.fail_next("CreateItem", "refused");
+
+    file_changed(&mut h);
+    assert_eq!(h.outline(), ["a:1=a", "b:2=typed here", "c:1=c"]);
+    assert!(h.model.state.is_editing("b"));
+
+    server_has(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);
+    file_changed(&mut h);
+    assert_eq!(create_calls(&h.api).len(), 2);
+    assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
+}
+
+// 打ちかけの文が2つ以上のブロックなら、作成は1つ目のブロックだけを送る。項目は打った文のまま残り、編集の終わりに、分割のルールで残りのブロックが新しい項目になる（ADR 098）。
+#[test]
+fn a_lost_typing_of_two_blocks_is_made_with_the_first_block_and_split_when_the_edit_ends() {
+    let mut h = lost_while_typed("para\n- item");
+
+    file_changed(&mut h);
+    let bodies: Vec<String> = create_calls(&h.api).into_iter().map(|c| c.3).collect();
+    assert_eq!(bodies, ["para"]);
+    assert_eq!(h.outline(), ["a:1=a", "new1:2=para\n- item", "c:1=c"]);
+
+    h.send(Event::EditFinished {
+        item_id: "new1".into(),
+    });
+    let batch = &batch_calls(&h.api)[0];
+    assert!(
+        matches!(&batch[0], BatchOpInput::Update { id, body: Some(body), .. } if id == "new1" && body == "para")
+    );
+    assert!(
+        matches!(&batch[1], BatchOpInput::Insert { position, body, .. } if *position == ItemPosition::after("new1") && body == "- item")
+    );
+}
+
+// 消える前の打ちかけは、新しいidの項目の打ちかけとして取り消せる。取り消しは新しいidへ送られ、カーソルも新しいidの項目に戻る。
+#[test]
+fn an_undo_of_the_typing_before_the_reload_goes_to_the_new_id() {
+    let mut h = lost_while_typed("typed here");
+    file_changed(&mut h);
+
+    h.send(Event::Undo);
+
+    assert_eq!(h.outline(), ["a:1=a", "new1:2=", "c:1=c"]);
+    let undone = &batch_calls(&h.api)[0];
+    assert!(
+        matches!(&undone[0], BatchOpInput::Update { id, body: Some(body), .. } if id == "new1" && body.is_empty())
+    );
+    assert_eq!(h.model.state.focused_item_id(), Some("new1"));
+}
+
+// 手元の並びで前にあった項目もサーバーの版になければ、打っている項目はページの最初に新しい項目として作られる。
+#[test]
+fn a_lost_typed_item_whose_item_before_went_too_is_made_first() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "")]);
     typed(&mut h, "b", "typed here");
     server_has(&mut h, vec![item("c", 1, "c")]);
@@ -144,7 +314,17 @@ fn a_lost_typed_item_whose_item_before_went_too_is_made_again_first() {
 
     let positions: Vec<String> = create_calls(&h.api).into_iter().map(|c| c.1).collect();
     assert_eq!(positions, ["first"]);
-    assert_eq!(h.bodies(), ["b=typed here", "c=c"]);
+    assert_eq!(h.bodies(), ["new1=typed here", "c=c"]);
+}
+
+/// The items `a`, `b` and `c`, with `body` typed into `b` and the cursor 4 characters into
+/// it. The next reading of the page has lost `b`.
+fn lost_while_typed(body: &str) -> Harness {
+    let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 2, ""), item("c", 1, "c")]);
+    typed(&mut h, "b", body);
+    h.model.state.set_focused_item("b", Some(4));
+    server_has(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);
+    h
 }
 
 // 打っている項目も、字下げと並びはサーバーの版になる。残すのは本文だけである。

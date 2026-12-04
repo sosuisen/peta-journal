@@ -381,6 +381,10 @@ test.describe('outline editing', () => {
       items => items.length === 2 && items[1].body === 'two',
     );
     await openEditor(page, firstId);
+    // The edit of the second item ends with a save of its own, which closes its editor after
+    // the answer. Without this wait, that save could be counted with the writes of the Delete
+    // (#1500)
+    await expect(editorOf(page, second.id)).toHaveCount(0);
     const writes: unknown[] = [];
     page.on('request', r => {
       if (r.method() !== 'GET')
