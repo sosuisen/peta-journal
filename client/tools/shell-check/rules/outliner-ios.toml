@@ -117,4 +117,4 @@ excluded = "a native shell reads the border of client-native-bridge, not the JSO
 test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/ToldBodiesTests.swift"
 
 [common.focus-races]
-pending = 1565
+test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/KeyRelayTests.swift"
