@@ -1381,6 +1381,7 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
         let cmd = dispatch_with_calls(event, model);
+        ops::edit::forget_told_of_hidden(model);
         let calls = model.calls.clone();
         Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
