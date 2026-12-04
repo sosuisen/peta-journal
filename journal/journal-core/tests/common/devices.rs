@@ -51,6 +51,17 @@ impl Device {
         Device::with_clock(dir, WAIT, SteppedClock::stopped())
     }
 
+    /// A device with an empty database, started on a copy of the folder of another device, as
+    /// a new install on a folder that the cloud already filled. A minute after the other
+    /// device: the dates it gives differ from those the other device wrote, even to the second
+    pub fn new_on_the_folder_of(dir: &Path, from: &Device) -> Device {
+        from.export();
+        copy_folder(&from.root, &dir.join("markdown"));
+        let clock = SteppedClock::default();
+        clock.advance(60_000);
+        Device::with_clock(dir, WAIT, clock)
+    }
+
     fn with(dir: &Path, wait: Duration) -> Device {
         Device::with_clock(dir, wait, SteppedClock::default())
     }
@@ -71,15 +82,21 @@ impl Device {
     /// version given: a device that ran an older server until now. The tables stay as they
     /// are, so the version is one whose migration changes no table.
     pub fn started_again_from_version(self, version: i64) -> Device {
+        let conn = self.core.db.conn().unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        drop(conn);
+        self.started_again()
+    }
+
+    /// The device started again on its folder and its database, as after it was off for a
+    /// while. What came into the folder meanwhile waits for the scan (`scan`)
+    pub fn started_again(self) -> Device {
         let Device {
             core,
             root,
             told,
             clock,
         } = self;
-        let conn = core.db.conn().unwrap();
-        conn.pragma_update(None, "user_version", version).unwrap();
-        drop(conn);
         drop(core);
         let (core, root) = start(root.parent().unwrap(), WAIT, told.clone(), clock.clone());
         Device {
@@ -149,9 +166,15 @@ impl Device {
         std::fs::read_to_string(self.root.join(rel_path)).unwrap()
     }
 
+    /// The scan of the folder, which the server runs a moment after it starts, and then at
+    /// times
+    pub fn scan(&self) {
+        self.core.reconcile.scan();
+    }
+
     /// The paths the scan holds as deleted files, to ask the user about
     pub fn missing(&self) -> Vec<String> {
-        self.core.reconcile.scan();
+        self.scan();
         self.core
             .file_sync_state
             .find_missing()
@@ -203,6 +226,19 @@ fn walk(dir: &Path) -> Vec<String> {
         }
     }
     found
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_folder(&path, &target);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
 }
 
 pub const INDEX: &str = "docs/d/index.md";
