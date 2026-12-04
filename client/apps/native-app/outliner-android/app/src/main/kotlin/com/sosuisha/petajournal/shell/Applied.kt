@@ -201,6 +201,7 @@ private fun outlineOf(panel: OutlinePanel, rows: List<Row>) =
         focusOrder = panel.focusOrder,
         focusedItemId = panel.focusedItemId,
         keyRelayHolding = panel.keyRelayHolding,
+        pressed = panel.pressed,
         wiki = panel.wiki,
         scrolledFromTop = panel.scrolledFromTop,
     )

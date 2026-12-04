@@ -10,6 +10,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::file_body::{body_and_cursor_in_file, has_two_blocks_or_more, split_into_blocks};
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TranscludedTrees};
+use crate::ops::edit::keys_back_where_the_hold_started;
 use crate::ops::edit::{
     discard_pending_edit, focus_editor, record_typing, show_parsed, typed_body,
 };
@@ -21,6 +22,7 @@ use crate::outline::tree::{
     has_sibling_below, place_of_split_off_items, position_before, transclusion_context_of,
 };
 use crate::outline::CursorState;
+use crate::outline::KeyTarget;
 use crate::util::{char_len, split_at_char};
 use crux_core::Command;
 use std::collections::HashMap;
@@ -48,7 +50,9 @@ pub fn handle_enter(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
         return body_changed(model, item_id, body);
     }
     // The next editor is focused after the next render; keys pressed before that are kept for it
-    model.key_relay.hold_until_focus();
+    model
+        .key_relay
+        .hold_until_focus(KeyTarget::new(item_id, Some(cursor)));
     let discard = discard_pending_edit(model, &item);
 
     if item.body.is_empty()
@@ -395,7 +399,7 @@ pub fn show_split(
     let keys = model.key_relay.hand_over();
     let (Some(before), Some(places)) = (model.state.get_item_by_id(item_id), places) else {
         // No editor is focused: no answer would end the hold
-        model.key_relay.release();
+        model.key_relay.release(None);
         return done();
     };
     model
@@ -436,11 +440,12 @@ pub fn show_split(
 /// Ends the wait for the next editor after a split that did not reach the server, and
 /// schedules the auto-save of the typed text the split was to carry.
 pub fn split_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
-    model.key_relay.release();
-    match (model.cloned_item(item_id), typed_body(model, item_id)) {
+    let back = keys_back_where_the_hold_started(model);
+    let save = match (model.cloned_item(item_id), typed_body(model, item_id)) {
         (Some(item), Some(typed)) if unsaved => record_typing(model, &item, &typed),
         _ => done(),
-    }
+    };
+    Command::all([back, save])
 }
 
 /// The page that shows the item through a transclusion: the page of the transclusion.
@@ -529,7 +534,7 @@ pub fn focus_after_split(
         (item_id.to_string(), char_len(&item.body))
     } else {
         // No editor is focused: no answer would end the hold
-        model.key_relay.release();
+        model.key_relay.release(None);
         return done();
     };
     model.state.add_editing_item(&target);

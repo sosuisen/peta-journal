@@ -78,6 +78,7 @@ export function outline(changes: Partial<OutlinePanel> = {}): OutlinePanel {
     null,
     null,
     false,
+    0n,
     new WikiView(null, [], 0n, 0, 0),
     false,
   );

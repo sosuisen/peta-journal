@@ -474,6 +474,16 @@ impl WebShell {
         self.bridge.press(key).map_err(|e| JsError::new(&e))
     }
 
+    /// Takes a `KeyPress` as JSON, as `press` does, with the number `pressed` that the shell
+    /// gave it. When the core takes the key, the changes show the number (ADR 104, decision 3).
+    /// A number of JavaScript, not a `BigInt`: no session presses more keys than it holds.
+    #[wasm_bindgen(js_name = pressNumbered)]
+    pub fn press_numbered(&self, key: &str, pressed: u32) -> Result<Option<String>, JsError> {
+        self.bridge
+            .press_numbered(key, u64::from(pressed))
+            .map_err(|e| JsError::new(&e))
+    }
+
     /// Takes a `Typing` as JSON, and returns the changes.
     pub fn typed(&self, typing: &str) -> Result<String, JsError> {
         self.bridge.typed(typing).map_err(|e| JsError::new(&e))

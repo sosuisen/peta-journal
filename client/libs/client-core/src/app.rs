@@ -611,6 +611,12 @@ pub enum Event {
     },
     /// A key pressed while the relay holds keys for the next editor.
     KeyHeld(DeferredKey),
+    /// The core has taken the key press numbered `pressed`: the bridge sends it right after the
+    /// event of the key (`press_numbered`). The view shows the number, by which the shell knows
+    /// that the core has taken the key, and stops giving keys to the core (ADR 104, decision 3).
+    Pressed {
+        pressed: u64,
+    },
     /// The field of an editor that the core ordered focused took the keyboard (ADR 087).
     EditorFocused {
         item_id: Option<String>,
@@ -1052,6 +1058,7 @@ where
 /// Makes the commands of `event` with the calls of `model` at hand for [`run`].
 fn dispatch_with_calls(event: Event, model: &mut Model) -> Cmd {
     let before = CALLS.with(|c| c.replace(Some(model.calls.clone())));
+    let event = ops::renamed_ids::read_renamed(event, &model.edits.renamed);
     let cmd = dispatch(event, model);
     CALLS.with(|c| c.replace(before));
     cmd
@@ -1230,6 +1237,9 @@ pub struct Model {
     pub undo: UndoStacks,
     pub selection: Selection,
     pub key_relay: KeyRelay,
+    /// The number of the last key press that the core took (ADR 104, decision 3). 0 while the
+    /// shell numbers none.
+    pub pressed: u64,
     pub edits: EditState,
     /// The calls to the server that wait for their answers.
     pub calls: Arc<Calls>,
@@ -1291,6 +1301,7 @@ impl Default for Model {
             undo: UndoStacks::default(),
             selection: Selection::default(),
             key_relay: KeyRelay::default(),
+            pressed: 0,
             edits: EditState::default(),
             calls: Arc::default(),
             move_in_progress: false,
@@ -1381,6 +1392,7 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
         let cmd = dispatch_with_calls(event, model);
+        ops::edit::forget_told_of_hidden(model);
         let calls = model.calls.clone();
         Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
@@ -1643,12 +1655,6 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
         EditorClosed { item_id } => {
-            let item_id = model
-                .edits
-                .renamed
-                .get(&item_id)
-                .cloned()
-                .unwrap_or(item_id);
             model.state.remove_editing_item(&item_id);
             done()
         }
@@ -1684,8 +1690,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SendToStash { item_id } => ops::action::send_to_stash(model, &item_id),
         Stashed { stashed } => ops::action::show_stashed(model, *stashed),
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
-        KeyHeld(key) => {
-            model.key_relay.hold(key);
+        KeyHeld(key) => ops::edit::key_held(model, key),
+        Pressed { pressed } => {
+            model.pressed = model.pressed.max(pressed);
             done()
         }
         EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),

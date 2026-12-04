@@ -21,6 +21,18 @@
 # - focus-races: ADR 104 decisions 2 and 3, the shell gives the keys to the core while it holds
 #   them, and answers an order to focus an editor only after its field took the keyboard
 #   (#1564). The part `focus` of the examples
+# - renamed-races: the core reads an event that names the old id of an item it has just given a
+#   new id as the new id, so the body the shell told is saved and told on the new id (#1612).
+#   The part `renamed` of the examples
+# - move-races: ADR 104 decisions 2 and 3, the user moves between items with an arrow up or
+#   down, an Enter that splits or a Backspace that joins, and types right after; the shell ends
+#   with the field and the cursor that the example says (#1601). The part `move` of the examples
+# - pressed-races: ADR 104 decision 3, the user types right after a key that can move the edit,
+#   before the view of the core comes. The shell numbers the press and gives the keys to the core
+#   until a view shows the number (#1614). The part `pressed` of the examples
+# - reload-races: ADR 104 decision 1, the file of the page changes while the user edits an item
+#   without typing. The core opens no field; the row comes, and the shell writes the field with
+#   it and keeps its own cursor (#1614). The part `reload` of the examples
 [common.list-changes]
 examples = "list-changes.json"
 
@@ -39,14 +51,28 @@ examples = "races.json"
 [common.focus-races]
 examples = "races.json"
 
+[common.renamed-races]
+examples = "races.json"
+
+[common.move-races]
+examples = "races.json"
+
+[common.pressed-races]
+examples = "races.json"
+
+[common.reload-races]
+examples = "races.json"
+
 # S2: the kinds of `Event` that the core sends to itself. No shell sends them, so no shell
-# needs to name them. The reasons are of four kinds:
+# needs to name them. The reasons are of five kinds:
 #
 # - "answer": the core sends it when the journal server answers a request of the core.
 # - "timer": the core sends it when a timer that the core started ends.
 # - "step": the core sends it as the next step of another event.
 # - "request": the core sends it when the shell answers a request of the core, such as an
 #   effect that reads the clock. The shell answers through `resolve`, not with an `Event`.
+# - "press": the bridge sends it after the event of a key that the shell gave with a number
+#   (`press_numbered`, ADR 104 decision 3). The shell gives the number, not the `Event`.
 #
 # A kind is here only when the core makes it in its own code, and no shell has a reason to
 # make it.
@@ -105,6 +131,7 @@ PageReplaced = "answer: a page read again"
 PasteFailed = "answer: the server refused a paste"
 Pasted = "answer: the server did a paste"
 PastedPageReloaded = "answer: a page read again after a paste in a transclusion"
+Pressed = "press: the core took the key that the shell numbered"
 PreviousJournalsLoaded = "step: the load of the older journals ended"
 PropertyDefinitionAdded = "answer: the server accepted a new key"
 PropertyDefinitionRefused = "answer: the server refused a change of the definitions"

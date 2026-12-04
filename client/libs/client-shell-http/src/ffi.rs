@@ -55,6 +55,14 @@ impl PetaCore {
         self.shell.press(key).map_err(|e| e.to_string())
     }
 
+    /// Takes a key of the shell, as `press` does, with the number `pressed` that the shell gave
+    /// it. When the core takes the key, the view shows the number (ADR 104, decision 3).
+    pub fn press_numbered(&self, key: &[u8], pressed: u64) -> Result<bool, String> {
+        self.shell
+            .press_numbered(key, pressed)
+            .map_err(|e| e.to_string())
+    }
+
     /// Takes a change of the Markdown of an item in its text field: a `Typing` as bytes. The
     /// core adds the time.
     pub fn typed(&self, typing: &[u8]) -> Result<(), String> {
