@@ -297,6 +297,11 @@ public sealed partial class Shell : IDisposable
             orders.KeyboardTaken(itemId, insert);
     }
 
+    /// <summary>
+    /// The field of the item lost the keyboard: an order for it waits until it takes it again.
+    /// </summary>
+    public void KeyboardLeft(string itemId) => orders.KeyboardLeft(itemId);
+
     /// <summary>Answers the confirmation on screen.</summary>
     public void Answer(bool yes)
     {

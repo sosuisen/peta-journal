@@ -125,4 +125,35 @@ public sealed class FocusOrdersTests
         orders.KeyboardTaken("b", _ => { });
         Assert.Equal([1U], answered);
     }
+
+    // 入力欄がキーボードを取ったあとに、その項目への注文が届くと、預けたキーをその入力欄に入れてから、すぐに答える。窓は、注文の番号を、注文より先に受けて実行することがある（ADR 104、#1301）。
+    [Fact]
+    public void An_order_for_the_field_that_has_the_keyboard_is_answered_when_it_comes()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        orders.KeyboardTaken("a", keys => events.AddRange(keys.Select(key => key.Key)));
+
+        orders.Given(7, "a", [Key("s")]);
+
+        Assert.Equal(["s", "answer 7"], events);
+    }
+
+    // 入力欄がキーボードを失ったあとに届いた、その項目への注文は、入力欄がもう一度キーボードを取るまで待つ。
+    [Fact]
+    public void An_order_for_a_field_that_lost_the_keyboard_waits_until_it_takes_it_again()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        void Insert(IReadOnlyList<DeferredKey> keys) =>
+            events.AddRange(keys.Select(key => key.Key));
+        orders.KeyboardTaken("a", Insert);
+        orders.KeyboardLeft("a");
+
+        orders.Given(7, "a", [Key("s")]);
+        Assert.Empty(events);
+
+        orders.KeyboardTaken("a", Insert);
+        Assert.Equal(["s", "answer 7"], events);
+    }
 }
