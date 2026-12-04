@@ -1270,6 +1270,95 @@
           }
         }
       ]
+    },
+    {
+      "id": "a-key-before-the-view-after-arrow-down-goes-to-the-item-below",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "arrowDown": {
+            "cursor": 5,
+            "item": "a"
+          },
+          "by": "user"
+        },
+        {
+          "by": "shell",
+          "press": 1
+        },
+        {
+          "by": "user",
+          "key": "x"
+        },
+        {
+          "by": "shell",
+          "keyHeld": "x"
+        },
+        {
+          "by": "core",
+          "focusEditor": {
+            "item": "b",
+            "replayKeys": [
+              "x"
+            ]
+          }
+        },
+        {
+          "by": "core",
+          "edit": {
+            "body": "body of b",
+            "cursor": 5,
+            "item": "b"
+          }
+        },
+        {
+          "by": "core",
+          "pressed": 1
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": true
+        },
+        {
+          "by": "os",
+          "keyboardTaken": true
+        },
+        {
+          "by": "shell",
+          "insertKeys": [
+            "x"
+          ]
+        },
+        {
+          "answer": "focusEditor",
+          "by": "shell"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 6,
+            "field": "body xof b",
+            "item": "b"
+          }
+        }
+      ]
     }
   ],
   "renamed": [

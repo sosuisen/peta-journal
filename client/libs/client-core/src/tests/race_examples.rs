@@ -789,7 +789,12 @@ ab",
     let open_block = shell
         .example("a-key-before-the-view-after-enter-in-an-unclosed-block-goes-after-the-new-line");
 
-    vec![enter, open_block]
+    let mut shell = MoveShell::new("a", 5);
+    shell.user_moves_and_types_before_the_view(Move::Down, "x");
+    shell.os_gives_the_keyboard();
+    let down = shell.example("a-key-before-the-view-after-arrow-down-goes-to-the-item-below");
+
+    vec![enter, open_block, down]
 }
 
 /// The examples where the user moves between items and types right after.
