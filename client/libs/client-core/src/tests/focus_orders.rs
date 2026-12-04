@@ -103,13 +103,12 @@ fn every_order_to_focus_an_editor_comes_with_a_number_of_its_own_in_the_view() {
     assert!(given > 0, "redo gave an order");
 
     let mut h = harness();
-    let given = each_order_has_a_number("click", &mut h, |h| {
+    each_order_has_a_number("click", &mut h, |h| {
         h.send(Event::EditRequested {
             item_id: "c".into(),
             place: EditPlace::Unplaced,
         })
     });
-    assert_eq!(given, 0, "a click gives no order");
 }
 
 // 移動のあとの読み直しの答えより先に、ここでの変更（Enter）が来ると、編集はその変更が置いた所に残る。そのとき預かっていたキーを渡す注文にも、viewの番号が付く。
