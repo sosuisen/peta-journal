@@ -43,4 +43,16 @@ class KeyboardDownTest {
 
         assertFalse(down.moved(source = 900, target = 0, editing = true))
     }
+
+    // キーボードが上がったまま始まった編集は、キーボードが下がると終わる。
+    @Test
+    fun an_edit_begun_with_the_keyboard_up_ends_when_it_goes_down() {
+        // The keyboard of the search comes up, and no item is edited yet
+        down.moved(source = 0, target = 900, editing = false)
+        down.moved(source = 900, target = 900, editing = false)
+        // An item is touched: the keyboard stays up, and does not move
+        down.editStarted()
+
+        assertTrue(down.moved(source = 900, target = 0, editing = true))
+    }
 }
