@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
+import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
 import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle, runJobs } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
@@ -278,6 +278,20 @@ test('each job measures the coverage in a step that the ci never skips', () => {
     assert.equal(step.needs, undefined, job);
     assert.equal(step.os, COVERAGE_OS[job], job);
     assert.equal(step.tools, undefined, job);
+  }
+});
+
+// What a step does, as the hook tells it (#1648). A job passes in the hook only when it ran a step
+// that builds or tests its code. A change to these lists shows in the diff of this file
+const STEP_KINDS = ['prepare', 'check', 'build', 'test', 'tooling'];
+const PASSING_KINDS = ['build', 'test'];
+
+// どのジョブのどの段も、何をする段かを名乗る。フックは、ビルドかテストの段を1つも回していないジョブを、通ったと言わない（#1648）。
+test('every step of every job says what it does, and only a build or a test makes a job pass', () => {
+  assert.deepEqual(Object.keys(KINDS), STEP_KINDS);
+  assert.deepEqual(PASSES, PASSING_KINDS);
+  for (const [name, job] of Object.entries(JOBS)) {
+    for (const step of job.steps) assert.ok(STEP_KINDS.includes(step.does), `${name}: "${step.run}" does ${step.does}`);
   }
 });
 
