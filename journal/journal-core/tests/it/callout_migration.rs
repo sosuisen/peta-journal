@@ -126,8 +126,10 @@ fn a_file_of_a_device_before_the_new_server_does_not_bring_the_old_callouts_back
     a.export();
 
     // B changes another item, so its file is newer and its callouts are as old as before
-    time_passes(&[&a, &b]);
+    b.acts_after(&a);
     b.atlas_item(1, "A card of B", &[]);
+    // A takes the file in later, or only the date of the page in the front matter differs
+    a.acts_after(&b);
     assert_eq!(a.receive(&b, ATLAS), Outcome::Imported);
 
     assert_eq!(a.outline()[..4], NEW_OUTLINE);
@@ -172,7 +174,7 @@ fn an_old_callout_changed_later_on_a_device_before_the_new_server_comes_back_as_
     let a = a.started_again_from_version(BEFORE);
     a.export();
 
-    time_passes(&[&a, &b]);
+    b.acts_after(&a);
     b.core
         .item_service
         .update_item(&callouts[0], Some("Hello again"), None, None)

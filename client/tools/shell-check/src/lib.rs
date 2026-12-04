@@ -8,6 +8,7 @@ pub mod common;
 pub mod events;
 pub mod s1;
 pub mod s2;
+pub mod waits;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -41,6 +42,19 @@ struct ShellRules {
     s2: ShellS2,
     #[serde(default)]
     common: ShellCommon,
+    /// The time waits that the screen tests of the shell may hold (issue 1602).
+    waits: Option<ShellWaits>,
+}
+
+/// The screen tests of a shell, and the time waits that they may hold (issue 1602).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShellWaits {
+    /// The folders of the screen tests, from the root of the repository.
+    tests: Vec<PathBuf>,
+    /// The waits allowed, in groups that share a reason.
+    #[serde(default)]
+    allowed: Vec<waits::Allowed>,
 }
 
 /// What a shell says of the common tests (ADR 089).
@@ -166,6 +180,90 @@ pub fn run_common(root: &Path, rules: &Path, shell: &str) -> Result<Vec<common::
         entries: &rules.common.entries,
     };
     Ok(common::check(root, &core.common, &shell))
+}
+
+/// Checks that the screen tests of `shell` in the repository at `root` wait on time only where
+/// the rules in `rules` allow it (issue 1602). A shell whose rules have no `[waits]` is an error.
+pub fn run_waits(root: &Path, rules: &Path, shell: &str) -> Result<Vec<waits::Problem>, String> {
+    let rules: ShellRules = read_toml(&rules.join(format!("{shell}.toml")))?;
+    let language = rules.s2.language;
+    let shell_waits = rules
+        .waits
+        .ok_or_else(|| format!("{shell}.toml has no [waits]"))?;
+    let mut files = Vec::new();
+    for folder in &shell_waits.tests {
+        test_files(&root.join(folder), language, &mut files)?;
+    }
+    let ignored = ignored_by_git(root, &shell_waits.tests)?;
+    let mut found = BTreeMap::new();
+    for file in files {
+        if ignored
+            .iter()
+            .any(|path| file.strip_prefix(root).unwrap_or(&file).starts_with(path))
+        {
+            continue;
+        }
+        let n = waits::count(&read(&file)?, language);
+        // With `/` on Windows too, as the rules write it
+        let path: Vec<_> = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect();
+        found.insert(PathBuf::from(path.join("/")), n);
+    }
+    Ok(waits::check(&found, &shell_waits.allowed))
+}
+
+/// The files and folders under `folders` of the git repository at `root` that git ignores, as
+/// `.gitignore` says, relative to `root`. They are no tests of the shell: the packages that a
+/// test folder installs (`node_modules`) and what a build makes there. A folder that git ignores
+/// as a whole comes once. Git is asked, so that `.gitignore` stays the one list of them.
+fn ignored_by_git(root: &Path, folders: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            "--",
+        ])
+        .args(folders)
+        .output()
+        .map_err(|e| format!("git ls-files in {}: {e}", root.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git ls-files in {}: {}",
+            root.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(|path| PathBuf::from(path.trim_end_matches('/')))
+        .collect())
+}
+
+/// Adds every source or test of `language` under `folder` to `into`. A folder that is not there
+/// is an error: a rule that names a wrong folder would find no wait.
+fn test_files(folder: &Path, language: Language, into: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    for entry in entries {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let name = path.to_string_lossy();
+        if path.is_dir() {
+            test_files(&path, language, into)?;
+        } else if language.reads(&name) || language.names_a_test(&name) {
+            into.push(path);
+        }
+    }
+    Ok(())
 }
 
 fn read(path: &Path) -> Result<String, String> {

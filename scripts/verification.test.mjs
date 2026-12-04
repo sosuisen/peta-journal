@@ -365,6 +365,23 @@ test('a change to the sources or the tests of any shell with rules picks a job t
   }
 });
 
+// [waits]を持つどのシェルの画面のテストを変えても、そのシェルの時間の待ちの検査を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（#1602）。
+// clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、画面のテストのあるすべてのシェルの検査を回す。
+test('a change to the screen tests of any shell with waits in its rules picks a job that runs the waits check for that shell', () => {
+  const withWaits = shellRules().filter(({ text }) => /^\[waits\]/m.test(text));
+  assert.deepEqual(
+    withWaits.map(({ shell }) => shell).sort(),
+    ['outliner-android', 'outliner-ios', 'outliner-react', 'stickies-mac', 'stickies-win'],
+  );
+  for (const { shell, text } of withWaits) {
+    const tests = text.match(/^\[waits\]\r?\ntests = \[([^\]]*)\]/m)?.[1];
+    assert.ok(tests, `${shell}: no tests under [waits] in its rules`);
+    const folders = foldersIn(tests);
+    assert.ok(folders.length > 0, shell);
+    assertPicksAJobThatRuns('waits', shell, folders.map((folder) => `${folder}/a`));
+  }
+});
+
 // S1のルールのあるどの境界のソースか、そのルールを変えても、その境界のS1を回す段のあるジョブが選ばれる。段は、どのOSでも回り、フックもCIも回す（ADR 064、#1052）。
 // clientのジョブの`cargo test --workspace`は、shell-checkのテスト（tests/repository.rs）で、すべての境界のS1を回す。journal-serverは`journal`のワークスペースにあるが、shell-checkはそのソースを読むだけなので、clientのジョブが選ばれればよい。
 test('a change to the sources or the rules of any boundary with s1 rules picks a job that runs s1 for that boundary', () => {

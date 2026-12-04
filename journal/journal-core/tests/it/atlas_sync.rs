@@ -106,6 +106,7 @@ fn a_file_not_taken_in_yet_is_not_written_over() {
     b.deliver(&a, "docs/d/a.md");
 
     // B changes the page before it takes in the file that came
+    b.acts_after(&a);
     b.edit(&page, "from B");
     b.export();
     assert!(b.on_disk("docs/d/a.md").contains("from A"));
