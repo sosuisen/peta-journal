@@ -316,7 +316,7 @@ impl<H: Host> Shell<H> {
                 item_id: id,
                 place: EditPlace::ShownLetter(letter),
             }),
-            Inbound::BodyChanged { id, body } => self.body_changed(id, body),
+            Inbound::BodyChanged { id, body, .. } => self.body_changed(id, body),
             Inbound::Typed { id, cursor } => self.typed(id, cursor),
             Inbound::Enter { id, cursor } => self.enter(id, cursor),
             Inbound::BackspaceAtStart { id } => {

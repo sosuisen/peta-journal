@@ -111,9 +111,12 @@ pub enum Inbound {
         id: String,
         letter: usize,
     },
+    /// The body of the item `id` changed. `told` is the number Emacs gave this body, counted up
+    /// by one for each body of the item it tells (ADR 104).
     BodyChanged {
         id: String,
         body: String,
+        told: u64,
     },
     /// A `[`, a `]` or a backtick was typed. It may close a link or a code fence.
     Typed {
