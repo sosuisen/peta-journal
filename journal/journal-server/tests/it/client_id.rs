@@ -28,7 +28,7 @@ async fn a_change_without_an_id_is_refused_and_the_message_names_the_header() {
     let response = nameless()
         .post(url("/api/items"))
         .json(&json!({
-            "pageId": page.id, "position": "last", "level": 1, "body": "x", "id": ""
+            "pageId": page.id, "position": "last", "level": 1, "body": "x"
         }))
         .send()
         .await
@@ -48,8 +48,8 @@ async fn every_post_put_and_delete_of_the_api_needs_an_id() {
     // Each request is in order but for the ID, so only the missing ID can refuse it
     let requests = [
         nameless()
-            .post(url("/api/items/parse"))
-            .json(&json!({ "markdown": "x" })),
+            .post(url("/api/items/export"))
+            .json(&json!({ "itemIds": [item.id] })),
         nameless().put(url("/api/config")).json(&json!({})),
         nameless().delete(url(&format!("/api/items/{}", item.id))),
     ];
