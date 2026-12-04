@@ -16,13 +16,19 @@
 //!   then end as they end with the clocks together, whichever clock is ahead (ADR 105,
 //!   decisions 1 to 3). This holds while the clocks are less than the limit apart.
 //! - Every case: the two devices end alike.
+//! - Every case: the text a change wrote into an item or a card that no device holds in the
+//!   end is in a `.conflict` file of one of the devices (ADR 105, decision 4). A text that
+//!   the user of the other device saw before changing or deleting its item is not lost,
+//!   and needs no such file. This holds while the clocks are less than the limit apart:
+//!   past it, a device ignores the dates of the other, and an edit can look older than the
+//!   item it edits (ADR 105, decision 4, "the cases case ウ misses").
 //!
-//! Changes at the same time are held to the second rule only: one of them loses, and which
-//! one follows the clocks (ADR 105, "what is not fixed").
+//! Changes at the same time are held to the last two rules only: one of them loses, and
+//! which one follows the clocks (ADR 105, "what is not fixed").
 //!
-//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
-//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the lists
-//! cannot go stale.
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
+//! `NOT_ALIKE` and `NOT_KEPT`. A listed case that keeps the rule after all fails too, so the
+//! lists cannot go stale.
 //!
 //! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
 //! it: the ordered changes of one item, card or definition with the second device five
@@ -33,9 +39,11 @@
 //! ```
 //!
 //! `JOURNAL_TEST_MATRIX_SKEWS=540000,660000` gives the skews in milliseconds in place of
-//! those of the table; a skew of the limit or more is only run and printed, as the first rule
-//! does not hold for it. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
-//! case, tab separated, to make the table again.
+//! those of the table; a skew of the limit or more is run, printed and held to the second
+//! rule only. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
+//! case, tab separated, to make the table again. The last column is the texts no device
+//! holds in the end, each with the mark of its change and whether a `.conflict` file holds
+//! it.
 //!
 //! The shared folder is `Folder`, which copies what changed, as a cloud folder does. What a
 //! real cloud folder does in what order is not tested here. Issue #1657 grows this into a
@@ -302,6 +310,44 @@ fn is_not_alike(case: &Case) -> bool {
         })
 }
 
+/// The cases in which a text is lost and no `.conflict` file holds it: an item is edited on
+/// one device and moved to another page on the other at the same time, and the move is the
+/// later of the two by the dates. The device that moved the item takes the item in the file
+/// of the old page for an item of another page and refuses it (`of_another_page`). ADR 105
+/// keeps a file whose edit a later change or a deletion refuses (decision 4), and names no
+/// item moved to another page. The device that edited the item drops it afterwards as an
+/// item the other device deleted, once it wrote its file. They are in #1661.
+const NOT_KEPT: [(&str, bool, Arrival); 6] = [
+    ("body/move-to-page same-item", false, Arrival::Straight),
+    ("body/move-to-page same-item", true, Arrival::Straight),
+    ("body/move-to-page same-item", true, Arrival::Crossed),
+    ("move-to-page/body same-item", false, Arrival::Crossed),
+    ("move-to-page/body same-item", true, Arrival::Straight),
+    ("move-to-page/body same-item", true, Arrival::Crossed),
+];
+
+fn is_not_kept(case: &Case) -> bool {
+    let listed = NOT_KEPT
+        .iter()
+        .any(|(pair, written_first, arrival)| case.is(pair, false, *written_first, *arrival));
+    // The second change is made a second after the first, so it is the later one unless the
+    // clock of the second device is behind
+    let second_is_later = case.second_ahead || case.skew == 0;
+    let move_is_second = matches!(case.second, Change::MoveToPageB(_));
+    listed && move_is_second == second_is_later
+}
+
+/// The first change wrote a text that the second change replaces or deletes: in an ordered
+/// case the second device took the text in before, so its user saw it
+fn second_is_of_the_text_of_first(case: &Case) -> bool {
+    let item_of_first = match case.first {
+        Change::Body(item) => item,
+        Change::Add(_) => Item::New,
+        _ => return false,
+    };
+    matches!(case.second, Change::Body(item) | Change::Delete(item) if item == item_of_first)
+}
+
 /// The shared folder of the two devices: it brings what one device wrote to the folder of
 /// the other, as a cloud folder does, when the test says so
 #[derive(Default)]
@@ -439,7 +485,17 @@ impl World {
                 }
                 folder.alike.insert(rel.clone(), content.clone());
                 std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                let time_before = std::fs::metadata(&target).and_then(|m| m.modified());
                 std::fs::write(&target, content).unwrap();
+                // A cloud folder brings a file later than the device wrote its own. Here it
+                // can come within the same tick of the file system, with the same size: the
+                // scan would take the file for the one it wrote
+                if let Ok(before) = time_before {
+                    let later = before + std::time::Duration::from_millis(5);
+                    let file = std::fs::File::options().write(true).open(&target).unwrap();
+                    file.set_modified(later.max(std::time::SystemTime::now()))
+                        .unwrap();
+                }
             }
             // What the sender had in its folder and has no more, it deleted
             for rel in &folder.had[slot] {
@@ -605,6 +661,38 @@ struct End {
     /// not held against a rule: the file of a tag page that went with its last tag on one
     /// device is such a file on the other.
     missing: [usize; 2],
+    /// The text each change wrote into an item or a card that no device holds in the end,
+    /// by the mark of the change, and whether a backup of a conflict on either device holds
+    /// it
+    gone: Vec<(String, bool)>,
+}
+
+/// The text the change writes into an item or a card, if it writes one
+fn text_of(change: Change, mark: &str) -> Option<String> {
+    match change {
+        Change::Body(item) => Some(format!("{}-E{mark}", format!("{item:?}").to_lowercase())),
+        Change::Add(Page::Atlas) => Some(format!("n{mark}")),
+        Change::Add(_) => Some(format!("N{mark}")),
+        _ => None,
+    }
+}
+
+/// The lines of the backups of conflicts of the device that hold what items and cards say:
+/// no front matter and no line of ids and dates
+fn kept_lines(device: &Device) -> Vec<String> {
+    let backups = device.conflicts();
+    let backups = backups.iter().filter(|path| path.contains(".conflict-"));
+    let texts = backups.map(|path| std::fs::read_to_string(path).unwrap_or_default());
+    let lines = texts.flat_map(|text| {
+        let body = text
+            .splitn(3, "---\n")
+            .last()
+            .unwrap_or_default()
+            .to_string();
+        let lines = body.lines().filter(|line| !line.starts_with("<!--"));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    });
+    lines.collect()
 }
 
 fn count_files(device: &Device, part_of_name: &str) -> usize {
@@ -619,10 +707,11 @@ fn run(case: &Case) -> End {
     let dir = tempfile::tempdir().unwrap();
     let w = World::new(dir.path(), case);
     let mut refused = Vec::new();
-    let mut make = |device: &Device, change: Change, mark: &str| {
-        if let Err(e) = w.apply(device, change, mark) {
-            refused.push(format!("{mark}: {e}"));
-        }
+    let mut written = Vec::new();
+    let mut make = |device: &Device, change: Change, mark: &str| match w.apply(device, change, mark)
+    {
+        Ok(()) => written.extend(text_of(change, mark).map(|text| (mark.to_string(), text))),
+        Err(e) => refused.push(format!("{mark}: {e}")),
     };
     make(&w.a, case.first, "1");
     if case.ordered {
@@ -661,9 +750,17 @@ fn run(case: &Case) -> End {
         w.a_to_b();
         w.b_to_a();
     }
+    let (a, b) = (w.state_of(&w.a), w.state_of(&w.b));
+    let kept = [kept_lines(&w.a), kept_lines(&w.b)].concat();
+    let gone = written
+        .into_iter()
+        .filter(|(_, text)| !a.contains(text.as_str()) && !b.contains(text.as_str()))
+        .map(|(mark, text)| (mark, kept.iter().any(|line| line.contains(text.as_str()))))
+        .collect();
     End {
-        a: w.state_of(&w.a),
-        b: w.state_of(&w.b),
+        a,
+        b,
+        gone,
         backups: [
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
@@ -688,7 +785,7 @@ fn skews() -> Vec<i64> {
 fn print(case: &Case, end: &End) {
     if std::env::var("JOURNAL_TEST_MATRIX_PRINT").is_ok() {
         println!(
-            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}",
             case.pair,
             if case.ordered {
                 "ordered"
@@ -707,6 +804,7 @@ fn print(case: &Case, end: &End) {
             end.refused,
             end.missing[0],
             end.missing[1],
+            end.gone,
         );
     }
 }
@@ -729,6 +827,22 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
         ));
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
+    let seen_and_replaced = case.ordered && second_is_of_the_text_of_first(case);
+    let lost = |(mark, kept): &(String, bool)| !kept && !(seen_and_replaced && mark == "1");
+    let all_kept = !end.gone.iter().any(lost);
+    if inside_the_limit && all_kept == is_not_kept(case) {
+        broken.push(format!(
+            "{case}: {}: {:?}\n  A: {}\n  B: {}",
+            if all_kept {
+                "no text is lost without a .conflict file, though listed in NOT_KEPT"
+            } else {
+                "a text no device holds is in no .conflict file (the mark of its change, kept)"
+            },
+            end.gone,
+            end.a,
+            end.b
+        ));
+    }
     if case.ordered && case.skew > 0 && inside_the_limit {
         let as_together = (&end.a, &end.b) == (&together.a, &together.b);
         if as_together == is_not_as_together(case) {
