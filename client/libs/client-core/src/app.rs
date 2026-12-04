@@ -530,6 +530,14 @@ pub enum Event {
         root_id: String,
         source: Box<Item>,
     },
+    /// The save of the text typed into the shown item `item_id` failed (spike of #1696).
+    SaveFailed {
+        item_id: String,
+    },
+    /// A new try of the save of the item `target` went through (spike of #1696).
+    SaveWentThrough {
+        target: String,
+    },
     /// A handler that kept the blur of an editor from ending an edit is done.
     HandoverEnded,
     /// The item left with an arrow key is saved: the edit moves on to the next item.
@@ -1103,6 +1111,8 @@ impl ConnectionState {
 pub struct PendingSave {
     pub body: String,
     pub timer_id: u64,
+    /// True when the wait is a new try of a save that failed (spike of #1696).
+    pub retry: bool,
 }
 
 /// The life of an edit, see `ops::edit`.
@@ -1120,6 +1130,8 @@ pub struct EditState {
     pub renamed: HashMap<String, String>,
     /// The last number the shell gave the body of each item (ADR 104).
     pub told: HashMap<String, u64>,
+    /// Saved item id → how many saves of its typed text failed in a row (spike of #1696).
+    pub failed_saves: HashMap<String, u32>,
 }
 
 #[derive(Debug, Default)]
@@ -1636,6 +1648,8 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             made,
             after,
         } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
+        SaveFailed { item_id } => ops::edit::save_failed(model, &item_id),
+        SaveWentThrough { target } => ops::edit::save_went_through(model, &target),
         HandoverEnded => ops::edit::end_handover(model),
         EditorSwitched {
             from_id,

@@ -7,6 +7,7 @@ mod changes;
 mod collapse;
 mod edit;
 mod failed_save;
+mod failed_save_spike;
 mod home;
 mod key_relay;
 mod keys;

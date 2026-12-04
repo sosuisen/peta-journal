@@ -35,7 +35,6 @@ fn typed_text_is_kept_or_told(h: &Harness) -> bool {
 
 // 打った項目aから下の矢印で出たときの保存が失敗すると、打った文は、もう一度保存されるか、利用者に知らされる。
 #[test]
-#[ignore = "#1696: the typed text is dropped without a word when the save on an arrow fails"]
 fn the_text_of_an_item_left_with_an_arrow_is_not_lost_when_its_save_fails() {
     let mut h = typed_into_a();
     h.api.fail_next("UpdateItem", "offline");
@@ -49,7 +48,6 @@ fn the_text_of_an_item_left_with_an_arrow_is_not_lost_when_its_save_fails() {
 
 // 打った項目aからbをクリックしたときの保存が失敗すると、打った文は、もう一度保存されるか、利用者に知らされる。
 #[test]
-#[ignore = "#1696: the typed text is dropped without a word when the save on a click fails"]
 fn the_text_of_an_item_left_with_a_click_is_not_lost_when_its_save_fails() {
     let mut h = typed_into_a();
     h.api.fail_next("UpdateItem", "offline");
@@ -60,13 +58,39 @@ fn the_text_of_an_item_left_with_a_click_is_not_lost_when_its_save_fails() {
 
 // 打った項目aの入力欄が外れたときの保存が失敗すると、打った文は、もう一度保存されるか、利用者に知らされる。
 #[test]
-#[ignore = "#1696: the typed text is dropped without a word when the save on a blur fails"]
 fn the_text_of_an_item_whose_field_is_left_is_not_lost_when_its_save_fails() {
     let mut h = typed_into_a();
     h.api.fail_next("UpdateItem", "offline");
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
+    h.fire_timers();
+    assert!(typed_text_is_kept_or_told(&h));
+}
+
+// 打った項目aの自動保存が失敗すると、打った文は、もう一度保存されるか、利用者に知らされる。編集の終わりを待たない。
+#[test]
+fn the_text_of_an_item_is_not_left_unsaved_when_its_auto_save_fails() {
+    let mut h = typed_into_a();
+    h.api.fail_next("UpdateItem", "offline");
+    h.fire_timers();
+    h.fire_timers();
+    assert!(typed_text_is_kept_or_told(&h));
+}
+
+// Enterの分割が失敗し、かけ直した自動保存も失敗すると、打った文は、さらにもう一度保存されるか、利用者に知らされる。
+#[test]
+fn the_text_typed_before_an_enter_is_not_lost_when_the_split_and_then_its_auto_save_fail() {
+    let mut h = typed_into_a();
+    h.api.fail_next("ApplyBatch", "offline");
+    h.api.fail_next("UpdateItem", "offline");
+    let now = h.now_ms;
+    h.send(Event::EnterPressed {
+        item_id: "a".into(),
+        cursor: 5,
+        now_ms: now,
+    });
+    h.fire_timers();
     h.fire_timers();
     assert!(typed_text_is_kept_or_told(&h));
 }

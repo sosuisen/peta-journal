@@ -493,6 +493,11 @@ impl Operation for CloseOp {
 pub enum NoticeOp {
     /// `Event::OpenLinkAt` found no link at the cursor.
     NoLink,
+    /// The text typed into the item is not saved yet: its save failed, and the core tries
+    /// again (spike of #1696).
+    NotSaved { item_id: String },
+    /// The text typed into the item is saved after all (spike of #1696).
+    SavedAfterAll { item_id: String },
 }
 
 impl Operation for NoticeOp {

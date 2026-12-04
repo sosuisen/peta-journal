@@ -7,13 +7,24 @@
 //! the same text is never sent twice.
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
-use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
+use crate::effects::{Api, ApiResult, CloseOp, NoticeOp, TimerOp, TimerOutput};
 use crate::model::Item;
 use crate::ops::{blocks, draft};
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
 pub const AUTO_SAVE_MS: u32 = 300;
+
+/// The longest wait before a new try of a save that failed (spike of #1696).
+pub const RETRY_MAX_MS: u32 = 30_000;
+
+/// How long the save of a body waits after `failures` failed saves in a row: twice as long
+/// each time, up to `RETRY_MAX_MS`, so that a server that stays down gets one call in that
+/// time for an item.
+pub fn retry_wait_ms(failures: u32) -> u32 {
+    let doubled = AUTO_SAVE_MS.saturating_mul(1 << failures.saturating_sub(1).min(16));
+    doubled.min(RETRY_MAX_MS)
+}
 
 /// The item an edit of the shown item is saved to: a transclusion root edits its source item.
 pub fn save_target_id(item: &Item) -> String {
@@ -44,7 +55,51 @@ pub fn record_typing(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
         model.state.set_body(&target, new_body);
     }
     model.edits.dirty_item_ids.insert(item.id.clone());
-    schedule_save(model, &target, new_body)
+    schedule_save(model, &target, new_body, AUTO_SAVE_MS, false)
+}
+
+/// The save of the text typed into the shown item failed: the item is dirty again, and its
+/// body is saved again after a wait that grows with each failure. The user is told at the
+/// first failure (spike of #1696, options a and b).
+pub fn save_failed(model: &mut Model, item_id: &str) -> Cmd {
+    let Some(item) = model.cloned_item(item_id) else {
+        return done();
+    };
+    let target = save_target_id(&item);
+    let failures = model.edits.failed_saves.entry(target.clone()).or_insert(0);
+    *failures += 1;
+    let failures = *failures;
+    model.edits.dirty_item_ids.insert(item.id.clone());
+    // Text typed since the failed save waits for its own save: that one carries it
+    let typed_since = (model.edits.pending_saves.get(&target)).is_some_and(|p| !p.retry);
+    let again = match typed_since {
+        true => done(),
+        false => schedule_save(model, &target, &item.body, retry_wait_ms(failures), true),
+    };
+    let tell = match failures {
+        1 => Command::notify_shell(NoticeOp::NotSaved {
+            item_id: item.id.clone(),
+        })
+        .into(),
+        _ => done(),
+    };
+    Command::all([again, tell])
+}
+
+/// A new try of the save of an item went through: its failures are forgotten, and the user
+/// is told (spike of #1696).
+pub fn save_went_through(model: &mut Model, target: &str) -> Cmd {
+    if model.edits.failed_saves.remove(target).is_none() {
+        return done();
+    }
+    // The item stays dirty while its editor is open: the end of the edit saves it as ever
+    if !model.state.is_editing(target) {
+        model.edits.dirty_item_ids.remove(target);
+    }
+    Command::notify_shell(NoticeOp::SavedAfterAll {
+        item_id: target.to_string(),
+    })
+    .into()
 }
 
 /// Marks an item as needing a save on the next edit end, e.g. after a paste changed its body.
@@ -53,13 +108,14 @@ pub fn mark_dirty(model: &mut Model, item_id: &str) {
 }
 
 /// Schedules a debounced save of a body; replaces any pending save of the same item.
-fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
+fn schedule_save(model: &mut Model, target_id: &str, body: &str, wait_ms: u32, retry: bool) -> Cmd {
     let timer_id = model.next_timer_id();
     let previous = model.edits.pending_saves.insert(
         target_id.to_string(),
         PendingSave {
             body: body.to_string(),
             timer_id,
+            retry,
         },
     );
     let mut cmds = Vec::new();
@@ -68,7 +124,7 @@ fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
     }
     let target = target_id.to_string();
     cmds.push(run(move |api| async move {
-        if api.sleep(timer_id, AUTO_SAVE_MS).await != TimerOutput::Fired {
+        if api.sleep(timer_id, wait_ms).await != TimerOutput::Fired {
             return;
         }
         api.send_event(Event::AutoSaveFired { target, timer_id });
@@ -146,14 +202,47 @@ pub fn auto_save(model: &mut Model, target: String, timer_id: u64) -> Cmd {
         Some(p) if p.timer_id == timer_id => model.edits.pending_saves.remove(&target).unwrap(),
         _ => return done(),
     };
+    if pending.retry {
+        return save_again(model, target);
+    }
     if flatmarkdown::has_unclosed_block(&pending.body)
         || crate::file_body::has_two_blocks_or_more(&pending.body)
     {
         return done();
     }
     run(move |api| async move {
-        if let Err(e) = api.update_body(&target, &pending.body).await {
-            log_error(format!("Auto-save failed: {e}"));
+        match api.update_body(&target, &pending.body).await {
+            Ok(_) => api.send_event(Event::SaveWentThrough { target }),
+            Err(e) => {
+                log_error(format!("Auto-save failed: {e}"));
+                api.send_event(Event::SaveFailed { item_id: target });
+            }
+        }
+    })
+}
+
+/// A new try of a save that failed. It sends the body the item shows now, not the body of
+/// the failed save: an undo or a page read again may have changed it since, and the old
+/// text must not go over that. The edit of the item has ended, so an open block is closed
+/// and a body of two blocks or more is split, as when the edit ends (spike of #1696).
+fn save_again(model: &mut Model, target: String) -> Cmd {
+    let Some(item) = model.cloned_item(&target) else {
+        model.edits.failed_saves.remove(&target);
+        return done();
+    };
+    let body = flatmarkdown::close_blocks(&left_text(model, &item));
+    let split = blocks::plan(model, &item, &body);
+    run(move |api| async move {
+        let saved = match split {
+            Some(split) => split.send(&api).await,
+            None => api.update_body(&target, &body).await.map(|_| ()),
+        };
+        match saved {
+            Ok(()) => api.send_event(Event::SaveWentThrough { target }),
+            Err(e) => {
+                log_error(format!("Failed to save item again: {e}"));
+                api.send_event(Event::SaveFailed { item_id: target });
+            }
         }
     })
 }
@@ -352,8 +441,14 @@ impl DirtyEdit {
     /// the save fails.
     pub async fn save(self, api: &Api<Event>) {
         let saved = save_left_text(api, &self.item, &self.body, self.split).await;
-        if saved.is_ok() {
-            close_editor(api, self.item.id);
+        match saved {
+            Ok(()) => close_editor(api, self.item.id),
+            Err(e) => {
+                log_error(format!("Failed to save item: {e}"));
+                api.send_event(Event::SaveFailed {
+                    item_id: self.item.id,
+                });
+            }
         }
     }
 }
@@ -455,6 +550,9 @@ fn save_and_close(model: &Model, item: Item) -> Cmd {
     run(move |api| async move {
         if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
+            api.send_event(Event::SaveFailed {
+                item_id: item.id.clone(),
+            });
         }
         close_editor(&api, item.id);
     })

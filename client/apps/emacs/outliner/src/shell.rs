@@ -580,6 +580,8 @@ impl<H: Host> Shell<H> {
         let text = match notice {
             // A key that seems to do nothing would look broken in Emacs
             NoticeOp::NoLink => "No link here",
+            NoticeOp::NotSaved { .. } => "Not saved yet: trying again",
+            NoticeOp::SavedAfterAll { .. } => "Saved",
         };
         self.after_render
             .push(Outbound::Message { text: text.into() });
