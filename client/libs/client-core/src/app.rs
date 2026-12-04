@@ -1692,7 +1692,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
         KeyHeld(key) => ops::edit::key_held(model, key),
         Pressed { pressed } => {
-            model.pressed = pressed;
+            model.pressed = model.pressed.max(pressed);
             done()
         }
         EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
