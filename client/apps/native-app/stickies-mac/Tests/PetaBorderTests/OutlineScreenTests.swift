@@ -283,6 +283,31 @@ final class OutlineScreenTests: XCTestCase {
         try await waitUntil("the cursor is in the last item", { self.focused === self.editors().last }, more: held)
     }
 
+    // 項目が分かれたあと、新しい項目の入力欄がキーボードを取る前に打ったキーも、順に新しい項目で押したことになる。
+    func testTheKeysTypedBeforeTheNewItemTakesTheKeyboardFollowTheKeysOfItsOrder() async throws {
+        let editor = editors()[0]
+        type("first", into: editor)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("x", replacementRange: editor.selectedRange())
+
+        // Right after the order with the "x" came to the shell, before the screen carries it out:
+        // the main queue runs the waits one after another, and the screen is drawn after them
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            @Sendable func typeOnceOrdered() {
+                MainActor.assumeIsolated {
+                    guard shell.waitsForTheKeyboard else { return DispatchQueue.main.async(execute: typeOnceOrdered) }
+                    press(36, "\r", [], in: editor)
+                    editor.insertText("y", replacementRange: editor.selectedRange())
+                    done.resume()
+                }
+            }
+            DispatchQueue.main.async(execute: typeOnceOrdered)
+        }
+
+        try await waitUntil("the letters are in two new items", { self.bodies() == ["first", "x", "y"] }, more: held)
+        try await waitUntil("the cursor is in the last item", { self.focused === self.editors().last }, more: held)
+    }
+
     /// What the test of the keys held while the edit moves saw: it fails now and then in the CI,
     /// and never on a developer's Mac (#1224).
     private func held() -> String {
