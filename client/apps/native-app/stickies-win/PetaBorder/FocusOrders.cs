@@ -17,10 +17,9 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
 
     private readonly List<Order> waiting = [];
 
-    // A field that took the keyboard when no order waited for it, and how keys go into it. The
-    // window may carry out an order before its address comes: the number of the order is in
-    // the view at once, and the address comes later by the main thread (#1301)
-    private (string ItemId, Action<IReadOnlyList<DeferredKey>> Insert)? early;
+    // How many orders came with their address. The core counts its orders from 1 and gives each
+    // with one request
+    private ulong given;
 
     /// <summary>Whether the core holds the keys now (<c>keyRelayHolding</c>).</summary>
     public bool Holding { get; set; }
@@ -32,9 +31,17 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     public void Given(uint id, string? itemId, IReadOnlyList<DeferredKey> keys)
     {
         waiting.Add(new Order(id, itemId, keys));
-        if (early is var (field, insert))
-            KeyboardTaken(field, insert);
+        given++;
     }
+
+    /// <summary>
+    /// Whether the window may carry out the order of the number now: its address and its keys
+    /// are here. The number is in the view as soon as the core gives the order, and the address
+    /// comes later by the main thread. An order carried out before would take the keyboard
+    /// with no order to answer, and the core would hold the keys on (#1301). Waiting for the
+    /// address keeps one order for both: the view, the cursor, the keys, the answer (ADR 104).
+    /// </summary>
+    public bool Ready(ulong number) => number <= given;
 
     /// <summary>
     /// The user pressed a key. True when the core holds it: then it must not go to the field
@@ -57,11 +64,7 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     {
         var last = waiting.FindLastIndex(order => order.ItemId is null || order.ItemId == itemId);
         if (last < 0)
-        {
-            early = (itemId, insert);
             return;
-        }
-        early = null;
         var done = waiting.Take(last + 1).ToList();
         waiting.RemoveRange(0, last + 1);
         foreach (var order in done)
@@ -70,12 +73,5 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
                 insert(order.Keys);
             answer(order.Id);
         }
-    }
-
-    /// <summary>The field of the item lost the keyboard.</summary>
-    public void KeyboardLeft(string itemId)
-    {
-        if (early?.ItemId == itemId)
-            early = null;
     }
 }

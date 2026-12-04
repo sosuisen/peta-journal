@@ -92,10 +92,12 @@ public sealed partial class Shell : IDisposable
     public Question? Question { get; private set; }
 
     /// <summary>
-    /// The last order of the core to put the cursor somewhere, as the view model gives it. The
-    /// first item is meant when it names none.
+    /// The last order of the core to put the cursor somewhere, as the view model gives it, once
+    /// its address is here (<see cref="FocusOrders.Ready"/>). The first item is meant when it
+    /// names none.
     /// </summary>
-    public FocusOrder? Focus => View.Outline.FocusOrder;
+    public FocusOrder? Focus =>
+        View.Outline.FocusOrder is { } order && orders.Ready(order.Number) ? order : null;
 
     public event Action? ViewChanged;
 
@@ -296,11 +298,6 @@ public sealed partial class Shell : IDisposable
         if (!disposed)
             orders.KeyboardTaken(itemId, insert);
     }
-
-    /// <summary>
-    /// The field of the item lost the keyboard: an order for it waits until it takes it again.
-    /// </summary>
-    public void KeyboardLeft(string itemId) => orders.KeyboardLeft(itemId);
 
     /// <summary>Answers the confirmation on screen.</summary>
     public void Answer(bool yes)

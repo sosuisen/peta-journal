@@ -169,11 +169,7 @@ internal sealed partial class RowView : Grid
             Typed();
         };
         editor.GotFocus += (_, _) => GotCursor();
-        editor.LostFocus += (_, _) =>
-        {
-            LostKeyboard();
-            LostCursor();
-        };
+        editor.LostFocus += (_, _) => LostCursor();
         // Also when the text box took them: it takes a drag of text, and turns files away
         editor.AddHandler(DragOverEvent, new DragEventHandler(DraggedOver), true);
         editor.AddHandler(DropEvent, new DragEventHandler(DroppedOnEditor), true);
@@ -256,7 +252,6 @@ internal sealed partial class RowView : Grid
             return;
         var left = model;
         model = null;
-        LostKeyboard();
         if (left.View == this)
             left.View = null;
         if (hasCursor)
@@ -577,21 +572,7 @@ internal sealed partial class RowView : Grid
     private void TookKeyboard()
     {
         if (model is { } row && editor.FocusState != FocusState.Unfocused)
-        {
-            keyboardOf = row.Id;
             Shell.KeyboardTaken(row.Id, Play);
-        }
-    }
-
-    /// <summary>The item whose field here last told the core that it took the keyboard.</summary>
-    private string? keyboardOf;
-
-    /// <summary>The field lost the keyboard, or the view left its row (#1301).</summary>
-    private void LostKeyboard()
-    {
-        if (keyboardOf is { } itemId)
-            Shell.KeyboardLeft(itemId);
-        keyboardOf = null;
     }
 
     /// <summary>A key that the core did not take, as the text box does it.</summary>
