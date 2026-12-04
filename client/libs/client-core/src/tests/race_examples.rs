@@ -849,7 +849,12 @@ fn reload_examples() -> Vec<Value> {
     shell.the_file_changes(&[("a", "hello big world"), ("b", "body of b")]);
     let inside = shell.example("a-reload-writes-the-untouched-field-and-keeps-the-cursor");
 
-    vec![inside]
+    let mut shell = MoveShell::new("a", 5);
+    shell.user_moves_the_cursor(9);
+    shell.the_file_changes(&[("a", "hey"), ("b", "body of b")]);
+    let shorter = shell.example("a-reload-to-a-shorter-body-puts-the-cursor-at-its-end");
+
+    vec![inside, shorter]
 }
 
 /// The examples where the user moves between items and types right after.

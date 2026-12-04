@@ -1408,6 +1408,53 @@
           }
         }
       ]
+    },
+    {
+      "id": "a-reload-to-a-shorter-body-puts-the-cursor-at-its-end",
+      "start": {
+        "cursor": 5,
+        "editing": "a",
+        "items": [
+          [
+            "a",
+            "hello world"
+          ],
+          [
+            "b",
+            "body of b"
+          ]
+        ]
+      },
+      "steps": [
+        {
+          "by": "user",
+          "cursor": 9
+        },
+        {
+          "by": "server",
+          "does": "the file of the page changed"
+        },
+        {
+          "by": "core",
+          "keyRelayHolding": false
+        },
+        {
+          "by": "core",
+          "row": {
+            "body": "hey",
+            "item": "a",
+            "told": 0
+          }
+        },
+        {
+          "by": "shell",
+          "end": {
+            "cursor": 3,
+            "field": "hey",
+            "item": "a"
+          }
+        }
+      ]
     }
   ],
   "renamed": [
