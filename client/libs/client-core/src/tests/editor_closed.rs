@@ -155,3 +155,39 @@ fn a_late_save_of_an_item_that_went_meanwhile_leaves_the_edit_that_moved_on() {
     assert!(h.model.state.is_editing("b"));
     assert!(!h.model.state.is_editing("a"));
 }
+
+/// The number of the request that asks the shell to focus an editor: a new request has a
+/// greater one.
+fn focus_requests(h: &Harness) -> u64 {
+    h.view().outline.focus_request.map_or(0, |r| r.seq)
+}
+
+// aをクリックし直したあと、保存が返る前に入力欄の外をクリックすると、保存が返ったあとにaの編集の印は残らない。そのあとのファイルの変更も、aの入力欄を開き直さない。
+#[test]
+fn an_item_clicked_again_and_blurred_before_its_save_returns_is_no_longer_edited() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+    let asked = focus_requests(&h);
+    h.api.answer_next(
+        "GetPageById",
+        Ok(ApiOutput::Page(PageWithItems {
+            items: vec![
+                item("a", 1, "changed in the file"),
+                item("b", 1, "body of b"),
+            ],
+            ..Default::default()
+        })),
+    );
+    h.send(Event::Sse(SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+    assert_eq!(h.bodies(), ["a=changed in the file", "b=body of b"]);
+    assert_eq!(focus_requests(&h), asked);
+}
