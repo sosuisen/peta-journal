@@ -247,7 +247,7 @@ public final class Shell: ObservableObject {
     /// keys held for it are for no item.
     public func finish(_ itemId: String) {
         send(.editFinished(itemId: itemId))
-        _ = keyboardTaken()
+        relay.lost(itemId)
     }
 
     // MARK: - Keys typed while the edit moves
@@ -298,26 +298,26 @@ public final class Shell: ObservableObject {
     public var onKeyboardOrder: () -> Void = {}
 
     /// True while an order of the core to put the keyboard in a field waits for its answer.
-    public var waitsForTheKeyboard: Bool { !unanswered.isEmpty }
+    public var waitsForTheKeyboard: Bool { relay.waits }
 
-    /// The orders to put the keyboard in a field that are not answered yet, the first first.
-    private var unanswered: [UInt32] = []
-    /// The keys that the core gave with those orders, in the order they were typed.
-    private var keysToPlay: [DeferredKey] = []
-
-    /// A field of an item took the keyboard. The orders that wait are answered, and the core
-    /// stops holding keys, or gives the keys held since with an order of its own. Returns the
-    /// keys to play into the field, once: a letter as text, Enter and Backspace as the keys.
-    public func keyboardTaken() -> [DeferredKey] {
-        defer { keysToPlay = [] }
-        let orders = unanswered
-        unanswered = []
-        // Not shown now: a field takes the keyboard while the screen is drawn. The core asks for
-        // a render after the answer, which comes a turn of the main queue later. The keys played
-        // after this read that view, which says whether the core still holds keys
-        for id in orders { Shell.must { try border.answer(id, with: .done) } }
-        return keysToPlay
+    /// The field of the item took the keyboard. The orders for it are answered, and the core
+    /// stops holding keys, or gives the keys held since with an order of its own (ADR 104,
+    /// decision 2). An order for another item waits for the field of that item. Returns the keys
+    /// to play into the field, once: a letter as text, Enter and Backspace as the keys.
+    public func keyboardTaken(_ itemId: String) -> [DeferredKey] {
+        var keys: [DeferredKey] = []
+        relay.taken(itemId) { keys = $0 }
+        return keys
     }
+
+    /// The orders of the core to put the keyboard in a field, answered once the field of their
+    /// item has it. Not shown on an answer: a field takes the keyboard while the screen is drawn.
+    /// The core asks for a render after the answer, which comes a turn of the main queue later.
+    /// The keys played after this read the core afresh (`holdsKeys`)
+    private lazy var relay = KeyRelay(
+        holding: { [unowned self] in holdsKeys },
+        hold: { [unowned self] in hold($0) },
+        answer: { [unowned self] id in Shell.must { try border.answer(id, with: .done) } })
 
     /// Makes the item a child of the item above it.
     public func indent(_ itemId: String) {
@@ -499,7 +499,10 @@ public final class Shell: ObservableObject {
         // Not set when nothing changed: everything that watches the view would be drawn
         guard !changes.isEmpty else { return }
         view.apply(changes)
-        if !changes.rows.isEmpty { toldBodies.follow(view.outline.rows) }
+        if !changes.rows.isEmpty {
+            toldBodies.follow(view.outline.rows)
+            relay.shown(Set(view.outline.rows.map(\.item.id)))
+        }
     }
 
     private func handle(_ requests: [Request]) {
@@ -521,12 +524,11 @@ public final class Shell: ObservableObject {
     /// Does what the core asks of the screen, and answers when the core waits for an answer.
     private func ask(_ id: UInt32, _ op: UiOp) {
         switch op {
-        case .focusEditor(_, let keys):
+        case .focusEditor(let itemId, let keys):
             // The row that is edited takes the keyboard by itself when it is drawn, a moment
             // later: the field answers then (`keyboardTaken`). The core holds the keys typed
             // meanwhile, and waits for the answer before it ends a move or a split
-            unanswered.append(id)
-            keysToPlay += keys
+            relay.ordered(id, item: itemId, keys: keys)
             show()
             // The field may have the keyboard already: the drawing before the order asked it to
             // take it, or it kept it, as after a move of its item. No field takes the keyboard

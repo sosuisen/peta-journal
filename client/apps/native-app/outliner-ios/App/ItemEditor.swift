@@ -346,7 +346,7 @@ struct ItemEditor: UIViewRepresentable {
         /// after a word in Japanese, and an empty field would get a wide space. The core hears
         /// of them a moment later, and the other keys are played then.
         fileprivate func tookTheKeyboard(_ field: UITextView) {
-            let keys = shell.keyboardTaken()
+            let keys = shell.keyboardTaken(itemId)
             KeyboardKeeper.onScreen?.forget()
             guard !keys.isEmpty else { return }
             let line = keys.prefix(while: Typist.isLetter).map(\.key).joined()
