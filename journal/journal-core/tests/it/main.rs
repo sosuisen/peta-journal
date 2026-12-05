@@ -30,6 +30,7 @@ mod items_the_other_device_never_saw;
 mod journals;
 mod lost_content;
 mod markdown_conversions;
+mod move_and_edit_in_any_order;
 mod moved_item_and_copies;
 mod moving_items;
 mod new_database;
