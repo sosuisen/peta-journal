@@ -477,12 +477,14 @@ impl OutlineState {
     }
 
     /// Counts an order to focus the editor of an item. Goes with every `UiOp::FocusEditor`.
-    pub fn order_focus(&mut self, item_id: Option<&str>) {
+    /// Returns the number of the order, which its answer carries back to the core.
+    pub fn order_focus(&mut self, item_id: Option<&str>) -> u64 {
         let number = self.focus_order.as_ref().map_or(0, |order| order.number) + 1;
         self.focus_order = Some(FocusOrder {
             number,
             item_id: item_id.map(str::to_string),
         });
+        number
     }
 
     /// Shows the children of an item hidden or shown.

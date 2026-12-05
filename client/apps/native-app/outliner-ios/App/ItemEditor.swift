@@ -321,12 +321,12 @@ struct ItemEditor: UIViewRepresentable {
         }
 
         fileprivate func backspaceAtStart(of text: String) {
-            if holding { return shell.holdBackspace() }
+            if holding && !replaying { return shell.holdBackspace() }
             shell.press(.backspace, in: itemId, .cursor(at: 0, in: text))
         }
 
         func textView(_ field: UITextView, shouldChangeTextIn range: NSRange, replacementText typed: String) -> Bool {
-            if holding {
+            if holding && !replaying {
                 if !typed.isEmpty {
                     shell.hold(typed)
                 } else if range.length > 0 {
@@ -340,54 +340,56 @@ struct ItemEditor: UIViewRepresentable {
             return false
         }
 
-        /// The field took the keyboard: it answers the orders of the core, and plays the keys
-        /// that the core held for it. The letters before the first other key go in at once:
-        /// the keyboard reads the letters before the cursor for the next key, as for a space
-        /// after a word in Japanese, and an empty field would get a wide space. The core hears
-        /// of them a moment later, and the other keys are played then.
+        /// The field took the keyboard. The keys that the core held for it go in, and then the
+        /// orders of the core are answered (`Shell.keyboardTaken`). The letters before the first
+        /// other key go in at once: the keyboard reads the letters before the cursor for the next
+        /// key, as for a space after a word in Japanese, and an empty field would get a wide
+        /// space. The core hears of them a moment later. Enter and Backspace are pressed then,
+        /// straight to the core, and not held again.
         fileprivate func tookTheKeyboard(_ field: UITextView) {
-            let keys = shell.keyboardTaken()
+            shell.keyboardTaken(
+                itemId,
+                insert: { [weak self, weak field] line in
+                    guard let self, let field else { return }
+                    let chosen = field.selectedRange
+                    field.text = ((field.text ?? "") as NSString).replacingCharacters(in: chosen, with: line)
+                    field.selectedRange = NSRange(location: chosen.location + line.utf16.count, length: 0)
+                    field.invalidateIntrinsicContentSize()
+                    // The letters take their number now: no row of the core writes the field over
+                    // them until the core has them
+                    untold = untold ?? shell.nextTold(for: itemId)
+                },
+                press: { [weak self, weak field] key in
+                    guard let self, let field else { return }
+                    tellTheLetters(in: field)
+                    replaying = true
+                    defer { replaying = false }
+                    switch key.key {
+                    case "Enter": pressEnter(in: field, over: field.selectedRange)
+                    case "Backspace": field.deleteBackward()
+                    default: field.insertText(key.key)
+                    }
+                })
             KeyboardKeeper.onScreen?.forget()
-            guard !keys.isEmpty else { return }
-            let line = keys.prefix(while: Typist.isLetter).map(\.key).joined()
-            let rest = Array(keys.drop(while: Typist.isLetter))
-            if !line.isEmpty {
-                let chosen = field.selectedRange
-                field.text = ((field.text ?? "") as NSString).replacingCharacters(in: chosen, with: line)
-                field.selectedRange = NSRange(location: chosen.location + line.utf16.count, length: 0)
-                field.invalidateIntrinsicContentSize()
-            }
-            // The letters take their number now: no row of the core writes the field over them
-            // until the core has them
-            let told = line.isEmpty ? nil : shell.nextTold(for: itemId)
             // Not now: the field may take the keyboard while the screen is drawn
-            DispatchQueue.main.async { [self] in
-                if let told {
-                    shell.type(itemId, field.text, cursor: field.selectedRange.location, told: told)
-                }
-                play(rest, into: field)
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self, let field else { return }
+                tellTheLetters(in: field)
             }
         }
 
-        /// A key that the core holds as a letter, and not as a key such as Enter.
-        private static func isLetter(_ key: DeferredKey) -> Bool {
-            key.code.isEmpty
-        }
+        /// The number of the letters put into the field, until the core is told of them.
+        private var untold: UInt64?
 
-        /// Plays keys that the core held into the field, at its cursor. An Enter among them
-        /// splits the item, and the core holds the keys after it again, for the new item.
-        private func play(_ keys: [DeferredKey], into field: UITextView) {
-            for (index, key) in keys.enumerated() {
-                if holding {
-                    keys[index...].forEach(shell.hold)
-                    return
-                }
-                switch key.key {
-                case "Enter": pressEnter(in: field, over: field.selectedRange)
-                case "Backspace": field.deleteBackward()
-                default: field.insertText(key.key)
-                }
-            }
+        /// True while a key that the core gave back is pressed in the field: the core does not
+        /// hold it again.
+        private var replaying = false
+
+        /// Tells the core the letters put into the field, before a key that comes after them.
+        private func tellTheLetters(in field: UITextView) {
+            guard let told = untold else { return }
+            untold = nil
+            shell.type(itemId, field.text, cursor: field.selectedRange.location, told: told)
         }
 
         /// Where the keeper sends what is typed into it, which has the keyboard while no field of

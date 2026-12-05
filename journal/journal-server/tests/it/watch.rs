@@ -113,7 +113,6 @@ impl Folder {
             Arc::clone(&state.export),
             import.clone(),
             Arc::clone(&state.reconcile),
-            state.file_sync_state.clone(),
             Arc::new(PendingDeletePrompt::new(
                 0,
                 state.settings.import_delete_prompt_cooldown_secs,
