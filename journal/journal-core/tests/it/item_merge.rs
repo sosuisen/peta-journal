@@ -1299,3 +1299,53 @@ fn a_task_cycled_twice_on_the_other_device_arrives_without_a_conflict() {
     assert!(b.conflicts().is_empty());
     assert!(b.file(PAGE).contains(" end=\""));
 }
+
+impl Device {
+    /// The ids of the items of the page that have a body, in the order of the page
+    fn ids_with_bodies(&self, page_id: &Hmtid) -> Vec<(Hmtid, String)> {
+        let items = self.core.page_service.get_page_items(page_id).unwrap();
+        items
+            .into_iter()
+            .filter(|i| !i.body.is_empty())
+            .map(|i| (i.id, i.body))
+            .collect()
+    }
+}
+
+/// A moves y from the page a to the page other, which both devices have, and writes both
+/// files. B takes them in the order given. The items of other on B afterwards.
+fn moved_item_as_b_gets_it(first: &str, second: &str) -> (Hmtid, Vec<(Hmtid, String)>) {
+    const OTHER: &str = "docs/d/other.md";
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, _, _, y) = two_devices_with_items(dir.path());
+    let other = a.doc("other");
+    b.receive(&a, OTHER);
+    time_passes(&[&a, &b]);
+    a.core
+        .item_service
+        .move_items(std::slice::from_ref(&y), &other, &ItemPosition::Last, None)
+        .unwrap();
+    a.export();
+
+    b.receive(&a, first);
+    b.receive(&a, second);
+
+    (y, b.ids_with_bodies(&other))
+}
+
+// 別のページへ動かした項目は、元のページのファイルが先に届けば、受け取った端末でも同じidである。
+#[test]
+fn an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_old_page_comes_first() {
+    let (y, items) = moved_item_as_b_gets_it(PAGE, "docs/d/other.md");
+
+    assert_eq!(items, [(y, "y".to_string())]);
+}
+
+// 別のページへ動かした項目は、移した先のファイルが先に届いても、受け取った端末で同じidである。
+#[test]
+#[ignore = "a known failure, found by the simulation of #1657: the item gets a new id"]
+fn an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_new_page_comes_first() {
+    let (y, items) = moved_item_as_b_gets_it("docs/d/other.md", PAGE);
+
+    assert_eq!(items, [(y, "y".to_string())]);
+}

@@ -252,7 +252,7 @@ fn every_order_of_an_edit_and_a_deletion_of_one_item() {
     );
 }
 
-// 2台が同じページのプロパティ（タグを含む）を変える。負けた値は、控えにない（受け入れた動き、ADR 107、#1682）。
+// 2台が同じページのプロパティ（タグを含む）を変える。負けた値は、控えにない（受け入れた動き、ADR 108、#1682）。
 #[test]
 #[ignore = "by hand: a few seconds"]
 fn every_order_of_two_changes_of_one_property() {
@@ -270,7 +270,7 @@ fn every_order_of_two_pages_made_at_one_path() {
     every_order(&[0, 0], "d0 newpage 1; d1 newpage 1", &[]);
 }
 
-// あとから変えたページのプロパティ（タグを含む）が、同じページの項目を編集したファイルで消える（受け入れた動き、ADR 107、#1682）。
+// あとから変えたページのプロパティ（タグを含む）が、同じページの項目を編集したファイルで消える（受け入れた動き、ADR 108、#1682）。
 #[test]
 #[ignore = "by hand: half a minute"]
 fn drawn_orders_of_a_property_changed_twice_and_an_edit() {
@@ -366,7 +366,7 @@ fn an_item_added_is_lost_when_two_files_of_the_other_device_follow() {
     assert_eq!(broken_by(once), [] as [&str; 0]);
 }
 
-// ページのプロパティ（タグを含む）をあとから変えても、同じページの項目を編集したもう1台のファイルで元に戻る。受け入れた動き（ADR 107、#1682）。
+// ページのプロパティ（タグを含む）をあとから変えても、同じページの項目を編集したもう1台のファイルで元に戻る。受け入れた動き（ADR 108、#1682）。
 #[test]
 fn a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device() {
     let of_a_property = "d0 prop a note; d0 write; d1 down docs/d/a.md; d1 scan; \
