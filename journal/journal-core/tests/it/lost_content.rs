@@ -514,3 +514,60 @@ fn a_file_is_not_taken_in_while_the_remote_copy_cannot_be_written() {
     assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
     assert!(text_of(&copies[0]).contains("x from B"));
 }
+
+// 本文は同じで、項目のプロパティだけを変えてまだ書き出していない編集が負けるときも、conflict-localに残る。
+#[test]
+fn an_edit_of_the_properties_of_an_item_alone_that_loses_is_kept_as_a_local_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, _) = two_devices_with_items(dir.path());
+    a.core
+        .properties
+        .insert_definition("effort_n", "number", false)
+        .unwrap();
+    a.core
+        .item_service
+        .set_property(&x, "effort_n", "number", "3")
+        .unwrap();
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+    a.deliver(&b, PAGE);
+
+    assert_eq!(a.sync(PAGE), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x from B", "y"]);
+    let copies = a.local_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(text_of(&copies[0]).contains("effort_n=\"3\""));
+    assert!(!a.file(PAGE).contains("effort_n"));
+}
+
+// 並べ替えだけをしてまだ書き出していない項目が、相手の後の本文の編集に負けるときも、取り込む前の並びがconflict-localに残る。
+#[test]
+fn an_item_moved_within_its_page_that_loses_to_a_later_edit_is_kept_as_a_local_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, _) = two_devices_with_items(dir.path());
+    a.core
+        .item_service
+        .move_items(
+            std::slice::from_ref(&x),
+            &page,
+            &journal_core::domain::model::ItemPosition::Last,
+            None,
+        )
+        .unwrap();
+    assert_eq!(a.bodies(&page), ["y", "x"]);
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+    a.deliver(&b, PAGE);
+
+    assert_eq!(a.sync(PAGE), Outcome::Conflict);
+
+    assert_eq!(a.bodies(&page), ["x from B", "y"]);
+    let copies = a.local_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    let copy = text_of(&copies[0]);
+    assert!(
+        copy.find("\ny\n").unwrap() < copy.find("\nx\n").unwrap(),
+        "{copy}"
+    );
+}
