@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, changedFiles, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, reportOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
@@ -875,12 +875,13 @@ test('the lint of the journal job fails on a method that journal/clippy.toml dis
   assert.deepEqual(disallowedMethods(read('journal/clippy.toml')), CLOCK_READS);
 });
 
-// The Rust files under the `src` folders of the crates of journal
-function journalSources(dir = join(ROOT, 'journal')) {
+// The Rust files under the `src` folders of the crates of journal. Only the path under `root`
+// counts: a folder above the repository may be named `src` too
+function journalSources(dir = join(ROOT, 'journal'), root = ROOT) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'target' ? [] : journalSources(path);
-    return /[/\\]src[/\\]/.test(path) && path.endsWith('.rs') ? [path] : [];
+    if (entry.isDirectory()) return entry.name === 'target' ? [] : journalSources(path, root);
+    return /[/\\]src[/\\]/.test(relative(root, path)) && path.endsWith('.rs') ? [path] : [];
   });
 }
 
