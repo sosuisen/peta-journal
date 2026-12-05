@@ -223,7 +223,10 @@ fn render(rows: &[Row], messages: &[String]) -> String {
 <p class="note">
   The files below were removed from the markdown folder (or are not visible right now).
   Dropbox <b>selective sync</b>, folders that have not finished syncing, and
-  <b>online-only</b> files show up here too. Nothing is deleted until you tick a file and press
+  <b>online-only</b> files show up here too.
+  Because of the timing of the sync, a file you did not mean to delete may be listed here too:
+  for example, a page you changed on this device after another device deleted it.
+  Deleting it here also deletes those changes, and no copy is kept. Nothing is deleted until you tick a file and press
   <b>Delete selected</b>. Untick anything you are not sure about.
 </p>
 "#,

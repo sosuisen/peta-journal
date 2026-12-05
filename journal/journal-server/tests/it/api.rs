@@ -215,6 +215,34 @@ async fn a_file_gone_from_the_folder_is_listed_on_the_page_that_asks_about_it() 
     assert!(html.contains(&page.id), "{html}");
 }
 
+// 消えたファイルを並べるページは、同期のタイミングで、消すつもりのなかったファイルも並ぶことがあると注意する。
+#[tokio::test]
+async fn the_page_of_gone_files_warns_that_the_timing_of_the_sync_may_list_a_file_not_meant_to_be_deleted(
+) {
+    let page = new_doc_page("sync-pending-timing-warning").await;
+    let state = &server().state();
+    state.export.process_whole_queue();
+    let file = server()
+        .markdown_dir
+        .join(format!("docs/{}.md", page.title));
+    std::fs::remove_file(&file).unwrap();
+    post_empty("/api/sync/scan").await;
+
+    let html = client()
+        .get(url("/api/sync/pending-deletes"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+
+    assert!(html.contains(&page.id), "{html}");
+    assert!(html.contains("timing of the sync"), "{html}");
+    assert!(html.contains("did not mean to delete"), "{html}");
+    assert!(html.contains("no copy is kept"), "{html}");
+}
+
 // ---- Health and config ----
 
 // ヘルスチェックはokを返す。設定の読み書きはjournal-coreのテストが確かめる。
