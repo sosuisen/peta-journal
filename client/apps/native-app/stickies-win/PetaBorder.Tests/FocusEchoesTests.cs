@@ -1,0 +1,74 @@
+namespace PetaBorder.Tests;
+
+/// <summary>
+/// The GotFocus that only echoes the focus the shell gave an editor, which the core knows of
+/// already (#1688).
+/// </summary>
+public sealed class FocusEchoesTests
+{
+    // シェルがフォーカスを与えた欄の GotFocus は、こだまで、コアに伝えない。
+    [Fact]
+    public void The_GotFocus_of_the_focus_the_shell_gave_is_an_echo()
+    {
+        var echoes = new FocusEchoes();
+
+        echoes.Gave(hadFocus: false);
+
+        Assert.True(echoes.GotFocus());
+    }
+
+    // シェルが与えていないフォーカスの GotFocus は、こだまではなく、コアに伝える。
+    [Fact]
+    public void A_GotFocus_the_shell_did_not_give_is_not_an_echo()
+    {
+        var echoes = new FocusEchoes();
+
+        Assert.False(echoes.GotFocus());
+    }
+
+    // こだまは一度だけである。次の GotFocus は、コアに伝える。
+    [Fact]
+    public void Only_the_first_GotFocus_after_the_focus_was_given_is_an_echo()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+        echoes.GotFocus();
+
+        Assert.False(echoes.GotFocus());
+    }
+
+    // すでにフォーカスを持っていた欄には、GotFocus が来ない。そのため、こだまを待たない。
+    [Fact]
+    public void A_field_that_had_the_focus_already_waits_for_no_echo()
+    {
+        var echoes = new FocusEchoes();
+
+        echoes.Gave(hadFocus: true);
+
+        Assert.False(echoes.GotFocus());
+    }
+
+    // フォーカスを与えられなかったときは、こだまを待たない。
+    [Fact]
+    public void No_echo_is_waited_for_when_the_focus_could_not_be_given()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+
+        echoes.Failed();
+
+        Assert.False(echoes.GotFocus());
+    }
+
+    // 欄がフォーカスを失うか、行がその欄を離れたら、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
+    [Fact]
+    public void No_echo_is_waited_for_after_the_field_lost_the_focus_or_the_row()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+
+        echoes.Forget();
+
+        Assert.False(echoes.GotFocus());
+    }
+}

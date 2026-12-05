@@ -17,8 +17,11 @@
 //   too: `screen: false` skips both, as `runJob` takes `ciOnly` from `screen`. No step runs on the
 //   Mac of the developer. A skipped step does not stop the pull request, as the CI runs it. A
 //   program that is not set up stops it.
-// - A job of which every step was skipped is not said to have passed: the answer names it in one
-//   line. Its mark holds only the list of the skipped steps, and only this hook reads it.
+// - The answer has one line for each job: how many of its steps ran here, of what kinds, and how
+//   many it left to the CI. A job of which no step that builds or tests its code ran is not said
+//   to have passed (#1648): on Linux, outliner-android ran only the test of its coverage.mjs, and
+//   was called passed while its Kotlin did not compile. A mark holds the steps that ran and those
+//   that were skipped, and only this hook reads it.
 // - A hook that throws lets the command run: Claude Code does not take a crash as a "no". So an
 //   error in the checks answers "deny", and the pull request waits until it is fixed.
 // - The newer of main and the branch is used, for every file of the checks (VERIFICATION).
@@ -365,7 +368,7 @@ function upstreamOf(dir) {
 }
 
 // The list of checks of the branch. It is the newest: main has none newer (above)
-const { JOBS, jobsFor, betaLeftOut, runJob, logFileFor } = await import(pathToFileURL(join(root, 'scripts', 'checks.mjs')).href);
+const { JOBS, jobsFor, betaLeftOut, runJob, logFileFor, reportOf } = await import(pathToFileURL(join(root, 'scripts', 'checks.mjs')).href);
 
 const files = git(root, 'diff', '--name-only', `origin/${base}...HEAD`).split('\n').filter(Boolean);
 const jobs = jobsFor(files);
@@ -389,12 +392,15 @@ const marks = dirname(logFile);
 mkdirSync(marks, { recursive: true });
 
 const skipped = [];
+const lines = [];
 for (const name of jobs) {
   const mark = join(marks, `${name}-${head}`);
-  if (existsSync(mark)) {
-    const kept = JSON.parse(readFileSync(mark, 'utf8'));
-    // A mark of an older hook is the list of the skipped steps
-    skipped.push(...(Array.isArray(kept) ? kept : kept.skipped).map((x) => ({ job: name, ...x })));
+  const kept = existsSync(mark) ? JSON.parse(readFileSync(mark, 'utf8')) : undefined;
+  // A mark of an older hook has no steps that ran, and cannot tell whether the job built or
+  // tested anything: the job runs again
+  if (Array.isArray(kept?.ran) && Array.isArray(kept?.skipped)) {
+    lines.push(reportOf(name, kept));
+    skipped.push(...kept.skipped.map((x) => ({ job: name, ...x })));
     continue;
   }
   appendFileSync(logFile, `\n### ${name}\n`);
@@ -413,24 +419,15 @@ for (const name of jobs) {
     );
   }
   // A result in another shape is not a pass, and leaves no mark: the job runs again next time
-  if (!Array.isArray(result?.skipped)) {
+  if (!Array.isArray(result?.ran) || !Array.isArray(result?.skipped)) {
     throw new Error(`${name}の結果の形が違います: ${JSON.stringify(result)}`);
   }
-  writeFileSync(mark, JSON.stringify({ skipped: result.skipped }));
+  writeFileSync(mark, JSON.stringify({ ran: result.ran, skipped: result.skipped }));
+  lines.push(reportOf(name, result));
   skipped.push(...result.skipped.map((s) => ({ job: name, ...s })));
 }
 
-// A job of which every step was skipped ran nothing here: it did not pass. Its steps are those of
-// the jobs that go on with it too (`then`)
-const stepsOf = (name) => [JOBS[name], ...(JOBS[name]?.then ?? []).map((part) => JOBS[part])].flatMap((job) => job?.steps ?? []);
-const left = jobs.filter((name) => stepsOf(name).length > 0 && skipped.filter((s) => s.job === name).length === stepsOf(name).length);
-const passed = jobs.filter((name) => !left.includes(name));
-const done = [
-  ...notices,
-  ...(passed.length === 0 ? [] : [`CIと同じ検証が通りました（${passed.join('、')}）。`]),
-  ...(left.length === 0 ? [] : [`次のジョブは、この機械では段を1つも回していません。通ったことにはなりません: ${left.join('、')}。`]),
-  ...betaNotice,
-].join('\n');
+const done = [...notices, 'CIと同じ検証の、ジョブごとの結果です。', ...lines, ...betaNotice].join('\n');
 if (skipped.length === 0) answer(undefined, undefined, done);
 answer(
   undefined,
