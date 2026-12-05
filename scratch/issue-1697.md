@@ -115,3 +115,35 @@ ADR 052 の文：
 4. 上の文を、ADR 052 か ADR 104 に足す。
 5. `PETA_HARNESS_IN_ORDER=1`で落ちる3件は、別に調べる（シェルが送らない順を試しているなら、テストを直す）。
 6. (c) は、ほかの端末との書き合いを扱うときに、別の issue で考える。
+
+## 追記：manager の知らせ（#1658 のコメント）を、別に確かめた
+
+manager の知らせ（「要求が1つずつ順に届けば、#1697 は起きない」）は、この報告の結論と同じである。私は、その知らせを読む前に、コードとスパイクで同じ結論に着いた。
+
+### 2つの要求が同時にサーバーへ向かう道はあるか
+
+| 道 | 同時に向かうか | 根拠 |
+|---|---|---|
+| コアが出すAPIの要求（保存、取り消し、読み直し） | 向かわない | `Effect::Api`を受ける所は3つだけ（`grep "Effect::Api"`）。3つとも`InOrder` |
+| SSEで始まるページの読み直し | 向かわない | 読み直しは、コアの`Api`から`Effect::Api`として出る。同じ列を通る（読んだ） |
+| 画像のアップロード | 向かわない | `ApiOp::UploadAsset`も同じ列（`call_next`、`ask_server`の`ToServer::Upload`） |
+| `client-api-embedded` | 向かわない | ネイティブのブリッジの1本のスレッドが`lanes.perform`を順に呼ぶ（読んだ） |
+| ブラウザー版で、ブリッジを通らない`fetch` | 見つからなかった | `apps/web-app/outliner-react/src`を`fetch(`で探した。0件 |
+| 2つ目のウィンドウ、2つ目のシェル、ほかの端末 | **向かう** | コアと列は、ウィンドウごとに別である。ただし、これは「ほかの端末との書き合い」で、#1697 の順（同じコアの2つの要求）ではない |
+| memoview-win（#812） | 調べていない | 自分のAPIクライアントを持つ。`client-core`を使うかは見ていない |
+
+### `origin/test/failed-save-loses-text`の4つの無視中のテスト
+
+| テスト | `hold`を使うか | 1つずつ順に届く列で、その順は起きるか |
+|---|---|---|
+| `the_text_of_an_item_left_with_an_arrow_is_not_lost_when_its_save_fails` | 使わない（`fail_next`） | 起きる |
+| `the_text_of_an_item_left_with_a_click_is_not_lost_when_its_save_fails` | 使わない | 起きる |
+| `the_text_of_an_item_whose_field_is_left_is_not_lost_when_its_save_fails` | 使わない | 起きる |
+| `an_undo_while_the_save_of_the_item_left_is_on_its_way_…`（#1697） | **使う**（`hold("UpdateItem")`） | **起きない**。列が禁じる追い越しに頼っている |
+
+### ハーネスの「本当の順」のやり方（案。スパイクのブランチにある）
+
+- `Harness::hold_in_order(name)`：`name`の要求を待たせ、そのあとに出た要求を、すべてうしろに並べる。`release_held`は、1つ答えるたびに`pump`し、答えが出した要求を列のうしろに足す。
+- 今の`hold`は残す。答えが、タイマーやSSEと前後する順は、今の`hold`でも本物である。
+- 既存のテストで振る舞いが変わる数：`PETA_HARNESS_IN_ORDER=1`（すべての`hold`を順にする）で、**1219件のうち3件**（上の「ハーネスを全部『順に届く』にすると」の3件）。`hold`を使う所は65か所ある。
+- mainに入れるなら、環境変数は外し、`hold_in_order`だけを残すのがよい（私の考え）。
