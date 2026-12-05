@@ -251,6 +251,26 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER),
             Some(20),
         ),
+        (
+            "x click b, outside",
+            two(vec![Letter('x'), Click("b"), ClickOutside], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x click b, y, click a, outside",
+            two(
+                vec![
+                    Letter('x'),
+                    Click("b"),
+                    Letter('y'),
+                    Click("a"),
+                    ClickOutside,
+                ],
+                &[],
+                IN_ORDER,
+            ),
+            Some(3000),
+        ),
         // The holes the reviews of #1699 found, with the blur of a click late
         (
             "x click b, a, outside, late blur",
