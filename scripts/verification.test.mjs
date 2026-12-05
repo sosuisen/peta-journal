@@ -844,9 +844,20 @@ const CLOCK_READS = [
   'std::time::SystemTime::now',
 ];
 
-// The paths of the `disallowed-methods` of a clippy.toml, sorted
+// The paths of the `disallowed-methods` of a clippy.toml, sorted. Reads the one array as data: a
+// line that is a comment counts for nothing, and neither does a path under another key
 function disallowedMethods(toml) {
-  return CLOCK_READS.filter((method) => toml.includes(`path = "${method}"`));
+  const lines = toml.split(/\r?\n/).filter((line) => !line.trimStart().startsWith('#'));
+  const start = lines.findIndex((line) => /^disallowed-methods\s*=\s*\[/.test(line));
+  if (start < 0) return [];
+  const paths = [];
+  for (const line of lines.slice(start)) {
+    const path = line.match(/\bpath\s*=\s*"([^"]+)"/);
+    if (path) paths.push(path[1]);
+    // The array ends at the `]` outside a table and a string
+    if (/\]\s*$/.test(line.replace(/"[^"]*"/g, '').replace(/\{[^}]*\}/g, ''))) break;
+  }
+  return paths.sort();
 }
 
 const CLIPPY_TOML = [
