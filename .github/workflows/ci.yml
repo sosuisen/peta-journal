@@ -78,19 +78,19 @@ jobs:
           node-version: 24
       # The jobs command reads the path dependencies of the crates with cargo metadata
       - run: rustup toolchain install
-      # A pull request counts the files it changed. A push to main and a run by hand count every
-      # file, and so pick every job
+      # A pull request counts the files it changed itself: the checkout (no ref) is its head merged
+      # into main as it is now, and the diff runs from where the head left that main. Not from
+      # pull_request.base.sha: it stays where main was when the pull request was opened, and the
+      # diff from it also held what main got after (#1739). When HEAD is not that merge, every file
+      # counts, so that more jobs run, never fewer. A push to main and a run by hand count every
+      # file, and so pick every job (changedFiles in scripts/checks.mjs)
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RUST: '["journal","client","atlas"]'
         run: |
-          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/files"
-          else
-            git ls-files > "$RUNNER_TEMP/files"
-          fi
+          node scripts/checks.mjs changed "$EVENT" "$PR_HEAD" > "$RUNNER_TEMP/files"
           # xargs may start node more than once for many files; unique joins the lists
           jobs=$(tr '\n' '\0' < "$RUNNER_TEMP/files" | xargs -0 node scripts/checks.mjs jobs | jq -Rnc '[inputs | select(. != "")] | unique')
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
