@@ -81,6 +81,20 @@ pub struct Bounds {
     /// How the shell answers an order that a newer one overtook before its field took the
     /// keyboard.
     pub overtaken: Overtaken,
+    pub held: Held,
+}
+
+/// Until when the shell keeps giving the keys to the core after it gave one (#1716).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Held {
+    /// Until it draws a view that says the core does not hold (ADR 104 decision 3 today).
+    #[default]
+    Drawn,
+    /// Plan 1 of #1716: a key given starts the time of giving, as a key pressed does: the shell
+    /// gives keys until it draws a view that counted it (`pressed`).
+    Counted,
+    /// Plan 2 of #1716: until every key it gave came back in the keys of an order.
+    Returned,
 }
 
 /// How the shell answers an order overtaken by a newer one. The newer field takes the
@@ -200,6 +214,12 @@ struct Shell {
     /// The number of the sent press whose view the shell has not drawn yet: the shell holds
     /// the keys of the user until then (ADR 104 decision 3).
     pressing: Option<u64>,
+    /// The last key given to the core, while no view that counted it is drawn
+    /// (`Held::Counted`). Unlike `pressing`, it does not hold the keys an order gives back:
+    /// they are older than the keys given.
+    giving: Option<u64>,
+    /// The keys given to the core that no order has given back yet (`Held::Returned`).
+    held_out: usize,
     focus_seq: u64,
     orders: VecDeque<Order>,
 }
@@ -760,7 +780,9 @@ impl World {
     }
 
     fn holds_keys(&self) -> bool {
-        self.shell.pressing.is_some()
+        (self.bounds.held == Held::Returned && self.shell.held_out > 0)
+            || self.shell.pressing.is_some()
+            || self.shell.giving.is_some()
             || self
                 .shell
                 .drawn
@@ -788,7 +810,7 @@ impl World {
             return;
         }
         if self.holds_keys() {
-            self.send(Event::KeyHeld(key_of(&act)));
+            self.give(key_of(&act));
             return;
         }
         if self.shell.field.is_none() {
@@ -799,6 +821,16 @@ impl World {
         match act {
             Act::Letter(letter) => self.type_letter(letter),
             named => self.press(&named),
+        }
+    }
+
+    /// Gives a key to the core, and keeps giving the next ones as long as `bounds.held` says.
+    fn give(&mut self, key: DeferredKey) {
+        let number = self.send(Event::KeyHeld(key));
+        match self.bounds.held {
+            Held::Drawn => {}
+            Held::Counted => self.shell.giving = Some(number),
+            Held::Returned => self.shell.held_out += 1,
         }
     }
 
@@ -834,6 +866,13 @@ impl World {
         let field = self.shell.field.as_ref().unwrap();
         let item_id = field.item_id.clone();
         let cursor = field.cursor;
+        // The model has Backspace only at the start, as the reference has: elsewhere it would
+        // delete a letter, which neither knows
+        if *act == Act::BackspaceAtStart && cursor != 0 {
+            self.trace
+                .push("  Backspace is not at the start: the model does nothing".into());
+            return;
+        }
         let event = match act {
             Act::Enter => Event::EnterPressed {
                 item_id,
@@ -911,6 +950,11 @@ impl World {
         if let Some(pressed) = self.shell.pressing {
             if self.core_got >= pressed {
                 self.shell.pressing = None;
+            }
+        }
+        if let Some(given) = self.shell.giving {
+            if self.core_got >= given {
+                self.shell.giving = None;
             }
         }
         // The numbers of the items gone from the rows are dropped (ADR 104 decision 1)
@@ -1057,10 +1101,11 @@ impl World {
         {
             self.trace.push(format!("  {NAMED_GIVEN_BACK}"));
         }
+        self.shell.held_out = self.shell.held_out.saturating_sub(order.keys.len());
         for key in order.keys {
             if self.shell.pressing.is_some() {
                 self.trace.push(format!("  {HELD_AGAIN}"));
-                self.send(Event::KeyHeld(key));
+                self.give(key);
                 continue;
             }
             match act_of(&key) {

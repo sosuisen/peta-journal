@@ -13,7 +13,7 @@ mod world;
 
 use driver::{by_seed, every_order, seeded, Found, Scenario};
 use world::Act::{self, *};
-use world::{Bounds, Overtaken};
+use world::{Bounds, Held, Overtaken};
 
 const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
 const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
@@ -29,6 +29,7 @@ const IN_ORDER: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// A wide bound: as `IN_ORDER`, but the requests may reach the server in any order. No real
@@ -41,6 +42,7 @@ const ANY_ORDER: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// As `IN_ORDER`, but the blur of the field a click leaves may reach the core at any later
@@ -53,6 +55,7 @@ const LATE_BLUR: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
@@ -162,20 +165,7 @@ fn enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_ord
 #[ignore = "long: about a minute; run with --ignored"]
 fn long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones() {
     const REPORTED: &[&str] = &[LATE_VIEW, "new: saves overtake"];
-    let lists: Vec<Vec<Act>> = vec![
-        vec![Letter('x'), Enter, Letter('y'), Down, Letter('z')],
-        vec![Letter('x'), Up, Letter('y'), Enter, Letter('z')],
-        vec![Enter, Enter, Letter('y'), BackspaceAtStart, Letter('z')],
-        vec![
-            Letter('x'),
-            Click("c"),
-            Letter('y'),
-            Click("a"),
-            Letter('z'),
-        ],
-        vec![Letter('x'), MoveDown, Letter('y'), Up, Letter('z')],
-        vec![Letter('x'), Down, Undo, Letter('y'), Enter],
-    ];
+    let lists = long_lists();
     let mut unknown = Vec::new();
     for acts in lists {
         for bounds in [IN_ORDER, ANY_ORDER, Bounds::default()] {
@@ -213,6 +203,24 @@ fn no_item_stays_edited_after_a_click_outside_in_any_order() {
 }
 
 const CLICK_OUTSIDE_HOLES: &[&str] = &[LATE_VIEW];
+
+/// The longer scenarios: three items, five acts, from the middle item.
+fn long_lists() -> Vec<Vec<Act>> {
+    vec![
+        vec![Letter('x'), Enter, Letter('y'), Down, Letter('z')],
+        vec![Letter('x'), Up, Letter('y'), Enter, Letter('z')],
+        vec![Enter, Enter, Letter('y'), BackspaceAtStart, Letter('z')],
+        vec![
+            Letter('x'),
+            Click("c"),
+            Letter('y'),
+            Click("a"),
+            Letter('z'),
+        ],
+        vec![Letter('x'), MoveDown, Letter('y'), Up, Letter('z')],
+        vec![Letter('x'), Down, Undo, Letter('y'), Enter],
+    ]
+}
 
 fn click_back_and_outside() -> Scenario {
     two(
@@ -451,16 +459,40 @@ fn print_the_holes_of_every_scenario() {
         Ok("all") => vec![Overtaken::First, Overtaken::Never, Overtaken::After],
         _ => vec![Overtaken::First],
     };
+    // SIS_LONG: the longer scenarios too, in the real bound, by 1500 seeds
+    let mut scenarios = every_scenario();
+    if std::env::var("SIS_LONG").is_ok() {
+        for acts in long_lists() {
+            let name: &'static str = format!("long {acts:?}").leak();
+            let case = Scenario {
+                items: THREE,
+                start: "b",
+                acts,
+                may_fail: &[],
+                bounds: IN_ORDER,
+            };
+            scenarios.push((name, case, Some(1_500)));
+        }
+    }
     for mode in modes {
         println!("MODE {mode:?}");
-        for (name, mut case, seeds) in every_scenario() {
+        for (name, mut case, seeds) in scenarios.iter().map(|(n, c, s)| (*n, c.clone(), *s)) {
             case.bounds.overtaken = mode;
+            // SIS_HELD: until when the shell gives keys after it gave one (#1716)
+            match std::env::var("SIS_HELD").as_deref() {
+                Ok("counted") => case.bounds.held = Held::Counted,
+                Ok("returned") => case.bounds.held = Held::Returned,
+                _ => {}
+            }
             // SIS_ONLY: the scenarios whose name has one of the words, split by "|"
             if let Ok(only) = std::env::var("SIS_ONLY") {
                 if !only.split('|').any(|word| name.contains(word)) {
                     continue;
                 }
             }
+            // SIS_SEEDS: at least this many seeds for a scenario run by seeds
+            let at_least = std::env::var("SIS_SEEDS").ok().and_then(|n| n.parse().ok());
+            let seeds = seeds.map(|n| at_least.map_or(n, |m: u64| n.max(m)));
             let start = std::time::Instant::now();
             let found = match seeds {
                 None => every_order(&case, 20_000),
