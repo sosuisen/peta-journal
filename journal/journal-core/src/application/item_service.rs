@@ -10,7 +10,7 @@ use crate::domain::fractional_index;
 use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::item_body::ItemBody;
-use crate::domain::model::{Item, ItemPatch, ItemPlacement, ItemPosition, Page};
+use crate::domain::model::{check_level, Item, ItemPatch, ItemPlacement, ItemPosition, Page};
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::{ListKey, PropertyKey};
 use crate::domain::search::SearchIndex;
@@ -247,6 +247,7 @@ impl ItemService {
         client_id: Option<Hmtid>,
         effects: &mut AfterCommit,
     ) -> Result<Item, AppError> {
+        check_level(level).map_err(AppError::bad_request)?;
         let id = match client_id {
             Some(id) => {
                 // The undo of a deletion makes the item again with its id: it is not a

@@ -117,7 +117,7 @@ excluded = "a native shell reads the border of client-native-bridge, not the JSO
 test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/ToldBodiesTests.swift"
 
 [common.focus-races]
-pending = 1565
+test = "client/apps/native-app/swift-shared/Tests/PetaSharedTests/KeyRelayTests.swift"
 
 # The time waits that the screen tests may hold (issue 1602). Each should become a wait for a
 # state; then lower its count here. A new time wait fails `cargo test` (tests/repository.rs).

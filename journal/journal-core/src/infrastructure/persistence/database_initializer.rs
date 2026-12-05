@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    raise_levels_below_one,
     add_item_date_to_deleted_items,
 ];
 
@@ -146,7 +147,14 @@ fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_items_modified ON items(modified_date);")
 }
 
-/// Version 10: the date an item had when the user deleted it, so that an edit of another
+/// Version 10: an item is at level 1 or more (#1687). An item below level 1 is put at level 1;
+/// the server refuses such a level from now on, and a level below 1 has no place in the
+/// outline of a page.
+fn raise_levels_below_one(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("UPDATE items SET level = 1 WHERE level < 1;")
+}
+
+/// Version 11: the date an item had when the user deleted it, so that an edit of another
 /// device that the deletion refuses is told from the item as it was (ADR 105). The rows
 /// before have none. The column may be there already: a database put back to an older
 /// version keeps its tables.
@@ -799,7 +807,7 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 10);
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
         let row: (i64, Option<i64>) = conn
             .query_row(
                 "SELECT deleted_date, item_modified_date FROM deleted_items WHERE id = 'i1'",
@@ -832,6 +840,55 @@ mod tests {
             ),
             60
         );
+    }
+
+    /// The level of the item `id` on the page `p1`.
+    fn level_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT level FROM items WHERE id = ?", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// An item of the level `level` on the page `p1`. Its index is its id.
+    fn add_item_at_level(conn: &Connection, id: &str, level: i64) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, level, body) \
+             VALUES (?, 'p1', 1, 2, ?, ?, ?)",
+            params![id, id, level, id],
+        )
+        .unwrap();
+    }
+
+    // 版9のデータベースを開くと、レベルが0と-1の項目はレベル1になり、版は最新になる（#1687）。
+    #[test]
+    fn a_database_at_version_9_puts_the_items_below_level_1_at_level_1() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "zero", 0);
+        add_item_at_level(&conn, "minus", -1);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(level_of(&conn, "zero"), 1);
+        assert_eq!(level_of(&conn, "minus"), 1);
+    }
+
+    // 版9のデータベースで、レベルが1以上の項目は、起動しても、レベルが変わらない。
+    #[test]
+    fn a_database_at_version_9_keeps_the_items_at_level_1_or_more() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "one", 1);
+        add_item_at_level(&conn, "three", 3);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(level_of(&conn, "one"), 1);
+        assert_eq!(level_of(&conn, "three"), 3);
     }
 
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
@@ -975,19 +1032,20 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 9. The column of
-    /// version 10 goes. The index of version 9 goes for a version below 9. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 10. The column of
+    /// version 11 goes. The index of version 9 goes for a version below 9. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
-        if version >= 2 {
+        if (2..11).contains(&version) {
             // Below version 2 the table itself is not there
             conn.execute_batch("ALTER TABLE deleted_items DROP COLUMN item_modified_date")
                 .unwrap();
         }
         if version < 9 {
-            conn.execute_batch("DROP INDEX idx_items_modified").unwrap();
+            conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
+                .unwrap();
         }
         if version < 7 {
             conn.execute_batch(

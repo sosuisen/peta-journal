@@ -50,6 +50,35 @@ fn bodies(moved: ItemsAnswer) -> Vec<Value> {
 
 // ---- levels ----
 
+// レベルを下げすぎるshift-levelでも、項目は1より下にならない。1で止まる（#1687）。
+#[test]
+fn a_shift_past_the_top_stops_at_level_one() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-shift-past-top");
+    let rows = notes.fill(&page, &["a", "  b", "    c"]);
+
+    notes.shift(&[&id(&rows[1]), &id(&rows[2])], -5);
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:b", "1:c"]));
+}
+
+// レベルを下げすぎる移動でも、項目は1より下にならない。1で止まる（#1687）。
+#[test]
+fn a_move_past_the_top_stops_at_level_one() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-move-past-top");
+    let rows = notes.fill(&page, &["a", "  b", "    c", "d"]);
+
+    notes
+        .move_with(json!({
+            "itemIds": [id(&rows[1]), id(&rows[2])], "targetPageId": page,
+            "position": format!("after:{}", id(&rows[3])), "levelDelta": -5
+        }))
+        .unwrap();
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:a", "1:d", "1:b", "1:c"]));
+}
+
 // shift-levelは、複数の項目のレベルを相対量だけ動かす。
 #[test]
 fn shift_level_moves_a_group_by_a_relative_amount() {

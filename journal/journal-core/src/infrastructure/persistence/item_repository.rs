@@ -50,7 +50,7 @@ const SELECT_ITEM_WITH_DESCENDANTS: &str = "WITH RECURSIVE descendants AS (\
 pub struct Deletion {
     /// When the item was deleted.
     pub date: i64,
-    /// The date the item had when it was deleted. A server before schema version 10 did not
+    /// The date the item had when it was deleted. A server before schema version 11 did not
     /// record it.
     pub item_date: Option<i64>,
 }
