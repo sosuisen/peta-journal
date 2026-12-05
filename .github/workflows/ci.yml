@@ -79,7 +79,7 @@ jobs:
       # The jobs command reads the path dependencies of the crates with cargo metadata
       - run: rustup toolchain install
       # A pull request counts the files it changed itself: the checkout (no ref) is its head merged
-      # into main as it is now, and the diff runs from where the head left that main. Not from
+      # into main as it is now, and the diffs run from that main, not from
       # pull_request.base.sha: it stays where main was when the pull request was opened, and the
       # diff from it also held what main got after (#1739). When HEAD is not that merge, every file
       # counts, so that more jobs run, never fewer. A push to main and a run by hand count every
@@ -89,7 +89,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RUST: '["journal","client","atlas"]'
+        # pipefail: a failure of node in the pipe fails the step. Without it, jq gave [] and every
+        # job was skipped in silence
         run: |
+          set -o pipefail
           node scripts/checks.mjs changed "$EVENT" "$PR_HEAD" > "$RUNNER_TEMP/files"
           # xargs may start node more than once for many files; unique joins the lists
           jobs=$(tr '\n' '\0' < "$RUNNER_TEMP/files" | xargs -0 node scripts/checks.mjs jobs | jq -Rnc '[inputs | select(. != "")] | unique')
