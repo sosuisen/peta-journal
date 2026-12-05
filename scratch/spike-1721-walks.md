@@ -124,7 +124,7 @@ C: d0 delete y; d0 export; d0 up; d1 body y; d1 export; d1 up; d0 body x; d1 sca
 | 種 343 の 13 手 | 何も破れない |
 
 - 普通のテスト 7 本のうち、既知の失敗 2 本(`an_item_added_is_lost_when_two_files_of_the_other_device_follow`、`an_item_not_written_yet_is_lost_after_the_time_of_its_file_alone_rises`)が「何も破れない」で落ちる。直ったしるしである。ほかの 5 本は通る。
-- 編集と削除の順の全部: ページの削除 25 本は何も破れない。項目の削除 134 本(ほかに、離れた出来事を入れ替えるだけの 20 通りは省かれる)は、`aside:body` が 41 本で、`kept:delete` も `rest` も無い。前の報告の「384」は、この 134 本をずれ 3 通りで回した数ではなく、古い数え方である。今回はずれ [0, 0] だけを回した。
+- 編集と削除の順の全部: ページの削除 25 本は何も破れない。項目の削除 134 本(ほかに、離れた出来事を入れ替えるだけの 20 通りは省かれる)は、`aside:body` が 41 本で、`kept:delete` も `rest` も無い。頼まれた数は 384 + 25 だが、今回この試験が回したのは、ずれ [0, 0] の 134 + 25 である。384 との違いは確かめていない。
 
 ## 2500 + 2500 本の歩行
 
