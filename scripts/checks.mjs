@@ -135,17 +135,71 @@ function covEnv() {
 
 // `coverage` are more values of the coverage step: journal and client leave it to the CI
 const rust = (args, coverage = {}) => [
-  { run: 'cargo fmt --check' },
-  { run: `cargo clippy --all-targets ${args}` },
-  { run: `cargo test ${args}` },
+  { does: 'check', run: 'cargo fmt --check' },
+  { does: 'check', run: `cargo clippy --all-targets ${args}` },
+  { does: 'test', run: `cargo test ${args}` },
   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
-  { ...coverage, run: 'cargo cov --summary-only', env: covEnv() },
+  { ...coverage, does: 'test', run: 'cargo cov --summary-only', env: covEnv() },
 ];
 // The coverage step runs the tests once more, with the counting, in about 100 seconds here. The
 // hook leaves it to the CI, which runs the job faster (the developer decided, 2026-11-29, #1343)
 const COVERAGE_IN_CI = { ciOnly: true };
 
 const emacs = '"$PETA_EMACS"';
+
+// What a step does (`does`), as the hook tells it (#1648). Every step names one. The hook says that a
+// job passed only when it ran a step that builds or tests the code of the job (`PASSES`). A step
+// that only tests the scripts of the job (`tooling`), such as how coverage.mjs splits the shards,
+// does not: on Linux, the hook ran only that step of outliner-android and called the job passed,
+// while its Kotlin did not compile (#1646). scripts/verification.test.mjs guards both lists
+export const KINDS = {
+  prepare: '準備',
+  check: '検査',
+  build: 'ビルド',
+  test: 'テスト',
+  // Adds up what tests that ran before it counted, and compares it with the floor: it tests no code
+  coverage: 'カバレッジの集計',
+  tooling: '段の道具のテスト',
+};
+export const PASSES = ['build', 'test'];
+
+// The counts of the kinds of the steps, in the order of KINDS, such as `準備1、テスト3`
+function kindsOf(steps) {
+  return Object.keys(KINDS)
+    .map((kind) => [KINDS[kind], steps.filter((s) => s.does === kind).length])
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => `${label}${n}`)
+    .join('、');
+}
+
+// The line of the hook for a job that did not fail, from what `runJob` gave: how many of its steps
+// ran on this machine, of what kinds, and how many it left to the CI (#1648). A job passes only
+// when a step that builds or tests its code ran (`PASSES`). The publish stages of other modules
+// are counted apart, as they are not steps of the job
+export function reportOf(name, { ran: everything, skipped }) {
+  const ran = everything.filter((s) => !s.publish);
+  const publishedHere = everything.filter((s) => s.publish);
+  const own = skipped.filter((s) => !s.publish);
+  const published = skipped.filter((s) => s.publish);
+  const all = ran.length + own.length;
+  const passed = ran.some((s) => PASSES.includes(s.does));
+  // A job such as atlas-web only copies its files into its dist/: there is nothing to pass
+  const nothingToPass = own.length === 0 && ran.length > 0 && ran.every((s) => s.does in KINDS && !PASSES.includes(s.does));
+  const what = (steps) => (kindsOf(steps) === '' ? '' : `（${kindsOf(steps)}）`);
+  const verdict = passed
+    ? '通りました。'
+    : nothingToPass
+      ? 'ビルドとテストの段はありません。'
+      : '通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。';
+  const parts = [`${name}: ${verdict}`];
+  if (ran.length === 0) parts.push(`${all}段のどれも回していません。`);
+  else if (own.length === 0) parts.push(`${all}段${what(ran)}をすべて回しました。`);
+  else parts.push(`${all}段のうち${ran.length}段${what(ran)}を回しました。`);
+  if (own.length > 0) parts.push(`残りの${own.length}段${what(own)}は、CIが回します。`);
+  if (publishedHere.length > 0) parts.push(`ほかのモジュールの公開の段${publishedHere.length}段${what(publishedHere)}を回しました。`);
+  if (published.length > 0) parts.push(`ほかのモジュールの公開の段${published.length}段${what(published)}も、CIが回します。`);
+  return parts.join('');
+}
 
 export const JOBS = {
   // The settings of the checks themselves: the coverage floors, the files left out, the jobs of the
@@ -154,7 +208,7 @@ export const JOBS = {
   guard: {
     dir: '.',
     modules: ['.'],
-    steps: [{ run: 'node --test "scripts/*.test.mjs"' }],
+    steps: [{ does: 'test', run: 'node --test "scripts/*.test.mjs"' }],
   },
   journal: {
     dir: 'journal',
@@ -173,7 +227,7 @@ export const JOBS = {
     steps: [
       ...rust('--workspace', COVERAGE_IN_CI),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
-      { run: 'cargo test -p journal-core --no-default-features' },
+      { does: 'test', run: 'cargo test -p journal-core --no-default-features' },
     ],
   },
   atlas: {
@@ -187,11 +241,11 @@ export const JOBS = {
       // atlas.js is built from atlas.ts by tsc and committed (#1355). The build fails on a type
       // error, and a built atlas.js that differs from the committed one fails the diff: atlas.ts
       // was changed without building it, or atlas.js was changed by hand
-      { cwd: 'atlas/web', run: 'npm ci' },
-      { cwd: 'atlas/web', run: 'npm run build' },
-      { run: 'git diff --exit-code -- web/atlas.js' },
+      { does: 'prepare', cwd: 'atlas/web', run: 'npm ci' },
+      { does: 'build', cwd: 'atlas/web', run: 'npm run build' },
+      { does: 'check', run: 'git diff --exit-code -- web/atlas.js' },
       // The judgements of atlas.js that need no PixiJS, run in Node (atlas/web/atlas.test.mjs)
-      { run: 'node --test "web/*.test.mjs"' },
+      { does: 'test', run: 'node --test "web/*.test.mjs"' },
     ],
   },
   // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
@@ -201,10 +255,10 @@ export const JOBS = {
     dir: 'atlas/web',
     modules: [],
     steps: [
-      { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
-      { publish: true, run: `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"` },
-      { publish: true, run: `node -e "require('fs').cpSync('atlas.js', 'dist/atlas.js')"` },
-      { publish: true, run: `node -e "require('fs').cpSync('pixi.min.js', 'dist/pixi.min.js')"` },
+      { does: 'prepare', publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
+      { does: 'prepare', publish: true, run: `node -e "require('fs').cpSync('atlas-api.d.ts', 'dist/atlas-api.d.ts')"` },
+      { does: 'prepare', publish: true, run: `node -e "require('fs').cpSync('atlas.js', 'dist/atlas.js')"` },
+      { does: 'prepare', publish: true, run: `node -e "require('fs').cpSync('pixi.min.js', 'dist/pixi.min.js')"` },
     ],
   },
   client: {
@@ -219,24 +273,24 @@ export const JOBS = {
       ...rust('--workspace', COVERAGE_IN_CI),
       // The bridges reach client-core only through client-core-api: deny.toml lets no other crate
       // depend on it directly (ADR 095). The licenses and the advisories come in #1391
-      { run: 'cargo deny check bans' },
+      { does: 'check', run: 'cargo deny check bans' },
       // What only a native shell needs is behind features: the generation of its types, the
       // examples of the values of its border, and the entrance for another language
-      {
+      { does: 'check',
         run: 'cargo clippy -p client-native-bridge -p client-shell-http --features client-native-bridge/facet_typegen,client-shell-http/ffi --all-targets',
       },
-      {
+      { does: 'test',
         run: 'cargo test -p client-native-bridge -p client-shell-http --features client-native-bridge/facet_typegen,client-shell-http/ffi --test codegen --test border_examples --test ffi',
       },
       // The browser side of client-web-bridge (src/web.rs) is built for wasm only
-      { run: 'cargo clippy --target wasm32-unknown-unknown -p client-web-bridge --lib' },
+      { does: 'check', run: 'cargo clippy --target wasm32-unknown-unknown -p client-web-bridge --lib' },
       // The Emacs mode. These tests need no process. The E2E tests are in the emacs-e2e job
-      {
+      { does: 'test',
         cwd: 'client/apps/emacs/outliner',
         needs: ['PETA_EMACS'],
         run: `${emacs} -Q --batch -L lisp -l lisp/test/peta-journal-test.el -f ert-run-tests-batch-and-exit`,
       },
-      {
+      { does: 'check',
         cwd: 'client/apps/emacs/outliner',
         needs: ['PETA_EMACS', 'ELISP_FORMATTER'],
         run: `${emacs} -Q --batch -l "$ELISP_FORMATTER" -f elisp-formatter-check lisp`,
@@ -250,8 +304,8 @@ export const JOBS = {
     dir: 'client/apps/emacs/outliner',
     modules: [],
     steps: [
-      { publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
-      { publish: true, run: 'cargo install --locked --path . --root dist' },
+      { does: 'prepare', publish: true, run: `node -e "require('fs').rmSync('dist', { recursive: true, force: true })"` },
+      { does: 'build', publish: true, run: 'cargo install --locked --path . --root dist' },
     ],
   },
   // The E2E tests of the Emacs mode press real keys, with the real shell and a real server. The
@@ -262,9 +316,10 @@ export const JOBS = {
     // The shell has no border files: its folder stands for them. The tests talk to a real server
     uses: ['client/apps/emacs/outliner/', ...REST_API],
     steps: [
-      { cwd: 'journal', run: 'cargo build -p journal-server' },
+      { does: 'prepare', cwd: 'journal', run: 'cargo build -p journal-server' },
       // The tests skip themselves when a program is missing, and the job would pass with no test run
       {
+        does: 'test',
         cwd: 'client/apps/emacs/outliner',
         needs: ['PETA_EMACS'],
         programs: [`journal/target/debug/journal-server${EXE}`, `client/apps/emacs/outliner/dist/bin/outliner-emacs${EXE}`],
@@ -277,6 +332,7 @@ export const JOBS = {
       // The hook leaves it to the CI, as it runs the same tests again (the developer decided,
       // 2026-11-29, #1343)
       {
+        does: 'test',
         ciOnly: true,
         cwd: 'client/apps/emacs/outliner',
         programs: [`journal/target/debug/journal-server${EXE}`, `client/apps/emacs/outliner/dist/bin/outliner-emacs${EXE}`],
@@ -289,12 +345,12 @@ export const JOBS = {
     dir: 'client/apps/web-app/todo',
     modules: ['client/apps/web-app/todo'],
     steps: [
-      { run: 'npm ci' },
-      { run: 'npm run format:check' },
-      { run: 'npm run lint' },
+      { does: 'prepare', run: 'npm ci' },
+      { does: 'check', run: 'npm run format:check' },
+      { does: 'check', run: 'npm run lint' },
       // Runs the tests, and fails below 90% of the lines covered (vitest.config.ts)
-      { run: 'npm run coverage' },
-      { run: 'npm run build' },
+      { does: 'test', run: 'npm run coverage' },
+      { does: 'build', run: 'npm run build' },
     ],
   },
   // The bridge of the web shell publishes the core as wasm and the TypeScript types of the border
@@ -304,8 +360,8 @@ export const JOBS = {
     dir: 'client/libs/client-web-bridge',
     modules: [],
     steps: [
-      { publish: true, run: 'wasm-pack build . --target web --release --out-dir dist/wasm --out-name bridge --no-pack' },
-      { publish: true, run: 'cargo run -q -p client-web-bridge --bin web-codegen -- dist/border' },
+      { does: 'build', publish: true, run: 'wasm-pack build . --target web --release --out-dir dist/wasm --out-name bridge --no-pack' },
+      { does: 'build', publish: true, run: 'cargo run -q -p client-web-bridge --bin web-codegen -- dist/border' },
     ],
   },
   // The web shell in React. Its core is the wasm of client-web-bridge. The tests, the lint and the
@@ -330,17 +386,17 @@ export const JOBS = {
     steps: [
       // S2 of shell-check (ADR 064). The client job runs it for every shell in its `cargo test`, but
       // a change to this shell alone does not pick the client job (#1365)
-      { cwd: 'client', run: 'cargo run -q -p shell-check -- s2 outliner-react' },
+      { does: 'check', cwd: 'client', run: 'cargo run -q -p shell-check -- s2 outliner-react' },
       // The check of the common tests (ADR 089), for the same reason (#1371)
-      { cwd: 'client', run: 'cargo run -q -p shell-check -- common outliner-react' },
-      { run: 'npm ci' },
-      { run: 'npm run border' },
-      { run: 'npm run format:check' },
-      { run: 'npm run lint' },
+      { does: 'check', cwd: 'client', run: 'cargo run -q -p shell-check -- common outliner-react' },
+      { does: 'prepare', run: 'npm ci' },
+      { does: 'prepare', run: 'npm run border' },
+      { does: 'check', run: 'npm run format:check' },
+      { does: 'check', run: 'npm run lint' },
       // Runs the tests, and fails below 90% of the lines covered (vitest.config.ts)
-      { run: 'npm run coverage' },
+      { does: 'test', run: 'npm run coverage' },
       // `--ignore-scripts`: the step above built the border, and `prebuild` would build it again
-      { run: 'npm run build --ignore-scripts' },
+      { does: 'build', run: 'npm run build --ignore-scripts' },
     ],
   },
   // The e2e tests of the web shell. Playwright drives the built shell in a browser without a window,
@@ -366,15 +422,15 @@ export const JOBS = {
     steps: [
       // Playwright builds the server too, but gives the server and the shell 15 minutes together
       // to come up. A first build of the server alone can take longer
-      { ciOnly: true, cwd: 'journal', run: 'cargo build --release' },
+      { does: 'prepare', ciOnly: true, cwd: 'journal', run: 'cargo build --release' },
       // The build of the shell that Playwright starts needs its packages
-      { ciOnly: true, cwd: 'client/apps/web-app/outliner-react', run: 'npm ci' },
-      { ciOnly: true, run: 'npm ci' },
+      { does: 'prepare', ciOnly: true, cwd: 'client/apps/web-app/outliner-react', run: 'npm ci' },
+      { does: 'prepare', ciOnly: true, run: 'npm ci' },
       // The browser of the version of Playwright in package-lock.json. It is downloaded once
-      { ciOnly: true, run: 'npx playwright install chromium' },
-      { ciOnly: true, run: 'npm run e2e' },
+      { does: 'prepare', ciOnly: true, run: 'npx playwright install chromium' },
+      { does: 'test', ciOnly: true, run: 'npm run e2e' },
       // What the e2e tests counted of atlas.js in Chromium, under 90% of its lines fails (#1310)
-      { ciOnly: true, run: 'node atlas-coverage.mjs' },
+      { does: 'coverage', ciOnly: true, run: 'node atlas-coverage.mjs' },
     ],
   },
   'memoview-win': {
@@ -387,15 +443,15 @@ export const JOBS = {
     ],
     steps: [
       // CSharpier is a local tool of memoview-win (dotnet-tools.json)
-      { run: 'dotnet tool restore' },
-      { run: 'dotnet csharpier check .' },
+      { does: 'prepare', run: 'dotnet tool restore' },
+      { does: 'check', run: 'dotnet csharpier check .' },
       // Runs the tests, and fails below 90% of the lines covered (the Coverage target of
       // MemoView.Tests.csproj). Why in this folder: its global.json selects the test runner, and
       // the SDK finds it only from the current folder upward. The analyzers run in both builds
-      { cwd: 'client/apps/webview-app/memoview-win/memoview-tests', run: 'dotnet build -t:Coverage' },
+      { does: 'test', cwd: 'client/apps/webview-app/memoview-win/memoview-tests', run: 'dotnet build -t:Coverage' },
       // The tests compile only the files without WinUI. The build shows what breaks in the rest.
       // WinUI builds only on Windows, with the MSBuild of Visual Studio
-      {
+      { does: 'build',
         os: 'win32',
         needs: ['MSBUILD'],
         run: '"$MSBUILD" memoview/MemoView.csproj -restore -p:Platform=x64 -nologo -v:m',
@@ -412,12 +468,12 @@ export const JOBS = {
     publishes: 'dist/csharp',
     modules: [],
     steps: [
-      {
+      { does: 'prepare',
         publish: true,
         os: 'win32',
         run: 'pwsh -NoProfile -Command "if (Test-Path dist/csharp) { Remove-Item dist/csharp -Recurse -Force }"',
       },
-      {
+      { does: 'build',
         publish: true,
         os: 'win32',
         run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- csharp dist/csharp',
@@ -431,7 +487,7 @@ export const JOBS = {
     dir: 'client/libs/client-shell-http',
     publishes: 'dist/csharp',
     modules: [],
-    steps: [{ publish: true, os: 'win32', run: 'pwsh -NoProfile -File pack-csharp.ps1' }],
+    steps: [{ does: 'build', publish: true, os: 'win32', run: 'pwsh -NoProfile -File pack-csharp.ps1' }],
   },
   // The sticky notes on Windows. PetaBorder, the C# side of the border, is tested without WinUI.
   // The tests of the windows (PetaScreens.Tests) press real keys. They run in the coverage step,
@@ -458,16 +514,17 @@ export const JOBS = {
     steps: [
       // generated/: the C# types of the border and the core as a library, copied from the dist/
       // of client-native-bridge and of client-shell-http
-      { os: 'win32', run: 'pwsh -NoProfile -File generate.ps1' },
+      { does: 'prepare', os: 'win32', run: 'pwsh -NoProfile -File generate.ps1' },
       // Some tests of PetaBorder talk to a real journal server
-      { os: 'win32', cwd: 'journal', run: 'cargo build -p journal-server' },
+      { does: 'prepare', os: 'win32', cwd: 'journal', run: 'cargo build -p journal-server' },
       // CSharpier is a local tool of stickies-win (dotnet-tools.json)
-      { os: 'win32', run: 'dotnet tool restore' },
-      { os: 'win32', run: 'dotnet csharpier check .' },
+      { does: 'prepare', os: 'win32', run: 'dotnet tool restore' },
+      { does: 'check', os: 'win32', run: 'dotnet csharpier check .' },
       // Runs the tests, and fails below 90% of the lines covered (the Coverage target of
       // PetaBorder.Tests.csproj). The analyzers run in the build. The tests of the windows press
       // real keys, so the hook leaves this step to the CI (ADR 086)
       {
+        does: 'test',
         os: 'win32',
         screen: true,
         cwd: 'client/apps/native-app/stickies-win/PetaBorder.Tests',
@@ -477,7 +534,7 @@ export const JOBS = {
       },
       // The app itself. Its entry point is left out of the coverage, and no test builds it, so
       // only this step shows what breaks in it. WinUI builds only on Windows
-      { os: 'win32', run: 'dotnet build PetaStickies -nologo -v:q' },
+      { does: 'build', os: 'win32', run: 'dotnet build PetaStickies -nologo -v:q' },
     ],
   },
   // The bridge of the Apple shells publishes the Swift types of the border (PetaTypes) in its
@@ -489,8 +546,8 @@ export const JOBS = {
     publishes: 'dist/apple',
     modules: [],
     steps: [
-      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
-      {
+      { does: 'prepare', publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      { does: 'build',
         publish: true,
         os: 'darwin',
         run: 'cargo run -q -p client-native-bridge --features facet_typegen --bin codegen -- swift dist/apple',
@@ -504,8 +561,8 @@ export const JOBS = {
     publishes: 'dist/apple',
     modules: [],
     steps: [
-      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
-      { publish: true, os: 'darwin', run: 'boltffi pack apple --release' },
+      { does: 'prepare', publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      { does: 'build', publish: true, os: 'darwin', run: 'boltffi pack apple --release' },
     ],
   },
   // The sticky notes on macOS, in SwiftUI. Everything here needs Xcode, so every step is for macOS:
@@ -524,15 +581,15 @@ export const JOBS = {
     steps: [
       // generated/: the core as a library, copied from the dist/ of client-shell-http. The types of
       // the border are read from the dist/ of client-native-bridge
-      { os: 'darwin', run: './generate.sh' },
+      { does: 'prepare', os: 'darwin', run: './generate.sh' },
       // swift-format checks the Swift of both Apple shells and of swift-shared at once
-      { os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
+      { does: 'check', os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
       // Builds journal-server, runs the tests, and fails below 90% of the lines covered. The files
       // left out are in the comment of coverage.sh
-      { os: 'darwin', run: './coverage.sh' },
+      { does: 'test', os: 'darwin', run: './coverage.sh' },
       // The tests of swift-shared, among them the common tests (ADR 089). `swift test` here does
       // not run the tests of a package it depends on
-      { os: 'darwin', cwd: 'client/apps/native-app/swift-shared', run: 'swift test' },
+      { does: 'test', os: 'darwin', cwd: 'client/apps/native-app/swift-shared', run: 'swift test' },
     ],
   },
   // The outliner on iOS, in SwiftUI. Everything here needs Xcode and the simulator of an iPhone, so
@@ -546,8 +603,8 @@ export const JOBS = {
     publishes: 'dist/apple',
     modules: [],
     steps: [
-      { publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
-      { publish: true, os: 'darwin', run: './pack-apple.sh' },
+      { does: 'prepare', publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
+      { does: 'build', publish: true, os: 'darwin', run: './pack-apple.sh' },
     ],
   },
   // It was beta (ADR 092) until ADR 100 made a job stop a pull request only when what it depends
@@ -563,18 +620,18 @@ export const JOBS = {
       // generated/: the core as a library for the phone, the simulator and the Mac, copied from
       // the dist/ of client-shell-embedded. The types of the border are read from the dist/ of
       // client-native-bridge
-      { os: 'darwin', run: './generate.sh' },
+      { does: 'prepare', os: 'darwin', run: './generate.sh' },
       // swift-format checks the Swift of both Apple shells and of swift-shared at once
-      { os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
+      { does: 'check', os: 'darwin', cwd: 'client/apps/native-app', run: './swift-format.sh --check' },
       // How shards.mjs splits the tests and checks the shards. It needs no simulator, and takes
       // a second, so it runs on any machine
-      { run: 'node --test shards.test.mjs' },
+      { does: 'tooling', run: 'node --test shards.test.mjs' },
       // The first step of the coverage: the app and its tests, built once with the counting of
       // the lines. The two jobs below go on with what it built
-      { os: 'darwin', run: './coverage.sh build' },
+      { does: 'build', os: 'darwin', run: './coverage.sh build' },
       // The tests of swift-shared, among them the common tests (ADR 089). The scheme of the app
       // does not run them; they need no simulator
-      { os: 'darwin', cwd: 'client/apps/native-app/swift-shared', run: 'swift test' },
+      { does: 'test', os: 'darwin', cwd: 'client/apps/native-app/swift-shared', run: 'swift test' },
     ],
   },
   // The tests in the simulator. In the CI, each job of a matrix runs one shard of them
@@ -587,13 +644,13 @@ export const JOBS = {
     // The hook leaves the tests in the simulator to the CI: in one stage, they take 15 to 20
     // minutes on the machine of the developer (the developer decided, 2026-12-04, #1586). Run by
     // hand, the job runs them
-    steps: [{ os: 'darwin', ciOnly: true, run: './coverage.sh shard' }],
+    steps: [{ does: 'test', os: 'darwin', ciOnly: true, run: './coverage.sh shard' }],
   },
   // Checks that the shards ran each test once, merges what they counted, and fails below 90% of
   // the lines covered. The files left out are in the comment of coverage.sh
   'outliner-ios-coverage': {
     dir: 'client/apps/native-app/outliner-ios',
-    steps: [{ os: 'darwin', ciOnly: true, run: './coverage.sh report' }],
+    steps: [{ does: 'coverage', os: 'darwin', ciOnly: true, run: './coverage.sh report' }],
   },
   // The outliner on Android, in Kotlin with Compose. The steps are shell scripts, so they are for
   // Linux, the OS of its runner in the CI. They need ANDROID_HOME, a JDK 21 and BoltFFI (README.md
@@ -609,8 +666,8 @@ export const JOBS = {
     publishes: 'dist/android',
     modules: [],
     steps: [
-      { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
-      {
+      { does: 'prepare', publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
+      { does: 'build',
         publish: true,
         os: 'linux',
         ciOnly: true,
@@ -628,8 +685,8 @@ export const JOBS = {
     publishes: 'dist/android',
     modules: [],
     steps: [
-      { publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
-      { publish: true, os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './pack-android.sh' },
+      { does: 'prepare', publish: true, os: 'linux', ciOnly: true, run: 'rm -rf dist/android' },
+      { does: 'build', publish: true, os: 'linux', ciOnly: true, needs: ['ANDROID_NDK_HOME'], run: './pack-android.sh' },
     ],
   },
   'outliner-android': {
@@ -646,16 +703,16 @@ export const JOBS = {
     steps: [
       // generated/: the Kotlin of the border and the core as a library for each kind of device,
       // copied from the dist/ of client-native-bridge and of client-shell-embedded
-      { os: 'linux', ciOnly: true, run: './generate.sh' },
-      { os: 'linux', ciOnly: true, run: './gradlew ktfmtCheck' },
+      { does: 'prepare', os: 'linux', ciOnly: true, run: './generate.sh' },
+      { does: 'check', os: 'linux', ciOnly: true, run: './gradlew ktfmtCheck' },
       // How coverage.mjs reads the test runner and checks the shards. It needs no device, and
       // takes a few seconds, so the hook runs it too
-      { run: 'node --test coverage.test.mjs' },
+      { does: 'tooling', run: 'node --test coverage.test.mjs' },
       // The first step of the coverage (coverage.mjs): the tests of the JVM, among them the common
       // tests (ADR 089), and the app and the tests of the screen built with the counting of the
       // lines. The two jobs below go on with what it built. The hook leaves the coverage to the
       // CI, for the emulator is heavy (#1205)
-      { os: 'linux', ciOnly: true, run: 'node coverage.mjs build' },
+      { does: 'test', os: 'linux', ciOnly: true, run: 'node coverage.mjs build' },
     ],
   },
   // The tests of the screen, in an emulator without a window. In the CI, each job of a matrix runs
@@ -663,13 +720,13 @@ export const JOBS = {
   // more, in its shard
   'outliner-android-device': {
     dir: 'client/apps/native-app/outliner-android',
-    steps: [{ os: 'linux', ciOnly: true, run: 'node coverage.mjs device' }],
+    steps: [{ does: 'test', os: 'linux', ciOnly: true, run: 'node coverage.mjs device' }],
   },
   // Checks that the shards ran each test once, adds up the counts of the lines of all the tests,
   // and fails below 90% of the lines covered (the coverage task of app/build.gradle.kts)
   'outliner-android-coverage': {
     dir: 'client/apps/native-app/outliner-android',
-    steps: [{ os: 'linux', ciOnly: true, run: 'node coverage.mjs report' }],
+    steps: [{ does: 'coverage', os: 'linux', ciOnly: true, run: 'node coverage.mjs report' }],
   },
 };
 
@@ -872,7 +929,8 @@ export function streamed(program, args, options, log) {
 }
 
 // Runs the steps of a job. `log` gets the output as it comes. Resolves to
-// { failed: {step, tail} | undefined, skipped: [{step, why}], remote: [step] }
+// { failed: {step, tail} | undefined, ran: [{step, does}], skipped: [{step, why, does, publish}], remote: [step] }
+// A skipped publish stage of another module has `publish: true`
 // The steps that this OS cannot run and `remote` can run are run there, with the whole job: the
 // other machine runs the job by its own list of checks, from its first step. `remote` lists them.
 // With `screen: false`, a step that touches the screen is skipped too. With `ciOnly: false`, a
@@ -887,18 +945,19 @@ export async function runJob(
   const here = await runHere(name, { root, strict, alone, shard, screen, ciOnly, published, log });
   // A publish stage skipped here has no `of`: no other machine runs it
   const forRemote = (s) => remote && s.of !== undefined && commandOf(s.of, remote.platform) !== undefined;
-  const result = { failed: here.failed, skipped: here.skipped.map(({ step, why }) => ({ step, why })), remote: [] };
+  const result = { failed: here.failed, ran: here.ran, skipped: here.skipped.map(({ step, why, does, publish }) => ({ step, why, does, publish })), remote: [] };
   if (here.failed || !here.skipped.some(forRemote)) return result;
   log(`\n### ${name}（${remote.platform}）\n`);
   const there = await remote.runJob(name, { log });
   if (there.unreachable) {
-    result.skipped = here.skipped.map((s) => ({ step: s.step, why: forRemote(s) ? `${s.why}。${there.unreachable}` : s.why }));
+    result.skipped = result.skipped.map((s, i) => ({ ...s, why: forRemote(here.skipped[i]) ? `${s.why}。${there.unreachable}` : s.why }));
     return result;
   }
   if (there.failed) return { ...result, failed: { step: `${there.failed.step}（${remote.platform}）`, tail: there.failed.tail } };
   const left = new Set(there.skipped.map((s) => s.step));
   return {
     failed: undefined,
+    ran: result.ran,
     skipped: result.skipped.filter((s) => left.has(s.step)),
     remote: here.skipped.filter((s) => !left.has(s.step)).map((s) => s.step),
   };
@@ -910,10 +969,11 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
   if (!job) throw new Error(`unknown job: ${name}`);
   const env = stepEnv();
   const skipped = [];
+  const ran = [];
   // A wrong number would run a part of the tests as if it were the shard
   if (shard !== undefined && !(job.shards && Number.isInteger(shard) && shard >= 0 && shard < job.shards.count)) {
     const why = job.shards ? `シャードは0から${job.shards.count - 1}まで` : 'シャードのないジョブ';
-    return { failed: { step: `--shard ${shard}`, tail: why }, skipped };
+    return { failed: { step: `--shard ${shard}`, tail: why }, ran, skipped };
   }
   // Out of the CI, and unless it runs alone, the jobs that go on with this one run here, after it
   const steps = [job, ...(alone ? [] : (job.then ?? []).map((part) => JOBS[part]))].flatMap((owner) =>
@@ -922,27 +982,28 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
   for (const step of steps) {
     const left = leftOut(step, { screen, ciOnly });
     if (left) {
-      skipped.push({ step: step.run, why: left, of: step });
+      skipped.push({ step: step.run, why: left, does: step.does, of: step });
       continue;
     }
     const why = otherOs(step);
     if (why) {
-      if (strict) return { failed: { step: step.run, tail: why }, skipped };
-      skipped.push({ step: step.run, why, of: step });
+      if (strict) return { failed: { step: step.run, tail: why }, ran, skipped };
+      skipped.push({ step: step.run, why, does: step.does, of: step });
       continue;
     }
     // Before the first step that runs here, the publish stages of what the job uses (ADR 101). The
     // CI hands their dist/ from the job that publishes it
     if (!strict) {
-      const publish = await publishFor([name], { root, screen, ciOnly, published, log, env });
+      const publish = await publishFor([name], { root, screen, ciOnly, published, log, env, ran });
       skipped.push(...publish.skipped);
-      if (publish.failed) return { failed: publish.failed, skipped };
+      if (publish.failed) return { failed: publish.failed, ran, skipped };
     }
     published.add(name);
     const failed = await runStep(step, { root, env, log });
-    if (failed) return { failed, skipped };
+    if (failed) return { failed, ran, skipped };
+    ran.push({ step: step.run, does: step.does });
   }
-  return { failed: undefined, skipped };
+  return { failed: undefined, ran, skipped };
 }
 
 // Runs the publish stages of the modules that the jobs use (ADR 101), each once in `published`.
@@ -950,7 +1011,7 @@ async function runHere(name, { root, strict, alone, shard, screen, ciOnly, publi
 // job is, and its dist/ may then be missing. Resolves to { failed, skipped } as `runJob` does
 export async function publishFor(
   names,
-  { root = ROOT, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s), env = stepEnv() } = {},
+  { root = ROOT, screen = true, ciOnly = screen, published = PUBLISHED, log = (s) => process.stdout.write(s), env = stepEnv(), ran = [] } = {},
 ) {
   const unknown = names.find((name) => !JOBS[name]);
   if (unknown !== undefined) throw new Error(`unknown job: ${unknown}`);
@@ -961,11 +1022,12 @@ export async function publishFor(
     for (const owned of JOBS[publisher].steps.filter((s) => s.publish)) {
       const why = leftOut(owned, { screen, ciOnly }) ?? otherOs(owned);
       if (why) {
-        skipped.push({ step: `${publisher}: ${owned.run}`, why });
+        skipped.push({ step: `${publisher}: ${owned.run}`, why, does: owned.does, publish: true });
         continue;
       }
       const failed = await runStep({ ...owned, cwd: owned.cwd ?? JOBS[publisher].dir }, { root, env, log });
       if (failed) return { failed: { ...failed, step: `${publisher}: ${failed.step}` }, skipped };
+      ran.push({ step: `${publisher}: ${owned.run}`, does: owned.does, publish: true });
     }
   }
   return { failed: undefined, skipped };
