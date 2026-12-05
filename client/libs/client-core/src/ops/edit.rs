@@ -516,7 +516,7 @@ pub fn end_handover(model: &mut Model) -> Cmd {
 /// answer to an older one, as to an order given before the hold ended and began again, does
 /// nothing (ADR 087). The core tells the two apart by the number of the order (`order`), not by
 /// counting the answers: a shell need not answer an order that a later one took the place of.
-pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) -> Cmd {
+pub fn editor_focused(model: &mut Model, _item_id: Option<String>, order: u64) -> Cmd {
     let last = model.state.focus_order().map(|last| last.number);
     if last != Some(order) || model.key_relay.moved_after_order() {
         return done();
