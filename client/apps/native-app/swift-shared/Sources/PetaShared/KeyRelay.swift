@@ -66,7 +66,10 @@ public final class KeyRelay {
     /// key it held).
     ///
     /// `request` is the number of the request of the core to put the cursor in a field when the
-    /// order came, if there was one (`asked`).
+    /// order came (`asked`). Nil says two things that this cannot tell apart: there was no
+    /// request then, or the shell does not follow the requests. Any request for another item
+    /// overtakes an order with nil, so a shell that calls `asked` passes the number with each
+    /// order, also when there is no request yet (#1705).
     public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey], request: UInt64? = nil) {
         guard let item else {
             answer(id)
