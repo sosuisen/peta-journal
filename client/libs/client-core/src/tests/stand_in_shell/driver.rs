@@ -66,7 +66,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::FocusWithoutEdit => "#1695",
         Broken::Letters if has(DROPPED) => "#1610",
         Broken::Letters if has(LET_GO) => "#1613",
-        Broken::Letters if has(SELECTED) => L6,
+        Broken::Letters if has(SELECTED) && !has(HANDED_BACK_LATE) => L6,
         Broken::Letters if has(MOVED_AWAY) => "new: a late view moves the field",
         Broken::Letters if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => "#1704",
         Broken::Letters if has(ELSEWHERE) => "#1670",
