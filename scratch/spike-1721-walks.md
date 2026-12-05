@@ -248,3 +248,91 @@ H(種 2382、時計あり、17 手): d0 body z; d0 export; d1 body y; d1 export;
 - **列 D の `kept:moveto`**: 後で消えた。
 - **消した項目が戻る**: 無い。**落ち着かない回**: 無い。
 - **違う種**: 上の表。移動が残るようになった種は 10 本と 13 本。
+
+---
+
+# 4 回目(最後の確かめ): 根の直し ca10813e を main 4043b6c0 と比べる
+
+2026-12-05。前 = main `4043b6c0e`(#1711、#1686、#1698 入り)、後 = `fix/keep-items-the-other-device-never-saw` = `ca10813e2`(main 入り)。`sync_sim` は 83402bab6 のもの。新しい場面は足していない。歩行は版ごとに 2 回。今回は、前も後も、2 回の結果が全部同じだった(揺れ 0 本)。違いは 1 つずつ再生して確かめた。
+
+## 決まった列
+
+| 列 | 前(main) | 後(ca10813e) |
+|---|---|---|
+| A、B、C | 何も破れない | 何も破れない |
+| D(14 手) | `items:nobody-made-after-an-ordered-move` | `items:nobody-made-after-an-ordered-move`、`kept:moveto` |
+| E、F、G、H | `items:nobody-made` | `items:nobody-made`(編集は残る) |
+| 9 手 | `kept:add` | **何も破れない** |
+| touch の 7 手 | `aside:add`、`kept:add` | **何も破れない** |
+| 種 343 の 13 手 | `aside:add`、`kept:add` | **何も破れない** |
+| 2 つの編集、先のほうは書き出し済み(6 手) | `aside:body` | `aside:body`(同じ。#1661) |
+
+- 列 D は、聞いていたとおり(`kept:moveto` が加わる。ADR 110 の受け入れた代わり)。
+- 通常のテスト 7 件のうち、#1721 の知られた失敗 2 件が「何も破れない」で落ちる(直ったしるし)。
+- 編集と削除の順: ページの削除 25 走、項目の削除 384 走とも、前も後も何も破れない。
+
+## 2500 + 2500 本
+
+| 決まり | 時計なし 前 → 後 | 時計あり 前 → 後 |
+|---|---|---|
+| `kept:add` | 3 → **0** | 4 → **1**(種 343) |
+| `aside:add` | 4 → 2(種 924、1527) | 4 → 3(種 343、924、1209) |
+| `aside:body` | 102 → 99 | 106 → 103 |
+| `kept:body` | 1 → 0 | – |
+| `kept:moveto` | 215 → 215 | 220 → 219 |
+| `items:nobody-made` | 136 → 138 | 130 → 134 |
+| `items:nobody-made-after-an-ordered-move` | 266 → 271 | 264 → 266 |
+| `aside:prop` / `kept:prop` | 184 → 185 / 232 → 233 | 211 → 211 / 249 → 249 |
+| `kept:delete`(消した項目が戻る) | 0 → 0 | 0 → 0 |
+| `rest`(落ち着かない) | 0 → 0 | 0 → 0 |
+
+ほかの決まり(`aside:tag`、`kept:tag`、`alike:*`、`asked:*`、`kept-past-the-limit:*`)は同じ数。
+
+### 前後で違う種(15 本と 13 本)
+
+| | 時計の出来事なし | 時計と再起動あり |
+|---|---|---|
+| 足した項目が消えなくなった | 549、1005、2248 | 629、1497、2248 |
+| `aside:body` が消えた | 182、1985、2129(`kept:body` も) | 815、1427、1985 |
+| `kept:moveto` が消えた | 1233 | 720 |
+| 新しい id の項目が増えた(`items:nobody-made*` だけ) | 806、883、1781、2021、2261、2284 | 186、1126、1394、1508、2021、2284 |
+| **移動が戻り、項目が二重になる** | **2231**(列 I) | – |
+| `aside:prop`、`kept:prop` が出る | 1488(1 つずつ再生すると前でも出る。違いではない) | – |
+
+## 後で失い、前で失わないもの
+
+**文、編集、項目で、新しく失うものは無い。** 移動が 1 つ(列 I)。列 D と同じ種類である。
+
+```text
+I(種 2231、9 手): d1 add a 1; d1 export; d0 body x; d1 first new1; d0 export; d0 moveto x b; d1 up; d0 up; d0 take docs/d/a.md
+```
+
+| | 破れた決まり |
+|---|---|
+| 前(main) | 何も破れない |
+| 後(ca10813e) | `items:nobody-made-after-an-ordered-move`、`kept:moveto` |
+
+- 後では、d0 が x をページ b へ移したことが d0 の上で戻り(`change 4 (d0 moveto x b) had seen all it meets and is lost on d0`)、x の文は新しい id の項目として a に残る(`no user added the item … "x-m2m" of docs/d/a.md on d0`)。文は無くならない。
+- 5 回ずつ再生して、毎回同じ。列 D と違い、前では何も破れなかった。conflicted copy の取り込みは要らない(`d0 take docs/d/a.md` だけ)。
+
+## 後にも残る、足した項目が消える形(前も後も同じ。後戻りではない)
+
+- **種 343(時計あり)の 40 手の歩行は、後でも `aside:add`、`kept:add`。** 後の版で縮めた 22 手(これ以上は縮まなかった):
+
+```text
+J: d0 body y; d0 export; d1 first x; d1 export; d1 up; d0 up; d0 take docs/d/a.md; d0 take docs/d/a (d0's conflicted copy 2026-11-05).md; d1 down docs/d/a (d0's conflicted copy 2026-11-05).md; d1 scan; d0 clock -300000; d1 export; d0 add a 2; d1 up; d1 body x; d1 export; d0 export; d0 up; d0 take docs/d/a.md; d1 up; d0 down docs/d/a.md; d0 scan
+```
+
+  前も後も `aside:add`、`kept:add`(3 回ずつ同じ)。`d0 clock -300000`(d0 の時計を 5 分戻す)を除くと、前も後も何も破れない。戻す幅を変えると、後では 8 秒で破れ、3 秒と 1 秒では破れない。時計を戻した端末が、戻したあとで足した項目である。原因は調べていない。
+- `aside:add` だけの種 924、1527、1209 は、前も後も同じ(足した項目を、届いたファイルを取り込む前に編集する形。前に報告した 7 手)。
+
+## まとめ(聞かれたこと)
+
+- **後で失い、前で失わない**: 文、編集、項目は無い。移動は列 I(と、聞いていた列 D)。
+- **`kept:add` / `aside:add`**: 3 / 4 → 0 / 2(時計なし)、4 / 4 → 1 / 3(時計あり)。9 手、touch、種 343 の 13 手は直った。**残るのは、時計を 8 秒以上戻した端末の形(列 J、種 343)** と、前からある `aside:add` の別の形(924、1527、1209)。
+- **消した項目が戻る**: 無い。**落ち着かない回**: 無い。
+- **列 D**: 聞いていたとおり、`kept:moveto` が加わる。
+
+## 回し方の注意
+
+- `cargo test --workspace` は回していない(駆動の道具のテストの入口だけを回した)。このコンテナは root で動くので、main の `writing_files` の 4 件は、ここでは落ちる。
