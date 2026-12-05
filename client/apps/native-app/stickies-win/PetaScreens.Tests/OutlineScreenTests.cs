@@ -237,6 +237,58 @@ public sealed class OutlineScreenTests
         Assert.AreEqual(7, screen.Editor.SelectionStart, screen.Looks);
     }
 
+    // Enterのすぐあとに打った文字は、コアがキーを預けている間に、新しい項目に入る。コアに答えるのは、そのあとである（ADR 104 の決定 3）。
+    [UITestMethod]
+    public async Task Letters_held_after_Enter_go_in_before_the_core_is_answered()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "firstsecond");
+        await screen.Edit(0);
+        await screen.MoveCursor(5);
+        await Screen.Settled();
+        var id = screen.Rows[0].Item.Id;
+        bool? holdingWhenIn = null;
+        void Changed()
+        {
+            if (holdingWhenIn is null && screen.Bodies().Any(body => body.StartsWith('x')))
+                holdingWhenIn = screen.Shell.View.Outline.KeyRelayHolding;
+        }
+        screen.Shell.ViewChanged += Changed;
+        try
+        {
+            // What Enter and two quick letters do, in one turn of the UI thread: the order of
+            // the core to put the cursor in the new item comes in a later turn, so the letters
+            // are surely held. A user can be that quick, as Letters_typed_right_after_Enter shows
+            var state = new EditorState
+            {
+                Text = "firstsecond",
+                SelectionStart = 5,
+                SelectionEnd = 5,
+                OnFirstLine = true,
+                OnLastLine = true,
+            };
+            Assert.IsTrue(
+                screen.Shell.Pressed(
+                    new KeyPress.InEditor(id, Input.ChordOf(VirtualKey.Enter, Held.None)!, state)
+                )
+            );
+            Assert.IsTrue(screen.Shell.Hold(Input.Deferred(VirtualKey.X, Held.None)!));
+            Assert.IsTrue(screen.Shell.Hold(Input.Deferred(VirtualKey.Y, Held.None)!));
+
+            await Screen.Until("the letters are in the new item", () =>
+                screen.BodiesAre("first", "xysecond")
+            );
+        }
+        finally
+        {
+            screen.Shell.ViewChanged -= Changed;
+        }
+        // Answered before: the core holds no more, and a key typed before the letters went in
+        // would go in before them, or to the core that holds nothing
+        Assert.IsTrue(holdingWhenIn, "the core was answered before the letters went in");
+        Assert.AreEqual(1, screen.Focused, screen.Looks);
+        Assert.AreEqual(2, screen.Editor.SelectionStart, screen.Looks);
+    }
+
     // Shift+Alt+下矢印は、項目を下へ動かす。カーソルは、その項目に残る。
     [UITestMethod]
     public async Task Shift_Alt_Down_moves_the_item_down()
@@ -616,6 +668,67 @@ public sealed class OutlineScreenTests
         );
 
         Assert.IsTrue(closed);
+    }
+
+    // クリックの GotFocus が、Shift+上矢印で始めた選択のあとに届いても、選択は続く（#1688）。
+    [UITestMethod]
+    public async Task A_selection_made_before_the_late_GotFocus_of_a_click_stays()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var id = screen.Rows[1].Item.Id;
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // What a click and a quick Shift+Up do, in one turn of the UI thread. WinUI sends the
+        // GotFocus of Focus() only in a later turn: here it comes after the selection began,
+        // as it did now and then in the CI
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        screen.Window.GotCursor(id);
+        var state = new EditorState
+        {
+            Text = "second",
+            SelectionStart = 6,
+            SelectionEnd = 6,
+            OnFirstLine = true,
+            OnLastLine = true,
+        };
+        Assert.IsTrue(
+            screen.Shell.Pressed(
+                new KeyPress.InEditor(id, Input.ChordOf(VirtualKey.Up, Held.Shift)!, state)
+            )
+        );
+        Assert.IsFalse(gotFocus, "the GotFocus came before the selection");
+        Assert.IsTrue(screen.SelectedAre("second"), "the selection did not begin");
+        await Screen.Until("the GotFocus of the click came", () => gotFocus);
+        await Screen.Settled();
+        Assert.IsTrue(
+            screen.SelectedAre("second"),
+            $"selected=[{string.Join(", ", screen.Selected())}]"
+        );
+    }
+
+    // 窓がフォーカスを与えたあと、GotFocus が届く前に、行が別の項目に使い回されたら、その GotFocus は、使い回した先の項目の編集の始まりとして、コアに伝わる（#1688、#1710 の見直し）。
+    [UITestMethod]
+    public async Task The_GotFocus_of_a_row_used_again_for_another_item_reaches_the_core()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var first = screen.Rows[0];
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // In one turn of the UI thread: the window gives the field the focus, and the list
+        // takes the view for another item before WinUI sends the GotFocus, in a later turn
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        view.Show(new RowModel(first));
+        Assert.IsFalse(gotFocus, "the GotFocus came before the row was used again");
+        Assert.IsNull(screen.Shell.View.Outline.FocusedItemId, "the core was told before");
+
+        await Screen.Until("the GotFocus came", () => gotFocus);
+        await Screen.Settled();
+
+        Assert.AreEqual(first.Item.Id, screen.Shell.View.Outline.FocusedItemId, screen.Looks);
     }
 
     // ほかの項目に映されている項目を消すときは、先に確かめる。OKで消える。
