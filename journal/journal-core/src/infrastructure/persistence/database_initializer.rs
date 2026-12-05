@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    add_in_file_dates,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -137,6 +138,26 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         tx.commit()?;
     }
     Ok(())
+}
+
+/// Version 10 (the place in `MIGRATIONS` decides, and it is the only place to change when
+/// another migration takes the number first): the date each item had when the file of its
+/// page last held it, as this device knows (#1721). A device knew this only from dates before: an item not changed
+/// after the last sync of its page counted as written to the file. The rows start with
+/// that, so that the first file after the update is taken in as it was before.
+fn add_in_file_dates(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'in_file_date'")?
+        .exists([])?;
+    if has_column {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE items ADD COLUMN in_file_date INTEGER;
+         UPDATE items SET in_file_date = modified_date
+         WHERE modified_date <= (SELECT MAX(last_synced) FROM file_sync_state
+                                 WHERE file_sync_state.page_id = items.page_id);",
+    )
 }
 
 /// Version 9: an index on the dates of the items, so that a start finds the latest date
@@ -740,10 +761,52 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
         assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
+            1
+        );
+    }
+
+    // 版9のデータベースを開くと、前回の同期より後に変えていない項目は、ファイルにあったものとして始まる。
+    // 後に変えた項目は、ファイルにあったことのないものとして始まる。前の版が日付から推し量っていたとおりである。
+    #[test]
+    fn a_database_at_version_9_starts_with_the_items_not_changed_after_the_last_sync_as_held_by_the_file(
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES ('item-new', 'p1', 9, 9, 'a1', 'new')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE file_sync_state SET last_synced = 7", [])
+            .unwrap();
+        conn.execute("ALTER TABLE items DROP COLUMN in_file_date", [])
+            .unwrap();
+        // The version before the migration, wherever it stands in the list
+        let before = MIGRATIONS
+            .iter()
+            .position(|m| std::ptr::fn_addr_eq(*m, add_in_file_dates as fn(&Connection) -> _))
+            .unwrap();
+        conn.pragma_update(None, "user_version", before as i64)
+            .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            count(&conn, "SELECT in_file_date FROM items WHERE id = 'item-p1'"),
+            2
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM items WHERE id = 'item-new' AND in_file_date IS NULL"
+            ),
             1
         );
     }
