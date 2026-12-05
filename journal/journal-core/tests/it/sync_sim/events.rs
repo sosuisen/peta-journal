@@ -63,6 +63,9 @@ pub enum Act {
     Restart,
     /// The clock of the device jumps ahead by the milliseconds, or back
     Clock(i64),
+    /// The file gets a new time and keeps its content, as a tool that copies the folder
+    /// back or writes the same again does
+    Touch(String),
     /// The cloud takes what changed in the folder of the device
     Up,
     /// The device writes the pages that wait, and the cloud takes them at once: `export`
@@ -124,6 +127,7 @@ impl fmt::Display for Event {
             Act::Take(path) => write!(f, "take {path}"),
             Act::Restart => write!(f, "restart"),
             Act::Clock(millis) => write!(f, "clock {millis}"),
+            Act::Touch(path) => write!(f, "touch {path}"),
             Act::Up => write!(f, "up"),
             Act::Write => write!(f, "write"),
             Act::Down(path) => write!(f, "down {path}"),
@@ -172,6 +176,7 @@ fn parse_one(line: &str) -> Event {
         "take" => Act::Take(rest.to_string()),
         "restart" => Act::Restart,
         "clock" => Act::Clock(rest.parse().unwrap()),
+        "touch" => Act::Touch(rest.to_string()),
         "up" => Act::Up,
         "write" => Act::Write,
         "down" => Act::Down(rest.to_string()),

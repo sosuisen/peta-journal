@@ -366,6 +366,19 @@ fn an_item_added_is_lost_when_two_files_of_the_other_device_follow() {
     assert_eq!(broken_by(once), [] as [&str; 0]);
 }
 
+// ファイルの中身は同じで時刻だけが後になると、まだ書き出していない足した項目は、もう1台の次のファイルで消え、控えもない（#1721と同じ条件式）。
+#[test]
+fn an_item_not_written_yet_is_lost_after_the_time_of_its_file_alone_rises() {
+    // The time of the file becomes the last sync, which is then later than the item. A
+    // known failure: this test fails when it is fixed, and then states the opposite.
+    let events = "d0 add a 2; d0 touch docs/d/a.md; d0 scan; \
+                  d1 body y; d1 write; d0 down docs/d/a.md; d0 scan";
+    assert_eq!(broken_by(events), ["aside:add", "kept:add"]);
+    // Without the new time the item stays
+    let untouched = "d0 add a 2; d1 body y; d1 write; d0 down docs/d/a.md; d0 scan";
+    assert_eq!(broken_by(untouched), [] as [&str; 0]);
+}
+
 // ページのプロパティ（タグを含む）をあとから変えても、同じページの項目を編集したもう1台のファイルで元に戻る。受け入れた動き（ADR 108、#1682）。
 #[test]
 fn a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device() {

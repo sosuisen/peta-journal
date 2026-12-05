@@ -400,7 +400,7 @@ impl World {
         let of_a_user = |e: &Event| {
             matches!(
                 e.act,
-                Act::User(_) | Act::Answer | Act::Restart | Act::Clock(_)
+                Act::User(_) | Act::Answer | Act::Restart | Act::Clock(_) | Act::Touch(_)
             )
         };
         if of_a_user(a) || of_a_user(b) {
@@ -466,6 +466,7 @@ impl World {
             Act::Answer => !self.to_answer(event.device).is_empty(),
             Act::Export | Act::Write => dev.queued() > 0,
             Act::Take(path) => dev.arrived.contains(path),
+            Act::Touch(path) => dev.root.join(path).is_file(),
             Act::Up => !self.cloud.changed(event.device, &dev.root).is_empty(),
             Act::Down(path) => {
                 let waiting = self.cloud.waiting_for(event.device, &dev.root);
@@ -530,7 +531,7 @@ impl World {
         let d = event.device;
         let of_a_user = matches!(
             event.act,
-            Act::User(_) | Act::Answer | Act::Restart | Act::Clock(_)
+            Act::User(_) | Act::Answer | Act::Restart | Act::Clock(_) | Act::Touch(_)
         );
         self.tick(d, of_a_user);
         let files_before = cloud::files_of(&self.devs[d].root);
@@ -573,6 +574,13 @@ impl World {
                 self.skews.insert(skew);
                 self.devs[d].events -= 1;
                 self.tick(d, false);
+            }
+            Act::Touch(path) => {
+                let dev = &mut self.devs[d];
+                let now = dev.clock.now_millis();
+                cloud::set_mtime(&dev.root.join(path), now);
+                dev.stamped.insert(path.clone(), now);
+                dev.arrived.insert(path.clone());
             }
             Act::Up => {
                 let root = self.devs[d].root.clone();
