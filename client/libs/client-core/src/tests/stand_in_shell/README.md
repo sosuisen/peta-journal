@@ -102,6 +102,7 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
   - すべての順が2万を超えて終わらない筋書きは、同じ筋書きを種3000でも回し、「`seeds 3000 (orders did not end)`」の行を足します。
   - 環境変数`SIS_ONLY`に、`|`で区切った言葉を渡すと、名前にその言葉を含む筋書きだけを回します（例：`SIS_ONLY="Enter x, click|move Enter"`）。
   - 環境変数`SIS_OVERTAKEN=all`で、`overtaken`の3つの答え方を順に回し、「`MODE First`」などの行で区切ります。
+  - `SIS_OVERTAKEN`に`never`、`after`、`drop`、`letters`を渡すと、その答え方だけで回します。`drop`は#1702の「捨てる」（今のstickies-winと、#1633のあとのSwift）、`letters`は「文字だけ回す」です。`never`と`after`は「全部回す」です。
   - 環境変数`SIS_HELD`に`counted`か`returned`を渡すと、`held`をその形にします。
   - 環境変数`SIS_SEEDS`に数を渡すと、種で回す筋書きを、少なくともその数の種で回します。
   - 環境変数`SIS_LONG`があると、長い筋書き6つを、本物の境と種1500（`SIS_SEEDS`があればその数）で足します。

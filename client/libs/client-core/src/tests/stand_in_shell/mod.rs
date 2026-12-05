@@ -480,6 +480,10 @@ fn print_the_holes_of_every_scenario() {
             Overtaken::Drop,
             Overtaken::LettersOnly,
         ],
+        Ok("never") => vec![Overtaken::Never],
+        Ok("after") => vec![Overtaken::After],
+        Ok("drop") => vec![Overtaken::Drop],
+        Ok("letters") => vec![Overtaken::LettersOnly],
         _ => vec![Overtaken::First],
     };
     // SIS_LONG: the longer scenarios too, in the real bound, by 1500 seeds
