@@ -1,9 +1,46 @@
+diff --git a/docs/adr/adr-106-race-conditions-are-checked-in-code-not-in-tla.md b/docs/adr/adr-106-race-conditions-are-checked-in-code-not-in-tla.md
+index af17fcef..e9cae46f 100644
+--- a/docs/adr/adr-106-race-conditions-are-checked-in-code-not-in-tla.md
++++ b/docs/adr/adr-106-race-conditions-are-checked-in-code-not-in-tla.md
+@@ -212,6 +212,8 @@ ADR 062には、TLA+の試しのほかに、次の4つの決定がある。
+   入れ替える仕組みは、#1658で作る。
+ - `journal-core`は、日付を付ける時計を外から受け取る（`journal/journal-core/src/clock.rs`の`Clock`）。
+   ただし、タスクの`begin`と`end`のプロパティの時刻は例外で、`journal/journal-core/src/application/item_service.rs`の`now_in_seconds()`が、`Clock`を通さずに`chrono::Utc::now()`を直接読む。
++  注（2026-12-05、issue 1668）：この例外はなくなった。
++  `begin`と`end`の時刻は、`ItemService`が受け取った端末の時計（`Clock`）から読む。
+   2台のテスト（`journal/journal-core/tests/common/devices.rs`）は、端末ごとに`SteppedClock`を持つ。
+   `time_passes`は渡した端末の時計を同じだけ進め、`acts_after`は片方の端末があとで動いたことにする。
+   共有フォルダは、テストがファイルを写すことでまねている（`deliver`、`receive`）。
+@@ -228,6 +230,11 @@ ADR 062には、TLA+の試しのほかに、次の4つの決定がある。
+ `begin`と`end`の時刻、exportとimportの待ち（`Instant::now`）、衝突の控えのファイル名の時刻も、テストの時計ではなく、システムの時計から来る（Confidence Level）。
+ #1657は、これらの時刻と待ちをどう操るかを決める必要がある。
+ 
++注（2026-12-05、issue 1668）：`begin`と`end`の時刻と、exportとimportの待ちは、テストの時計から来るようになった。
++待ちは、`clock.rs`の`Wait`が、受け取った時計で測る。
++衝突の控えのファイル名の時刻は、PR 1711から、端末の時計（`Db::device_now_millis`）から来る。
++ファイルの更新時刻は、今もファイルシステムが付ける。
++
+ ### 4. TLA+を考え直す条件
+ 
+ 次のどれかになったら、TLA+（またはモデル検査器）を考え直す。
+@@ -328,6 +335,11 @@ staterightは試していない。
+   - コアの`client/libs/client-core/src/rest.rs`の`ClientId::new`は、クライアントのIDを`uuid::Uuid::new_v4()`で作る。
+ 
+   規則を道具で確かめる仕組み（clippyの`disallowed-methods`など）は、どの規則にもない（`clippy.toml`はない）。
++  注（2026-12-05、issue 1668）：上の一覧のはじめの3つは、直した。
++  時計を直接読まない規則は、`journal/clippy.toml`の`disallowed-methods`が確かめる。
++  `journal`のジョブのclippyは、これをエラーにする（`scripts/checks.mjs`）。
++  時計を直接読む必要のある所は、理由を書いた`#[allow(clippy::disallowed_methods)]`で、1か所ずつ許している。
++  ほかの規則を確かめる仕組みは、今もない。
+   `HashMap`をたどる所は、調べていない。
+   ほかの所が規則を守っているかも、確かめていない。
+   守っていない所があると、同じ種でも、同じ回にならない。
 diff --git a/journal/clippy.toml b/journal/clippy.toml
 new file mode 100644
-index 00000000..4cff04c7
+index 00000000..52c1a1d7
 --- /dev/null
 +++ b/journal/clippy.toml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,10 @@
 +# The time is read only through the injected `Clock` (journal-core/src/clock.rs), so that a
 +# test decides the time and a seeded test runs the same way each time (ADR 106, #1668).
 +# A place that must read the time of the system allows the lint there, and gives the reason.
@@ -12,6 +49,7 @@ index 00000000..4cff04c7
 +    { path = "chrono::Local::now", reason = "read the time through the injected `Clock` (ADR 106)" },
 +    { path = "std::time::SystemTime::now", reason = "read the time through the injected `Clock` (ADR 106)" },
 +    { path = "std::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
++    { path = "tokio::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
 +]
 diff --git a/journal/hmtid/src/lib.rs b/journal/hmtid/src/lib.rs
 index 58223b12..603dd3ef 100644
@@ -648,7 +686,7 @@ index b78b3160..aaf75c72 100644
      b.sync(PAGE);
  
 diff --git a/journal/journal-core/tests/it/tasks.rs b/journal/journal-core/tests/it/tasks.rs
-index f13ed1c1..dab974ea 100644
+index f13ed1c1..626ee8af 100644
 --- a/journal/journal-core/tests/it/tasks.rs
 +++ b/journal/journal-core/tests/it/tasks.rs
 @@ -1,6 +1,7 @@
@@ -659,7 +697,7 @@ index f13ed1c1..dab974ea 100644
  use serde_json::{json, Value};
  
  use crate::common::items::{answer, has_type, id};
-@@ -65,6 +66,24 @@ fn cycle_task_goes_through_task_running_done_and_back_to_normal() {
+@@ -65,6 +66,42 @@ fn cycle_task_goes_through_task_running_done_and_back_to_normal() {
      assert!(!has_property(&normal, "end"));
  }
  
@@ -679,6 +717,24 @@ index f13ed1c1..dab974ea 100644
 +    assert_eq!(running["properties"]["begin"], "2030-03-17T17:46:40Z");
 +    assert_eq!(done["properties"]["begin"], "2030-03-17T17:46:40Z");
 +    assert_eq!(done["properties"]["end"], "2030-03-17T17:47:41Z");
++}
++
++// 端末がほかの端末の後の日付を読み、行に付ける日付が端末の時計より先に進んでいても、beginは端末の時計の時刻である。
++// 行の日付の時計から取ると、beginからendまでの時間が、進んだ分だけ狂う（ADR 105）。
++#[test]
++fn the_begin_of_a_task_is_the_time_of_the_device_after_it_read_a_later_date() {
++    // 2030-03-17T17:46:40.999Z
++    let notes = Core::with_clock(SteppedClock::stopped_at(1_900_000_000_999));
++    let page = notes.new_doc_page("clock-task");
++    let item = id(&notes.fill(&page, &["buy milk"])[0]);
++    notes.cycle(&item);
++    // Five minutes ahead, in a file of another device
++    notes.core.db.sees(1_900_000_300_999);
++    assert!(notes.core.db.now_millis() > 1_900_000_300_000);
++
++    let running = notes.cycle(&item);
++
++    assert_eq!(running["properties"]["begin"], "2030-03-17T17:46:40Z");
 +}
 +
  // 日のジャーナルの項目をタスクにすると、同じ要求で、その日が予定日（plan）になる。
@@ -712,6 +768,21 @@ index d5177b3c..0dda6011 100644
  pub fn appender(
      dir: &Path,
  ) -> anyhow::Result<LogFile<impl Fn() -> NaiveDate + Send + Sync + 'static>> {
+diff --git a/journal/journal-server/tests/common/mod.rs b/journal/journal-server/tests/common/mod.rs
+index 45f90c29..9ff49647 100644
+--- a/journal/journal-server/tests/common/mod.rs
++++ b/journal/journal-server/tests/common/mod.rs
+@@ -451,6 +451,10 @@ pub fn field_of_each(v: &Value, list: &str, field: &str) -> Vec<Value> {
+ }
+ 
+ /// Reads the event stream until an event has `needle` in it, and returns that event.
++#[allow(
++    clippy::disallowed_methods,
++    reason = "the limit of a test that waits for the event stream, in real time"
++)]
+ pub async fn event_with(events: &mut reqwest::Response, needle: &str) -> Value {
+     let mut seen = String::new();
+     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
 diff --git a/journal/journal-server/tests/it/asset_names.rs b/journal/journal-server/tests/it/asset_names.rs
 index 0ea1ac76..f36eafe0 100644
 --- a/journal/journal-server/tests/it/asset_names.rs
@@ -800,21 +871,105 @@ index 56a439df..378a66fe 100644
        { does: 'test', run: 'cargo test -p journal-core --no-default-features' },
      ],
 diff --git a/scripts/verification.test.mjs b/scripts/verification.test.mjs
-index 73966e92..c87a4a7d 100644
+index 73966e92..a9dbb75f 100644
 --- a/scripts/verification.test.mjs
 +++ b/scripts/verification.test.mjs
-@@ -836,12 +836,22 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
+@@ -836,12 +836,106 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
    ]);
  });
  
++// The methods that read the time of the system, which journal/clippy.toml disallows (ADR 106, #1668)
++const CLOCK_READS = [
++  'chrono::Local::now',
++  'chrono::Utc::now',
++  'std::time::Instant::now',
++  'std::time::SystemTime::now',
++  'tokio::time::Instant::now',
++];
++
++// The paths of the `disallowed-methods` of a clippy.toml, sorted. Reads the one array as data: a
++// line that is a comment counts for nothing, and neither does a path under another key
++function disallowedMethods(toml) {
++  const lines = toml.split(/\r?\n/).filter((line) => !line.trimStart().startsWith('#'));
++  const start = lines.findIndex((line) => /^disallowed-methods\s*=\s*\[/.test(line));
++  if (start < 0) return [];
++  const paths = [];
++  for (const line of lines.slice(start)) {
++    const path = line.match(/\bpath\s*=\s*"([^"]+)"/);
++    if (path) paths.push(path[1]);
++    // The array ends at the `]` outside a table and a string
++    if (/\]\s*$/.test(line.replace(/"[^"]*"/g, '').replace(/\{[^}]*\}/g, ''))) break;
++  }
++  return paths.sort();
++}
++
++const CLIPPY_TOML = [
++  '# a comment',
++  'disallowed-methods = [',
++  ...CLOCK_READS.map((method) => `    { path = "${method}", reason = "read the Clock # not a comment" },`),
++  ']',
++].join('\n');
++
 +// journalのclippyは、時計を直接読む呼び出し（journal/clippy.tomlのdisallowed-methods）を、警告でなくエラーにする。clippyは警告では落ちないからである（ADR 106、#1668）。
 +test('the lint of the journal job fails on a method that journal/clippy.toml disallows', () => {
 +  const clippy = JOBS.journal.steps.map((s) => s.run).filter((run) => run.startsWith('cargo clippy'));
 +  assert.deepEqual(clippy, ['cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods']);
-+  const disallowed = readFileSync(join(ROOT, 'journal/clippy.toml'), 'utf8');
-+  for (const method of ['chrono::Utc::now', 'chrono::Local::now', 'std::time::SystemTime::now', 'std::time::Instant::now']) {
-+    assert.ok(disallowed.includes(`path = "${method}"`), method);
-+  }
++  assert.deepEqual(disallowedMethods(read('journal/clippy.toml')), CLOCK_READS);
++});
++
++// The Rust files under the `src` folders of the crates of journal
++function journalSources(dir = join(ROOT, 'journal')) {
++  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
++    const path = join(dir, entry.name);
++    if (entry.isDirectory()) return entry.name === 'target' ? [] : journalSources(path);
++    return /[/\\]src[/\\]/.test(path) && path.endsWith('.rs') ? [path] : [];
++  });
++}
++
++// An attribute for a whole crate or module (`#![allow(...)]`) that allows the lint
++const allowsForAll = (source) => /#!\[allow\([^\]]*disallowed_methods/.test(source);
++
++// journalのクレートの本体は、時計を直接読むことを、クレートやモジュールの全体では許さない。許すのは、理由を書いた1か所ずつである。
++test('no crate or module of journal allows the disallowed methods as a whole', () => {
++  const sources = journalSources();
++  assert.ok(sources.length > 50, `${sources.length} files`);
++  assert.deepEqual(sources.filter((path) => allowsForAll(readFileSync(path, 'utf8'))), []);
++});
++
++// 全体を許す属性は、何行に分けて書いても見つかる。1か所を許す属性は、当たらない。
++test('an attribute that allows the disallowed methods for a whole crate is found', () => {
++  assert.ok(allowsForAll('#![allow(clippy::disallowed_methods)]'));
++  assert.ok(allowsForAll('#![allow(\n    dead_code,\n    clippy::disallowed_methods,\n    reason = "x"\n)]'));
++  assert.ok(!allowsForAll('#[allow(clippy::disallowed_methods, reason = "x")]\nfn f() {}'));
++  assert.ok(!allowsForAll('#![allow(dead_code)]\n#[allow(clippy::disallowed_methods)]\nfn f() {}'));
++});
++
++// clippy.tomlから読むのは、disallowed-methodsの配列にある、コメントでないpathだけである。
++test('the methods a clippy.toml disallows are read from its array', () => {
++  assert.deepEqual(disallowedMethods(CLIPPY_TOML), CLOCK_READS);
++});
++
++// コメントにした行のメソッドは、止められていない。
++test('a method on a line commented out is not disallowed', () => {
++  const toml = CLIPPY_TOML.replace('    { path = "chrono::Utc::now"', '#   { path = "chrono::Utc::now"');
++  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'chrono::Utc::now'));
++});
++
++// 配列の名前が違えば、何も止められていない。
++test('no method is disallowed under another key', () => {
++  assert.deepEqual(disallowedMethods(CLIPPY_TOML.replace('disallowed-methods', 'disallowed-method')), []);
++});
++
++// 行を消したメソッドは、止められていない。
++test('a method taken out of the array is not disallowed', () => {
++  const toml = CLIPPY_TOML.split('\n').filter((line) => !line.includes('std::time::Instant::now')).join('\n');
++  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'std::time::Instant::now'));
++});
++
++// 配列のあとの別の設定にあるpathは、止めるメソッドではない。
++test('a path after the array is not a disallowed method', () => {
++  const toml = `${CLIPPY_TOML}\ndisallowed-types = [\n    { path = "std::time::Extra" },\n]`;
++  assert.deepEqual(disallowedMethods(toml), CLOCK_READS);
 +});
 +
  // フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
