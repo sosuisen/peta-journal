@@ -217,6 +217,26 @@ public sealed class OutlineScreenTests
         await Screen.Until("the items are joined", () => screen.BodiesAre("firstsecond"));
     }
 
+    // クリックで入った項目の末尾でDeleteを押し、すぐに打った文字は、つないだ項目のつなぎ目に入る。次の項目の文字は消えない（ADR 104、#1669 の見直し）。
+    [UITestMethod]
+    public async Task Letters_typed_right_after_Delete_at_the_end_of_a_clicked_item_go_in_at_the_join()
+    {
+        await using var screen = await Screen.Open(Port);
+        await screen.TwoItems();
+        // A click, not Up: the user, not an order of the core, gives the first item the keyboard
+        await screen.Edit(0);
+        await screen.MoveCursor(5);
+
+        // Not awaited in between: the letters come while the core joins the items
+        Screen.Press(VirtualKey.Delete);
+        Screen.Press(VirtualKey.X);
+        Screen.Press(VirtualKey.Y);
+
+        await Screen.Until("the letters are at the join", () => screen.BodiesAre("firstxysecond"));
+        Assert.AreEqual(0, screen.Focused, screen.Looks);
+        Assert.AreEqual(7, screen.Editor.SelectionStart, screen.Looks);
+    }
+
     // Shift+Alt+下矢印は、項目を下へ動かす。カーソルは、その項目に残る。
     [UITestMethod]
     public async Task Shift_Alt_Down_moves_the_item_down()

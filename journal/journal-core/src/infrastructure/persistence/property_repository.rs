@@ -222,6 +222,12 @@ impl PropertyRepository {
         Ok(keys)
     }
 
+    /// Shows the clock of the journal the date of a definition read from another device
+    /// (`Db::sees`).
+    pub fn sees(&self, date: i64) {
+        self.db.sees(date);
+    }
+
     /// Defines a user key as another device defined it, or changes its definition to that.
     /// The values stay as they are: the type is how they are read (ADR 046).
     pub fn put_definition(&self, key: &str, page: bool, modified: i64) -> Result<(), AppError> {
