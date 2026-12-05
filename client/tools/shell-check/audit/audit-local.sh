@@ -34,12 +34,22 @@ case "$shell" in
     dir="$root/client/apps/native-app/stickies-mac"
     server="$root/journal/target/debug/journal-server"
     build() { swift build --build-tests; }
-    # Runs all the tests, or those that the filter names
-    run_tests() { PETA_E2E_SERVER="$server" swift test --skip-build ${1:+--filter "$1"}; }
+    # Runs all the tests, or those that the filter names, but those that the skip names
+    run_tests() { PETA_E2E_SERVER="$server" swift test --skip-build ${1:+--filter "$1"} ${2:+--skip "$2"}; }
     # The lines of a failure: "<file>:<line>: error: -[<Target>.<Class> <test>] : <message>"
     failures() { grep -E "error: -\[[A-Za-z0-9_]+\.[A-Za-z0-9_]+ [A-Za-z0-9_]+\]" | sort -u || true; }
     name_of() { sed -E 's/.*error: -\[[A-Za-z0-9_]+\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\].*/\1\/\2/'; }
     message_of() { sed -E 's/.*error: -\[[^]]*\] : //' | cut -c1-300; }
+    # A test that stopped the process (a fatal error): the tests after it did not run. Prints
+    # it as a line of a failure, or nothing
+    crash() {
+      local log; log=$(cat)
+      grep -q "Fatal error" <<< "$log" || return 0
+      local last; last=$(grep -oE "Test Case '-\[[A-Za-z0-9_]+\.[A-Za-z0-9_]+ [A-Za-z0-9_]+\]' started" <<< "$log" | tail -1 | sed -E "s/Test Case '(.*)' started/\1/")
+      echo "crash: error: $last : crashed: $(grep -m1 "Fatal error" <<< "$log" | sed 's/.*Fatal error: //' | cut -c1-200)"
+    }
+    # The skip pattern of a failed test
+    skip_of() { echo "$1"; }
     if [ ! -x "$server" ]; then
       echo "build the server first: (cd journal && cargo build -p journal-server)" >&2; exit 2
     fi ;;
@@ -78,9 +88,24 @@ measure() {
   fi
   local failed=()
   for i in $(seq 1 "$runs"); do
-    (cd "$dir" && run_tests "") > "$log" 2>&1 || true
-    local found; found=$(failures < "$log")
-    if [ -z "$found" ] && ! grep -qE "Executed [0-9]+ tests?, with 0 failures" "$log"; then
+    local found="" skip="" crashed parts=0 result=yes
+    # A test that stops the process is a failure: run the tests again without it, until none
+    # stops it
+    while :; do
+      (cd "$dir" && run_tests "" "$skip") > "$log" 2>&1 || true
+      found+=$(failures < "$log")$'\n'
+      crashed=$(crash < "$log")
+      if [ -z "$crashed" ]; then
+        grep -qE "Executed [0-9]+ tests?, with" "$log" || result=no
+        break
+      fi
+      found+="$crashed"$'\n'
+      skip="${skip:+$skip|}$(skip_of "$(name_of <<< "$crashed")")"
+      parts=$((parts + 1))
+      if [ "$parts" -ge 10 ]; then result=no; break; fi
+    done
+    found=$(grep -v '^$' <<< "$found" || true)
+    if [ "$result" = no ] && [ -z "$found" ]; then
       echo "run $i: no result" >> "$file"; tail -3 "$log" | sed 's/^/  /' >> "$file"; continue
     fi
     echo "run $i: $( [ -z "$found" ] && echo passed || echo failed)" >> "$file"
@@ -98,7 +123,7 @@ measure() {
   # Each test that failed, once more alone
   for test in $(printf '%s\n' ${failed[@]+"${failed[@]}"} | sort -u); do
     (cd "$dir" && run_tests "$test") > "$log" 2>&1 || true
-    if [ -n "$(failures < "$log")" ]; then
+    if [ -n "$(failures < "$log")$(crash < "$log")" ]; then
       echo "  alone failed $test" >> "$file"
     else
       echo "  alone passed $test" >> "$file"
@@ -123,7 +148,7 @@ fi
       while read -r count test; do
         alone=$(grep -oE "^  alone (failed|passed) $test\$" "$file" | awk '{print $2}' || true)
         printf '%s (%s; alone: %s)\n' "$test" "$count" "${alone:--}"
-      done | paste -sd ';' - | sed 's/;/, /g')
+      done | paste -sd $'\x1f' - | sed $'s/\x1f/, /g')
     other=$( (grep -E "^run [0-9]+: (build failed|no result)" "$file" || true) | sed 's/^run [0-9]*: //' | sort -u | paste -sd ',' -)
     echo "| $name | $done_runs | ${failed:-${other:-none}} |"
   done
