@@ -4,7 +4,7 @@ Closes #1668
 
 Refs #1657
 
-ブランチ：`refactor/journal-core-reads-time-through-clock`。`origin/main` 00966080 をマージした先頭は 3efe1be1 である（**まだ push していない**。`scratch/pr-1681-merged-on-00966080.patch` が、`main` 00966080 からの差分の全体である）。
+ブランチ：`refactor/journal-core-reads-time-through-clock`。先頭は 75ddc957 である（`origin/main` c1891869 をマージ済み）。
 
 ## 開発者の了解が要ること（検証のファイルを変える）
 
@@ -55,17 +55,19 @@ Refs #1657
 - `#1642 changes this function` と書いた `#[allow]` は、1つも残っていない。`chrono::Local::now` を呼ぶ所は、`journal` の下に無い。
 - PR #1686 の待ち（`read_stable`、ゲート）と PR #1709 の改名の枝：新しく時計を直接読む所は無い。`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods` が、マージ後に何も直さずに通った。`overwrite_wait` と `copy_wait` の読みは、このPRの `Wait` の形に自動で混ざり、読んで確かめた（`export_service.rs:328-332`、`import_service.rs:386-387`）。
 
+`main` c1891869（PR #1744 を含む）のマージ（33f86697）は、衝突が無かった。PR #1744 が足したテストの1か所（`clock_set_back.rs:146`）が lint に当たり、CI の journal のジョブが落ちた。そのテストは、端末の時計を戻したあと、ファイルに本物の今の時刻を付ける。意味を変えないために、その文に理由つきの `#[allow]` を付けた（75ddc957）。
+
 ## #1668 のチェックボックス
 
 1. `item_service.rs` の `now_in_seconds()` を `Clock` から読む：**このPRで済んだ**。`journal/journal-core/src/application/item_service.rs:178`（`clock`）、`:183`（`in_seconds`）、`:1083`、`:1087`。
 2. `overwrite_wait` と `copy_wait` をテストから決められる形にする：**このPRで済んだ**。`journal/journal-core/src/clock.rs:26`（`Wait`）、`export_service.rs:328-332`、`import_service.rs:386-387`。
-3. 直接読む所を `journal-core` と `journal-server` で調べ、一覧にする：**このPRで済んだ**。下の一覧（20か所）。
+3. 直接読む所を `journal-core` と `journal-server` で調べ、一覧にする：**このPRで済んだ**。下の一覧（21か所）。
 4. lint で止め、許す所は理由を書く：**このPRで済んだ**。`journal/clippy.toml`、`scripts/checks.mjs` の journal のジョブ。
 5. `.conflict` のファイル名の `chrono::Local::now()`：**`main` で、PR #1711 が済ませた**。`export_service.rs:551`（`backup_before_overwrite`）、`:562`（`keep_conflict_copy`）、`import_service.rs:603`（`device_now_millis`）、`path_mapper.rs:159`（`conflict_time`）。
 
 5つとも済んだので、`Closes #1668` と書いた。
 
-## 時計を直接読む所の一覧（`#[allow(clippy::disallowed_methods)]`、20か所）
+## 時計を直接読む所の一覧（`#[allow(clippy::disallowed_methods)]`、21か所）
 
 | 場所 | 読むもの | 許す理由 |
 |---|---|---|
@@ -79,6 +81,7 @@ Refs #1657
 | `journal-core/src/application/confirm_service.rs:160`、`quickjs.rs:648`、`:674`（単体テスト） | `Instant::now` | 呼び出しにかかる時間を、本物の時間で確かめるテスト |
 | `journal-core/tests/common/mod.rs:228`、`journal-server/tests/it/watch.rs:44`、`:272` | `Instant::now` | 別のスレッドやOSを待つテストの、本物の時間の上限 |
 | `journal-server/tests/common/mod.rs` `event_with` | `tokio::time::Instant::now` | イベントの流れを待つテストの、本物の時間の上限 |
+| `journal-core/tests/it/clock_set_back.rs:146` | `SystemTime::now` | ファイルシステムそのものの時刻。端末の時計を戻しても動かない（PR #1744 のテスト。`main` c1891869 をマージしたあと、lint が見つけた） |
 | `journal-core/tests/it/item_merge.rs:463` | `SystemTime::now` | ファイルの時刻は、ファイルシステムの時刻である |
 | `journal-server/tests/it/asset_names.rs:60` | `Utc::now` | ファイルシステムが日付を付けるファイルと比べる |
 | `journal-server/tests/mcp/main.rs:575` `nanos` | `SystemTime::now` | 回ごとに違う名前を作る数 |
@@ -95,10 +98,10 @@ Refs #1657
 
 - ADR 106：古くなった3か所（`begin` と `end` が `Utc::now` を直接読む、待ちが `Instant::now`、`clippy.toml` はない）に、日付つきの注を足した。元の文は変えていない。
 
-## 測定（3efe1be1、このコンテナー）
+## 測定（75ddc957、このコンテナー）
 
 - このコンテナーは root で動く。書けないフォルダーを使う `writing_files` の4つのテストは、root では `main` でも落ちるので、`setpriv --bounding-set=-dac_override,-dac_read_search` で走らせた。
-- `node scripts/checks.mjs run journal`：exit 0。`cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`、`cargo test --workspace`（journal-core：単体 230、結合 459、無視 8）、`cargo cov --summary-only`（行 95.81%、関数 95.49%、領域 89.92%）、`cargo test -p journal-core --no-default-features`（230 + 459）。
+- `node scripts/checks.mjs run journal`：exit 0。`cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`、`cargo test --workspace`（journal-core：単体 234、結合 476、無視 10）、`cargo cov --summary-only`（行 95.85%）、`cargo test -p journal-core --no-default-features`（234 + 476）。
 - `node scripts/checks.mjs run guard`：exit 0、168件。
 - ミューテーション（`journal-core/src` の変更行、accd8548 で）：20個。検出 17、不成立 3、見逃し 0。そのあと `src` は変えていない。
 - lint が止めること（accd8548 で）：`item_service.rs` にわざと `chrono::Utc::now()` を入れた。前のコマンドは終了コード 0、後のコマンドは `error: use of a disallowed method` で 101。違反は消した。
