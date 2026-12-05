@@ -362,8 +362,10 @@ impl DirtyEdit {
 }
 
 /// Ends the edit of an item when its editor loses focus: saves typed text, or a body
-/// with a block that is still open, and switches the item to view mode. Does nothing while
-/// a handover runs or when another handler already ended the edit.
+/// with a block that is still open, and switches the item to view mode. Does nothing when
+/// another handler already ended the edit, or while a handover runs, unless the item was
+/// focused again after the handover began: the blur is then of an edit begun since, which
+/// the handover does not hand over.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
     // No field takes the keyboard for the item of the order now. Without this, the keys held
     // after the order would come with an order of their own, which no field answers (#1219)
@@ -381,7 +383,11 @@ pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    if model.edits.edit_handovers > 0 {
+    if model.edits.edit_handovers > 0
+        && !model
+            .state
+            .focused_after(item_id, model.edits.handover_since)
+    {
         return done();
     }
     let Some(item) = model.cloned_item(item_id) else {
@@ -472,9 +478,10 @@ pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
 
 /// Keeps the blur of an editor from ending an edit while a handler that saves the item and
 /// decides which item is edited next is running. The handler sends
-/// [`Event::HandoverEnded`] when it is done.
+/// [`Event::HandoverEnded`] when it is done. An item focused after this keeps its blur.
 pub fn begin_handover(model: &mut Model) {
     model.edits.edit_handovers += 1;
+    model.edits.handover_since = model.state.focus_seq();
 }
 
 /// A handover ended: the blur of an editor ends an edit again, once no other one runs.

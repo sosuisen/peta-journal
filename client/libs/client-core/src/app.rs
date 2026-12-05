@@ -1116,6 +1116,10 @@ pub struct EditState {
     /// Handlers that save the edited item and choose the next edited item themselves;
     /// while above zero the blur of the editor is ignored.
     pub edit_handovers: u32,
+    /// The number of the last focus request when the last handover began. The blur of an
+    /// item focused after it ends its edit even during the handover: it is the blur of an
+    /// edit the handover does not hand over.
+    pub handover_since: u64,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
     /// The new ids of the typed items that a page read again had lost, by their old ids
