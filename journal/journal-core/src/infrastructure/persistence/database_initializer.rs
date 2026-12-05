@@ -770,6 +770,42 @@ mod tests {
         );
     }
 
+    // 版9のデータベースを開くと、前回の同期より後に変えていない項目は、ファイルにあったものとして始まる。
+    // 後に変えた項目は、ファイルにあったことのないものとして始まる。前の版が日付から推し量っていたとおりである。
+    #[test]
+    fn a_database_at_version_9_starts_with_the_items_not_changed_after_the_last_sync_as_held_by_the_file(
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES ('item-new', 'p1', 9, 9, 'a1', 'new')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE file_sync_state SET last_synced = 7", [])
+            .unwrap();
+        conn.execute("ALTER TABLE items DROP COLUMN in_file_date", [])
+            .unwrap();
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), 10);
+        assert_eq!(
+            count(&conn, "SELECT in_file_date FROM items WHERE id = 'item-p1'"),
+            2
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM items WHERE id = 'item-new' AND in_file_date IS NULL"
+            ),
+            1
+        );
+    }
+
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
     #[test]
     fn the_latest_date_of_the_items_is_found_by_the_index() {
