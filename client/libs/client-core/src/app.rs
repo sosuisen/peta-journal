@@ -623,9 +623,12 @@ pub enum Event {
     Pressed {
         pressed: u64,
     },
-    /// The field of an editor that the core ordered focused took the keyboard (ADR 087).
+    /// The field of an editor that the core ordered focused took the keyboard (ADR 087). The
+    /// core sends it itself when the shell answers the order, with the number of that order
+    /// (`FocusOrder.number`): the shell's answer carries no number.
     EditorFocused {
         item_id: Option<String>,
+        order: u64,
     },
     SelectionKey(SelectionKey),
     SelectionClickOutside,
@@ -1713,7 +1716,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             model.pressed = model.pressed.max(pressed);
             done()
         }
-        EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
+        EditorFocused { item_id, order } => ops::edit::editor_focused(model, item_id, order),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectionClickOutside => {
             if model.state.item_selection_mode() && !model.selection.is_dragging() {

@@ -7,7 +7,9 @@ use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::effects::Api;
 use crate::file_body::split_into_blocks;
 use crate::model::{Item, ItemPosition, PageWithItems};
-use crate::ops::edit::{cancel_save, record_typing, show_parsed, typed_body};
+use crate::ops::edit::{
+    cancel_save, keys_back_where_the_hold_started, record_typing, show_parsed, typed_body,
+};
 use crate::outline::tree::is_out_of_place;
 use crux_core::Command;
 
@@ -105,16 +107,21 @@ impl AskedAt {
 /// gone on, so the edit and the cursor stay where that change left them. The keys that waited
 /// for the next editor go to the editor that has the focus now, in the order of the operation
 /// that read the page, with its number in the view as every order has (ADR 087).
+///
+/// With no editor focused, the keys go back where the hold started, or go when that item is gone
+/// too (ADR 104, 3a): an order to no item would put them into the first field of the page.
 pub fn leave_the_edit(model: &mut Model) -> Cmd {
+    let Some(focused) = model.state.focused_item_id().map(str::to_string) else {
+        return keys_back_where_the_hold_started(model);
+    };
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
-        // No editor is focused: no answer would end the hold
+        // No keys to hand over: no answer would end the hold
         model.key_relay.release(None);
         return done();
     }
-    let focused = model.state.focused_item_id().map(str::to_string);
-    model.state.order_focus(focused.as_deref());
-    run(move |api| async move { api.focus_editor(focused, keys).await })
+    let order = model.state.order_focus(Some(&focused));
+    run(move |api| async move { api.focus_editor(Some(focused), keys, order).await })
 }
 
 /// Replaces the items of one page with the server's version right now, in place, so the
@@ -216,10 +223,10 @@ fn make_lost_typing_again(model: &mut Model, page_id: &str, items: &mut Vec<Item
 }
 
 /// The server answered the making of the typed item `lost_id` with the new item `made`: the
-/// item here takes its id, in its place, with its typing, its marks, its focus and its undo
-/// history. The calls held for its page take the new id and go (ADR 104). When the server
-/// refused it, the item stays as it is, the held calls that name it are dropped, and the next
-/// reading of the page makes it again.
+/// item here takes its id, in its place, with its typing, its marks, its focus, the hold of keys
+/// that began in it and its undo history. The calls held for its page take the new id and go
+/// (ADR 104). When the server refused it, the item stays as it is, the held calls that name it
+/// are dropped, and the next reading of the page makes it again.
 pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> Cmd {
     model
         .calls
@@ -230,6 +237,7 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     let typed_meanwhile = model.edits.pending_saves.contains_key(lost_id);
     let cancel = cancel_save(model, lost_id);
     model.state.rename_item(lost_id, &made.id);
+    model.key_relay.rename(lost_id, &made.id);
     (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
     if let Some(told) = model.edits.told.remove(lost_id) {
         model.edits.told.insert(made.id.clone(), told);
@@ -291,9 +299,9 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
 fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
     model.state.add_editing_item(id);
     model.state.set_focused_item(id, Some(cursor));
-    model.state.order_focus(Some(id));
+    let order = model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());
-    run(move |api| async move { api.focus_editor(Some(id), keys).await })
+    run(move |api| async move { api.focus_editor(Some(id), keys, order).await })
 }
 
 /// The first top-level block of a body, or the body when it has none.

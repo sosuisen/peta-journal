@@ -54,6 +54,7 @@ fn item_ids(event: &mut Event) -> Vec<&mut String> {
         | ScrollToItemRequested { item_id, .. }
         | EditorFocused {
             item_id: Some(item_id),
+            ..
         }
         | EditorClosed { item_id, .. } => vec![item_id],
         EditorSwitched { from_id, to_id, .. } => vec![from_id, to_id],

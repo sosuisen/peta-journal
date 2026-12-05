@@ -16,8 +16,6 @@ use crate::model::DeferredKey;
 #[derive(Debug, Default)]
 pub struct KeyRelay {
     held: Option<Vec<DeferredKey>>,
-    /// The orders to focus an editor that the shell has not answered yet.
-    unanswered: usize,
     /// The editor where the hold started, for the keys to go back to when the edit does not
     /// move after all (ADR 104, 3a).
     origin: Option<KeyTarget>,
@@ -57,6 +55,14 @@ impl KeyRelay {
     /// The editor where the hold started.
     pub fn origin(&self) -> Option<&KeyTarget> {
         self.origin.as_ref()
+    }
+
+    /// The item `old_id` where the hold started has the id `new_id` now, as the server made it
+    /// again under a new id (ADR 098): the keys go back to it under that id.
+    pub fn rename(&mut self, old_id: &str, new_id: &str) {
+        if let Some(origin) = self.origin.as_mut().filter(|o| o.item_id == old_id) {
+            origin.item_id = new_id.to_string();
+        }
     }
 
     pub fn is_holding(&self) -> bool {
@@ -104,7 +110,6 @@ impl KeyRelay {
     /// and come with the order of the editor they turn out to belong to. It goes on holding
     /// until the field of that editor takes the keyboard (ADR 087).
     pub fn hand_over(&mut self) -> Vec<DeferredKey> {
-        self.unanswered += 1;
         self.moved = false;
         let Some(held) = &mut self.held else {
             return Vec::new();
@@ -122,17 +127,9 @@ impl KeyRelay {
         self.moved
     }
 
-    /// The shell answered an order to focus an editor. True when no later order waits for its
-    /// answer: the keys are for the editor of the last order only.
-    pub fn answered(&mut self) -> bool {
-        self.unanswered = self.unanswered.saturating_sub(1);
-        self.unanswered == 0
-    }
-
     /// Ends the hold. The keys held go back to `target` (`hand_back`), and the target is
     /// returned, for an order to its editor. None when no key was held, or none could go back.
     pub fn release(&mut self, target: Option<KeyTarget>) -> Option<KeyTarget> {
-        self.unanswered = 0;
         self.origin = None;
         let keys = self.held.take().unwrap_or_default();
         if keys.is_empty() {

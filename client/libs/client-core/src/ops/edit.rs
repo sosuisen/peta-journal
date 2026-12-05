@@ -525,8 +525,14 @@ pub fn end_handover(model: &mut Model, redraws: bool) {
 /// with no keys held since its order (ADR 087). When a key of the order moved the edit on, as a
 /// played Enter does, the keys held are for the editor it moves to: they come with the order of
 /// that editor, and the core holds on until then.
-pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
-    if !model.key_relay.answered() || model.key_relay.moved_after_order() {
+///
+/// Only the answer to the last order counts: the keys held are for the editor of that order. An
+/// answer to an older one, as to an order given before the hold ended and began again, does
+/// nothing (ADR 087). The core tells the two apart by the number of the order (`order`), not by
+/// counting the answers: a shell need not answer an order that a later one took the place of.
+pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) -> Cmd {
+    let last = model.state.focus_order().map(|last| last.number);
+    if last != Some(order) || model.key_relay.moved_after_order() {
         return done();
     }
     let keys = model.key_relay.hand_over();
@@ -534,8 +540,8 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
         model.key_relay.release(None);
         return done();
     }
-    model.state.order_focus(item_id.as_deref());
-    run(move |api| async move { api.focus_editor(item_id, keys).await })
+    let order = model.state.order_focus(item_id.as_deref());
+    run(move |api| async move { api.focus_editor(item_id, keys, order).await })
 }
 
 /// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
@@ -597,7 +603,7 @@ fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
 /// Focuses the editor of an item once the next render is done, playing the keys that were
 /// held for it; the first editor on the page when None.
 pub fn focus_editor(model: &mut Model, item_id: Option<String>) -> Cmd {
-    model.state.order_focus(item_id.as_deref());
+    let order = model.state.order_focus(item_id.as_deref());
     let keys = model.key_relay.hand_over();
-    run(move |api| async move { api.focus_editor(item_id, keys).await })
+    run(move |api| async move { api.focus_editor(item_id, keys, order).await })
 }
