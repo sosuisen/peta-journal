@@ -642,7 +642,7 @@ fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_sto
     assert!(a.holds(PAGE, "added meanwhile"));
 }
 
-// 名前の変更が交差して、B を a.md に書いた直後に止まった端末では、前に a だった A は、消すかを尋ねられず、新しい名前のファイルに書かれる。
+// 名前の変更が交差して、B を a.md に書いた直後に止まった端末では、前に a だった A は、消すかを尋ねられず、項目をそのまま持って、新しい名前のファイルに書かれる。
 #[test]
 fn the_page_that_had_the_name_before_a_crossing_rename_is_not_asked_about_and_goes_to_its_new_name()
 {
