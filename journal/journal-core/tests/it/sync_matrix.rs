@@ -358,8 +358,9 @@ fn is_later_not_kept(case: &Case) -> bool {
         })
 }
 
-/// What the change of B leaves in the state of a device, when it leaves a mark there
-fn mark_of(change: Change) -> Option<String> {
+/// Whether the state of a device holds the change of B. None for a change that is not
+/// checked.
+fn later_kept(change: Change, state: &str) -> Option<bool> {
     let mark = match change {
         Change::Body(item) => format!("{}-E2", format!("{item:?}").to_lowercase()),
         Change::Add(Page::Atlas) => "n2".to_string(),
@@ -369,7 +370,7 @@ fn mark_of(change: Change) -> Option<String> {
         Change::Rename(_) => "a-r2".to_string(),
         _ => return None,
     };
-    Some(mark)
+    Some(state.contains(&mark))
 }
 
 /// The cases in which a text is lost and no `.conflict` file holds it: an item is edited on
@@ -1006,15 +1007,16 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
     // A change B could not make, as of an item A deleted, has nothing to keep
     let made = !end.refused.contains("2: ");
-    if let (true, true, true, Some(mark)) =
-        (case.ordered, made, inside_the_limit, mark_of(case.second))
+    let on_both = later_kept(case.second, &end.a).zip(later_kept(case.second, &end.b));
+    if let (true, true, true, Some((on_a, on_b))) = (case.ordered, made, inside_the_limit, on_both)
     {
-        let kept = end.a.contains(&mark) && end.b.contains(&mark);
+        let kept = on_a && on_b;
         if kept == is_later_not_kept(case) {
             broken.push(format!(
-                "{case}: the change of B ({mark}) is {}
+                "{case}: the change of B ({:?}) is {}
   A: {}
   B: {}",
+                case.second,
                 if kept {
                     "kept, though listed in LATER_NOT_KEPT"
                 } else {
@@ -1313,4 +1315,119 @@ fn a_page_deleted_by_the_answer_that_stays_or_leaves_a_copy_breaks_the_rule() {
     assert!(broken(|end| end.answered_pages_left = 1).contains("deleted by the answer"));
     assert!(broken(|end| end.backups = [0, 1]).contains("deleted by the answer"));
     assert!(broken(|end| end.b.push('x')).contains("deleted by the answer"));
+}
+
+// 答えで消えたページの文として外すのは、項目の文がまるごと同じときだけである。その文を含むだけの別の項目では外さない。
+#[test]
+fn a_text_that_is_only_a_part_of_an_item_of_the_page_deleted_by_the_answer_is_a_lost_text() {
+    let answered = ["x y-E2 and more".to_string()];
+
+    let (lost, by_answer) =
+        lost_and_deleted_by_answer(texts(&[("2", "y-E2")]), ["x", "x"], &[], &answered);
+
+    assert_eq!(lost, [("2".to_string(), false)]);
+    assert_eq!(by_answer, [] as [&str; 0]);
+}
+
+const START: &str = "a[x,y,z] tags[] props[] | b[w] tags[] | atlas[c1,c2,c3] | score_n:page \
+                     rank_n:item level_n:none";
+
+// Bが項目を別のページへ移したことは、項目が移った先のページにだけあるときに、残ったと数える。元のページにもあれば、残っていない。
+#[test]
+fn a_move_to_another_page_is_kept_when_the_item_is_on_that_page_only() {
+    let moved = Change::MoveToPageB(Item::Y);
+
+    assert_eq!(
+        later_kept(
+            moved,
+            &START
+                .replace("a[x,y,z]", "a[x,z]")
+                .replace("b[w]", "b[w,y-E1]")
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        later_kept(
+            moved,
+            &START
+                .replace("a[x,y,z]", "a[x,y-E1,z-EU]")
+                .replace("b[w]", "b[w,y-E1]")
+        ),
+        Some(false)
+    );
+    assert_eq!(later_kept(moved, START), Some(false));
+    assert_eq!(
+        later_kept(moved, &START.replace("a[x,y,z]", "a[x,z]")),
+        Some(false)
+    );
+}
+
+// Bの削除、ページの中の移動、定義の変更、ページの削除も、端末の状態から、残ったかどうかを見る。
+#[test]
+fn a_delete_a_move_in_the_page_a_definition_and_a_page_deleted_are_seen_in_the_state() {
+    let without_y = START.replace("a[x,y,z]", "a[x,z]");
+    assert_eq!(later_kept(Change::Delete(Item::Y), &without_y), Some(true));
+    assert_eq!(
+        later_kept(Change::Delete(Item::Y), &START.replace(",y,", ",y-E1,")),
+        Some(false)
+    );
+    assert_eq!(later_kept(Change::Delete(Item::New), START), None);
+    assert_eq!(later_kept(Change::Delete(Item::C1), START), None);
+
+    let first = START.replace("a[x,y,z]", "a[y-E1,x,z]");
+    let last = START.replace("a[x,y,z]", "a[x,z,y]");
+    assert_eq!(later_kept(Change::MoveFirst(Item::Y), &first), Some(true));
+    assert_eq!(later_kept(Change::MoveFirst(Item::Y), &last), Some(false));
+    assert_eq!(later_kept(Change::MoveLast(Item::Y), &last), Some(true));
+    assert_eq!(later_kept(Change::MoveLast(Item::Y), START), Some(false));
+
+    assert_eq!(
+        later_kept(
+            Change::Define("level_n", true),
+            &START.replace("level_n:none", "level_n:page")
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        later_kept(
+            Change::Define("level_n", false),
+            &START.replace("level_n:none", "level_n:page")
+        ),
+        Some(false)
+    );
+    assert_eq!(later_kept(Change::Undefine("score_n"), START), Some(false));
+    assert_eq!(later_kept(Change::Undefine("level_n"), START), Some(true));
+
+    assert_eq!(
+        later_kept(
+            Change::DeletePage(Page::A),
+            &START.replace("a[x,y,z]", "GONE[]")
+        ),
+        Some(true)
+    );
+    assert_eq!(later_kept(Change::DeletePage(Page::A), START), Some(false));
+}
+
+// Aが編集した項目を、Bが取り込んでから別のページへ移す。Aの別の書き出しが先に届くと、移動は戻り、項目は両方のページに残る（#1683）。表の決まりは、これを見つける。
+#[test]
+fn a_move_to_another_page_that_an_older_file_undoes_is_caught_as_a_later_change_not_kept() {
+    for written_first in [false, true] {
+        let case = case_of(
+            "body/move-to-page same-item",
+            true,
+            written_first,
+            Arrival::Crossed,
+        );
+
+        let end = run(&case);
+
+        assert_eq!(
+            later_kept(case.second, &end.a),
+            Some(false),
+            "{case}: {}",
+            end.a
+        );
+        assert!(is_later_not_kept(&case), "{case}");
+        assert_eq!(broken_rules(&case, &end, &end), [] as [&str; 0], "{case}");
+    }
 }
