@@ -432,6 +432,17 @@ impl World {
                         // 中1 of the review of #1646: the answer to an order that a newer one
                         // overtook sends the edit back to the item of the older order
                         let older = &self.ordered[index as usize - 1];
+                        // ADR 104 3a: the keys of the answer go to the item the user clicked
+                        let clicked = self
+                            .trace
+                            .iter()
+                            .any(|line| line.starts_with("user: Click("));
+                        if clicked && self.ordered.len() > latest as usize {
+                            let next = &self.ordered[latest as usize];
+                            if next != older && index == latest {
+                                self.trace.push(format!("  {KEYS_TO_CLICKED}"));
+                            }
+                        }
                         let newer = &self.ordered[latest as usize - 1];
                         let sent_back = (latest as usize..self.ordered.len())
                             .any(|n| &self.ordered[n] == older);
