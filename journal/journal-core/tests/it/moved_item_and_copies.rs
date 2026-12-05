@@ -1,17 +1,15 @@
-//! What the decision of ADR 110 (#1721) costs: an item that a conflicted copy brings back is kept, though
-//! the other device moved it away. The walk is list D of the simulation of #1662:
+//! An item that a conflicted copy brings back to the page it was moved away from (ADR 110,
+//! #1721). The walk is list D of the simulation of #1662:
 //! `d0 moveto x b; d0 export; d1 body z; d1 export; d0 up; d1 up; d0 down <copy>;
 //! d1 take a.md; d1 export; d0 take <copy>; d0 export; d1 take <copy>; d0 up; d1 up`,
 //! made with the two-device helpers and a cloud folder played by hand.
 //!
 //! B takes in the file of A, which holds x no more, and deletes x. Its own conflicted copy
 //! then brings x back to the page, as a copy does for any item that only the version that
-//! lost holds. B cannot tell this x from an item that A never saw (the five walks of
-//! `items_the_other_device_never_saw`), so it keeps it when the next file of A comes. No text is lost: the
-//! page that x left holds x once more than on main. But x on the page it moved to has a new
-//! id (an id that is on another page is not taken: the open issue #1683), so the id that x
-//! had is gone on both devices, and an item that transcluded x keeps only its text. On main
-//! the device that moved x keeps the id and the transclusion.
+//! lost holds. B cannot tell this x from an item that A never saw, so it keeps it when the
+//! next file of A comes. The file of the page that x moved to then holds the id of an item
+//! that, as far as B knows, no file of a page ever held, with a later date: the writer of
+//! that file moved the item, so the item goes to that page with its id.
 
 use std::time::Duration;
 
@@ -59,11 +57,10 @@ fn bodies(d: &Device, page: &Hmtid) -> Vec<String> {
     bodies
 }
 
-// 相手が別のページへ動かした項目を、競合コピーが元のページへ戻すと、その項目は残る（ADR 110の決まりの費用）。
-// 本文は失われない。元のページに、本文の同じ項目がmainより1つ多く残る。
-// 動かした項目の元のIDは2台とも無くなり、その項目をトランスクルージョンしていた項目は、2台とも本文だけの項目になる。mainでは、動かした端末に元のIDとトランスクルージョンが残る。
+// 相手が別のページへ動かした項目を、競合コピーが元のページへ戻しても、項目は、動かした先のページのファイルが届くと、元のIDのままそのページへ移る（ADR 110の「開発者が決めること」の2）。
+// 本文は失われない。動かした端末では、その項目をトランスクルージョンしていた項目は、トランスクルージョンのまま残る。
 #[test]
-fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text() {
+fn an_item_moved_away_that_a_copy_brings_back_goes_to_its_new_page_with_its_id() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     let pa = a.page_in("d/", "a").unwrap();
@@ -126,21 +123,20 @@ fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text
     for d in [&a, &b] {
         // The move stands and nothing is lost
         assert_eq!(bodies(d, &pb), ["w", "x"]);
-        // main ends with one x here, from the first copy on A. The second is the x that the
-        // copy brought back on B: the cost of keeping what no file of the page held
-        assert_eq!(bodies(d, &pa), ["x", "x", "y", "z-B"]);
+        // The x that the first copy made on A, with an id of its own (the open issue #1683)
+        assert_eq!(bodies(d, &pa), ["x", "y", "z-B"]);
+        // x has the id it had, on the page it moved to
+        let moved = d.core.item_service.get_item_by_id(&x).unwrap();
+        assert_eq!(moved.page_id, pb);
     }
     assert_eq!(rows(&a, &pa), rows(&b, &pa));
     assert_eq!(rows(&a, &pb), rows(&b, &pb));
-    for d in [&a, &b] {
-        let items = &d.core.item_service;
-        // The id that x had is on no page: the x of the page it moved to has a new id. main
-        // keeps the id on A (and loses it on B)
-        assert!(items.get_item_by_id(&x).is_err());
-        // So the item that showed x shows nothing any more: it holds the text of x as its
-        // own. main keeps the transclusion on A (and loses it on B)
-        let shown = items.get_item_by_id(&t).unwrap();
-        assert_eq!(shown.body, "x");
-        assert_eq!(shown.transclude_item_id, None);
-    }
+    // The item that shows x goes on showing it on the device that moved x
+    let shown = a.core.item_service.get_item_by_id(&t).unwrap();
+    assert_eq!(shown.transclude_item_id, Some(x.clone()));
+    // B deleted x when the file of A came without it, so its transclusion was undone before
+    // the copy brought x back: the item holds the text of x as its own (as on main)
+    let shown = b.core.item_service.get_item_by_id(&t).unwrap();
+    assert_eq!(shown.body, "x");
+    assert_eq!(shown.transclude_item_id, None);
 }
