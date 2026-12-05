@@ -111,6 +111,8 @@ pub enum Act {
     MoveDown,
     /// A click outside every field: the edit ends.
     ClickOutside,
+    /// Shift+Up on the first line: the items are selected, and the edit ends.
+    ShiftUp,
 }
 
 /// A rule that did not hold, and where.
@@ -749,7 +751,12 @@ impl World {
     }
 
     fn user(&mut self, act: Act) {
-        self.outside_last = act == Act::ClickOutside;
+        // The user leaves every field: by a click outside, or by selecting items
+        if matches!(act, Act::ClickOutside | Act::ShiftUp) {
+            self.outside_last = true;
+        } else if matches!(act, Act::Click(_)) {
+            self.outside_last = false;
+        }
         if let Act::Click(item_id) = act {
             self.click(item_id);
             return;
@@ -820,10 +827,15 @@ impl World {
             Act::Up => Event::NavigateUp { item_id, cursor },
             Act::Undo => Event::Undo,
             Act::MoveDown => Event::MoveDown { item_id },
+            Act::ShiftUp => Event::ShiftSelect { item_id },
             Act::Letter(_) | Act::Click(_) | Act::ClickOutside => unreachable!(),
         };
         let number = self.send(event);
         self.shell.pressing = Some(number);
+        // The items are selected: the field closes, and no field has the keyboard
+        if *act == Act::ShiftUp {
+            self.shell.field = None;
+        }
     }
 
     /// The field of the item takes the keyboard at the click; the field left loses it.
@@ -1072,13 +1084,14 @@ fn key_of(act: &Act) -> DeferredKey {
         Act::Up => ("ArrowUp".into(), false),
         Act::Undo => ("z".into(), true),
         Act::MoveDown => ("ArrowDown".into(), false),
+        Act::ShiftUp => ("ArrowUp".into(), false),
         Act::Click(_) | Act::ClickOutside => unreachable!("a click is no key"),
     };
     let alt = matches!(act, Act::MoveDown);
     DeferredKey {
         code: key.clone(),
         key,
-        shift_key: alt,
+        shift_key: alt || matches!(act, Act::ShiftUp),
         ctrl_key: ctrl,
         alt_key: alt,
         meta_key: false,
@@ -1091,6 +1104,7 @@ fn act_of(key: &DeferredKey) -> Act {
         ("Backspace", ..) => Act::BackspaceAtStart,
         ("ArrowDown", _, true) => Act::MoveDown,
         ("ArrowDown", ..) => Act::Down,
+        ("ArrowUp", ..) if key.shift_key => Act::ShiftUp,
         ("ArrowUp", ..) => Act::Up,
         ("z", true, _) => Act::Undo,
         (letter, ..) => Act::Letter(letter.chars().next().unwrap()),

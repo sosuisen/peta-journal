@@ -399,6 +399,12 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             ),
             Some(3000),
         ),
+        // L6 of the review of #1706: the user selects items while the keys are held
+        (
+            "Enter ShiftUp x",
+            two(vec![Enter, ShiftUp, Letter('x')], &[], IN_ORDER),
+            Some(300),
+        ),
         // Two orders before the first field takes the keyboard: the second overtakes it
         (
             "Enter Enter y",

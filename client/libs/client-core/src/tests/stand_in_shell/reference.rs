@@ -9,6 +9,8 @@ pub struct Reference {
     edited: usize,
     /// In characters.
     cursor: usize,
+    /// The user left every field (selected items): the keys go nowhere until a click.
+    out: bool,
 }
 
 impl Reference {
@@ -21,11 +23,15 @@ impl Reference {
                 .collect(),
             edited,
             cursor: items[edited].1.chars().count(),
+            out: false,
         }
     }
 
     /// The id of the item the user is in, when it was there at the start.
     pub fn edited_id(&self) -> Option<String> {
+        if self.out {
+            return None;
+        }
         self.items[self.edited].0.clone()
     }
 
@@ -35,7 +41,11 @@ impl Reference {
 
     pub fn act(&mut self, act: &Act) {
         let len = |items: &Vec<(Option<String>, String)>, n: usize| items[n].1.chars().count();
+        if self.out && !matches!(act, Act::Click(_)) {
+            return;
+        }
         match act {
+            Act::ShiftUp => self.out = true,
             Act::Letter(letter) => {
                 let body = &mut self.items[self.edited].1;
                 let at = body
@@ -85,6 +95,7 @@ impl Reference {
                 {
                     self.edited = n;
                     self.cursor = len(&self.items, n);
+                    self.out = false;
                 }
             }
             Act::MoveDown => {
