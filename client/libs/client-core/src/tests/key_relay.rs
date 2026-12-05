@@ -1099,3 +1099,22 @@ fn a_key_held_while_items_are_selected_goes_nowhere_and_the_log_tells_so() {
         "the log tells that the key went"
     );
 }
+
+// 分割の答えの前に「x」を打ち、項目の外をクリックすると、答えの時点で編集中の項目も選択もないので、xは分割でできた項目への注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_split_go_to_the_new_item_when_the_user_clicked_outside_the_items() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x"]);
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), keys(&["x"])))
+    );
+}
