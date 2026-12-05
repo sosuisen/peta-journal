@@ -33,6 +33,9 @@ pub const STALE_ANSWER: &str = "the answer to an overtaken order sends the edit 
 /// A line of a trace: a blur hands the held keys to the item the user clicked (ADR 104 3a).
 /// The reference, which knows no timing, puts them where the user typed them.
 pub const KEYS_TO_CLICKED: &str = "the held keys go to the item clicked";
+/// A line of a trace: the keys of an overtaken order go into the field of the newer one (a
+/// choice of the stand-in shell; what the real shells do is not known).
+pub const OVERTAKEN_KEYS: &str = "the keys of an overtaken order go into the newer field";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -965,6 +968,9 @@ impl World {
                 .is_some_and(|next| self.drawn_target(next.item_id.as_deref()).is_some())
             {
                 let mut next = self.shell.orders.pop_front().unwrap();
+                if !order.keys.is_empty() {
+                    self.trace.push(format!("  {OVERTAKEN_KEYS}"));
+                }
                 let mut keys = std::mem::take(&mut order.keys);
                 keys.append(&mut next.keys);
                 next.keys = keys;
