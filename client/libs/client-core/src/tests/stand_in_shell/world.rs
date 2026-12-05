@@ -61,6 +61,8 @@ pub struct Bounds {
     /// A row drawn at another place, or among more or fewer rows, is made again, and its
     /// field blurs.
     pub move_blur: bool,
+    /// The server answers a save (`UpdateItem`) only when nothing else can arrive.
+    pub save_last: bool,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -300,6 +302,9 @@ impl World {
             self.waiting.len()
         };
         for (n, request) in self.waiting.iter().enumerate().take(answerable) {
+            if self.bounds.save_last && op_name(&request.operation) == "UpdateItem" {
+                continue;
+            }
             steps.push(Step::ServerAnswers {
                 request: n,
                 ok: true,
@@ -313,6 +318,16 @@ impl World {
         }
         if !self.timers.is_empty() && (!self.bounds.timers_at_the_end || steps.is_empty()) {
             steps.push(Step::TimerFires);
+        }
+        if steps.is_empty() {
+            if let Some(n) =
+                (self.waiting.iter()).position(|r| op_name(&r.operation) == "UpdateItem")
+            {
+                steps.push(Step::ServerAnswers {
+                    request: n,
+                    ok: true,
+                });
+            }
         }
         steps
     }

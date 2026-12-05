@@ -65,9 +65,8 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
         Broken::LeftOpen => "(f) an item left stays edited",
-        Broken::EditedAfterOutside if has(REFOCUSED) || has(MOVED_AWAY) => {
-            "new: a late view moves the field"
-        }
+        // Only a field given back after the click outside explains an item still edited
+        Broken::EditedAfterOutside if has(REFOCUSED) => "new: a late view moves the field",
         Broken::EditedAfterOutside => "(g) an item stays edited after a click outside",
     }
 }
