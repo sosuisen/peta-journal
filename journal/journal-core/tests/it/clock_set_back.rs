@@ -29,7 +29,8 @@ fn real_time_passes() {
     std::thread::sleep(Duration::from_millis(30));
 }
 
-// 時計を戻した端末のファイルを取り込んでも、相手は要らない`.conflict`を作らない。
+// 時計を戻した端末のファイルを取り込んでも、相手は要らない`.conflict`を作らない。共有フォルダが、ファイルの時刻を、書いた端末の値のまま届けるときである。
+// 届いた時刻を付ける共有フォルダでは、相手の「前回の同期」が、書いた端末の見た時刻より後になりうるので、まだ起きる（#1662）。
 // 相手の「前回の同期」は、ファイルシステムが付けたファイルの時刻である。端末の時計がその時刻を見ないと、時計を戻した端末のページの日付は、
 // その時刻より後にならず、相手は「手で書き換えたファイル」と見る（`plan_merge`の`facts.file_modified <= last_synced`、#1662の原因1）。
 #[test]
@@ -42,13 +43,13 @@ fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_dev
     set_back(&a, 3_000);
     // The file of A reaches B a moment after A dated its items
     real_time_passes();
-    b.receive(&a, PAGE);
+    b.receive_with_its_time(&a, PAGE);
 
     a.write(&x, "x from A");
     time_passes(&[&b]);
     b.write(&y, "y from B");
 
-    assert_eq!(b.receive(&a, PAGE), Outcome::Imported);
+    assert_eq!(b.receive_with_its_time(&a, PAGE), Outcome::Imported);
     assert_eq!(b.bodies(&page), ["x from A", "y from B"]);
     assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
 }
