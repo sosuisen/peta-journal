@@ -3,7 +3,7 @@
 
 use crate::app::{EditPlace, Event};
 use crate::effects::{ApiOutput, SseEvent};
-use crate::harness::{item, typed, Harness};
+use crate::harness::{item, typed, update_calls, Harness};
 use crate::model::PageWithItems;
 
 /// Two items, with "a" edited and typed into, as a click on it and a key would leave them.
@@ -207,4 +207,43 @@ fn an_item_clicked_again_and_moved_before_its_save_returns_stays_edited() {
     assert!(h.model.state.is_editing("a"));
     h.release_held();
     assert!(h.model.state.is_editing("a"));
+}
+
+// 打った項目aからbをクリックしたあと、保存が返る前にaの入力欄の外れが届いても、何も起きない。aは二度保存されず、保存が返るまで編集中で、bの編集も続く（ADR 057）。
+#[test]
+fn the_late_blur_of_the_item_left_does_nothing_while_its_save_runs() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert!(h.model.state.is_editing("a"));
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello!".into()))]);
+    assert!(!h.model.state.is_editing("a"));
+    assert!(h.model.state.is_editing("b"));
+}
+
+// aをクリックし直して打ち、保存が返る前に入力欄の外をクリックすると、打った文は保存され、保存が返るとaの編集は終わる。
+#[test]
+fn the_typing_in_an_item_clicked_again_is_saved_when_it_blurs_before_the_first_save_returns() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello again");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.release_held();
+    assert_eq!(
+        update_calls(&h.api),
+        [
+            ("a".into(), Some("hello!".into())),
+            ("a".into(), Some("hello again".into()))
+        ]
+    );
+    assert!(!h.model.state.is_editing("a"));
+    assert!(!h.model.state.is_editing("b"));
 }
