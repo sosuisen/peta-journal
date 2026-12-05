@@ -54,6 +54,33 @@ fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_dev
     assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
 }
 
+// 届いた時刻を付ける共有フォルダでも、時計を戻した端末のファイルを取り込んだ相手は、要らない`.conflict`を作らない。原因1の残りの形である。
+// ファイルが相手に届くのは、書いた端末がそれを書いた少しあとである。相手の「前回の同期」は届いた時刻になり、書いた端末が見た時刻より後になる。
+// 書いた端末の次のページの日付はそれより後にならず、相手は「手で書き換えたファイル」と見る。中身は失われない。
+#[test]
+#[ignore = "#1662: with files dated at their arrival the other device still makes a backup nobody needs; the change of the clock does not reach its check"]
+fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_when_files_are_dated_at_their_arrival(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    let x = a.add(&page, "x");
+    let y = a.add(&page, "y");
+    set_back(&a, 3_000);
+    a.export();
+    // The file of A reaches B a moment after A wrote it
+    real_time_passes();
+    b.receive(&a, PAGE);
+
+    a.write(&x, "x from A");
+    time_passes(&[&b]);
+    b.write(&y, "y from B");
+
+    assert_eq!(b.receive(&a, PAGE), Outcome::Imported);
+    assert_eq!(b.bodies(&page), ["x from A", "y from B"]);
+    assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
+}
+
 // 時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで失わない。
 // 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。端末の時計がその時刻を見ないと、足した項目の日付は、それより後にならず、
 // 「前回の同期のあとにここで変えた項目」と見なされない（`plan_merge`の`old.modified_date > last_synced`、#1662の原因2）。
