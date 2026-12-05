@@ -1343,7 +1343,7 @@ fn an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_old_page_come
 
 // 別のページへ動かした項目は、移した先のファイルが先に届いても、受け取った端末で同じidである。
 #[test]
-#[ignore = "a known failure, found by the simulation of #1657: the item gets a new id"]
+#[ignore = "a known failure: the item gets a new id, as an item of another page does in #1683"]
 fn an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_new_page_comes_first() {
     let (y, items) = moved_item_as_b_gets_it("docs/d/other.md", PAGE);
 

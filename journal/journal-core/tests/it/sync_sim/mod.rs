@@ -4,6 +4,7 @@
 //!
 //! - `events`: what can happen. A user changes something on a device; a device writes its
 //!   pages, scans its folder or takes in one file, is started again, or has its clock jump;
+//!   a file gets a new time and keeps its content (`touch`, only where a scenario names it);
 //!   the cloud takes what a device wrote (`up`) or brings one file to a device (`down`).
 //! - `cloud`: the model of Dropbox. The device that sends first wins, and the other gets a
 //!   conflicted copy. Files come one by one in any order; an older version never comes
@@ -26,14 +27,16 @@
 //! What is known to break is written with each scenario, with its issue. A scenario fails
 //! when it breaks another rule, and also when it no longer breaks a listed one.
 //!
-//! `cargo test` runs one scenario in every order, eight short walks and the checks of the
-//! tool itself: about four seconds. The rest is run by hand:
+//! `cargo test` runs one scenario in every order, eight short walks, three lists of events
+//! that state a known or an accepted loss, and the checks of the tool itself: about three
+//! seconds. The rest is run by hand:
 //!
 //! ```text
 //! # every order of the scenarios of two changes, and drawn orders of those of three (minutes)
 //! cargo test -p journal-core --test it sync_sim -- --ignored every_order drawn_orders
-//! # walks: SIM_SEEDS=0..500 SIM_STEPS=40 SIM_SKEWS=0,-300000,0 (three devices) SIM_PAGES=1 SIM_LIST=1 (a line `S` for each seed with what it broke)
+//! # walks: SIM_SEEDS=0..500 SIM_STEPS=40 SIM_SKEWS=0,-300000,0 (three devices) SIM_PAGES=1
 //! # (pages are renamed, moved, deleted) SIM_JUMPS=1 (restarts and clock jumps) SIM_NO_WAITS=1
+//! # SIM_LIST=1 (a line `S` for each seed with what it broke, to compare two versions)
 //! SIM_SEEDS=0..500 cargo test -p journal-core --test it sync_sim::walks_of_seeds -- --ignored --nocapture
 //! # the shortest events of a seed that break a rule, with the same variables as its walk
 //! SIM_SEED=3 SIM_KIND=rest cargo test -p journal-core --test it sync_sim::the_shortest_events_of_a_seed -- --ignored --nocapture
@@ -102,8 +105,8 @@ fn drawn_orders(script: &str, known: &[(&str, &str)]) {
 }
 
 /// The content that loses to a change made at the same time is in no backup: decision 4 of
-/// ADR 105 is not on this branch. It is on `feat/keep-the-losing-content-in-conflict-files`.
-const NO_BACKUP: &str = "#1642, ADR 105 decision 4";
+/// ADR 105 is not on main yet: PR #1711. When it is, some of these go from the lists.
+const NO_BACKUP: &str = "#1642, ADR 105 decision 4, PR #1711";
 
 // 書いた出来事は、読み戻すと同じ出来事になる。
 #[test]
@@ -152,8 +155,8 @@ const KNOWN_TO_WALKS: [(&str, &str); 12] = [
     ("items:nobody-made-after-an-ordered-move", "as above"),
     ("kept:moveto", "as above"),
     // An item added and written is lost when two files of the other device follow, or
-    // when the other device moves an item to that page: the rule of cause 2 of #1662
-    ("kept:add", "#1662"),
+    // when the other device moves an item to that page: #1721
+    ("kept:add", "#1721"),
     ("kept:prop", "#1682"),
     ("kept:tag", "#1682"),
     // The page of a tag that was lost stays on one device, which asks about its file
@@ -290,7 +293,7 @@ fn drawn_orders_of_a_move_to_another_page_and_edits() {
         &[
             (
                 "aside:body",
-                "#1661: an edit that loses to a move at the same time",
+                "#1731: an edit that loses to a move at the same time",
             ),
             ("items:nobody-made", new_id),
             ("items:nobody-made-after-an-ordered-move", new_id),
@@ -313,7 +316,10 @@ fn two_pages(kept: &'static str) -> [(&'static str, &'static str); 10] {
         (kept, "#1684"),
         ("pages:nobody-made", "#1684"),
         ("pages:two-ids", "#1684"),
-        ("rest", "#1684: not named there, see the report of #1657"),
+        (
+            "rest",
+            "#1684: only with devices that do not wait, which the product does not do",
+        ),
     ]
 }
 
@@ -351,12 +357,12 @@ fn broken_by(events: &str) -> Vec<String> {
     run.broken.iter().map(|b| b.kind.clone()).collect()
 }
 
-// 足して書き出した項目は、もう1台の同時の編集が2回届くと、消える（#1662の原因2と同じ条件式。時計は合っている）。
+// 足して書き出した項目は、もう1台の同時の編集が2回届くと、消える（#1721。時計は合っている）。
 #[test]
 fn an_item_added_is_lost_when_two_files_of_the_other_device_follow() {
     // The file with the new item becomes a conflicted copy. The item goes with the first
     // file of the other device and comes back from the copy; the second file takes it
-    // again, and the copy is gone by then. A known failure: this test fails when it is
+    // again, and the copy is gone by then. A known failure (#1721): this test fails when it is
     // fixed, and then states the opposite.
     let events = "d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; \
                   d1 body x; d1 write; d0 down docs/d/a.md; d0 scan";
@@ -366,11 +372,11 @@ fn an_item_added_is_lost_when_two_files_of_the_other_device_follow() {
     assert_eq!(broken_by(once), [] as [&str; 0]);
 }
 
-// ファイルの中身は同じで時刻だけが後になると、まだ書き出していない足した項目は、もう1台の次のファイルで消え、控えもない（#1721と同じ条件式）。
+// ファイルの中身は同じで時刻だけが後になると、まだ書き出していない足した項目は、もう1台の次のファイルで消え、控えもない（#1721）。
 #[test]
 fn an_item_not_written_yet_is_lost_after_the_time_of_its_file_alone_rises() {
     // The time of the file becomes the last sync, which is then later than the item. A
-    // known failure: this test fails when it is fixed, and then states the opposite.
+    // known failure (#1721): this test fails when it is fixed, and then states the opposite.
     let events = "d0 add a 2; d0 touch docs/d/a.md; d0 scan; \
                   d1 body y; d1 write; d0 down docs/d/a.md; d0 scan";
     assert_eq!(broken_by(events), ["aside:add", "kept:add"]);
