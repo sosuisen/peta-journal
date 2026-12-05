@@ -63,7 +63,8 @@ impl PooledConn<'_> {
 
 impl Db {
     /// Opens (or creates) the database file, creating its directory first. The clock dates
-    /// what is written, and no two dates it gives are the same.
+    /// what is written, and no two dates it gives are the same. `initialize` starts the
+    /// clock from the latest date the database holds.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> anyhow::Result<Db> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).with_context(|| {
@@ -93,6 +94,18 @@ impl Db {
     /// The time now, in milliseconds since 1970 (UTC), by the clock of the journal.
     pub fn now_millis(&self) -> i64 {
         self.clock.now_millis()
+    }
+
+    /// Shows the clock of the journal a date read from the data of another device, so that
+    /// what this device changes from now on is dated after it (ADR 105). Every way that
+    /// takes dates in from a file calls this. A date too far ahead is ignored.
+    pub fn sees(&self, date: i64) {
+        self.clock.sees(date);
+    }
+
+    /// The latest date the clock of the journal follows when it is shown one.
+    pub fn latest_followed(&self) -> i64 {
+        self.clock.latest_followed()
     }
 
     fn connect(&self) -> anyhow::Result<Connection> {

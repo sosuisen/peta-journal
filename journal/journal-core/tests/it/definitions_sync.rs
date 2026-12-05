@@ -12,7 +12,7 @@ use crate::common::devices::{time_passes, two_devices, Device};
 use crate::common::{Core, Recorded};
 
 impl Device {
-    fn undefine(&self, key: &str) {
+    pub(crate) fn undefine(&self, key: &str) {
         self.core
             .journal
             .delete_property_definition(key, &ChangedBy::Mcp)
@@ -128,7 +128,7 @@ impl Device {
     }
 
     /// The definition of the key in the DB of this device
-    fn definition(&self, key: &str) -> Option<(String, bool)> {
+    pub(crate) fn definition(&self, key: &str) -> Option<(String, bool)> {
         let d = self.core.properties.find_definition(key).unwrap()?;
         Some((d.value_type, d.page))
     }

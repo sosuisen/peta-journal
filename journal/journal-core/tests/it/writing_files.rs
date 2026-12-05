@@ -465,6 +465,50 @@ fn a_file_deleted_elsewhere_while_the_device_was_stopped_in_a_write_again_is_ask
     }
 }
 
+// 止まっている間によそで消されたファイルについて尋ねられ、「戻す」と答えると、ページは項目をすべて持ったまま、そのファイルに書き戻される。もう尋ねない。
+#[test]
+fn a_file_deleted_elsewhere_in_a_stop_comes_back_with_every_item_when_the_user_restores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+    std::fs::remove_file(a.root.join(PAGE)).unwrap();
+    assert_eq!(a.missing(), [PAGE]);
+
+    // The answer "restore" of the page of the files that went
+    a.core.export.export_page(&page).unwrap();
+
+    assert!(a.holds(PAGE, "x") && a.holds(PAGE, "y"));
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+}
+
+// 止まっている間によそで消されたファイルについて尋ねられ、「削除」と答えると、ページは消え、その記録も残らない。
+#[test]
+fn a_file_deleted_elsewhere_in_a_stop_takes_its_page_away_when_the_user_deletes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::new(dir.path());
+    let page = a.doc("a");
+    a.add(&page, "x");
+    a.core.export.export_page(&page).unwrap();
+    a.add(&page, "y");
+    let a = a.stopped_while_writing(&page, Step::BeforeWrite);
+    std::fs::remove_file(a.root.join(PAGE)).unwrap();
+    assert_eq!(a.missing(), [PAGE]);
+
+    // The answer "delete" of the page of the files that went
+    a.core.page_service.delete_page(&page).unwrap();
+
+    assert!(a.page_in("d/", "a").is_none());
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    a.scan();
+    assert!(a.page_in("d/", "a").is_none());
+}
+
 // 書き直す前に止まった端末の次の走査は、前のファイルのままのファイルを見て、そのページを書き出しに戻す。書き出しが書くまで、書いている途中の印は残る。
 #[test]
 fn the_mark_of_a_write_that_did_not_end_stays_until_the_page_is_written() {
@@ -584,6 +628,11 @@ fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_sto
     a.scan();
 
     assert_eq!(a.bodies(&second), ["y", "added meanwhile"]);
+    // The page that had the name before is not asked about, and is written under its new name
+    assert!(a.missing().is_empty(), "{:?}", a.missing());
+    a.export();
+    assert!(a.holds("docs/d/z.md", "x"));
+    assert!(a.holds(PAGE, "added meanwhile"));
 }
 
 // 書き直した直後に止まった端末は、次の走査で自分のファイルを取り込んでも、項目を失わない。

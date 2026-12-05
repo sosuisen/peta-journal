@@ -24,14 +24,14 @@ impl Device {
             .id
     }
 
-    fn write(&self, item_id: &Hmtid, body: &str) {
+    pub(crate) fn write(&self, item_id: &Hmtid, body: &str) {
         self.core
             .item_service
             .update_item(item_id, Some(body), None, None)
             .unwrap();
     }
 
-    fn delete(&self, item_id: &Hmtid) {
+    pub(crate) fn delete(&self, item_id: &Hmtid) {
         self.core.item_service.delete_item(item_id).unwrap();
     }
 
@@ -103,7 +103,7 @@ fn page_date_of(file: &str) -> Option<String> {
 }
 
 /// The file with the date as the `modified` value of its page and of every item
-fn dated(file: &str, millis: i64) -> String {
+pub(crate) fn dated(file: &str, millis: i64) -> String {
     let date = format_instant(millis);
     let file = Regex::new(r"(?m)^modified: .*$")
         .unwrap()
