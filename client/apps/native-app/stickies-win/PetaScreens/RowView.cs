@@ -91,6 +91,9 @@ internal sealed partial class RowView : Grid
     /// <summary>The editor has the cursor.</summary>
     private bool hasCursor;
 
+    /// <summary>Tells the GotFocus that only echoes the focus <see cref="TakeCursor"/> gave.</summary>
+    private readonly FocusEchoes echoes = new();
+
     /// <summary>The input method is composing text in the editor.</summary>
     private bool composing;
 
@@ -168,8 +171,18 @@ internal sealed partial class RowView : Grid
             // What was composed is in the text now
             Typed();
         };
-        editor.GotFocus += (_, _) => GotCursor();
-        editor.LostFocus += (_, _) => LostCursor();
+        editor.GotFocus += (_, _) =>
+        {
+            if (echoes.GotFocus())
+                EchoedCursor();
+            else
+                GotCursor();
+        };
+        editor.LostFocus += (_, _) =>
+        {
+            echoes.Forget();
+            LostCursor();
+        };
         // Also when the text box took them: it takes a drag of text, and turns files away
         editor.AddHandler(DragOverEvent, new DragEventHandler(DraggedOver), true);
         editor.AddHandler(DropEvent, new DragEventHandler(DroppedOnEditor), true);
@@ -252,6 +265,8 @@ internal sealed partial class RowView : Grid
             return;
         var left = model;
         model = null;
+        // A GotFocus after the row comes back, or for another row, is the user's
+        echoes.Forget();
         if (left.View == this)
             left.View = null;
         if (hasCursor)
@@ -555,6 +570,16 @@ internal sealed partial class RowView : Grid
         }
     }
 
+    /// <summary>The GotFocus of the focus that <see cref="TakeCursor"/> gave: the core is not told.</summary>
+    private void EchoedCursor()
+    {
+        hasCursor = true;
+        if (model is null)
+            return;
+        Draw();
+        TookKeyboard();
+    }
+
     private void GotCursor()
     {
         hasCursor = true;
@@ -654,8 +679,11 @@ internal sealed partial class RowView : Grid
         hasCursor = true;
         DrawMarkdown(row);
         UpdateLayout();
+        // A field that has the keyboard already gets no GotFocus
+        echoes.Gave(hadFocus: editor.FocusState != FocusState.Unfocused);
         if (!editor.Focus(FocusState.Programmatic))
         {
+            echoes.Failed();
             hasCursor = false;
             return false;
         }
