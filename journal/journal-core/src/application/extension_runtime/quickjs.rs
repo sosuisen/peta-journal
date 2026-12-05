@@ -101,6 +101,10 @@ impl ExtensionRuntime {
     }
 
     /// Runs the `main.js` in `dir` for `event`, and returns the items it asked for.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the time limit of an extension is real time: it stops a script that does not end, which no clock of a test can do"
+    )]
     pub fn run(&self, dir: &Path, event: &ExtensionEvent) -> anyhow::Result<Vec<ItemRequest>> {
         let source = std::fs::read_to_string(dir.join(MAIN_FILE))
             .with_context(|| format!("cannot read {MAIN_FILE} in {}", dir.display()))?;
@@ -222,6 +226,10 @@ fn read_file_fn<'js>(ctx: &Ctx<'js>, dir: PathBuf) -> rquickjs::Result<Function<
 
 /// `confirm(message)`: asks the user, and returns true for yes. The time limit is for the
 /// script, so the wait for the user moves the `deadline` back.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the time limit of an extension is real time: it stops a script that does not end, which no clock of a test can do"
+)]
 fn confirm_fn<'js>(
     ctx: &Ctx<'js>,
     confirmer: Arc<dyn Confirmer>,
@@ -636,6 +644,10 @@ mod tests {
                 ..ExtensionLimits::default()
             });
 
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a test of how long the call takes, by the real time"
+            )]
             let started = Instant::now();
             let result = runtime.run(dir.path(), &ExtensionEvent::PageCreate(page()));
 
@@ -658,6 +670,10 @@ mod tests {
                 ..ExtensionLimits::default()
             });
 
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a test of how long the call takes, by the real time"
+            )]
             let started = Instant::now();
             let result = runtime.run(dir.path(), &ExtensionEvent::PageCreate(page()));
 

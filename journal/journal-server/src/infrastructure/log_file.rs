@@ -23,6 +23,10 @@ const SUFFIX: &str = "log";
 /// `tracing_appender::non_blocking`: the lines already written then stay when the server
 /// crashes or is killed, where a buffer would lose its last lines. The server logs too little
 /// for the wait on the file to matter.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the date in the name of the log file of the real server; `LogFile::open` takes the date as a function, and the tests give their own"
+)]
 pub fn appender(
     dir: &Path,
 ) -> anyhow::Result<LogFile<impl Fn() -> NaiveDate + Send + Sync + 'static>> {

@@ -451,6 +451,10 @@ pub fn field_of_each(v: &Value, list: &str, field: &str) -> Vec<Value> {
 }
 
 /// Reads the event stream until an event has `needle` in it, and returns that event.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the limit of a test that waits for the event stream, in real time"
+)]
 pub async fn event_with(events: &mut reqwest::Response, needle: &str) -> Value {
     let mut seen = String::new();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);

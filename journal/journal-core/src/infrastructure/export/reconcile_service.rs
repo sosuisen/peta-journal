@@ -123,6 +123,10 @@ impl MarkdownReconcileService {
         })
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "times the work for a log line only; nothing that is written takes this time"
+    )]
     fn do_scan(&self) -> ScanSummary {
         let started = std::time::Instant::now();
         let Some(root) = self.export.markdown_root() else {

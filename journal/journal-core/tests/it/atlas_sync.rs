@@ -6,6 +6,11 @@ use hmtid::Hmtid;
 use journal_core::infrastructure::export::import_service::Outcome;
 
 use crate::common::devices::{two_devices, two_devices_with, Device, INDEX};
+use crate::common::WAIT;
+
+/// The wait of a device before it takes a copy and before it writes over a file, in
+/// milliseconds.
+const WAIT_MILLIS: i64 = WAIT.as_millis() as i64;
 
 impl Device {
     pub(crate) fn atlas_id(&self) -> Hmtid {
@@ -119,6 +124,95 @@ fn a_file_not_taken_in_yet_is_not_written_over() {
     assert!(std::fs::read_to_string(&backups[0])
         .unwrap()
         .contains("from A"));
+}
+
+// 複製されたファイルは、渡した時計で待機の時間が過ぎるまで待つ。
+#[test]
+fn a_copied_file_waits_until_the_wait_is_over_by_the_clock_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::with_stopped_clock(dir.path());
+    let a = device.doc("a");
+    device.export();
+    std::fs::copy(
+        device.root.join("docs/d/a.md"),
+        device.root.join("docs/d/a2.md"),
+    )
+    .unwrap();
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
+
+    device.clock.advance(WAIT_MILLIS - 1);
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
+    assert_eq!(device.page_in("d/", "a2"), None);
+
+    device.clock.advance(1);
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Imported);
+    assert_ne!(device.page_in("d/", "a2"), Some(a));
+    assert!(device.page_in("d/", "a2").is_some());
+}
+
+// 上書きを待つ間に時計が1時間戻っても、戻ったあとに待機の時間が過ぎれば上書きされる。
+#[test]
+fn a_file_not_taken_in_is_written_over_a_wait_after_the_clock_went_back_an_hour() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_with(dir.path(), Device::with_stopped_clock);
+    let page = a.page_in("d/", "a").unwrap();
+    a.edit(&page, "from A");
+    b.deliver(&a, "docs/d/a.md");
+    b.acts_after(&a);
+    b.edit(&page, "from B");
+    b.export();
+
+    b.clock.advance(-3_600_000);
+    b.export();
+    b.clock.advance(WAIT_MILLIS);
+    b.export();
+
+    assert!(b.on_disk("docs/d/a.md").contains("from B"));
+}
+
+// 複製を待つ間に時計が1時間戻っても、戻ったあとに待機の時間が過ぎれば、複製として取り込まれる。
+#[test]
+fn a_copied_file_is_taken_in_a_wait_after_the_clock_went_back_an_hour() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::with_stopped_clock(dir.path());
+    device.doc("a");
+    device.export();
+    std::fs::copy(
+        device.root.join("docs/d/a.md"),
+        device.root.join("docs/d/a2.md"),
+    )
+    .unwrap();
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
+
+    device.clock.advance(-3_600_000);
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
+    device.clock.advance(WAIT_MILLIS);
+
+    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Imported);
+}
+
+// まだ取り込んでいないファイルは、渡した時計で待機の時間が過ぎるまで上書きされない。
+#[test]
+fn a_file_not_taken_in_is_written_over_once_the_wait_is_over_by_the_clock_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_with(dir.path(), Device::with_stopped_clock);
+    let page = a.page_in("d/", "a").unwrap();
+    a.edit(&page, "from A");
+    b.deliver(&a, "docs/d/a.md");
+    b.acts_after(&a);
+    b.edit(&page, "from B");
+    b.export();
+    assert!(b.on_disk("docs/d/a.md").contains("from A"));
+
+    b.clock.advance(WAIT_MILLIS - 1);
+    b.export();
+    assert!(b.on_disk("docs/d/a.md").contains("from A"));
+    assert!(b.conflicts().is_empty());
+
+    b.clock.advance(1);
+    b.export();
+    assert!(b.on_disk("docs/d/a.md").contains("from B"));
+    assert_eq!(b.conflicts().len(), 1);
 }
 
 // 待機が終わっても取り込まれなかったファイルは、バックアップを残して上書きされる。
