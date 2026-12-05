@@ -21,6 +21,9 @@ use std::collections::{BTreeMap, VecDeque};
 /// A line of a trace: a key held by the shell reached the core when it held no keys, and the
 /// core ordered no field for it.
 pub const DROPPED: &str = "the core drops the key: it holds no keys";
+/// A line of a trace: the shell holds a key the core gave back, because the view of a press
+/// is not drawn yet (one reading of ADR 104 3a).
+pub const HELD_AGAIN: &str = "the shell holds a given-back key again";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -852,6 +855,7 @@ impl World {
         }
         for key in order.keys {
             if self.shell.pressing.is_some() {
+                self.trace.push(format!("  {HELD_AGAIN}"));
                 self.send(Event::KeyHeld(key));
                 continue;
             }
