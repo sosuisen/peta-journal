@@ -1,6 +1,6 @@
 use crate::tests::applied::applied;
 use crate::BorderApp;
-use crate::{Changes, RowChange};
+use crate::{Changes, Panel, RowChange};
 use crate::{Clock, Host, NativeShell, ShellEffectFfi};
 use client_core_api::drag::DragMove;
 use client_core_api::effects::{
@@ -784,6 +784,55 @@ fn a_key_that_means_nothing_to_the_outline_is_left_to_the_shell() {
 
     assert!(!press(&screen, Key::Enter, true, 1));
     assert!(!press(&screen, Key::Left, false, 1));
+}
+
+/// The number of the last key press that the outline of `changes` shows, if it changed.
+fn pressed(changes: &Changes) -> Option<u64> {
+    changes.panels.iter().find_map(|panel| match panel {
+        Panel::Outline(outline) => Some(outline.pressed),
+        _ => None,
+    })
+}
+
+// 番号を付けたキーをコアが取ると、viewの`pressed`がその番号になる。取らなかったキーの番号は伝わらない（ADR 104 決定3）。
+#[test]
+fn a_numbered_key_that_the_core_takes_shows_its_number() {
+    let screen = screen_with_notes();
+    screen.shell.take_changes();
+    let bytes = |key, shift| {
+        let press = KeyPress::InEditor {
+            item_id: "a".into(),
+            chord: Chord {
+                key,
+                shift,
+                ctrl: false,
+                alt: false,
+                cmd: false,
+            },
+            editor: EditorState {
+                text: "ab".into(),
+                selection_start: 1,
+                selection_end: 1,
+                on_first_line: true,
+                on_last_line: true,
+            },
+        };
+        let mut bytes = Vec::new();
+        BincodeFfiFormat::serialize(&mut bytes, &press).unwrap();
+        bytes
+    };
+
+    assert!(!screen
+        .shell
+        .press_numbered(&bytes(Key::Enter, true), 7)
+        .unwrap());
+    assert_eq!(pressed(&screen.shell.take_changes()), None);
+    assert!(screen
+        .shell
+        .press_numbered(&bytes(Key::Enter, false), 8)
+        .unwrap());
+
+    assert_eq!(pressed(&screen.shell.take_changes()), Some(8));
 }
 
 // 読めないキーは、誤りとしてシェルに返る。

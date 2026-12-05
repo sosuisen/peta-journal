@@ -299,7 +299,9 @@ fn the_joined_item_shows_the_body_the_server_stored() {
 #[test]
 fn the_answer_to_a_merge_of_items_no_longer_shown_changes_nothing() {
     let mut h = Harness::with_items(vec![item("x", 1, "other page")]);
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.send(Event::Merged {
         key: JoinKey::Backspace,
         item_id: "b".into(),
@@ -320,7 +322,9 @@ fn the_answer_to_a_merge_of_items_no_longer_shown_changes_nothing() {
 #[test]
 fn a_join_that_is_gone_when_the_user_has_answered_sends_nothing() {
     let mut h = Harness::with_items(vec![item("x", 1, "alone")]);
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.send(Event::MergeAnswered {
         key: JoinKey::Delete,
         item_id: "x".into(),

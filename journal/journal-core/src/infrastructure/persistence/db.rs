@@ -108,6 +108,17 @@ impl Db {
         self.clock.latest_followed()
     }
 
+    /// The time of the device itself, in milliseconds since 1970: for a time its user reads,
+    /// such as the one in the name of a file. The dates of the journal may be ahead of it.
+    pub fn device_now_millis(&self) -> i64 {
+        self.clock.under_millis()
+    }
+
+    /// The latest date the clock of the journal gave or followed.
+    pub fn latest_given(&self) -> i64 {
+        self.clock.latest_given()
+    }
+
     fn connect(&self) -> anyhow::Result<Connection> {
         let conn = Connection::open_with_flags(
             &self.path,

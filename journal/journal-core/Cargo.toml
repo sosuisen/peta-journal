@@ -10,6 +10,8 @@ default = ["extensions"]
 # Runs the scripts of the extension functions with QuickJS (ADR 009). A build without it has
 # the same API and runs no script. rquickjs has no ready bindings for Android (ADR 029).
 extensions = ["dep:rquickjs"]
+# Seams that only the tests use, such as running a step in the middle of the write of a file
+test-hooks = []
 
 [dependencies]
 hmtid = { path = "../hmtid" }
@@ -56,6 +58,8 @@ unicode-normalization = "0.1.26"
 uuid = "1.29.2"
 
 [dev-dependencies]
+# The tests of this crate use its seams
+journal-core = { path = ".", features = ["test-hooks"] }
 tempfile = "3"
 # A test reads the events the core logs
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }

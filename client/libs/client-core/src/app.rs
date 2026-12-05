@@ -530,17 +530,23 @@ pub enum Event {
         root_id: String,
         source: Box<Item>,
     },
-    /// A handler that kept the blur of an editor from ending an edit is done.
-    HandoverEnded,
+    /// A handler that kept the blur of an editor from ending an edit is done. `redraws` when
+    /// the handler drew the focused item again (`ops::edit::begin_handover`).
+    HandoverEnded {
+        redraws: bool,
+    },
     /// The item left with an arrow key is saved: the edit moves on to the next item.
     EditorSwitched {
         from_id: String,
         to_id: String,
         cursor: usize,
     },
-    /// The save that ends the edit of an item is over: the item goes to view mode.
+    /// The save that ends the edit of an item is over: the item goes to view mode, unless an
+    /// edit of it began after the save did. `since` is the number of the last focus request
+    /// when the save began.
     EditorClosed {
         item_id: String,
+        since: u64,
     },
     /// The server answered the making of the typed item `lost_id` that a page read again had
     /// lost: `made` is the new item, None when the server refused it (ADR 098).
@@ -611,9 +617,18 @@ pub enum Event {
     },
     /// A key pressed while the relay holds keys for the next editor.
     KeyHeld(DeferredKey),
-    /// The field of an editor that the core ordered focused took the keyboard (ADR 087).
+    /// The core has taken the key press numbered `pressed`: the bridge sends it right after the
+    /// event of the key (`press_numbered`). The view shows the number, by which the shell knows
+    /// that the core has taken the key, and stops giving keys to the core (ADR 104, decision 3).
+    Pressed {
+        pressed: u64,
+    },
+    /// The field of an editor that the core ordered focused took the keyboard (ADR 087). The
+    /// core sends it itself when the shell answers the order, with the number of that order
+    /// (`FocusOrder.number`): the shell's answer carries no number.
     EditorFocused {
         item_id: Option<String>,
+        order: u64,
     },
     SelectionKey(SelectionKey),
     SelectionClickOutside,
@@ -1052,6 +1067,7 @@ where
 /// Makes the commands of `event` with the calls of `model` at hand for [`run`].
 fn dispatch_with_calls(event: Event, model: &mut Model) -> Cmd {
     let before = CALLS.with(|c| c.replace(Some(model.calls.clone())));
+    let event = ops::renamed_ids::read_renamed(event, &model.edits.renamed);
     let cmd = dispatch(event, model);
     CALLS.with(|c| c.replace(before));
     cmd
@@ -1113,6 +1129,10 @@ pub struct EditState {
     /// Handlers that save the edited item and choose the next edited item themselves;
     /// while above zero the blur of the editor is ignored.
     pub edit_handovers: u32,
+    /// The handovers among them that draw the focused item again, as a move does: its editor
+    /// blurs meanwhile. The other handovers leave an item, and keep only the blur of an item
+    /// that is not focused from ending an edit.
+    pub redraw_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
     /// The new ids of the typed items that a page read again had lost, by their old ids
@@ -1230,6 +1250,9 @@ pub struct Model {
     pub undo: UndoStacks,
     pub selection: Selection,
     pub key_relay: KeyRelay,
+    /// The number of the last key press that the core took (ADR 104, decision 3). 0 while the
+    /// shell numbers none.
+    pub pressed: u64,
     pub edits: EditState,
     /// The calls to the server that wait for their answers.
     pub calls: Arc<Calls>,
@@ -1291,6 +1314,7 @@ impl Default for Model {
             undo: UndoStacks::default(),
             selection: Selection::default(),
             key_relay: KeyRelay::default(),
+            pressed: 0,
             edits: EditState::default(),
             calls: Arc::default(),
             move_in_progress: false,
@@ -1381,6 +1405,7 @@ impl<B: crate::body_model::BodyModel> App for PetaApp<B> {
 
     fn update(&self, event: Event, model: &mut Model) -> Cmd {
         let cmd = dispatch_with_calls(event, model);
+        ops::edit::forget_told_of_hidden(model);
         let calls = model.calls.clone();
         Command::all([cmd, render::render()]).map_effect(move |effect| calls.count(effect))
     }
@@ -1636,20 +1661,22 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             made,
             after,
         } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
-        HandoverEnded => ops::edit::end_handover(model),
+        HandoverEnded { redraws } => {
+            ops::edit::end_handover(model, redraws);
+            done()
+        }
         EditorSwitched {
             from_id,
             to_id,
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
-        EditorClosed { item_id } => {
-            let item_id = model
-                .edits
-                .renamed
-                .get(&item_id)
-                .cloned()
-                .unwrap_or(item_id);
-            model.state.remove_editing_item(&item_id);
+        EditorClosed { item_id, since } => {
+            // A click, an arrow or an undo may have begun a new edit of the item while the save
+            // was on its way: that edit is not the one the save ends. A renamed id was read
+            // before (`renamed_ids::read_renamed`)
+            if !model.state.focused_after(&item_id, since) {
+                model.state.remove_editing_item(&item_id);
+            }
             done()
         }
         LostTypingMade { lost_id, made } => {
@@ -1684,11 +1711,12 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SendToStash { item_id } => ops::action::send_to_stash(model, &item_id),
         Stashed { stashed } => ops::action::show_stashed(model, *stashed),
         StashFailed { unsaved } => ops::action::stash_failed(model, unsaved.as_deref()),
-        KeyHeld(key) => {
-            model.key_relay.hold(key);
+        KeyHeld(key) => ops::edit::key_held(model, key),
+        Pressed { pressed } => {
+            model.pressed = model.pressed.max(pressed);
             done()
         }
-        EditorFocused { item_id } => ops::edit::editor_focused(model, item_id),
+        EditorFocused { item_id, order } => ops::edit::editor_focused(model, item_id, order),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectionClickOutside => {
             if model.state.item_selection_mode() && !model.selection.is_dragging() {

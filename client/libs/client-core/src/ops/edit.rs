@@ -8,8 +8,9 @@
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
-use crate::model::Item;
+use crate::model::{DeferredKey, Item};
 use crate::ops::{blocks, draft};
+use crate::outline::KeyTarget;
 use crux_core::Command;
 
 /// How long typing may pause before the body is saved.
@@ -48,6 +49,23 @@ pub fn record_typing(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
 }
 
 /// Marks an item as needing a save on the next edit end, e.g. after a paste changed its body.
+/// Drops the numbers that the shell gave the bodies of the items that are not in the rows
+/// now, as after another page opened or an item was deleted. The shell drops its own numbers
+/// then too, and counts again from 1: a number kept here could be the same as a new one, and
+/// a row behind the typing would overwrite it (ADR 104, #1607).
+pub fn forget_told_of_hidden(model: &mut Model) {
+    if model.edits.told.is_empty() {
+        return;
+    }
+    let shown: std::collections::HashSet<&str> = model
+        .state
+        .visible_items()
+        .iter()
+        .map(|item| item.id.as_str())
+        .collect();
+    model.edits.told.retain(|id, _| shown.contains(id.as_str()));
+}
+
 pub fn mark_dirty(model: &mut Model, item_id: &str) {
     model.edits.dirty_item_ids.insert(item_id.to_string());
 }
@@ -329,6 +347,8 @@ pub struct DirtyEdit {
     body: String,
     /// The split of a body of two blocks or more into items (ADR 098).
     split: Option<blocks::BlockSplit>,
+    /// The number of the last focus request when the edit was taken.
+    since: u64,
 }
 
 /// Takes the typed text of an item for a save right away, with the command that drops its
@@ -343,6 +363,7 @@ pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
         item: item.clone(),
         split: blocks::plan(model, item, &body),
         body,
+        since: model.state.focus_seq(),
     };
     Some((edit, discard))
 }
@@ -353,24 +374,34 @@ impl DirtyEdit {
     pub async fn save(self, api: &Api<Event>) {
         let saved = save_left_text(api, &self.item, &self.body, self.split).await;
         if saved.is_ok() {
-            close_editor(api, self.item.id);
+            close_editor(api, self.item.id, self.since);
         }
     }
 }
 
 /// Ends the edit of an item when its editor loses focus: saves typed text, or a body
-/// with a block that is still open, and switches the item to view mode. Does nothing while
-/// a handover runs or when another handler already ended the edit.
+/// with a block that is still open, and switches the item to view mode. Does nothing when
+/// another handler already ended the edit, or while a handover runs, unless the item is the
+/// focused one and no handover draws it again: the blur is then of the edit the user is in,
+/// which no handover hands over.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
-    // No field takes the keyboard for the item of the order now. Without this, the keys held
-    // after the order would come with an order of their own, which no field answers (#1219)
+    // No field takes the keyboard for the item of the order now, so the hold ends. The keys
+    // held go back to another editor: an order of their own to this one no field would answer
+    // (#1219, ADR 104, 3a)
     let ordered = model
         .state
         .focus_order()
         .and_then(|order| order.item_id.as_deref());
-    if ordered == Some(item_id) {
-        model.key_relay.release();
-    }
+    let back = if ordered == Some(item_id) {
+        keys_back_to_the_edited_item(model, item_id)
+    } else {
+        done()
+    };
+    Command::all([back, end_the_edit(model, item_id)])
+}
+
+/// Ends the edit of the item, as `finish_edit` says.
+fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
     if !model.state.is_editing(item_id) {
         // The editor that ends may be one that is no item: its draft goes, with its page names
         return match draft::ended(model, item_id) {
@@ -378,7 +409,8 @@ pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    if model.edits.edit_handovers > 0 {
+    let focused = model.state.focused_item_id() == Some(item_id);
+    if model.edits.edit_handovers > 0 && (!focused || model.edits.redraw_handovers > 0) {
         return done();
     }
     let Some(item) = model.cloned_item(item_id) else {
@@ -411,10 +443,10 @@ pub fn leave(model: &mut Model, item_id: &str) -> Cmd {
         }
         return Command::all([close_wiki, end_clean_edit(model, item)]);
     };
-    begin_handover(model);
+    begin_handover(model, false);
     let save = run(move |api| async move {
         edit.save(&api).await;
-        api.send_event(Event::HandoverEnded);
+        api.send_event(Event::HandoverEnded { redraws: false });
     });
     Command::all([close_wiki, discard, save])
 }
@@ -452,54 +484,126 @@ pub fn save_ended_edit(model: &mut Model, item: Item) -> Cmd {
 fn save_and_close(model: &Model, item: Item) -> Cmd {
     let body = left_text(model, &item);
     let split = blocks::plan(model, &item, &body);
+    let since = model.state.focus_seq();
     run(move |api| async move {
         if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
         }
-        close_editor(&api, item.id);
+        close_editor(&api, item.id, since);
     })
 }
 
-/// Switches an item to view mode from inside an async command.
-pub fn close_editor(api: &Api<Event>, item_id: String) {
-    api.send_event(Event::EditorClosed { item_id });
+/// Switches an item to view mode from inside an async command, unless an edit of it began
+/// after the focus request `since`.
+pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
+    api.send_event(Event::EditorClosed { item_id, since });
 }
 
 /// Keeps the blur of an editor from ending an edit while a handler that saves the item and
 /// decides which item is edited next is running. The handler sends
-/// [`Event::HandoverEnded`] when it is done.
-pub fn begin_handover(model: &mut Model) {
+/// [`Event::HandoverEnded`] when it is done. `redraws` when the handler draws the focused
+/// item again, as a move does: the blur of the focused item is kept too.
+pub fn begin_handover(model: &mut Model, redraws: bool) {
     model.edits.edit_handovers += 1;
+    if redraws {
+        model.edits.redraw_handovers += 1;
+    }
 }
 
 /// A handover ended: the blur of an editor ends an edit again, once no other one runs.
-pub fn end_handover(model: &mut Model) -> Cmd {
+pub fn end_handover(model: &mut Model, redraws: bool) {
     model.edits.edit_handovers = model.edits.edit_handovers.saturating_sub(1);
-    done()
+    if redraws {
+        model.edits.redraw_handovers = model.edits.redraw_handovers.saturating_sub(1);
+    }
 }
 
 /// The field of an ordered editor took the keyboard. The keys held since the order go to the
 /// same editor with an order of their own, and the core holds on until that order is answered
 /// too: the field may have taken the keyboard before the order reached the shell, and a key
 /// typed into it before the next order would overtake them. The core stops holding at an answer
-/// with no keys held since its order (ADR 087).
-pub fn editor_focused(model: &mut Model, item_id: Option<String>) -> Cmd {
-    if !model.key_relay.answered() {
+/// with no keys held since its order (ADR 087). When a key of the order moved the edit on, as a
+/// played Enter does, the keys held are for the editor it moves to: they come with the order of
+/// that editor, and the core holds on until then.
+///
+/// Only the answer to the last order counts: the keys held are for the editor of that order. An
+/// answer to an older one, as to an order given before the hold ended and began again, does
+/// nothing (ADR 087). The core tells the two apart by the number of the order (`order`), not by
+/// counting the answers: a shell need not answer an order that a later one took the place of.
+pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) -> Cmd {
+    let last = model.state.focus_order().map(|last| last.number);
+    if last != Some(order) || model.key_relay.moved_after_order() {
         return done();
     }
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
-        model.key_relay.release();
+        model.key_relay.release(None);
         return done();
     }
-    model.state.order_focus(item_id.as_deref());
-    run(move |api| async move { api.focus_editor(item_id, keys).await })
+    let order = model.state.order_focus(item_id.as_deref());
+    run(move |api| async move { api.focus_editor(item_id, keys, order).await })
+}
+
+/// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
+/// After the hold ended, the key is handed back: the shell learns that the hold ended only at
+/// the next draw, and a key it held before that would be lost (#1610).
+pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
+    let edited = edited(model, None);
+    match model.key_relay.hold(key, edited) {
+        Some(target) => focus_editor(model, Some(target.item_id)),
+        None => done(),
+    }
+}
+
+/// The editor that is edited now, other than that of `leaving`, with its cursor where it is.
+fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
+    model
+        .state
+        .focused_item_id()
+        .filter(|id| Some(*id) != leaving)
+        .map(|id| KeyTarget::new(id, None))
+}
+
+/// The editor where the hold started, while its item is still there.
+fn origin(model: &Model) -> Option<KeyTarget> {
+    model
+        .key_relay
+        .origin()
+        .filter(|origin| model.state.get_item_by_id(&origin.item_id).is_some())
+        .cloned()
+}
+
+/// Ends the hold for an edit that did not move after all: the server refused it, or it was
+/// not done. The keys go back where the hold started, as if the user had not pressed the key
+/// that moves the edit (ADR 104, 3a).
+pub fn keys_back_where_the_hold_started(model: &mut Model) -> Cmd {
+    let target = origin(model).or_else(|| edited(model, None));
+    give_back(model, target)
+}
+
+/// Ends the hold as the edit of the item `leaving` ended: the keys go to the item edited now,
+/// else where the hold started (ADR 104, 3a).
+pub fn keys_back_to_the_edited_item(model: &mut Model, leaving: &str) -> Cmd {
+    let target = edited(model, Some(leaving)).or_else(|| origin(model));
+    give_back(model, target)
+}
+
+/// Ends the hold, and orders the editor that the held keys go back to.
+fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
+    let Some(target) = model.key_relay.release(target) else {
+        return done();
+    };
+    if let Some(cursor) = target.cursor {
+        model.state.set_focused_item(&target.item_id, Some(cursor));
+    }
+    model.state.add_editing_item(&target.item_id);
+    focus_editor(model, Some(target.item_id))
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were
 /// held for it; the first editor on the page when None.
 pub fn focus_editor(model: &mut Model, item_id: Option<String>) -> Cmd {
-    model.state.order_focus(item_id.as_deref());
+    let order = model.state.order_focus(item_id.as_deref());
     let keys = model.key_relay.hand_over();
-    run(move |api| async move { api.focus_editor(item_id, keys).await })
+    run(move |api| async move { api.focus_editor(item_id, keys, order).await })
 }

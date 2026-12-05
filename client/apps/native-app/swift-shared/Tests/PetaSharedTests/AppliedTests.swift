@@ -33,10 +33,11 @@ final class AppliedTests: XCTestCase {
     }
 
     /// The outline panel, with `wiki` to tell one from another.
-    private func outline(selecting: Bool) -> OutlinePanel {
+    private func outline(selecting: Bool, pressed: UInt64 = 0) -> OutlinePanel {
         OutlinePanel(
             selectionMode: selecting, focusRequest: nil, focusOrder: nil, focusedItemId: nil, keyRelayHolding: false,
-            wiki: WikiView(itemId: nil, suggestions: [], selectedIndex: 0, x: 0, y: 0), scrolledFromTop: false)
+            pressed: pressed, wiki: WikiView(itemId: nil, suggestions: [], selectedIndex: 0, x: 0, y: 0),
+            scrolledFromTop: false)
     }
 
     private func search(_ query: String) -> SearchPanel {
@@ -187,6 +188,15 @@ final class AppliedTests: XCTestCase {
 
         XCTAssertEqual(view.outline.selectionMode, false)
         XCTAssertEqual(ids(view.outline.rows), ["a", "b"])
+    }
+
+    // アウトラインのパネルが運ぶ押下の番号は、ビューに出る。シェルは、その番号で、コアがキーを取ったことを知る（ADR 104 決定3）。
+    func testTheOutlinePanelCarriesTheNumberOfTheLastPress() {
+        var view = ViewModel(first: changes(panels: everyPanel()))
+
+        view.apply(changes(panels: [.outline(outline(selecting: false, pressed: 7))]))
+
+        XCTAssertEqual(view.outline.pressed, 7)
     }
 
     // 行の操作は順に当たる。挿入、削除、移動、更新の位置は、その前の操作を当てたあとの行で数える。

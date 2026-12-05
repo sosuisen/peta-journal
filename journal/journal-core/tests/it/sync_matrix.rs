@@ -16,13 +16,25 @@
 //!   then end as they end with the clocks together, whichever clock is ahead (ADR 105,
 //!   decisions 1 to 3). This holds while the clocks are less than the limit apart.
 //! - Every case: the two devices end alike.
+//! - Every case: the text a change wrote into an item or a card that no device holds in the
+//!   end is in a `.conflict` file of one of the devices (ADR 105, decision 4). A text that
+//!   the user of the other device saw before changing or deleting its item is not lost,
+//!   and needs no such file. This holds while the clocks are less than the limit apart:
+//!   past it, a device ignores the dates of the other, and an edit can look older than the
+//!   item it edits (ADR 105, decision 4, "the cases case ウ misses").
+//! - Every case: a device keeps a copy of its own page (`.conflict-local-`) only when a
+//!   change of the case lost: a text, or the move of an item whose text the other device
+//!   changed at the same time. This holds inside the limit, like the rule before: past it, a device behind
+//!   takes in items with dates it ignores, and once its clock has passed those dates, they
+//!   count as changed here and not written yet, so a later file that changes them leaves a
+//!   copy with nothing lost.
 //!
-//! Changes at the same time are held to the second rule only: one of them loses, and which
-//! one follows the clocks (ADR 105, "what is not fixed").
+//! Changes at the same time are held to the last three rules only: one of them loses, and
+//! which one follows the clocks (ADR 105, "what is not fixed").
 //!
-//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
-//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the lists
-//! cannot go stale.
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
+//! `NOT_ALIKE` and `NOT_KEPT`. A listed case that keeps the rule after all fails too, so the
+//! lists cannot go stale.
 //!
 //! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
 //! it: the ordered changes of one item, card or definition with the second device five
@@ -33,9 +45,18 @@
 //! ```
 //!
 //! `JOURNAL_TEST_MATRIX_SKEWS=540000,660000` gives the skews in milliseconds in place of
-//! those of the table; a skew of the limit or more is only run and printed, as the first rule
-//! does not hold for it. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
-//! case, tab separated, to make the table again.
+//! those of the table; a skew of the limit or more is run, printed and held to the second
+//! rule only. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
+//! case, tab separated, to make the table again, after one line with the names of the
+//! columns (`COLUMNS`). The last two columns are the lost texts, each with the mark of its
+//! change and whether a `.conflict` file holds it, and the number of copies the devices kept
+//! of their own pages. `scripts/sync-matrix-summary.py` counts the lines, and finds its
+//! columns by their names:
+//!
+//! ```text
+//! JOURNAL_TEST_MATRIX_PRINT=1 cargo test -p journal-core --test it sync_matrix -- \
+//!     --ignored --nocapture | python3 -I scripts/sync-matrix-summary.py
+//! ```
 //!
 //! The shared folder is `Folder`, which copies what changed, as a cloud folder does. What a
 //! real cloud folder does in what order is not tested here. Issue #1657 grows this into a
@@ -302,6 +323,49 @@ fn is_not_alike(case: &Case) -> bool {
         })
 }
 
+/// The cases in which a text is lost and no `.conflict` file holds it: an item is edited on
+/// one device and moved to another page on the other at the same time, and the move is the
+/// later of the two by the dates. The device that moved the item takes the item in the file
+/// of the old page for an item of another page and refuses it (`of_another_page`). ADR 105
+/// keeps a file whose edit a later change or a deletion refuses (decision 4), and names no
+/// item moved to another page. The device that edited the item drops it afterwards as an
+/// item the other device deleted, once it wrote its file. They are in #1661.
+const NOT_KEPT: [(&str, bool, Arrival); 6] = [
+    ("body/move-to-page same-item", false, Arrival::Straight),
+    ("body/move-to-page same-item", true, Arrival::Straight),
+    ("body/move-to-page same-item", true, Arrival::Crossed),
+    ("move-to-page/body same-item", false, Arrival::Crossed),
+    ("move-to-page/body same-item", true, Arrival::Straight),
+    ("move-to-page/body same-item", true, Arrival::Crossed),
+];
+
+fn is_not_kept(case: &Case) -> bool {
+    let listed = NOT_KEPT
+        .iter()
+        .any(|(pair, written_first, arrival)| case.is(pair, false, *written_first, *arrival));
+    // The second change is made a second after the first, so it is the later one unless the
+    // clock of the second device is behind
+    let second_is_later = case.second_ahead || case.skew == 0;
+    let move_is_second = matches!(case.second, Change::MoveToPageB(_));
+    listed && move_is_second == second_is_later
+}
+
+/// The pairs in which one device moves an item within its page and the other changes the
+/// text of that item. At the same time, the later of the two takes the whole item, so the
+/// move is lost when the text is the later: no text is gone, and the page as it was is kept
+const MOVE_AND_TEXT: [&str; 2] = ["move/body same-item", "body/move same-item"];
+
+/// The first change wrote a text that the second change replaces or deletes: in an ordered
+/// case the second device took the text in before, so its user saw it
+fn second_is_of_the_text_of_first(case: &Case) -> bool {
+    let item_of_first = match case.first {
+        Change::Body(item) => item,
+        Change::Add(_) => Item::New,
+        _ => return false,
+    };
+    matches!(case.second, Change::Body(item) | Change::Delete(item) if item == item_of_first)
+}
+
 /// The shared folder of the two devices: it brings what one device wrote to the folder of
 /// the other, as a cloud folder does, when the test says so
 #[derive(Default)]
@@ -439,7 +503,24 @@ impl World {
                 }
                 folder.alike.insert(rel.clone(), content.clone());
                 std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                let time_before = std::fs::metadata(&target).and_then(|m| m.modified());
                 std::fs::write(&target, content).unwrap();
+                // This helper brings a file with a later time than the device wrote its own:
+                // that is what it assumes of a cloud folder, not what was checked of a real
+                // one. Here a file can come within the same tick of the file system, with
+                // the same size, and the scan skips a file whose size and time, to the
+                // millisecond, are those of its record, without a look at its content
+                // (`unchanged_on_disk` in `reconcile_service.rs`): it would take the file for
+                // the one it wrote. So the file is dated later, and the table does not see
+                // what a real folder does there: issue #1733. A
+                // file written long before keeps the time of this write: dated back to just
+                // after the old one, it would look older than the change it brings
+                if let Ok(before) = time_before {
+                    let file = std::fs::File::options().write(true).open(&target).unwrap();
+                    let written = file.metadata().and_then(|m| m.modified()).unwrap();
+                    let later = written.max(before + std::time::Duration::from_millis(5));
+                    file.set_modified(later).unwrap();
+                }
             }
             // What the sender had in its folder and has no more, it deleted
             for rel in &folder.had[slot] {
@@ -597,6 +678,8 @@ struct End {
     b: String,
     /// The backups of conflicts in the folder of each device
     backups: [usize; 2],
+    /// The backups among them that are copies of the page of the device itself
+    local_backups: usize,
     /// The conflicted copies no device took in
     copies_left: usize,
     /// The changes a device refused
@@ -605,6 +688,39 @@ struct End {
     /// not held against a rule: the file of a tag page that went with its last tag on one
     /// device is such a file on the other.
     missing: [usize; 2],
+    /// The texts that are lost: what a change wrote into an item or a card, and no device
+    /// holds in the end. Each is the mark of its change, and whether a backup of a conflict
+    /// on either device holds the text. A text the user of the other device saw before
+    /// changing or deleting its item is not among them.
+    lost: Vec<(String, bool)>,
+}
+
+/// The text the change writes into an item or a card, if it writes one
+fn text_of(change: Change, mark: &str) -> Option<String> {
+    match change {
+        Change::Body(item) => Some(format!("{}-E{mark}", format!("{item:?}").to_lowercase())),
+        Change::Add(Page::Atlas) => Some(format!("n{mark}")),
+        Change::Add(_) => Some(format!("N{mark}")),
+        _ => None,
+    }
+}
+
+/// The lines of the backups of conflicts of the device that hold what items and cards say:
+/// no front matter and no line of ids and dates
+fn kept_lines(device: &Device) -> Vec<String> {
+    let backups = device.conflicts();
+    let backups = backups.iter().filter(|path| path.contains(".conflict-"));
+    let texts = backups.map(|path| std::fs::read_to_string(path).unwrap_or_default());
+    let lines = texts.flat_map(|text| {
+        let body = text
+            .splitn(3, "---\n")
+            .last()
+            .unwrap_or_default()
+            .to_string();
+        let lines = body.lines().filter(|line| !line.starts_with("<!--"));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    });
+    lines.collect()
 }
 
 fn count_files(device: &Device, part_of_name: &str) -> usize {
@@ -619,10 +735,11 @@ fn run(case: &Case) -> End {
     let dir = tempfile::tempdir().unwrap();
     let w = World::new(dir.path(), case);
     let mut refused = Vec::new();
-    let mut make = |device: &Device, change: Change, mark: &str| {
-        if let Err(e) = w.apply(device, change, mark) {
-            refused.push(format!("{mark}: {e}"));
-        }
+    let mut written = Vec::new();
+    let mut make = |device: &Device, change: Change, mark: &str| match w.apply(device, change, mark)
+    {
+        Ok(()) => written.extend(text_of(change, mark).map(|text| (mark.to_string(), text))),
+        Err(e) => refused.push(format!("{mark}: {e}")),
     };
     make(&w.a, case.first, "1");
     if case.ordered {
@@ -661,13 +778,25 @@ fn run(case: &Case) -> End {
         w.a_to_b();
         w.b_to_a();
     }
+    let (a, b) = (w.state_of(&w.a), w.state_of(&w.b));
+    let kept = [kept_lines(&w.a), kept_lines(&w.b)].concat();
+    let seen_and_replaced = case.ordered && second_is_of_the_text_of_first(case);
+    let lost = written
+        .into_iter()
+        .filter(|(mark, _)| !(seen_and_replaced && mark == "1"))
+        .filter(|(_, text)| !a.contains(text.as_str()) && !b.contains(text.as_str()))
+        .map(|(mark, text)| (mark, kept.iter().any(|line| line.contains(text.as_str()))))
+        .collect();
     End {
-        a: w.state_of(&w.a),
-        b: w.state_of(&w.b),
+        a,
+        b,
+        lost,
         backups: [
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
         ],
+        local_backups: count_files(&w.a, ".conflict-local-")
+            + count_files(&w.b, ".conflict-local-"),
         copies_left: count_files(&w.a, "conflicted copy") + count_files(&w.b, "conflicted copy"),
         refused: refused.join("; "),
         missing: [&w.a, &w.b].map(|d| d.core.file_sync_state.find_missing().map_or(0, |m| m.len())),
@@ -685,29 +814,61 @@ fn skews() -> Vec<i64> {
         .collect()
 }
 
+/// The names of the columns of a printed line, in their order. The line `H` carries them,
+/// and `scripts/sync-matrix-summary.py` finds its columns by these names: a column may be
+/// added or moved here without a change there, a name it reads may not be changed.
+const COLUMNS: [&str; 16] = [
+    "pair",
+    "order",
+    "second",
+    "arrival",
+    "skew",
+    "written_first",
+    "a",
+    "b",
+    "backups_a",
+    "backups_b",
+    "copies_left",
+    "refused",
+    "missing_a",
+    "missing_b",
+    "lost",
+    "local_backups",
+];
+
+/// The case and its end as the columns of a printed line
+fn row(case: &Case, end: &End) -> [String; COLUMNS.len()] {
+    let order = if case.ordered {
+        "ordered"
+    } else {
+        "concurrent"
+    };
+    let second = if case.second_ahead { "ahead" } else { "behind" };
+    [
+        case.pair.to_string(),
+        order.to_string(),
+        second.to_string(),
+        format!("{:?}", case.arrival),
+        case.skew.to_string(),
+        (case.written_first as u8).to_string(),
+        end.a.to_string(),
+        end.b.to_string(),
+        end.backups[0].to_string(),
+        end.backups[1].to_string(),
+        end.copies_left.to_string(),
+        end.refused.to_string(),
+        end.missing[0].to_string(),
+        end.missing[1].to_string(),
+        format!("{:?}", end.lost),
+        end.local_backups.to_string(),
+    ]
+}
+
 fn print(case: &Case, end: &End) {
+    static HEADER: std::sync::Once = std::sync::Once::new();
     if std::env::var("JOURNAL_TEST_MATRIX_PRINT").is_ok() {
-        println!(
-            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            case.pair,
-            if case.ordered {
-                "ordered"
-            } else {
-                "concurrent"
-            },
-            if case.second_ahead { "ahead" } else { "behind" },
-            case.arrival,
-            case.skew,
-            case.written_first as u8,
-            end.a,
-            end.b,
-            end.backups[0],
-            end.backups[1],
-            end.copies_left,
-            end.refused,
-            end.missing[0],
-            end.missing[1],
-        );
+        HEADER.call_once(|| println!("H\t{}", COLUMNS.join("\t")));
+        println!("R\t{}", row(case, end).join("\t"));
     }
 }
 
@@ -729,6 +890,27 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
         ));
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
+    let all_kept = end.lost.iter().all(|(_, kept)| *kept);
+    if inside_the_limit && all_kept == is_not_kept(case) {
+        broken.push(format!(
+            "{case}: {}: {:?}\n  A: {}\n  B: {}",
+            if all_kept {
+                "no text is lost without a .conflict file, though listed in NOT_KEPT"
+            } else {
+                "a lost text is in no .conflict file (the mark of its change, kept)"
+            },
+            end.lost,
+            end.a,
+            end.b
+        ));
+    }
+    let move_lost = !case.ordered && MOVE_AND_TEXT.contains(&case.pair);
+    if inside_the_limit && end.local_backups > 0 && end.lost.is_empty() && !move_lost {
+        broken.push(format!(
+            "{case}: a device keeps a copy of its own page, and nothing is lost\n  A: {}\n  B: {}",
+            end.a, end.b
+        ));
+    }
     if case.ordered && case.skew > 0 && inside_the_limit {
         let as_together = (&end.a, &end.b) == (&together.a, &together.b);
         if as_together == is_not_as_together(case) {
