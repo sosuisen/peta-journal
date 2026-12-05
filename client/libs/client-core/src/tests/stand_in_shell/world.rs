@@ -27,6 +27,12 @@ pub const HELD_AGAIN: &str = "the shell holds a given-back key again";
 /// A line of a trace: an order gives the keyboard to a field after the user clicked outside
 /// every field.
 pub const REFOCUSED: &str = "an order takes the keyboard after the click outside";
+/// A line of a trace: the answer to an order a newer one overtook sends the edit back to the
+/// item of the older order (中1 of the review of #1646).
+pub const STALE_ANSWER: &str = "the answer to an overtaken order sends the edit back";
+/// A line of a trace: a blur hands the held keys to the item the user clicked (ADR 104 3a).
+/// The reference, which knows no timing, puts them where the user typed them.
+pub const KEYS_TO_CLICKED: &str = "the held keys go to the item clicked";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -148,7 +154,8 @@ pub enum Step {
 
 enum Sent {
     Event(Event),
-    Answer(Request<UiOp>),
+    /// The answer to the order of this number (counted from 1).
+    Answer(Request<UiOp>, u64),
 }
 
 struct Field {
@@ -162,6 +169,8 @@ struct Order {
     request: Request<UiOp>,
     item_id: Option<String>,
     keys: Vec<DeferredKey>,
+    /// The number of the order, counted from 1.
+    index: u64,
 }
 
 /// The stand-in shell.
@@ -207,6 +216,8 @@ pub struct World {
     orders_given: u64,
     /// The keys the core took into its hold, and the keys its orders gave back.
     keys_held: usize,
+    /// The item of each order to focus an editor, by its number less one.
+    ordered: Vec<Option<String>>,
     /// The last act of the user was a click outside every field.
     outside_last: bool,
     keys_given: usize,
@@ -262,6 +273,7 @@ impl World {
             core_got: 0,
             orders_given: 0,
             keys_held: 0,
+            ordered: Vec::new(),
             outside_last: false,
             keys_given: 0,
             numbers_before: 0,
@@ -377,19 +389,35 @@ impl World {
                         let unheld = matches!(event, Event::KeyHeld(_))
                             && !self.model.key_relay.is_holding();
                         let orders = self.orders_given;
+                        let blur = matches!(event, Event::EditFinished { .. });
+                        let given = self.keys_given;
                         if matches!(event, Event::KeyHeld(_)) && !unheld {
                             self.keys_held += 1;
                         }
                         self.core(event);
+                        // ADR 104 3a: the keys held when the user leaves go to the item edited
+                        if blur && self.keys_given > given {
+                            self.trace.push(format!("  {KEYS_TO_CLICKED}"));
+                        }
                         // A core that gives the key back at once orders a field for it
                         if unheld && self.orders_given == orders {
                             self.trace.push(format!("  {DROPPED}"));
                         }
                     }
-                    Sent::Answer(mut request) => {
+                    Sent::Answer(mut request, index) => {
                         self.trace.push("core gets the answer to an order".into());
+                        let latest = self.orders_given;
                         let _ = request.resolve(UiOutput::Done);
                         self.pump();
+                        // 中1 of the review of #1646: the answer to an order that a newer one
+                        // overtook sends the edit back to the item of the older order
+                        let older = &self.ordered[index as usize - 1];
+                        let newer = &self.ordered[latest as usize - 1];
+                        let sent_back = (latest as usize..self.ordered.len())
+                            .any(|n| &self.ordered[n] == older);
+                        if index < latest && older != newer && sent_back {
+                            self.trace.push(format!("  {STALE_ANSWER}: to {older:?}"));
+                        }
                     }
                 }
             }
@@ -595,10 +623,12 @@ impl World {
                             // Count from here, so that one missing number is reported once
                             self.numbers_before = self.number() - self.orders_given;
                         }
+                        self.ordered.push(item_id.clone());
                         self.shell.orders.push_back(Order {
                             request,
                             item_id,
                             keys: replay_keys,
+                            index: self.orders_given,
                         });
                     }
                     op => {
@@ -938,7 +968,8 @@ impl World {
                 let mut keys = std::mem::take(&mut order.keys);
                 keys.append(&mut next.keys);
                 next.keys = keys;
-                overtaken.push(std::mem::replace(&mut order, next).request);
+                let old = std::mem::replace(&mut order, next);
+                overtaken.push((old.request, old.index));
             }
             if !overtaken.is_empty() {
                 self.trace.push(format!(
@@ -997,13 +1028,15 @@ impl World {
         self.trace.push("  shell sends the answer".into());
         self.shell
             .outbox
-            .push_back((number, Sent::Answer(order.request)));
+            .push_back((number, Sent::Answer(order.request, order.index)));
         if self.bounds.overtaken == Overtaken::After {
-            for request in overtaken {
+            for (request, index) in overtaken {
                 self.shell.sent += 1;
                 let number = self.shell.sent;
                 self.trace.push("  shell answers an overtaken order".into());
-                self.shell.outbox.push_back((number, Sent::Answer(request)));
+                self.shell
+                    .outbox
+                    .push_back((number, Sent::Answer(request, index)));
             }
         }
     }

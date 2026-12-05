@@ -399,6 +399,21 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             ),
             Some(3000),
         ),
+        // Two orders before the first field takes the keyboard: the second overtakes it
+        (
+            "Enter Enter y",
+            two(vec![Enter, Enter, Letter('y')], &[], IN_ORDER),
+            Some(1000),
+        ),
+        (
+            "Enter y, click b, z",
+            two(
+                vec![Enter, Letter('y'), Click("b"), Letter('z')],
+                &[],
+                IN_ORDER,
+            ),
+            Some(1000),
+        ),
         // The shapes of the review of #1646 (中1, 中2, 中3)
         (
             "Enter x, click b, y",
@@ -434,6 +449,12 @@ fn print_the_holes_of_every_scenario() {
         println!("MODE {mode:?}");
         for (name, mut case, seeds) in every_scenario() {
             case.bounds.overtaken = mode;
+            // SIS_ONLY: the scenarios whose name has one of the words, split by "|"
+            if let Ok(only) = std::env::var("SIS_ONLY") {
+                if !only.split('|').any(|word| name.contains(word)) {
+                    continue;
+                }
+            }
             let start = std::time::Instant::now();
             let found = match seeds {
                 None => every_order(&case, 20_000),
