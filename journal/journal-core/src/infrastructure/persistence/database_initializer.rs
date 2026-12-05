@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    raise_levels_below_one,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -143,6 +144,13 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 /// without reading every item (ADR 105).
 fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_items_modified ON items(modified_date);")
+}
+
+/// Version 10: an item is at level 1 or more (#1687). An item below level 1 is put at level 1;
+/// the server refuses such a level from now on, and a level below 1 has no place in the
+/// outline of a page.
+fn raise_levels_below_one(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("UPDATE items SET level = 1 WHERE level < 1;")
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
@@ -740,7 +748,7 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
         assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
@@ -922,7 +930,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 8. The index of
+    /// Puts a database of the latest version back to an older one, of 1 to 9. The index of
     /// version 9 goes. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
