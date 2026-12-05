@@ -56,6 +56,14 @@ pub struct MergeResult {
     pub waiting_transclusions: Vec<(Hmtid, Hmtid)>,
 }
 
+/// What a merge is about to lose, for the caller to keep before anything changes.
+pub struct Losses<'a> {
+    /// See [`MergeResult::file_lost`].
+    pub file_lost: bool,
+    /// See [`MergeResult::lost_here`].
+    pub lost_here: Option<&'a ItemsBefore>,
+}
+
 /// The items of a page with their properties, as they were before a merge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemsBefore {
@@ -95,6 +103,7 @@ impl ItemMerger {
         file_modified: i64,
         mode: MergeMode,
         now: i64,
+        keep: &dyn Fn(&Losses) -> Result<(), AppError>,
     ) -> Result<MergeResult, AppError> {
         let page_id = &page.id;
         let page_rel_path = path_mapper::to_rel_path_of(page);
@@ -129,6 +138,16 @@ impl ItemMerger {
             scalars: scalars.clone(),
             lists: lists.clone(),
         });
+        // What loses is kept before the first change, within the transaction: nothing else
+        // changes the page between the decision and the commit, and when a copy cannot be
+        // written nothing is taken in. A stop between the copy and the commit leaves a copy
+        // of something that was not lost, which does no harm; the other order would lose it.
+        if plan.file_lost || lost_here.is_some() {
+            keep(&Losses {
+                file_lost: plan.file_lost,
+                lost_here: lost_here.as_ref(),
+            })?;
+        }
         let entries = &plan.entries;
         let n = entries.len();
 

@@ -454,3 +454,63 @@ fn the_copy_of_a_file_written_over_carries_the_time_of_the_clock_of_the_device()
     assert_eq!(text_of(&copies[0]), "not taken in");
     assert!(a.on_disk(PAGE).contains("x from A"));
 }
+
+/// A directory at the path, so that no file can be written there
+fn in_the_way(path: &Path) {
+    std::fs::create_dir_all(path).unwrap();
+}
+
+// conflict-localを書けないときは、取り込まない。DBの項目はそのままで、取り込みはエラーになる。書けるようになった次の取り込みで、控えを書いて取り込む。
+#[test]
+fn a_file_is_not_taken_in_while_the_local_copy_cannot_be_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, _) = two_devices_with_a_standing_still(dir.path());
+    a.write(&x, "x from A");
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+    a.deliver(&b, PAGE);
+    let time = conflict_time(a.clock.now_millis());
+    let copy = a.root.join(format!("docs/d/a.conflict-local-{time}.md"));
+    in_the_way(&copy);
+
+    assert_eq!(a.sync(PAGE), Outcome::Error);
+
+    assert_eq!(a.bodies(&page), ["x from A", "y"]);
+    assert!(copy.is_dir());
+
+    std::fs::remove_dir(&copy).unwrap();
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x from B", "y"]);
+    let copies = a.local_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(text_of(&copies[0]).contains("x from A"));
+}
+
+// conflict-remoteを書けないときも、取り込まない。書けるようになった次の取り込みで、控えを書く。
+#[test]
+fn a_file_is_not_taken_in_while_the_remote_copy_cannot_be_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_a_standing_still(dir.path());
+    b.write(&x, "x from B");
+    b.write(&y, "y from B");
+    a.write(&x, "x from A");
+    a.export();
+    a.deliver(&b, PAGE);
+    let time = conflict_time(a.clock.now_millis());
+    let copy = a.root.join(format!("docs/d/a.conflict-remote-{time}.md"));
+    in_the_way(&copy);
+
+    assert_eq!(a.sync(PAGE), Outcome::Error);
+
+    // Not even the edit of y, which loses nothing, came in
+    assert_eq!(a.bodies(&page), ["x from A", "y"]);
+
+    std::fs::remove_dir(&copy).unwrap();
+    a.scan();
+
+    assert_eq!(a.bodies(&page), ["x from A", "y from B"]);
+    let copies = a.remote_copies();
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(text_of(&copies[0]).contains("x from B"));
+}
