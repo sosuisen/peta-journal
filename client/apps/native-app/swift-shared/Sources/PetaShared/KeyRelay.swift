@@ -14,6 +14,9 @@ public final class KeyRelay {
         let id: UInt32
         let item: String
         let keys: [DeferredKey]
+        /// The number of the request to put the cursor in a field when the order came, if there
+        /// was one.
+        let request: UInt64?
     }
 
     private let holding: () -> Bool
@@ -61,13 +64,26 @@ public final class KeyRelay {
     /// stickies-win drops them, so that a named key does not act in another item. This is for
     /// now: where they go is the developer's to decide (ADR 104, 3a says that the core drops no
     /// key it held).
-    public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey]) {
+    ///
+    /// `request` is the number of the request of the core to put the cursor in a field when the
+    /// order came, if there was one (`asked`).
+    public func ordered(_ id: UInt32, item: String?, keys: [DeferredKey], request: UInt64? = nil) {
         guard let item else {
             answer(id)
             return
         }
         for other in Set(unanswered.map(\.item)) where other != item { lost(other) }
-        unanswered.append(Order(id: id, item: item, keys: keys))
+        unanswered.append(Order(id: id, item: item, keys: keys, request: request))
+    }
+
+    /// The core asks now, with the request `seq`, to put the cursor in the field of `item`. An
+    /// order for another item that came before this request is answered as when its field lost
+    /// the keyboard: the request overtook it, as when the user clicked another item before the
+    /// field of the order took the keyboard, and the field takes the keyboard for it no more
+    /// (#1575). Its keys are dropped, as for an order that a newer order took the place of.
+    public func asked(_ seq: UInt64, item: String) {
+        let overtaken = unanswered.filter { $0.item != item && $0.request != seq }
+        for other in Set(overtaken.map(\.item)) { lost(other) }
     }
 
     /// The rows of the view are now those of `items`. An order for an item that is no longer

@@ -353,7 +353,8 @@ public final class Shell: ObservableObject {
         // (as the body that a join made). An address with no number is answered by no editor:
         // the core gives every address with its number (#1700, PR #1701)
         for order in cursors {
-            relay.ordered(order.id, item: order.itemId, keys: order.keys)
+            relay.ordered(
+                order.id, item: order.itemId, keys: order.keys, request: view.outline.focusRequest?.seq)
         }
         if !cursors.isEmpty {
             ordersGiven += UInt64(cursors.count)
@@ -419,6 +420,8 @@ public final class Shell: ObservableObject {
             told.follow(view.outline.rows)
             relay.shown(Set(view.outline.rows.map(\.item.id)))
         }
+        // An order that waits is over once the core asks for another item (#1575)
+        if let request = view.outline.focusRequest { relay.asked(request.seq, item: request.itemId) }
     }
 
     /// Whether the field of the item takes the body of a row that tells `told`, while the input
