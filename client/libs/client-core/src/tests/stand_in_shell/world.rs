@@ -61,7 +61,8 @@ pub struct Bounds {
     /// A row drawn at another place, or among more or fewer rows, is made again, and its
     /// field blurs.
     pub move_blur: bool,
-    /// The server answers a save (`UpdateItem`) only when nothing else can arrive.
+    /// The server answers a save (`UpdateItem`) only when nothing else can arrive. A wide
+    /// bound with `arrive_in_order: false`: no real shell lets a later request overtake it.
     pub save_last: bool,
     /// Any other row drawn differently makes the row of the field again, and the field
     /// blurs (stickies-win's `RowView.Leave`).

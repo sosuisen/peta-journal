@@ -18,8 +18,9 @@ use world::Bounds;
 const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
 const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
 
-/// The user types faster than the auto-save, and the server gets and answers the requests in
-/// the order the core sent them.
+/// The real bound: the user types faster than the auto-save, and the server gets and answers
+/// the requests in the order the core sent them. Every shell sends the requests one at a
+/// time, in one line (`client_core_api::policy::InOrder`, ADR 052).
 const IN_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: true,
@@ -29,7 +30,8 @@ const IN_ORDER: Bounds = Bounds {
     redraw_blur: false,
 };
 
-/// As `IN_ORDER`, but the requests may reach the server in any order.
+/// A wide bound: as `IN_ORDER`, but the requests may reach the server in any order. No real
+/// shell does this (ADR 052). A hole found only here is not a hole of the real shells.
 const ANY_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: false,
@@ -245,6 +247,11 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
         (
             "x Down undo",
             two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER),
+            None,
+        ),
+        (
+            "x Down undo, in order",
+            two(vec![Letter('x'), Down, Undo], &[], IN_ORDER),
             None,
         ),
         (
