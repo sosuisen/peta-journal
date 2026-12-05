@@ -505,6 +505,11 @@ impl MarkdownImportService {
             // transclusion is written once the transclusion is set, or its file would lose it. The export records the new hash, so it won't echo back.
             self.export.queue_export(&page.id);
         }
+        // A page that an item left for this one: what shows the page must show it without
+        // the item
+        for left in &merge.left_pages {
+            self.events.page_changed(left);
+        }
         // Last, when the page and its file are recorded: a tag page deleted here may be
         // this very page, and nothing may save it again afterwards
         self.page_service.update_tag_pages(

@@ -49,6 +49,9 @@ pub struct MergeResult {
     /// without the transclusion, which [`ItemMerger::transclude_waiting`] sets once the
     /// source comes in: a folder taken in for the first time brings the pages in any order.
     pub waiting_transclusions: Vec<(Hmtid, Hmtid)>,
+    /// The other pages that an item left for this one: the file holds an item that was on
+    /// another page here, so what shows that page must show it again.
+    pub left_pages: Vec<Hmtid>,
 }
 
 pub struct ItemMerger {
@@ -92,14 +95,23 @@ impl ItemMerger {
         let by_id: BTreeMap<&Hmtid, &Item> = existing.iter().map(|i| (&i.id, i)).collect();
         let existing_ids: Vec<String> = existing.iter().map(|i| i.id.to_string()).collect();
         let tags_before = self.tags_of(&tx, existing_ids.clone())?;
-        let scalars =
-            PropertyRepository::find_scalar_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
-        let lists = PropertyRepository::find_list_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
-
         let in_file = ItemRepository::find_in_file_dates_in(&tx, page_id)?;
 
+        let takes = !matches!(mode, MergeMode::Copy { .. });
         let (file_items, any_missing_id) =
-            self.read_file_items(&tx, parsed_items, &by_id, &page_rel_path)?;
+            self.read_file_items(&tx, parsed_items, &by_id, &page_rel_path, takes)?;
+        // An item taken from another page keeps its properties as any item of the page does
+        let mut with_properties = existing_ids.clone();
+        with_properties.extend(
+            file_items
+                .iter()
+                .filter(|fi| fi.taken_from.is_some())
+                .map(|fi| fi.id.to_string()),
+        );
+        let scalars =
+            PropertyRepository::find_scalar_by_targets_in(&tx, ITEM_TARGET, &with_properties)?;
+        let lists =
+            PropertyRepository::find_list_by_targets_in(&tx, ITEM_TARGET, &with_properties)?;
         let plan = plan_merge(
             &file_items,
             &existing,
@@ -261,6 +273,15 @@ impl ItemMerger {
         if changed {
             ItemRepository::recalculate_parent_ids_in(&tx, page_id)?;
         }
+        // The other items of a page that an item left no longer hang under the item. The file
+        // of that page stays as it is: as far as this device knows, it never held the item
+        let left_pages: BTreeSet<Hmtid> = file_items
+            .iter()
+            .filter_map(|fi| fi.taken_from.clone())
+            .collect();
+        for left in &left_pages {
+            ItemRepository::recalculate_parent_ids_in(&tx, left)?;
+        }
         let staying_ids: Vec<String> = staying.iter().map(|id| id.to_string()).collect();
         let tags_after = self.tags_of(&tx, staying_ids)?;
         PropertyRepository::drop_unused_provisional_in(&tx)?;
@@ -277,6 +298,7 @@ impl ItemMerger {
             tags_before,
             tags_after,
             waiting_transclusions,
+            left_pages: left_pages.into_iter().collect(),
         })
     }
 
@@ -326,6 +348,7 @@ impl ItemMerger {
         parsed_items: &'a [ParsedItem],
         by_id: &BTreeMap<&Hmtid, &Item>,
         page_rel_path: &str,
+        takes: bool,
     ) -> Result<(Vec<FileItem<'a>>, bool), AppError> {
         let mut file_items = Vec::with_capacity(parsed_items.len());
         let mut seen: BTreeSet<Hmtid> = BTreeSet::new();
@@ -333,14 +356,21 @@ impl ItemMerger {
         for pi in parsed_items {
             let mut id = parse_id(pi.id.as_deref());
             let mut of_another_page = false;
+            let mut taken_from = None;
             if let Some(candidate) = &id {
-                if !seen.contains(candidate)
-                    && !by_id.contains_key(candidate)
-                    && ItemRepository::find_by_id_in(tx, candidate)?.is_some()
-                {
-                    // Belongs to another page (copy-pasted between files): don't steal it
-                    id = None;
-                    of_another_page = true;
+                let elsewhere = if !seen.contains(candidate) && !by_id.contains_key(candidate) {
+                    ItemRepository::find_by_id_in(tx, candidate)?
+                } else {
+                    None
+                };
+                if let Some(other) = elsewhere {
+                    if takes && moved_by_the_writer_in(tx, &other, pi.modified)? {
+                        taken_from = Some(other.page_id);
+                    } else {
+                        // Belongs to another page (copy-pasted between files): don't steal it
+                        id = None;
+                        of_another_page = true;
+                    }
                 }
             }
             let id = match id {
@@ -366,6 +396,7 @@ impl ItemMerger {
                 parsed: pi,
                 id,
                 of_another_page,
+                taken_from,
                 deleted_date,
                 body,
                 transclude,
@@ -478,6 +509,8 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
+    /// The page that the item leaves for this one, when the writer of the file moved it.
+    taken_from: Option<Hmtid>,
     /// When the user deleted the item here, if so.
     deleted_date: Option<i64>,
     body: String,
@@ -630,6 +663,27 @@ fn plan_merge<'a>(
         differs_from_file,
         file_lost,
     }
+}
+
+/// Whether an item that is on another page here was moved to the page of the file by the
+/// device that wrote the file. Two things must hold:
+///
+/// - As far as this device knows, no file of a page ever held the item (`in_file_date` is
+///   NULL). A conflicted copy brought it back after the other device moved it away, and it
+///   stayed because nothing says that the other device saw it there (ADR 110). An item that
+///   a file held stays where it is, as before: with "the date differs from `in_file_date`"
+///   in place of NULL, 10 of the 1640 runs of the whole table lost an edit or a move (an
+///   item edited here while the other device moved it: #1683, #1731).
+/// - The file has the item at a later date: a move gives the item a new date, and a line
+///   copied by hand between files keeps its date.
+fn moved_by_the_writer_in(
+    tx: &Connection,
+    other: &Item,
+    date_in_file: Option<i64>,
+) -> Result<bool, AppError> {
+    let held = ItemRepository::find_in_file_dates_in(tx, &other.page_id)?;
+    Ok(!held.contains_key(other.id.as_str())
+        && date_in_file.is_some_and(|date| date > other.modified_date))
 }
 
 /// The fields of the item itself match; the properties and the index are not looked at.
