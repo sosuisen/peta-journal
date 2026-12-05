@@ -530,3 +530,481 @@ fn the_app_makes_the_folders_of_the_pages_and_the_images() {
         );
     }
 }
+
+/// A suspected loss of an item written on the phone: the upload of its page is refused because
+/// the PC changed the page in Dropbox meanwhile, and the next download writes the version of the
+/// PC over the file of the phone that was never uploaded.
+mod phone_overwrite {
+    use super::*;
+    use journal_core::domain::model::ItemPosition;
+    use std::collections::BTreeMap;
+
+    /// A Dropbox of the test that keeps its files, and refuses an upload over another version,
+    /// as Dropbox does. `before_upload` runs once, before the first upload of the phone: the
+    /// PC's file lands between the listing and the upload of the phone.
+    #[derive(Default)]
+    struct Dropbox {
+        files: Mutex<BTreeMap<String, (String, String)>>,
+        revs: Mutex<u32>,
+        before_upload: Mutex<Option<Box<dyn FnOnce(&Dropbox) + Send>>>,
+        /// Uploads fail as with no connection while this is true.
+        offline: Mutex<bool>,
+        /// How many uploads were refused.
+        conflicts: Mutex<u32>,
+    }
+
+    impl Dropbox {
+        /// Puts a file, as the PC does through its Dropbox app.
+        fn put(&self, path: &str, content: &str) -> String {
+            let mut revs = self.revs.lock().unwrap();
+            *revs += 1;
+            let rev = format!("r{revs}");
+            self.files
+                .lock()
+                .unwrap()
+                .insert(path.to_string(), (rev.clone(), content.to_string()));
+            rev
+        }
+
+        fn content(&self, path: &str) -> Option<String> {
+            self.files.lock().unwrap().get(path).map(|(_, c)| c.clone())
+        }
+
+        fn listing(&self) -> PetaListing {
+            let entries = self
+                .files
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(path, (rev, content))| {
+                    file(path.trim_start_matches("/PetaJournal/"), rev, content)
+                })
+                .collect();
+            PetaListing {
+                entries,
+                cursor: "c".into(),
+                has_more: false,
+            }
+        }
+    }
+
+    impl PetaDropboxSdk for Dropbox {
+        fn list(&self, _folder: String) -> Result<PetaListing, PetaDropboxError> {
+            Ok(self.listing())
+        }
+        // Every file, as changed or not: one whose hash is the same here is not downloaded
+        fn list_after(&self, _cursor: String) -> Result<PetaListing, PetaDropboxError> {
+            Ok(self.listing())
+        }
+        fn download(&self, rev: String, to: String) -> Result<(), PetaDropboxError> {
+            let files = self.files.lock().unwrap();
+            let (_, content) = files.values().find(|(r, _)| *r == rev).unwrap();
+            fs::write(to, content).unwrap();
+            Ok(())
+        }
+        fn upload(
+            &self,
+            path: String,
+            from: String,
+            over: Option<String>,
+            _modified_ms: i64,
+        ) -> Result<PetaDropboxFile, PetaDropboxError> {
+            if let Some(pc) = self.before_upload.lock().unwrap().take() {
+                pc(self);
+            }
+            if *self.offline.lock().unwrap() {
+                return Err(PetaDropboxError::Offline { why: "test".into() });
+            }
+            let now = self
+                .files
+                .lock()
+                .unwrap()
+                .get(&path)
+                .map(|(r, _)| r.clone());
+            if now != over {
+                *self.conflicts.lock().unwrap() += 1;
+                return Err(PetaDropboxError::UploadConflict);
+            }
+            let content = fs::read_to_string(&from).unwrap();
+            let rev = self.put(&path, &content);
+            Ok(PetaDropboxFile {
+                path: Some(path),
+                content_hash: Some(client_cloud_sync::content_hash(Path::new(&from)).unwrap()),
+                rev,
+            })
+        }
+    }
+
+    use std::path::Path;
+
+    struct Phone {
+        core: Arc<PetaCore>,
+        sync: PetaCloudSync,
+        told: Receiver<(PetaSyncState, bool)>,
+        dir: TempDir,
+    }
+
+    struct PhoneHost {
+        core: Mutex<Option<Arc<PetaCore>>>,
+        told: Sender<(PetaSyncState, bool)>,
+    }
+
+    impl PetaSyncHost for PhoneHost {
+        // As the shells do: the core takes in, then writes the pages that changed
+        fn take_in(&self) {
+            let core = self.core.lock().unwrap().clone().unwrap();
+            core.sync();
+        }
+        fn told(&self, state: PetaSyncState, in_front: bool) {
+            let _ = self.told.send((state, in_front));
+        }
+        fn log(&self, _failure: String) {}
+    }
+
+    fn phone() -> Phone {
+        let dir = TempDir::new().unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let core =
+            Arc::new(PetaCore::new(path("data"), path("markdown"), Arc::new(NoScreen)).unwrap());
+        let (told_tx, told) = channel();
+        let host = Arc::new(PhoneHost {
+            core: Mutex::new(Some(Arc::clone(&core))),
+            told: told_tx,
+        });
+        let sync = PetaCloudSync::new(
+            &core,
+            600_000,
+            path("downloads"),
+            path("dropbox-cursor"),
+            path("dropbox-record"),
+            true,
+            host,
+        );
+        Phone {
+            core,
+            sync,
+            told,
+            dir,
+        }
+    }
+
+    impl Phone {
+        fn round(&self, dropbox: &Arc<Dropbox>) -> PetaSyncState {
+            self.sync
+                .start(dropbox.clone(), "/PetaJournal".into(), true);
+            loop {
+                let (state, _) = self.told.recv_timeout(Duration::from_secs(20)).unwrap();
+                if matches!(state, PetaSyncState::Idle | PetaSyncState::Failed { .. }) {
+                    return state;
+                }
+            }
+        }
+
+        fn bodies(&self) -> Vec<String> {
+            let page = self
+                .core
+                .core
+                .page_service
+                .find_doc("a", "")
+                .unwrap()
+                .unwrap();
+            self.core
+                .core
+                .items
+                .find_by_page_id(&page.id)
+                .unwrap()
+                .into_iter()
+                .map(|item| item.body)
+                .collect()
+        }
+
+        fn add(&self, body: &str) {
+            let page = self
+                .core
+                .core
+                .page_service
+                .find_doc("a", "")
+                .unwrap()
+                .unwrap();
+            self.core
+                .core
+                .item_service
+                .create_item(&page.id, &ItemPosition::Last, 1, body)
+                .unwrap();
+        }
+
+        fn edit(&self, from: &str, to: &str) {
+            let page = self
+                .core
+                .core
+                .page_service
+                .find_doc("a", "")
+                .unwrap()
+                .unwrap();
+            let item = self
+                .core
+                .core
+                .items
+                .find_by_page_id(&page.id)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.body == from)
+                .unwrap();
+            self.core
+                .core
+                .item_service
+                .update_item(&item.id, Some(to), None, None)
+                .unwrap();
+        }
+
+        /// Every file under the folders of the app that holds the text, but the page itself.
+        fn kept_elsewhere(&self, text: &str) -> Vec<PathBuf> {
+            fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+                for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        walk(&path, found);
+                    } else {
+                        found.push(path);
+                    }
+                }
+            }
+            let mut files = Vec::new();
+            walk(self.dir.path(), &mut files);
+            files
+                .into_iter()
+                .filter(|f| !f.ends_with("markdown/docs/a.md"))
+                .filter(|f| f.extension().is_none_or(|e| e != "db" && e != "db-wal"))
+                .filter(|f| {
+                    fs::read(f)
+                        .map(|b| String::from_utf8_lossy(&b).contains(text))
+                        .unwrap_or(false)
+                })
+                .collect()
+        }
+    }
+
+    const A: &str = "/PetaJournal/docs/a.md";
+
+    /// The phone has page `a` with the items "one" and "two", and Dropbox has the file that the
+    /// phone uploaded, as the PC has it too.
+    fn start() -> (Phone, Arc<Dropbox>) {
+        let phone = phone();
+        let dropbox = Arc::new(Dropbox::default());
+        dropbox.put(A, "one\n\ntwo\n");
+        assert_eq!(phone.round(&dropbox), PetaSyncState::Idle);
+        // The phone gave the items their ids and dates, and uploaded them
+        assert!(
+            dropbox.content(A).unwrap().contains("<!-- @"),
+            "{:?}",
+            dropbox.content(A)
+        );
+        assert_eq!(phone.bodies(), ["one", "two"]);
+        thread::sleep(Duration::from_millis(1100));
+        (phone, dropbox)
+    }
+
+    fn now() -> String {
+        chrono::Utc::now()
+            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
+    }
+
+    /// How the PC changes the file: through PetaJournal, which dates the page and the item it
+    /// changed with the time of the change, or by hand in a text editor, which dates nothing.
+    #[derive(Clone, Copy, Debug)]
+    enum Pc {
+        App,
+        Hand,
+    }
+
+    /// The PC changes the item `from` to `to` in the file it has: the last upload of the phone.
+    fn pc_edits(dropbox: &Dropbox, pc: Pc, from: &str, to: &str) {
+        let content = dropbox.content(A).unwrap();
+        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+        let at = lines.iter().position(|l| l == from).expect(&content);
+        lines[at] = to.to_string();
+        if let Pc::App = pc {
+            let stamp = now();
+            let comment = &mut lines[at - 1];
+            let start = comment.find("modified=\"").unwrap() + "modified=\"".len();
+            let end = start + comment[start..].find('"').unwrap();
+            comment.replace_range(start..end, &stamp);
+            stamp_page(&mut lines, &stamp);
+        }
+        dropbox.put(A, &(lines.join("\n") + "\n"));
+    }
+
+    /// The PC adds an item at the end, with no id: the phone gives it one when it takes it in.
+    fn pc_adds(dropbox: &Dropbox, pc: Pc, body: &str) {
+        let content = dropbox.content(A).unwrap();
+        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+        if let Pc::App = pc {
+            stamp_page(&mut lines, &now());
+        }
+        lines.push(String::new());
+        lines.push(body.to_string());
+        dropbox.put(A, &(lines.join("\n") + "\n"));
+    }
+
+    fn stamp_page(lines: &mut [String], stamp: &str) {
+        let line = lines
+            .iter_mut()
+            .find(|l| l.starts_with("modified: "))
+            .unwrap();
+        *line = format!("modified: {stamp}");
+    }
+
+    fn report(phone: &Phone, dropbox: &Dropbox, text: &str) -> String {
+        format!(
+            "\nrefused uploads: {}\nphone DB: {:?}\ncloud a.md:\n{}\nphone a.md:\n{}\nkept elsewhere: {:?}",
+            dropbox.conflicts.lock().unwrap(),
+            phone.bodies(),
+            dropbox.content(A).unwrap_or_default(),
+            fs::read_to_string(phone.dir.path().join("markdown/docs/a.md")).unwrap_or_default(),
+            phone.kept_elsewhere(text),
+        )
+    }
+
+    use std::thread;
+
+    /// The phone adds X; the PC adds another item to the same page, and its file reaches
+    /// Dropbox between the listing and the upload of the phone.
+    fn added_on_the_phone_while_the_pc_added(pc: Pc) {
+        let (phone, dropbox) = start();
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.before_upload.lock().unwrap() =
+            Some(Box::new(move |d: &Dropbox| pc_adds(d, pc, "from the pc")));
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        eprintln!("{pc:?}{seen}");
+        assert_eq!(*dropbox.conflicts.lock().unwrap(), 1, "{seen}");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert!(
+            phone.bodies().iter().any(|b| b == "X from the phone"),
+            "{seen}"
+        );
+        assert!(
+            dropbox.content(A).unwrap().contains("X from the phone"),
+            "{seen}"
+        );
+        assert!(
+            dropbox.content(A).unwrap().contains("from the pc"),
+            "{seen}"
+        );
+    }
+
+    // (a) スマホで足した項目は、PCのPetaJournalが同じページに別の項目を足して、アップロードが断られても、消えない。
+    #[test]
+    fn an_item_added_on_the_phone_survives_a_refused_upload_when_the_pc_app_added_another() {
+        added_on_the_phone_while_the_pc_added(Pc::App);
+    }
+
+    // (a') PCがテキストエディターで足したときも、同じく消えない。
+    #[test]
+    fn an_item_added_on_the_phone_survives_a_refused_upload_when_the_pc_added_another_by_hand() {
+        added_on_the_phone_while_the_pc_added(Pc::Hand);
+    }
+
+    // (b) スマホで変えた項目を、PCも変えたとき、スマホの変更は少なくともどこかに残る。
+    #[test]
+    fn an_item_edited_on_both_keeps_the_phones_text_somewhere() {
+        let (phone, dropbox) = start();
+        phone.edit("one", "one edited on the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.before_upload.lock().unwrap() = Some(Box::new(|d: &Dropbox| {
+            pc_edits(d, Pc::App, "one", "one edited on the pc")
+        }));
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "one edited on the phone");
+        eprintln!("{seen}");
+        assert_eq!(*dropbox.conflicts.lock().unwrap(), 1, "{seen}");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        let in_db = phone
+            .bodies()
+            .iter()
+            .any(|b| b == "one edited on the phone");
+        let in_cloud = dropbox
+            .content(A)
+            .unwrap()
+            .contains("one edited on the phone");
+        let elsewhere = !phone.kept_elsewhere("one edited on the phone").is_empty();
+        assert!(in_db || in_cloud || elsewhere, "{seen}");
+    }
+
+    // (c) 書き出したあと、アップロードの前にアプリが止まり（通信なしで表す）、その間にPCが同じページに項目を足しても、スマホで足した項目は消えない。
+    #[test]
+    fn an_item_added_on_the_phone_survives_an_upload_that_never_happened() {
+        let (phone, dropbox) = start();
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.offline.lock().unwrap() = true;
+        assert_eq!(
+            phone.round(&dropbox),
+            PetaSyncState::Failed { offline: true }
+        );
+        assert!(
+            fs::read_to_string(phone.dir.path().join("markdown/docs/a.md"))
+                .unwrap()
+                .contains("X from the phone")
+        );
+        thread::sleep(Duration::from_millis(1100));
+        pc_adds(&dropbox, Pc::App, "from the pc");
+        *dropbox.offline.lock().unwrap() = false;
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        eprintln!("{seen}");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert!(
+            phone.bodies().iter().any(|b| b == "X from the phone"),
+            "{seen}"
+        );
+        assert!(
+            dropbox.content(A).unwrap().contains("X from the phone"),
+            "{seen}"
+        );
+    }
+
+    // (d) スマホで既存の項目を変え、PCが同じページの別の項目を変えて、アップロードが断られても、スマホの変更は残る。
+    #[test]
+    fn an_item_edited_on_the_phone_survives_a_refused_upload_when_the_pc_edited_another() {
+        let (phone, dropbox) = start();
+        phone.edit("one", "one edited on the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.before_upload.lock().unwrap() = Some(Box::new(|d: &Dropbox| {
+            pc_edits(d, Pc::App, "two", "two edited on the pc")
+        }));
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "one edited on the phone");
+        eprintln!("{seen}");
+        assert_eq!(*dropbox.conflicts.lock().unwrap(), 1, "{seen}");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert!(
+            phone
+                .bodies()
+                .iter()
+                .any(|b| b == "one edited on the phone"),
+            "{seen}"
+        );
+        assert!(
+            dropbox
+                .content(A)
+                .unwrap()
+                .contains("one edited on the phone"),
+            "{seen}"
+        );
+        assert!(
+            dropbox.content(A).unwrap().contains("two edited on the pc"),
+            "{seen}"
+        );
+    }
+}
