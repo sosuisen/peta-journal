@@ -40,6 +40,10 @@ pub const OVERTAKEN_KEYS: &str = "the keys of an overtaken order go into the new
 pub const HANDED_BACK_LATE: &str = "a key held after the hold ended comes back by an order";
 /// A line of a trace: the shell dropped keys of an overtaken order (#1702).
 pub const SHELL_DROPPED: &str = "the shell drops keys of an overtaken order";
+/// A line of a trace: the core gets a click while it holds keys.
+pub const CLICKED_IN_HOLD: &str = "the core gets a click while it holds keys";
+/// A line of a trace: at the end, the shell still gives the keys to the core.
+pub const SHELL_STILL_GIVING: &str = "the shell still gives keys at the end";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -432,6 +436,11 @@ impl World {
                             && !self.model.key_relay.is_holding();
                         let orders = self.orders_given;
                         let blur = matches!(event, Event::EditFinished { .. });
+                        if matches!(event, Event::EditRequested { .. })
+                            && self.model.key_relay.is_holding()
+                        {
+                            self.trace.push(format!("  {CLICKED_IN_HOLD}"));
+                        }
                         let given = self.keys_given;
                         if matches!(event, Event::KeyHeld(_)) && !unheld {
                             self.keys_held += 1;
@@ -521,6 +530,11 @@ impl World {
                 self.orders_given
             );
             self.broke(Broken::OrderWithoutNumber, message);
+        }
+        // (h) Once all is quiet, the shell gives no more keys to the core
+        if self.holds_keys() {
+            self.trace.push(format!("  {SHELL_STILL_GIVING}"));
+            self.broke(Broken::StillHolding, "the shell still gives keys".into());
         }
         if self.model.key_relay.is_holding() || !self.shell.orders.is_empty() {
             self.broke(
