@@ -74,7 +74,8 @@ pub enum Broken {
     /// (c) The field that has the keyboard is not of an item the core edits, after everything
     /// arrived.
     FocusWithoutEdit,
-    /// (d) An order to focus an editor came without one more number in the view.
+    /// (d) An order to focus an editor came before its number was in the view, or the numbers
+    /// and the orders differ after everything arrived.
     OrderWithoutNumber,
     /// (e) The core shows a body that the server does not have.
     ServerDiffers,
@@ -325,6 +326,14 @@ impl World {
 
     /// Checks what must hold when everything arrived.
     pub fn check_the_end(&mut self) {
+        let numbers = self.number() - self.numbers_before;
+        if numbers != self.orders_given {
+            let message = format!(
+                "{} orders to focus an editor, the view has number {numbers}",
+                self.orders_given
+            );
+            self.broke(Broken::OrderWithoutNumber, message);
+        }
         if self.model.key_relay.is_holding() || !self.shell.orders.is_empty() {
             self.broke(
                 Broken::StillHolding,
@@ -473,7 +482,8 @@ impl World {
                         replay_keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>(),
                         self.orders_given
                     ));
-                        if numbers != self.orders_given {
+                        // An order may come after a later number: one step may order twice
+                        if numbers < self.orders_given {
                             let message = format!(
                                 "order {} to focus {item_id:?}, the view has number {numbers}",
                                 self.orders_given

@@ -133,14 +133,6 @@ fn enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_ord
     assert_eq!(found.causes(), ["#1610", "#1636"], "{}", found.report());
 }
 
-// 項目を動かして取り消す間の注文は、種で選んだどの順でも、viewの番号と組になる（mainでは#1700で落ちる）。
-#[test]
-fn every_order_to_focus_an_editor_comes_with_a_number_in_seeded_orders_of_a_move_and_an_undo() {
-    let case = two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER);
-    let found = seeded(&case, 1, 20);
-    assert_eq!(found.causes(), ["#1700"], "{}", found.report());
-}
-
 // 長い筋書きを、種で選んだ順で回すと、知っている穴と、報告した候補のほかは見つからない。
 #[test]
 #[ignore = "long: about a minute; run with --ignored"]
@@ -180,21 +172,6 @@ fn long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones() {
         }
     }
     assert!(unknown.is_empty(), "{}", unknown.join("\n"));
-}
-
-// 項目の移動と取り消しのすべての順を、10万まで並べると、#1700が見つかる。
-#[test]
-#[ignore = "long: about 3 minutes; run with --ignored"]
-fn every_order_of_a_move_and_an_undo_up_to_a_hundred_thousand_finds_1700() {
-    let case = two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER);
-    let found = every_order(&case, 100_000);
-    println!(
-        "{} orders, complete {}: {:?}",
-        found.runs,
-        found.complete,
-        found.causes()
-    );
-    assert!(found.causes().contains(&"#1700"), "{}", found.report());
 }
 
 // 打った項目を出て、戻り、入力欄の外をクリックすると、種で選んだどの順でも、どの項目も編集中のまま残らない（mainでは遅れたviewで落ちる）。
