@@ -3,12 +3,9 @@
 //! latest date it gave and rise by one millisecond with each change, until its clock passes
 //! them. The file system and the other device go on by the real time meanwhile.
 //!
-//! The failing tests here are ignored: each shows one cause that #1662 found and that is not
-//! decided yet. To run them:
-//!
-//! ```text
-//! cargo test -p journal-core --test it clock_set_back -- --ignored
-//! ```
+//! The clock of a device rises past the times of the files it reads and writes too, as past
+//! any date it reads (ADR 105), so that what the device changes next is dated after its last
+//! sync.
 
 use std::time::Duration;
 
@@ -26,16 +23,16 @@ fn set_back(a: &Device, millis: i64) {
 
 /// A moment of the real time passes. The file system dates a file by the real time, which
 /// no clock of a test moves, so a test that needs a file dated after a date of a device
-/// waits for it.
+/// waits for it. There is no better way today: #1657 is to decide how a test sets the time
+/// of a file. No other test should wait like this.
 fn real_time_passes() {
     std::thread::sleep(Duration::from_millis(30));
 }
 
-// 原因1：時計を戻した端末のファイルを、相手は「手で書き換えたファイル」と見て、要らない`.conflict`を作る。
-// 相手の「前回の同期」は、ファイルシステムが付けたファイルの時刻である。時計を戻した端末のページの日付は、
-// 1ミリ秒ずつしか進まないので、その時刻より後にならない（`plan_merge`の`facts.file_modified <= last_synced`）。
+// 時計を戻した端末のファイルを取り込んでも、相手は要らない`.conflict`を作らない。
+// 相手の「前回の同期」は、ファイルシステムが付けたファイルの時刻である。端末の時計がその時刻を見ないと、時計を戻した端末のページの日付は、
+// その時刻より後にならず、相手は「手で書き換えたファイル」と見る（`plan_merge`の`facts.file_modified <= last_synced`、#1662の原因1）。
 #[test]
-#[ignore = "#1662: the other device takes the file of a device with its clock set back as edited by hand"]
 fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_device() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
@@ -56,11 +53,10 @@ fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_dev
     assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
 }
 
-// 原因2：時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで黙って失う。
-// 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。足した項目の日付は、それより後にならないので、
-// 「前回の同期のあとにここで変えた項目」と見なされない（`plan_merge`の`old.modified_date > last_synced`）。
+// 時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで失わない。
+// 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。端末の時計がその時刻を見ないと、足した項目の日付は、それより後にならず、
+// 「前回の同期のあとにここで変えた項目」と見なされない（`plan_merge`の`old.modified_date > last_synced`、#1662の原因2）。
 #[test]
-#[ignore = "#1662: a device with its clock set back loses the item it added after it took in a file"]
 fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
