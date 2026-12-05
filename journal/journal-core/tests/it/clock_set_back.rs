@@ -214,3 +214,30 @@ fn an_item_added_before_only_the_time_of_the_file_changed_stays_when_the_next_fi
     assert_eq!(bodies, ["x", "y", "z"]);
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }
+
+// 上限より大きく時計を戻した端末も、相手のファイルを取り込んだあとで足した項目を、相手の次のファイルで失わない。
+// 時計はファイルの時刻を追えないが、足した項目は、この端末の知るかぎり、ファイルにあったことがない（#1721）。
+#[test]
+fn a_device_with_its_clock_set_back_by_a_day_keeps_the_item_it_added_after_it_took_in_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    set_back(&a, 86_400_000);
+    b.add(&page, "from B");
+    b.export();
+    // The file of B reaches A a moment after B wrote it
+    real_time_passes();
+    a.receive(&b, PAGE);
+
+    a.add(&page, "from A");
+    time_passes(&[&b]);
+    b.add(&page, "more from B");
+    a.receive(&b, PAGE);
+
+    assert!(
+        a.bodies(&page).contains(&"from A".to_string()),
+        "{:?}",
+        a.bodies(&page)
+    );
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
