@@ -363,7 +363,7 @@ CIが飛ばす段はない。フックだけが回す段の印（<code>hookOnly<
 フックでは、<code>outliner-react-e2e</code>に404秒（中央値）、<code>cargo cov</code>に約100秒ずつ、<code>emacs-e2e</code>の<code>node coverage.mjs</code>に約41秒かかっていた。CIは、ジョブを同時に回すので、同じ段をより速く終える。<br>
 フックに残るのは、整形の検査、clippy、単体テスト、Emacsのe2eのテスト、<code>guard</code>である。<code>atlas</code>、<code>todo</code>、<code>outliner-react</code>、<code>memoview-win</code>は、カバレッジの段も今までどおりフックが回す。<br>
 e2eの失敗と、9割の基準を割ったことには、PRを作ったあとのCIで気づく。先に確かめたいときは、<code>node scripts/checks.mjs run &lt;job&gt;</code>を手で回す。手で回すと、印のある段もすべて回る。<br>
-どの段も飛ばしたジョブについて、フックは通ったと言わない。「この機械では段を1つも回していません」と1行で知らせる。</p>
+ビルドかテストの段を1つも回さなかったジョブについて、フックは通ったと言わない。「通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。」と1行で知らせ、回した段と、CIに任せた段を、何をする段かとともに数える（#1648）。ビルドとテストの段をもともと持たないジョブ（<code>atlas-web</code>）は、すべての段を回すと「ビルドとテストの段はありません。」と知らせる。カバレッジの集計だけの段と、ほかのモジュールの公開の段は、回しても、ジョブを通ったことにしない。</p>
 <p>フックは、印のある段のほかに、ほかのOSの段（<code>os</code>）も飛ばす。開発者のMacも使わない。<br>
 手でジョブを回すと（<code>node scripts/checks.mjs run &lt;job&gt;</code>）、macOSの段は、開発者のMacがあればそこで回る（<code>scripts/mac.mjs</code>）。CIでは、ほかのOSの段があればジョブが落ちる。</p>
 <p>フックは、検証の前に、<code>docs/plans.md</code>をギアの行だけに戻し、1行でコミットして、ブランチの上流へpushする（#1361）。</p>
