@@ -23,6 +23,9 @@ public sealed class FocusOrdersTests
             ];
         if (step.TryGetProperty("key", out var key))
             return [$"user key {key.GetString()}"];
+        // Only the core hears of it: what follows comes from the core
+        if (step.TryGetProperty("does", out var does))
+            return [$"{by} {does.GetString()}"];
         if (step.TryGetProperty("focusEditor", out var order))
             return
             [

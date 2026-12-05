@@ -71,6 +71,23 @@ async fn items_listed_without_a_type_are_none() {
     assert_eq!(resp["items"], json!([]));
 }
 
+// 階層が1より小さい項目の作成は、400で断られる。更新と同じ答えである（#1687）。
+#[tokio::test]
+async fn an_item_below_level_one_is_answered_with_400_as_an_update_is() {
+    let page = new_doc_page("items-level-zero").await;
+    let a = fill(&page.id, &["a"]).await.remove(0);
+
+    let (created, answer) = post(
+        "/api/items",
+        json!({ "pageId": page.id, "position": "last", "level": 0, "body": "x", "id": "" }),
+    )
+    .await;
+    let (updated, _) = put(&format!("/api/items/{}", a.id), json!({ "level": 0 })).await;
+
+    assert_eq!((created, updated), (400, 400), "{answer}");
+    assert_eq!(answer["error"], "level must be 1 or more: 0");
+}
+
 // ---- Items: the clients told of a change ----
 
 const CLIENT_A: &str = "0a0a0a0a-0000-4000-8000-00000000000a";
@@ -196,6 +213,34 @@ async fn a_file_gone_from_the_folder_is_listed_on_the_page_that_asks_about_it() 
         .unwrap();
 
     assert!(html.contains(&page.id), "{html}");
+}
+
+// 消えたファイルを並べるページは、同期のタイミングで、消すつもりのなかったファイルも並ぶことがあると注意する。
+#[tokio::test]
+async fn the_page_of_gone_files_warns_that_the_timing_of_the_sync_may_list_a_file_not_meant_to_be_deleted(
+) {
+    let page = new_doc_page("sync-pending-timing-warning").await;
+    let state = &server().state();
+    state.export.process_whole_queue();
+    let file = server()
+        .markdown_dir
+        .join(format!("docs/{}.md", page.title));
+    std::fs::remove_file(&file).unwrap();
+    post_empty("/api/sync/scan").await;
+
+    let html = client()
+        .get(url("/api/sync/pending-deletes"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+
+    assert!(html.contains(&page.id), "{html}");
+    assert!(html.contains("timing of the sync"), "{html}");
+    assert!(html.contains("did not mean to delete"), "{html}");
+    assert!(html.contains("no copy is kept"), "{html}");
 }
 
 // ---- Health and config ----

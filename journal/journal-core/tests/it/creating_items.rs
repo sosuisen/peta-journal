@@ -1,6 +1,7 @@
 //! Making items: where they go, the indexes that keep them in order, and what their bodies
 //! give them.
 
+use journal_core::error::AppError;
 use journal_core::journal::CreateItemInput;
 use serde_json::{json, Value};
 
@@ -60,6 +61,27 @@ fn items_go_first_last_or_after_another_item() {
         notes.outline_of(&page),
         vs(&["1:x", "1:a", "2:z", "1:b", "1:y"])
     );
+}
+
+// 階層が1より小さい項目は作られない。要求は断られ、ページは変わらない（#1687）。
+#[test]
+fn an_item_below_level_one_is_refused_and_the_page_stays_as_it_is() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-level-zero");
+    notes.fill(&page, &["a"]);
+
+    for level in [0, -1] {
+        let made = notes.core.journal.create_item(
+            input(json!({ "pageId": page, "position": "last", "level": level, "body": "x", "id": "" })),
+            &by_the_client(),
+        );
+        assert!(
+            matches!(made, Err(AppError::BadRequest(_))),
+            "level {level}: {made:?}"
+        );
+    }
+
+    assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
 }
 
 // 狭い隙間に項目を動かしてインデックスが長くなると、その周りだけが付け直される。

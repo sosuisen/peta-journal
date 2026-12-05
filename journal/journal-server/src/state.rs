@@ -109,7 +109,6 @@ impl AppState {
             Arc::clone(&core.export),
             core.import.clone(),
             Arc::clone(&core.reconcile),
-            core.file_sync_state.clone(),
             prompt,
             Arc::clone(&core.search),
         ));

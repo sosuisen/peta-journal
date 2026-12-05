@@ -163,6 +163,24 @@ async fn a_date_format_that_is_not_known_is_refused_before_anything_changes() {
     assert_eq!(outline_of(&page.id).await, vec!["1:"]);
 }
 
+// 階層が1より小さい項目は、MCPからも作られない。ページは変わらない（#1687）。
+#[tokio::test]
+async fn an_item_below_level_one_is_refused() {
+    let mcp = connect().await;
+    let page = new_doc_page("mcp-level-zero").await;
+    let a = fill(&page.id, &["a"]).await.remove(0);
+
+    let error = call_err(
+        &mcp,
+        "create_item",
+        json!({ "pageId": page.id, "position": format!("after:{}", a.id), "level": 0, "body": "x" }),
+    )
+    .await;
+
+    assert!(error.contains("level must be 1 or more"), "{error}");
+    assert_eq!(outline_of(&page.id).await, vec!["1:a"]);
+}
+
 // 不正なIDは、invalid paramsとして拒否される。
 #[tokio::test]
 async fn a_bad_id_is_refused_as_invalid_params() {
@@ -553,6 +571,10 @@ async fn a_wiki_link_to_a_page_shows_up_in_its_backlinks() {
 
 // ---- Search ----
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a number that differs from run to run, for names that no other run made"
+)]
 fn nanos() -> i64 {
     chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
 }

@@ -17,12 +17,14 @@ use crate::model::ItemExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
 use crate::ops::action::confirm_deleting_transcluded;
 use crate::ops::blocks::{held_place_of, Names, Place};
+use crate::ops::edit::keys_back_where_the_hold_started;
 use crate::ops::edit::{record_typing, show_parsed, take_unsaved, typed_body};
 use crate::ops::file_reload::{read_again_if_out_of_place, reload_shown_page};
 use crate::ops::outline_events::edit_requested;
 use crate::ops::paste_plan::locate;
 use crate::outline::tree::{get_subtree, index_of, position_before};
 use crate::outline::CursorState;
+use crate::outline::KeyTarget;
 use crate::util::char_len;
 use crux_core::Command;
 
@@ -100,7 +102,15 @@ fn ask(model: &mut Model, key: JoinKey, item_id: &str) -> Cmd {
     };
     // The editor of the joined item is focused when the server has answered; keys pressed
     // before that are kept for it
-    model.key_relay.hold_until_focus();
+    let cursor = match key {
+        JoinKey::Backspace => 0,
+        JoinKey::Delete => model
+            .current_item(item_id)
+            .map_or(0, |item| char_len(&item.body)),
+    };
+    model
+        .key_relay
+        .hold_until_focus(KeyTarget::new(item_id, Some(cursor)));
     let item_id = item_id.to_string();
     run(move |api| async move {
         let agreed = confirm_deleting_transcluded(&api, vec![goes.id]).await;
@@ -118,22 +128,21 @@ fn ask(model: &mut Model, key: JoinKey, item_id: &str) -> Cmd {
 /// closing marks would take the text after them into the block (ADR 050).
 pub fn merge_answered(model: &mut Model, key: JoinKey, item_id: &str, agreed: bool) -> Cmd {
     let Some((goes, into)) = key.join(model, item_id) else {
-        model.key_relay.release();
-        return done();
+        return keys_back_where_the_hold_started(model);
     };
     if !agreed {
-        model.key_relay.release();
         let cursor = match key {
             JoinKey::Backspace => 0,
             JoinKey::Delete => char_len(&into.body),
         };
-        return edit_requested(model, item_id, EditPlace::Markdown(cursor));
+        let edit = edit_requested(model, item_id, EditPlace::Markdown(cursor));
+        return Command::all([edit, keys_back_where_the_hold_started(model)]);
     }
     // The items hold the text typed into them, also the text not saved yet
     let joined = format!("{}{}", into.body, goes.body);
     if flatmarkdown::has_unclosed_block(&joined) {
-        model.key_relay.release();
-        return run(|api| async move { api.alert(UNCLOSED_BLOCK) });
+        let back = keys_back_where_the_hold_started(model);
+        return Command::all([back, run(|api| async move { api.alert(UNCLOSED_BLOCK) })]);
     }
     let batch = JoinBatch::new(model, &goes, &into, &joined, char_len(&into.body));
     let (carried_goes, discard_goes) = take_unsaved(model, &goes);
@@ -309,7 +318,6 @@ pub struct Joined {
 /// where the two texts meet. The new items of the later blocks of a joined item inside a
 /// transclusion are on the source page: the page is read again.
 pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joined) -> Cmd {
-    let keys = model.key_relay.hand_over();
     let Joined {
         merged,
         moved,
@@ -322,10 +330,10 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         model.state.get_item_by_id(item_id),
         model.state.get_item_by_id(&merged.id),
     ) else {
-        // No editor is focused: no answer would end the hold
-        model.key_relay.release();
-        return done();
+        // The join is not shown, and no editor of it takes the keyboard (ADR 104, 3a)
+        return keys_back_where_the_hold_started(model);
     };
+    let keys = model.key_relay.hand_over();
     let meet = char_len(&before.body);
     model
         .state
@@ -380,20 +388,20 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
     model.state.add_editing_item(&focused);
     model.state.remove_editing_item(item_id);
     model.state.set_focused_item(&focused, Some(cursor));
-    model.state.order_focus(Some(&focused));
+    let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {
         (_, true) => done(),
         (Some(_), false) => read_again_if_out_of_place(model, &made_ids),
         (None, false) => reload_shown_page(model),
     };
-    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys).await });
+    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys, order).await });
     Command::all([focus, read])
 }
 
 /// Ends the wait for the editor after a join that did not reach the server, and schedules
 /// the auto-save of the typed text the join was to carry.
 pub fn merge_failed(model: &mut Model, unsaved: &[String]) -> Cmd {
-    model.key_relay.release();
+    let back = keys_back_where_the_hold_started(model);
     let saves: Vec<Cmd> = unsaved
         .iter()
         .filter_map(|id| Some((model.cloned_item(id)?, typed_body(model, id)?)))
@@ -401,5 +409,5 @@ pub fn merge_failed(model: &mut Model, unsaved: &[String]) -> Cmd {
         .into_iter()
         .map(|(item, typed)| record_typing(model, &item, &typed))
         .collect();
-    Command::all(saves)
+    Command::all(std::iter::once(back).chain(saves))
 }

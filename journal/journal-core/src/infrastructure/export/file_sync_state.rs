@@ -5,14 +5,19 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use hmtid::Hmtid;
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::error::AppError;
 use crate::infrastructure::persistence::db::Db;
 use crate::infrastructure::persistence::page_repository::parse;
+use crate::infrastructure::persistence::ItemRepository;
 
 pub const SYNCED: &str = "synced";
 pub const MISSING: &str = "missing";
+
+/// The file time of a record whose file this device began to write and did not finish: it
+/// stopped in the middle (#1436). The rest of the record is still that of the file before.
+pub const NOT_WRITTEN_YET: i64 = -1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileSyncState {
@@ -39,6 +44,11 @@ pub struct FileSyncState {
 impl FileSyncState {
     pub fn is_missing(&self) -> bool {
         self.status == MISSING
+    }
+
+    /// This device began to write the file and did not finish (`NOT_WRITTEN_YET`).
+    pub fn is_being_written(&self) -> bool {
+        self.file_mtime == NOT_WRITTEN_YET
     }
 }
 
@@ -95,9 +105,64 @@ impl FileSyncStateRepository {
         file_mtime: i64,
         content_date: i64,
     ) -> Result<(), AppError> {
+        let conn = self.db.conn()?;
+        self.upsert_in(
+            &conn,
+            rel_path,
+            page_id,
+            content_hash,
+            file_size,
+            file_mtime,
+            content_date,
+        )
+    }
+
+    /// Records that the file at rel_path was written from the page, and that it holds the
+    /// items as they were at the dates given, in one transaction. With the record alone, the
+    /// next scan would not take the file in, and the items would stay as never held by the
+    /// file (#1721).
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_written(
+        &self,
+        rel_path: &str,
+        page_id: &Hmtid,
+        content_hash: &str,
+        file_size: i64,
+        file_mtime: i64,
+        content_date: i64,
+        in_file: &[(Hmtid, i64)],
+    ) -> Result<(), AppError> {
+        let mut conn = self.db.conn()?;
+        let tx = conn.immediate()?;
+        self.upsert_in(
+            &tx,
+            rel_path,
+            page_id,
+            content_hash,
+            file_size,
+            file_mtime,
+            content_date,
+        )?;
+        for (id, date) in in_file {
+            ItemRepository::mark_in_file_in(&tx, id, *date)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upsert_in(
+        &self,
+        conn: &Connection,
+        rel_path: &str,
+        page_id: &Hmtid,
+        content_hash: &str,
+        file_size: i64,
+        file_mtime: i64,
+        content_date: i64,
+    ) -> Result<(), AppError> {
         let now = self.db.now_millis();
         let last_synced = last_synced(file_mtime, content_date, now);
-        let conn = self.db.conn()?;
         conn.execute(
             &format!(
                 "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', NULL) \
@@ -121,6 +186,49 @@ impl FileSyncStateRepository {
             ],
         )
         .with_context(|| format!("Failed to upsert file sync state: {rel_path}"))?;
+        Ok(())
+    }
+
+    /// Records that this device begins to write the file. Only the file time changes: the
+    /// hash, the size and `last_synced` stay those of the file before, so the next scan of a
+    /// device that stopped before the write ended tells the file before (nothing was written)
+    /// from any other file, which it takes in item by item. A file not recorded before gets
+    /// a record of no content, dated never.
+    pub fn mark_writing(&self, rel_path: &str, page_id: &Hmtid) -> Result<(), AppError> {
+        let now = self.db.now_millis();
+        let conn = self.db.conn()?;
+        conn.execute(
+            &format!(
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, 'synced', NULL) \
+                 ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime, \
+                 page_id=excluded.page_id"
+            ),
+            params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now],
+        )
+        .with_context(|| format!("Failed to mark {rel_path} as being written"))?;
+        Ok(())
+    }
+
+    /// Puts back a record as it was, every column.
+    pub fn restore(&self, state: &FileSyncState) -> Result<(), AppError> {
+        let conn = self.db.conn()?;
+        conn.execute(
+            &format!(
+                "INSERT OR REPLACE INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ),
+            params![
+                state.rel_path,
+                state.page_id.as_str(),
+                state.content_hash,
+                state.file_size,
+                state.file_mtime,
+                state.last_synced,
+                state.synced_at,
+                state.status,
+                state.missing_since
+            ],
+        )
+        .with_context(|| format!("Failed to put back the record of {}", state.rel_path))?;
         Ok(())
     }
 
@@ -252,5 +360,95 @@ mod tests {
     #[test]
     fn a_date_of_the_content_after_now_counts_as_now() {
         assert_eq!(last_synced(10, 99, 30), 30);
+    }
+
+    /// A database with a page and one item of it, dated 5, that no file holds yet.
+    fn db_with_an_item() -> (tempfile::TempDir, Arc<Db>, Hmtid, Hmtid) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let clock = Arc::new(SteppedClock::default());
+        let db = Arc::new(Db::open(&dir.path().join("journal.db"), clock).unwrap());
+        let ids = IdGenerator::default();
+        initialize(&db, &ids).unwrap();
+        let page = ids.generate_page_id();
+        let item = ids.generate_item_id();
+        let conn = db.conn().unwrap();
+        conn.execute(
+            "INSERT INTO pages (id, dir_path, name, created_date, modified_date) \
+             VALUES (?, '', 'notes', 0, 0)",
+            params![page.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES (?, ?, 5, 5, 'a0', 'x')",
+            params![item.as_str(), page.as_str()],
+        )
+        .unwrap();
+        drop(conn);
+        (dir, db, page, item)
+    }
+
+    fn in_file_date(db: &Db, item: &Hmtid) -> Option<i64> {
+        let conn = db.conn().unwrap();
+        conn.query_row(
+            "SELECT in_file_date FROM items WHERE id = ?",
+            [item.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    // 書いたファイルの記録と、「ファイルにこの項目がある」という印は、一緒に付く。
+    #[test]
+    fn the_record_of_a_written_file_and_the_marks_of_its_items_are_made_together() {
+        let (_dir, db, page, item) = db_with_an_item();
+        let states = FileSyncStateRepository::new(db.clone());
+
+        states
+            .upsert_written(
+                "docs/notes.md",
+                &page,
+                "hash",
+                1,
+                0,
+                0,
+                &[(item.clone(), 5)],
+            )
+            .unwrap();
+
+        assert!(states.find_by_path("docs/notes.md").unwrap().is_some());
+        assert_eq!(in_file_date(&db, &item), Some(5));
+    }
+
+    // 印を付けられなければ、ファイルの記録も残らない。片方だけが残ることはない。
+    // 記録だけが残ると、次の走査はファイルを取り込まず、項目は「ファイルにあったことがない」ままになる。
+    #[test]
+    fn a_written_file_is_not_recorded_when_its_items_cannot_be_marked() {
+        let (_dir, db, page, item) = db_with_an_item();
+        let states = FileSyncStateRepository::new(db.clone());
+        db.conn()
+            .unwrap()
+            .execute("ALTER TABLE items RENAME COLUMN in_file_date TO gone", [])
+            .unwrap();
+
+        let result = states.upsert_written("docs/notes.md", &page, "hash", 1, 0, 0, &[(item, 5)]);
+
+        assert!(result.is_err());
+        assert!(states.find_by_path("docs/notes.md").unwrap().is_none());
+    }
+
+    // 印が同じ項目の行は、書き直さない。変わる行だけを書く。
+    #[test]
+    fn an_item_whose_mark_stays_the_same_is_not_written_again() {
+        let (_dir, db, page, item) = db_with_an_item();
+        let states = FileSyncStateRepository::new(db.clone());
+        let marks = [(item.clone(), 5)];
+        states
+            .upsert_written("docs/notes.md", &page, "hash", 1, 0, 0, &marks)
+            .unwrap();
+
+        let written = ItemRepository::mark_in_file_in(&db.conn().unwrap(), &item, 5).unwrap();
+
+        assert_eq!(written, 0);
     }
 }

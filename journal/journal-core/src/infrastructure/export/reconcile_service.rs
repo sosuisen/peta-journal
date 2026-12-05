@@ -123,6 +123,10 @@ impl MarkdownReconcileService {
         })
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "times the work for a log line only; nothing that is written takes this time"
+    )]
     fn do_scan(&self) -> ScanSummary {
         let started = std::time::Instant::now();
         let Some(root) = self.export.markdown_root() else {
@@ -194,25 +198,12 @@ impl MarkdownReconcileService {
         }
 
         // Files we knew about that are no longer there
-        for state in states.values() {
-            if root.join(&state.rel_path).exists() {
-                continue; // exists but ignored (e.g. renamed to .conflict)
+        for known in states.values() {
+            match self.file_gone(&root, &known.rel_path) {
+                Gone::Missing => summary.new_missing += 1,
+                Gone::WrittenAgain => summary.exported += 1,
+                Gone::Nothing => {}
             }
-            if self.moved_away(&root, state) {
-                // Left from a move taken in before the import dropped the old paths
-                if let Err(e) = self.file_sync_state.delete_by_path(&state.rel_path) {
-                    tracing::warn!("Cannot forget {}: {e}", state.rel_path);
-                }
-                continue;
-            }
-            if state.is_missing() {
-                continue;
-            }
-            if let Err(e) = self.file_sync_state.mark_missing(&state.rel_path) {
-                tracing::warn!("Cannot mark {} missing: {e}", state.rel_path);
-                continue;
-            }
-            summary.new_missing += 1;
         }
 
         // Pages that never got a file (fresh install, or created while the folder was unavailable)
@@ -274,13 +265,70 @@ impl MarkdownReconcileService {
         }
     }
 
-    fn moved_away(&self, root: &Path, state: &FileSyncState) -> bool {
-        match self.pages.find_by_id(&state.page_id) {
-            Ok(Some(page)) => {
-                let current = path_mapper::to_rel_path_of(&page);
-                current != state.rel_path && root.join(current).exists()
+    /// What a file known to this device that may be gone from the folder means, decided while
+    /// no file of a page is changing: the full scan and the watcher both ask here. An export
+    /// that moves a file, or the delete of a page, ends before the record is read here.
+    pub fn file_gone(&self, root: &Path, rel_path: &str) -> Gone {
+        let _files = self.export.files().hold();
+        let state = match self.file_sync_state.find_by_path(rel_path) {
+            Ok(Some(state)) => state,
+            Ok(None) => return Gone::Nothing,
+            Err(e) => {
+                tracing::warn!("Cannot read the record of {rel_path}: {e}");
+                return Gone::Nothing;
             }
-            _ => false,
+        };
+        if root.join(rel_path).exists() {
+            return Gone::Nothing; // exists but ignored (e.g. renamed to .conflict)
+        }
+        let page = match self.pages.find_by_id(&state.page_id) {
+            Ok(page) => page,
+            Err(e) => {
+                tracing::warn!("Cannot read the page of {rel_path}: {e}");
+                return Gone::Nothing;
+            }
+        };
+        let Some(page) = page else {
+            // The page was deleted here, and the device stopped before it forgot the file
+            self.forget(rel_path);
+            return Gone::Nothing;
+        };
+        if state.is_being_written() && state.content_hash.is_empty() {
+            // The device stopped before it wrote the first file at this path: it is written
+            // again. A write over a file before never deletes that file, so a file before
+            // that is gone went elsewhere, and is asked about below
+            self.export.queue_export(&state.page_id);
+            return Gone::WrittenAgain;
+        }
+        let current = path_mapper::to_rel_path_of(&page);
+        if current != rel_path && self.has_file_or_is_written(root, &current) {
+            // Left from a move: taken in before the import dropped the old paths, or a move of
+            // this device that stopped before it forgot the old path
+            self.forget(rel_path);
+            return Gone::Nothing;
+        }
+        if state.is_missing() {
+            return Gone::Nothing;
+        }
+        if let Err(e) = self.file_sync_state.mark_missing(rel_path) {
+            tracing::warn!("Cannot mark {rel_path} missing: {e}");
+            return Gone::Nothing;
+        }
+        Gone::Missing
+    }
+
+    /// The file is there, or this device began to write it (`NOT_WRITTEN_YET`).
+    fn has_file_or_is_written(&self, root: &Path, rel_path: &str) -> bool {
+        root.join(rel_path).exists()
+            || matches!(
+                self.file_sync_state.find_by_path(rel_path),
+                Ok(Some(state)) if state.is_being_written()
+            )
+    }
+
+    fn forget(&self, rel_path: &str) {
+        if let Err(e) = self.file_sync_state.delete_by_path(rel_path) {
+            tracing::warn!("Cannot forget {rel_path}: {e}");
         }
     }
 }
@@ -296,6 +344,17 @@ fn in_scan_order(root: &Path, files: &mut [PathBuf]) {
         let rel = path_mapper::relativize(root, file);
         (path_mapper::conflicted_copy_of(&rel).is_some(), rel)
     });
+}
+
+/// What a file that may be gone from the folder meant (`MarkdownReconcileService::file_gone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    /// Nothing to ask: the file is there, was moved or deleted here, or was missing before.
+    Nothing,
+    /// The file is gone from the folder, newly: the user is asked what to do with its page.
+    Missing,
+    /// The device stopped before it wrote the file: its page is written again.
+    WrittenAgain,
 }
 
 fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {

@@ -8,6 +8,9 @@
 //   node scripts/checks.mjs publish <job>...   runs the publish stages of what the jobs use
 //   node scripts/checks.mjs jobs <file>...     prints the jobs that the files touch
 //                                              (a beta job is left out, and named on stderr)
+//   node scripts/checks.mjs changed <event> [<head>]
+//                                              prints the files that the plan job of the CI counts
+//                                              for the event of the run (`changedFiles`)
 //   node scripts/checks.mjs log                prints the log that the hook writes for HEAD
 //
 // Only a step for another OS (`os`) is skipped on a developer's machine, and reported. In the CI
@@ -133,10 +136,11 @@ function covEnv() {
   return { RUSTUP_TOOLCHAIN: `${channel}-x86_64-pc-windows-msvc` };
 }
 
-// `coverage` are more values of the coverage step: journal and client leave it to the CI
-const rust = (args, coverage = {}) => [
+// `coverage` are more values of the coverage step: journal and client leave it to the CI.
+// `lints` are arguments for clippy itself, after the ones for cargo
+const rust = (args, coverage = {}, lints = '') => [
   { does: 'check', run: 'cargo fmt --check' },
-  { does: 'check', run: `cargo clippy --all-targets ${args}` },
+  { does: 'check', run: `cargo clippy --all-targets ${args}${lints && ` -- ${lints}`}` },
   { does: 'test', run: `cargo test ${args}` },
   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
   { ...coverage, does: 'test', run: 'cargo cov --summary-only', env: covEnv() },
@@ -225,7 +229,10 @@ export const JOBS = {
       'journal/property-names',
     ],
     steps: [
-      ...rust('--workspace', COVERAGE_IN_CI),
+      // journal/clippy.toml disallows the methods that read the time of the system: the time comes
+      // from the injected `Clock` (ADR 106, #1668). clippy only warns of them and passes, so the
+      // lint is an error here
+      ...rust('--workspace', COVERAGE_IN_CI, '-D clippy::disallowed_methods'),
       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
       { does: 'test', run: 'cargo test -p journal-core --no-default-features' },
     ],
@@ -842,6 +849,34 @@ export function jobsFor(files) {
   return Object.keys(JOBS).filter((name) => picked.includes(name) || publishers.has(name));
 }
 
+// The files that the plan job of the CI counts, to pick the jobs (ADR 100). A pull request counts
+// the files it changed itself. A push to main and a run by hand count every file, and so pick every
+// job.
+//
+// For a pull request, actions/checkout checks out refs/pull/N/merge: the head of the pull request
+// merged into main as it is now. Its first parent is that main, and its second the head. The list
+// joins two diffs, as neither holds the other:
+// - from where the head left that main (`main...head`, as GitHub shows the changed files and as the
+//   hook counts them): also a file that main got in the same form in another commit;
+// - from that main to the merge (`main HEAD`): also a file that the three-dot diff drops when there
+//   are two merge bases (criss-cross), and git takes one of them.
+// Neither holds what main got after the pull request was opened. Not the base.sha of the event: it
+// stays where main was then, and the diff from it also held what main got after (#1739). When HEAD
+// is not that merge (a merge of another head, or no merge at all), what the pull request changed is
+// not known: every file counts, so that the plan runs more jobs, never fewer. A failure of git (no
+// merge base, in a shallow clone) throws, and the plan fails
+export function changedFiles(event, head, root = ROOT) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  if (event === 'pull_request') {
+    const [, main, merged] = git('rev-list', '--parents', '-n', '1', 'HEAD')[0].split(' ');
+    if (head && merged === head) {
+      const files = [...git('diff', '--name-only', `${main}...${merged}`), ...git('diff', '--name-only', main, 'HEAD')];
+      return [...new Set(files)].sort();
+    }
+  }
+  return git('ls-files');
+}
+
 // The jobs whose publish stages (`publish: true`) make the dist/ that a job needs: those of the
 // modules that hold a file of its `uses` (ADR 101). A module with a publish job for each platform
 // names in `publishes` the folder that each writes: only a file in that folder brings the job
@@ -1106,10 +1141,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         `left out as beta (ADR 092): ${beta.join(', ')} - neither the hook nor the CI runs it; run it by hand with: node scripts/checks.mjs run <job>`,
       );
     }
+  } else if (command === 'changed' && (args.length === 1 || args.length === 2)) {
+    // One line per file, and none for no file: xargs in the plan job gives each line to jobs
+    process.stdout.write(changedFiles(args[0], args[1]).map((f) => `${f}\n`).join(''));
   } else if (command === 'log' && args.length === 0) {
     console.log(logFileFor());
   } else {
-    console.error('usage: node scripts/checks.mjs run <job> [--alone] [--shard <number>] | publish <job>... | jobs <file>... | log');
+    console.error('usage: node scripts/checks.mjs run <job> [--alone] [--shard <number>] | publish <job>... | jobs <file>... | changed <event> [<head>] | log');
     process.exit(2);
   }
 }

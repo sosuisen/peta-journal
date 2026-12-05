@@ -33,6 +33,9 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    raise_levels_below_one,
+    add_item_date_to_deleted_items,
+    add_in_file_dates,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -143,6 +146,50 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 /// without reading every item (ADR 105).
 fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_items_modified ON items(modified_date);")
+}
+
+/// Version 10: an item is at level 1 or more (#1687). An item below level 1 is put at level 1;
+/// the server refuses such a level from now on, and a level below 1 has no place in the
+/// outline of a page.
+fn raise_levels_below_one(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("UPDATE items SET level = 1 WHERE level < 1;")
+}
+
+/// Version 11: the date an item had when the user deleted it, so that an edit of another
+/// device that the deletion refuses is told from the item as it was (ADR 105). The rows
+/// before have none. The column may be there already: a database put back to an older
+/// version keeps its tables.
+fn add_item_date_to_deleted_items(conn: &Connection) -> rusqlite::Result<()> {
+    let there: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('deleted_items') \
+         WHERE name = 'item_modified_date'",
+        [],
+        |r| r.get(0),
+    )?;
+    if there == 0 {
+        conn.execute_batch("ALTER TABLE deleted_items ADD COLUMN item_modified_date INTEGER;")?;
+    }
+    Ok(())
+}
+
+/// Version 12: the date each item had when the file of its page last held it, as this
+/// device knows (#1721, ADR 110). A device knew this only from dates before: an item not
+/// changed after the last sync of its page counted as written to the file. The rows start
+/// with that, so that the first file after the update is taken in as it was before. The
+/// column may be there already: a database put back to an older version keeps its tables.
+fn add_in_file_dates(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'in_file_date'")?
+        .exists([])?;
+    if has_column {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE items ADD COLUMN in_file_date INTEGER;
+         UPDATE items SET in_file_date = modified_date
+         WHERE modified_date <= (SELECT MAX(last_synced) FROM file_sync_state
+                                 WHERE file_sync_state.page_id = items.page_id);",
+    )
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
@@ -740,12 +787,163 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
         assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
             1
         );
+    }
+
+    // 版11のデータベースを開くと、前回の同期より後に変えていない項目は、ファイルにあったものとして始まる。
+    // 後に変えた項目は、ファイルにあったことのないものとして始まる。前の版が日付から推し量っていたとおりである。
+    #[test]
+    fn a_database_at_version_11_starts_with_the_items_not_changed_after_the_last_sync_as_held_by_the_file(
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES ('item-new', 'p1', 9, 9, 'a1', 'new')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE file_sync_state SET last_synced = 7", [])
+            .unwrap();
+        set_version(&conn, 11);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            count(&conn, "SELECT in_file_date FROM items WHERE id = 'item-p1'"),
+            2
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM items WHERE id = 'item-new' AND in_file_date IS NULL"
+            ),
+            1
+        );
+    }
+
+    fn columns_of_deleted_items(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('deleted_items')")
+            .unwrap();
+        let names = stmt.query_map([], |r| r.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    }
+
+    // 新しいデータベースの消した項目の表には、消したときの項目の日付の列がある。
+    #[test]
+    fn a_new_database_keeps_the_date_an_item_had_when_it_was_deleted() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            columns_of_deleted_items(&conn),
+            ["id", "deleted_date", "item_modified_date"]
+        );
+    }
+
+    // 版9のデータベースを開くと、消したときの項目の日付の列ができ、版が上がる。前からある削除の記録は残り、その日付は空である。
+    #[test]
+    fn a_database_at_version_9_gets_the_column_for_the_date_of_a_deleted_item() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        set_version(&conn, 9);
+        assert_eq!(columns_of_deleted_items(&conn), ["id", "deleted_date"]);
+        conn.execute_batch("INSERT INTO deleted_items (id, deleted_date) VALUES ('i1', 70);")
+            .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        let row: (i64, Option<i64>) = conn
+            .query_row(
+                "SELECT deleted_date, item_modified_date FROM deleted_items WHERE id = 'i1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (70, None));
+    }
+
+    // 列がもうあるデータベースで版だけが古いときも、移行は失敗せず、記録した日付はそのまま残る。
+    #[test]
+    fn the_column_for_the_date_of_a_deleted_item_may_be_there_before_its_migration() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT INTO deleted_items (id, deleted_date, item_modified_date) \
+             VALUES ('i1', 70, 60);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 9).unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT item_modified_date FROM deleted_items WHERE id = 'i1'"
+            ),
+            60
+        );
+    }
+
+    /// The level of the item `id` on the page `p1`.
+    fn level_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT level FROM items WHERE id = ?", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// An item of the level `level` on the page `p1`. Its index is its id.
+    fn add_item_at_level(conn: &Connection, id: &str, level: i64) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, level, body) \
+             VALUES (?, 'p1', 1, 2, ?, ?, ?)",
+            params![id, id, level, id],
+        )
+        .unwrap();
+    }
+
+    // 版9のデータベースを開くと、レベルが0と-1の項目はレベル1になり、版は最新になる（#1687）。
+    #[test]
+    fn a_database_at_version_9_puts_the_items_below_level_1_at_level_1() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "zero", 0);
+        add_item_at_level(&conn, "minus", -1);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(level_of(&conn, "zero"), 1);
+        assert_eq!(level_of(&conn, "minus"), 1);
+    }
+
+    // 版9のデータベースで、レベルが1以上の項目は、起動しても、レベルが変わらない。
+    #[test]
+    fn a_database_at_version_9_keeps_the_items_at_level_1_or_more() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "one", 1);
+        add_item_at_level(&conn, "three", 3);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(level_of(&conn, "one"), 1);
+        assert_eq!(level_of(&conn, "three"), 3);
     }
 
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
@@ -889,14 +1087,23 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 8. The index of
-    /// version 9 goes. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 11. The column of
+    /// version 12 goes. The column of version 11 goes for a version below 11. The index of version 9 goes for a version below 9. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
-        conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
+        conn.execute_batch("ALTER TABLE items DROP COLUMN in_file_date")
             .unwrap();
+        if (2..11).contains(&version) {
+            // Below version 2 the table itself is not there
+            conn.execute_batch("ALTER TABLE deleted_items DROP COLUMN item_modified_date")
+                .unwrap();
+        }
+        if version < 9 {
+            conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
+                .unwrap();
+        }
         if version < 7 {
             conn.execute_batch(
                 "ALTER TABLE property_definitions DROP COLUMN modified;

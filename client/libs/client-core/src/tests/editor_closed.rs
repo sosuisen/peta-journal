@@ -301,9 +301,9 @@ fn an_item_clicked_again_moved_and_blurred_before_its_save_returns_is_no_longer_
 }
 
 // bをクリックしたときに起きたaの入力欄の外れが、aをクリックし直したあとに遅れて届いても、利用者が今いるaの編集は終わらない。
-// 今は終わる（PR #1699 の残る窓）。届く出来事は`an_item_clicked_again_and_blurred_before_its_save_returns_is_no_longer_edited`と同じで、コアには見分けられない。
+// 今は終わる（#1727）。届く出来事は`an_item_clicked_again_and_blurred_before_its_save_returns_is_no_longer_edited`と同じで、コアには見分けられない。
 #[test]
-#[ignore = "known window (PR #1699): a late blur of the item left ends its edit after it was clicked again"]
+#[ignore = "#1727: a late blur of the item left ends its edit after it was clicked again"]
 fn the_late_blur_of_the_item_left_does_not_end_its_edit_after_it_was_clicked_again() {
     let mut h = typed_into_a();
     h.hold("UpdateItem");

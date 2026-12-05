@@ -826,6 +826,18 @@ describe('the item in edit', () => {
     expect(editor.selectionStart).toBe(1);
   });
 
+  // コアの本文で編集欄を書き換えても、カーソルは利用者が置いた所に残る。新しい本文より後ろにあれば、末尾に来る。ファイルの読み直しで、コアは入力欄を開き直さないためである（ADR 104 決定1、#1614）。
+  test('a new body of the core keeps the cursor of the editor, inside the new body', () => {
+    const { editor, redraw } = editing('hello world');
+    editor.setSelectionRange(2, 2);
+    redraw(row('a', 'hello big world', { is_editing: true }));
+    const inside = editor.selectionStart;
+    editor.setSelectionRange(9, 9);
+    redraw(row('a', 'hey', { is_editing: true }));
+
+    expect([inside, editor.selectionStart]).toEqual([2, 3]);
+  });
+
   // コアの本文が変わると、編集欄の本文も変わる。貼り付けや取り消しのためである。
   test('a new body of the core goes into the editor, as after a paste or an undo', () => {
     const { editor, redraw } = editing('one');

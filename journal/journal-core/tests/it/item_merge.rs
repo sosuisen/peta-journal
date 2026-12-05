@@ -410,6 +410,26 @@ fn an_item_deleted_on_the_other_device_goes() {
     assert!(b.conflicts().is_empty());
 }
 
+// 「ファイルにあった」という印の無い項目も、中身の変わらない書き出しのあとは、ファイルにあると分かる。相手が消せば消える（#1721）。
+// 印が付かないままだと、相手が消した項目が、この端末にいつまでも残る。
+#[test]
+fn an_item_not_known_to_be_in_the_file_is_known_after_an_export_that_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, y) = two_devices_with_items(dir.path());
+    // B knows of no item that the file held, as when an older server left the items so
+    let conn = b.core.db.conn().unwrap();
+    conn.execute("UPDATE items SET in_file_date = NULL", [])
+        .unwrap();
+    drop(conn);
+    b.core.export.export_page(&page).unwrap();
+
+    a.delete(&y);
+    b.receive(&a, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x"]);
+    assert!(b.conflicts().is_empty());
+}
+
 // 止めていた端末を起動すると、止めていた間に相手が消した項目は、その端末の古いDBから戻らない（#1321）。
 #[test]
 fn an_item_deleted_on_the_other_device_while_this_one_was_off_goes_when_it_starts() {
@@ -459,6 +479,10 @@ fn an_item_deleted_on_the_other_device_goes_when_the_file_is_dated_before_its_it
     let y = a.add(&page, "y");
     // The clock of the file system can be behind the clock that dates the items
     b.deliver(&a, PAGE);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the time of a file is a time of the file system, not of the `Clock`"
+    )]
     b.date_file(PAGE, SystemTime::now() - Duration::from_secs(60));
     b.sync(PAGE);
 

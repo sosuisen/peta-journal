@@ -204,17 +204,34 @@ impl<H: Host> Bridge<H> {
     /// nothing when the key means nothing to the outline there, and the shell leaves it to its
     /// editor.
     pub fn press(&self, key: &str) -> Result<Option<String>, String> {
+        self.take_press(key, None)
+    }
+
+    /// Takes a key of the shell, as [`Bridge::press`] does, with the number `pressed` that the
+    /// shell gave it. When the core takes the key, the changes show the number (ADR 104,
+    /// decision 3).
+    pub fn press_numbered(&self, key: &str, pressed: u64) -> Result<Option<String>, String> {
+        self.take_press(key, Some(pressed))
+    }
+
+    fn take_press(&self, key: &str, pressed: Option<u64>) -> Result<Option<String>, String> {
         let press: KeyPress = read(key)?;
-        if let KeyPress::InEditor { item_id, chord, .. } = &press {
-            if let Some(key) = self.wiki_key(item_id, chord) {
-                return Ok(Some(self.in_call(|| self.send(Event::WikiKey { key }))));
-            }
-        }
+        let event = match &press {
+            KeyPress::InEditor { item_id, chord, .. } => self
+                .wiki_key(item_id, chord)
+                .map(|key| Event::WikiKey { key }),
+            _ => None,
+        };
         let (_, now_ms) = self.host.now();
-        let Some(event) = self.keys.event_of(&press, now_ms) else {
+        let Some(event) = event.or_else(|| self.keys.event_of(&press, now_ms)) else {
             return Ok(None);
         };
-        Ok(Some(self.in_call(|| self.send(event))))
+        Ok(Some(self.in_call(|| {
+            self.send(event);
+            if let Some(pressed) = pressed {
+                self.send(Event::Pressed { pressed });
+            }
+        })))
     }
 
     /// The key that the popup of page names takes from the editor of an item, named as the
