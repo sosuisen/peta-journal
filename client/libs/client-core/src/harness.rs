@@ -626,6 +626,11 @@ pub struct Harness {
     /// as a slow request does.
     holding: Option<&'static str>,
     held: Vec<Request<ApiOp>>,
+    /// True when every request made after a held one waits behind it, and the held requests
+    /// are answered one at a time: the order of the shells (`policy::InOrder`). Spike of
+    /// #1697: `PETA_HARNESS_IN_ORDER=1` turns it on for every test, to see which tests need an
+    /// order that no shell sends.
+    in_order: bool,
     /// True when the orders to focus an editor wait for `take_focus` instead of an answer at
     /// once, as on iOS, where the field takes the keyboard a moment after it is drawn.
     pub focus_takes_time: bool,
@@ -665,6 +670,7 @@ impl Harness {
             },
             holding: None,
             held: Vec::new(),
+            in_order: std::env::var_os("PETA_HARNESS_IN_ORDER").is_some(),
             focus_takes_time: false,
             held_focus: Vec::new(),
         }
@@ -673,6 +679,14 @@ impl Harness {
     /// Holds the requests of an operation until `release_held`, as a slow server does.
     pub fn hold(&mut self, name: &'static str) {
         self.holding = Some(name);
+    }
+
+    /// Holds the requests of an operation as `hold` does, and every request made after one of
+    /// them behind it: a shell sends the requests one at a time, in the order the core made
+    /// them (`policy::InOrder`), so no request reaches the server before an older one.
+    pub fn hold_in_order(&mut self, name: &'static str) {
+        self.holding = Some(name);
+        self.in_order = true;
     }
 
     /// Answers the held requests, oldest first, and runs what follows.
@@ -689,10 +703,35 @@ impl Harness {
     }
 
     fn answer_held(&mut self) {
+        if self.in_order {
+            // One at a time: what an answer sends next waits behind the requests still held
+            while !self.held.is_empty() {
+                let request = self.held.remove(0);
+                if self.holding == Some(op_name(&request.operation)) {
+                    self.held.insert(0, request);
+                    break;
+                }
+                self.answer_api(request);
+                self.pump();
+            }
+            return;
+        }
         for request in std::mem::take(&mut self.held) {
             self.handle(Effect::Api(request));
         }
         self.pump();
+    }
+
+    fn answer_api(&mut self, mut request: Request<ApiOp>) {
+        let op = request.operation.clone();
+        let state = &self.model.state;
+        let answer = self.api.answer(
+            &op,
+            &|id| state.get_item_by_id(id).map(|item| (*item).clone()),
+            &|| state.items().iter().map(|item| (**item).clone()).collect(),
+        );
+        self.api.calls.push(op);
+        let _ = request.resolve(answer);
     }
 
     /// The field of the oldest order to focus an editor takes the keyboard now: that order is
@@ -770,22 +809,15 @@ impl Harness {
     fn handle(&mut self, effect: Effect) {
         match effect {
             Effect::Render(_) => {}
-            Effect::Api(mut request) => {
+            Effect::Api(request) => {
                 // A held request is checked again when it is answered; the check is the same
                 check_sent_bodies(&request.operation);
-                if self.holding == Some(op_name(&request.operation)) {
+                let behind = self.in_order && !self.held.is_empty();
+                if behind || self.holding == Some(op_name(&request.operation)) {
                     self.held.push(request);
                     return;
                 }
-                let op = request.operation.clone();
-                let state = &self.model.state;
-                let answer = self.api.answer(
-                    &op,
-                    &|id| state.get_item_by_id(id).map(|item| (*item).clone()),
-                    &|| state.items().iter().map(|item| (**item).clone()).collect(),
-                );
-                self.api.calls.push(op);
-                let _ = request.resolve(answer);
+                self.answer_api(request);
             }
             Effect::Timer(mut request) => match request.operation {
                 TimerOp::Start { .. } => self.timers.push(request),

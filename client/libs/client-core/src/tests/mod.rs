@@ -72,3 +72,4 @@ mod history;
 
 // ネイティブのシェルとの境界
 mod native_border;
+mod save_on_its_way;
