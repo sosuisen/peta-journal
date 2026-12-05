@@ -279,6 +279,12 @@ pub fn focus_moved_at(model: &mut Model, item_id: String, asked_at: AskedAt) -> 
         let done = run(|api| async move { api.send_event(Event::MoveDone { handover: true }) });
         return Command::all([keys, done]);
     }
+    let went = crate::ops::edit::the_item_the_keys_go_to(model, &[&item_id], &item_id);
+    if went.as_deref() != Some(item_id.as_str()) {
+        let keys = crate::ops::edit::keys_to_where_the_user_went(model, &item_id, went);
+        let done = run(|api| async move { api.send_event(Event::MoveDone { handover: true }) });
+        return Command::all([keys, done]);
+    }
     let order = model.state.order_focus(Some(&item_id));
     let keys = model.key_relay.hand_over();
     run(move |api| async move {

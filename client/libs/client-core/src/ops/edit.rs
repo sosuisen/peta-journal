@@ -527,10 +527,18 @@ pub fn editor_focused(model: &mut Model, _item_id: Option<String>, order: u64) -
         model.key_relay.release(None);
         return done();
     };
+    let ordered = model
+        .state
+        .focus_order()
+        .and_then(|last| last.item_id.clone());
     let item_id = Some(target.item_id);
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
         model.key_relay.release(None);
+        // (ウ): the keyboard is in the field of the order, but the user went to another item
+        if ordered != item_id {
+            return focus_editor(model, item_id);
+        }
         return done();
     }
     let order = model.state.order_focus(item_id.as_deref());
@@ -559,6 +567,32 @@ fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
         .focused_item_id()
         .filter(|id| Some(*id) != leaving)
         .map(|id| KeyTarget::new(id, None))
+}
+
+/// One rule (spike, (イ)): the item that the keys of an edit that moved go to. The edit moved
+/// from one of `from` to `to`; when the user went to another item since the hold began, as by a
+/// click, the keys and the edit stay there.
+pub fn the_item_the_keys_go_to(model: &Model, from: &[&str], to: &str) -> Option<String> {
+    match edited(model, None) {
+        Some(now) if !from.contains(&now.item_id.as_str()) && now.item_id != to => {
+            Some(now.item_id)
+        }
+        _ => Some(to.to_string()),
+    }
+}
+
+/// One rule (spike, (ウ)): the edit moved to `made`, but the user went to `went` since, as by a
+/// click. The keys typed before the click go to `made`; the order of it carries them. The keys
+/// after the click, and the edit, go to `went` at the answer (`editor_focused`).
+pub fn keys_to_where_the_user_went(model: &mut Model, made: &str, went: Option<String>) -> Cmd {
+    let before = model.key_relay.hand_over_before_click();
+    let (target, keys) = if before.is_empty() {
+        (went, model.key_relay.hand_over())
+    } else {
+        (Some(made.to_string()), before)
+    };
+    let order = model.state.order_focus(target.as_deref());
+    run(move |api| async move { api.focus_editor(target, keys, order).await })
 }
 
 /// The editor where the hold started, while its item is still there.

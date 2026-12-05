@@ -400,7 +400,12 @@ pub fn show_split(
         // The split is not shown, and no editor of it takes the keyboard (ADR 104, 3a)
         return keys_back_where_the_hold_started(model);
     };
-    let keys = model.key_relay.hand_over();
+    let went = crate::ops::edit::the_item_the_keys_go_to(model, &[item_id], focus_id);
+    let keys = if went.as_deref() == Some(focus_id) {
+        model.key_relay.hand_over()
+    } else {
+        Vec::new()
+    };
     model
         .state
         .update_item(item_id, |i| i.body = written.body.clone());
@@ -424,12 +429,17 @@ pub fn show_split(
         .undo
         .commit(Some(CursorState::new(focus_id, 0)), model.clock_ms);
 
+    let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
+    if went.as_deref() != Some(focus_id) {
+        let reread = read_again_if_out_of_place(model, &ids);
+        let keys = crate::ops::edit::keys_to_where_the_user_went(model, focus_id, went);
+        return Command::all([keys, reread]);
+    }
     model.state.add_editing_item(focus_id);
     model.state.remove_editing_item(item_id);
     // The caret stays where the text was cut
     model.state.set_focused_item(focus_id, Some(0));
     let order = model.state.order_focus(Some(focus_id));
-    let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     let reread = read_again_if_out_of_place(model, &ids);
     let target = focus_id.to_string();
     let focus = run(move |api| async move { api.focus_editor(Some(target), keys, order).await });

@@ -24,6 +24,8 @@ pub struct KeyRelay {
     /// the hold leaves it as it is: it is read only at an answer, and the order of that answer
     /// set it anew.
     moved: bool,
+    /// One rule (spike, (ウ)): how many of the keys held came before a click on another item.
+    clicked: Option<usize>,
 }
 
 /// An editor that held keys go back to: the editor of the item, with the cursor where the core
@@ -121,6 +123,34 @@ impl KeyRelay {
         held.drain(..end).collect()
     }
 
+    /// One rule (spike, (ウ)): the user clicked another item while the core holds keys. The keys
+    /// held so far are for the edit that moves; the keys after it, for the item clicked.
+    pub fn mark_click(&mut self) {
+        if let Some(held) = &self.held {
+            self.clicked.get_or_insert(held.len());
+        }
+    }
+
+    /// One rule (spike, (ウ)): as [`KeyRelay::hand_over`], but only the keys before the click.
+    pub fn hand_over_before_click(&mut self) -> Vec<DeferredKey> {
+        let Some(at) = self.clicked.take() else {
+            return Vec::new();
+        };
+        self.moved = false;
+        let Some(held) = &mut self.held else {
+            return Vec::new();
+        };
+        let at = at.min(held.len());
+        let end = held[..at]
+            .iter()
+            .position(|key| !key.is_typed_character())
+            .map_or(at, |n| n + 1);
+        if end < at {
+            self.clicked = Some(at - end);
+        }
+        held.drain(..end).collect()
+    }
+
     /// True when the edit started to move to another editor after the last order, as when the
     /// shell played the Enter of that order: the keys held are for the editor it moves to.
     pub fn moved_after_order(&self) -> bool {
@@ -131,6 +161,7 @@ impl KeyRelay {
     /// returned, for an order to its editor. None when no key was held, or none could go back.
     pub fn release(&mut self, target: Option<KeyTarget>) -> Option<KeyTarget> {
         self.origin = None;
+        self.clicked = None;
         let keys = self.held.take().unwrap_or_default();
         if keys.is_empty() {
             return None;

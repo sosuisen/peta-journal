@@ -333,7 +333,12 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         // The join is not shown, and no editor of it takes the keyboard (ADR 104, 3a)
         return keys_back_where_the_hold_started(model);
     };
-    let keys = model.key_relay.hand_over();
+    let went = crate::ops::edit::the_item_the_keys_go_to(model, &[item_id, &merged.id], "");
+    let keys = if went.as_deref() == Some("") {
+        model.key_relay.hand_over()
+    } else {
+        Vec::new()
+    };
     let meet = char_len(&before.body);
     model
         .state
@@ -385,15 +390,20 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         .undo
         .commit(Some(CursorState::new(&focused, cursor)), model.clock_ms);
 
-    model.state.add_editing_item(&focused);
-    model.state.remove_editing_item(item_id);
-    model.state.set_focused_item(&focused, Some(cursor));
-    let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {
         (_, true) => done(),
         (Some(_), false) => read_again_if_out_of_place(model, &made_ids),
         (None, false) => reload_shown_page(model),
     };
+    if went.as_deref() != Some("") {
+        model.state.remove_editing_item(item_id);
+        let keys = crate::ops::edit::keys_to_where_the_user_went(model, &focused, went);
+        return Command::all([keys, read]);
+    }
+    model.state.add_editing_item(&focused);
+    model.state.remove_editing_item(item_id);
+    model.state.set_focused_item(&focused, Some(cursor));
+    let order = model.state.order_focus(Some(&focused));
     let focus = run(move |api| async move { api.focus_editor(Some(focused), keys, order).await });
     Command::all([focus, read])
 }

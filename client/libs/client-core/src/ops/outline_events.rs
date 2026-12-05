@@ -25,6 +25,9 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
         .focused_item_id()
         .filter(|id| *id != item_id)
         .map(str::to_string);
+    if left.is_some() {
+        model.key_relay.mark_click();
+    }
     model.state.add_editing_item(item_id);
     model.state.set_focused_item(item_id, Some(cursor));
     match left {
