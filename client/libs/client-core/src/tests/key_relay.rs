@@ -875,7 +875,7 @@ fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
 
 // 預かり中にShift+上の矢印と「x」を打つと、シェルがShift+矢印を新しい項目の欄で押し、項目の選択に移る。編集している項目はなくなるので、「x」はどの欄にも渡らず、コアは選択の画面から編集へ引き戻さない（ADR 104、3a「選択の画面に移ったとき」）。
 #[test]
-#[ignore = "L6 of the review of #1646: 3a reopens the item where the hold began; to decide"]
+#[ignore = "#1704 (L6 of the review of #1646): 3a reopens the item where the hold began; to decide"]
 fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
     let mut h = held_after_enter(&[
         DeferredKey {
