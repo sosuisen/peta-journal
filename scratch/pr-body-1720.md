@@ -2,7 +2,7 @@
 
 Refs #1685
 
-ブランチ：`test/sync-matrix-answers-and-keeps`。`origin/main` 72af29b5 をマージ済みで、先頭は b2ac6fa1 である。
+ブランチ：`test/sync-matrix-answers-and-keeps`。`origin/main`（PR #1757、PR #1758 を含む）をマージ済みで、先頭は 73537a06 である。
 作者のマシン（polaris）が止まっているので、cloud-1 がマージと、下の決定の反映を引き継いだ。
 
 ## 概要
@@ -48,13 +48,14 @@ Refs #1685
 1. 利用者は、ファイルの名前を見て、編集を持つ自分の端末で「消す」と答える。その意図は強い。
 2. `.conflict` のファイルは、ただの写しではなく、あとで利用者に判断を求める衝突の跡である。利用者が消すと決めたページがファイルとして残ると、利用者は戸惑う。
 
-この決定は ADR 111（"A Page Deleted by the Answer of the User Leaves No Copy"）に書く。ADR は別のPRである。
+この決定は ADR 111（"A Page Deleted by the Answer of the User Leaves No Copy"）にある（PR #1757、マージ済み）。確認ページの注意書きも足された（PR #1758、マージ済み）。
 
 ## 決定の反映（b7fe89ac、b2ac6fa1）
 
 - 決まり「失われた文は `.conflict` にある」は、**その行で、確認への答えが消したページの文**を数えない。
   - 例外の一覧に20件を足す形ではない。`second_is_of_the_text_of_first` も広げていない。検査の条件として書いた（`lost_and_deleted_by_answer`）。
   - 数えないのは、答えがページを消す直前に、そのページの項目が持っていた文だけである。`answer_delete` が、消す直前の項目の文を返す。
+  - 項目の文がまるごと同じときだけ外す。その文を含むだけの別の項目では外さない（`a_text_that_is_only_a_part_of_an_item_of_the_page_deleted_by_the_answer_is_a_lost_text`）。
 - 代わりに、そういう行には、次を求める：2台は同じになる、どちらにもそのページは無い、どちらにも `.conflict` のファイルは無い。あとで控えを残すようにしたり、消さなくなったりすると、テストが落ちる。
 - 狭さを確かめるテスト（`cargo test` で毎回走る）：
   - `a_text_that_went_with_a_page_deleted_by_the_answer_is_not_a_lost_text`
@@ -62,18 +63,41 @@ Refs #1685
   - `a_lost_text_in_no_conflict_file_breaks_the_rule_when_no_answer_deleted_its_page`
   - `a_page_with_an_edit_the_other_device_never_saw_goes_whole_by_the_answer_and_leaves_no_copy`：20行のうち3つの形を実際に走らせ、上の期待を確かめる。
   - `a_page_deleted_by_the_answer_that_stays_or_leaves_a_copy_breaks_the_rule`
-- b7fe89ac は、テストだけを先に入れたコミットで、4件が落ちる（Red）。b2ac6fa1 で通る。
 
-## 測定（b2ac6fa1、cloud-1 のコンテナー）
+## 「あとの変更が残る」決まりを、移動、削除、定義にも当てた（95d2fa97、295d0998、73537a06）
+
+レビューで、先頭のコメントは「Bの変更は両方の端末に残る」と言うのに、`mark_of` が項目の削除、移動、定義、ページの削除を見ていない、と分かった。`mark_of` を `later_kept` に置きかえ、端末の状態から次を見る。
+
+| Bの変更 | 残ったと数える条件 |
+|---|---|
+| 文、タグ、プロパティ、名前 | 今までどおり、印が状態にある |
+| 項目の削除（x、y、z、w） | 項目が、どのページにも無い |
+| ページの中の移動 | 項目が、ページの先頭（または末尾）にある |
+| 別のページへの移動 | 項目が、移った先のページにあり、元のページに無い |
+| 定義、定義の削除 | 定義が、Bの残したとおりである |
+| ページの削除 | ページが無い |
+
+見ていないもの：カードの削除、Aが足した項目の削除、Bができなかった変更。
+
+これで見つかり、`LATER_NOT_KEPT` に理由と一緒に足した行（一覧は10件から14件になった）：
+
+- `body/move-to-page same-item`、順番あり、Crossed、先に書く・書かない：**Bの移動が戻り、項目が両方のページに残る**（2台とも `a[x,y-E1,z-EU] | b[w,y-E1]`）。時計のずれなし、Bが遅れのときに起きる。Bが進みのときは、移動が残る。理由は #1683（ADR 110 の決定1、2）。今までは、行列がこれを通していた。
+- `body/delete-page same-page`、順番あり、Crossed、先に書く・書かない：**Bが消したページが戻る**（2台とも `a[x,y-E1,z-EU]`）。時計のずれに関係なく起きる（10行）。Aの別の項目の編集のファイルがあとから届き、Bが新しいページとして取り込むためである。`docs/folder-sync-journeys.md` のジャーニー2、ステップ10が「消したい」と「まだ使いたい」が衝突したときは編集を優先する、としている動きである。**これはレビューの指摘に無かった行で、検査を広げて見つかった。**
+
+項目の削除、ページの中の移動、定義では、破れる行は無かった。
+
+`LATER_NOT_KEPT` のコメントは、タグとプロパティの6件の理由を ADR 108 に直した（#1682 は、認めるとして閉じられた）。
+
+b7fe89ac と 95d2fa97 は、テストだけを先に入れたコミットで、それぞれ4件が落ちる（Red）。
+
+## 測定（cloud-1 のコンテナー）
 
 - `cargo fmt --check`：通る。
-- `cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`：通る（`main` に入った PR #1681 の `journal/clippy.toml` で）。
-- `cargo test -p journal-core --test it`（`setpriv` で権限を落として）：481 が通る。無視 10。
-- 行列（`sync_matrix -- --ignored`、1640行）、2回：
-  - 8つのうち6つが通る。落ちるのは `the_whole_table_part_3`、`_4` で、決まりを破る行は5行。`main` と同じ5行である。
-  - **このコンテナーだけで落ちる5行**（走査がファイルを取る順のため。spica では `main` は 8/8 と聞いた）：`move-to-page/body same-item` 同時 先に書く Straight 遅れ 3000・300000、`body/move-to-page same-item` 同時 先に書く Crossed 進み 0・3000・300000。メッセージは「`NOT_KEPT` にあるのに、文が失われていない」。
-  - 新しい条件が当たる行は、ちょうど上の20行である（一時的な出力を足して数えた。その出力はコミットしていない）。20行とも、新しい期待（2台が同じ、ページ無し、`.conflict` 無し）を守る。
-  - 「あとの変更が残る」決まり（`LATER_NOT_KEPT`）を破る行は無い。
+- `cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`：通る。
+- `cargo test -p journal-core --test it`（`setpriv` で権限を落として）：485 が通る。無視 10（295d0998 で測った）。
+- 行列（`sync_matrix -- --include-ignored`、1640行）：8つのうち6つが通る。落ちるのは `the_whole_table_part_3`、`_4` の5行で、`main` と同じである（295d0998 で測った。73537a06 は、パターンの書き方だけを変えたコミットで、行列は走らせ直していない。`cargo test` で走る分は通る）。
+  - **このコンテナーだけで落ちる5行**（走査がファイルを取る順のため。spica では 8/8 と聞いた）：`move-to-page/body same-item` 同時 先に書く Straight 遅れ 3000・300000、`body/move-to-page same-item` 同時 先に書く Crossed 進み 0・3000・300000。メッセージは「`NOT_KEPT` にあるのに、文が失われていない」。
+  - ADR 111 の条件が当たる行は、ちょうど20行である（b2ac6fa1 で、一時的な出力を足して数えた。その出力はコミットしていない）。
 
 ## #1685 のチェックボックス
 
