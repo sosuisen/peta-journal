@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 /// What a test runs: the items `(id, body)` on the page, the item edited at the start, the acts
 /// of the user, and the operations the server may refuse.
+#[derive(Clone)]
 pub struct Scenario {
     pub items: &'static [(&'static str, &'static str)],
     pub start: &'static str,
