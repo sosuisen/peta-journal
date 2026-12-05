@@ -336,3 +336,72 @@ J: d0 body y; d0 export; d1 first x; d1 export; d1 up; d0 up; d0 take docs/d/a.m
 ## 回し方の注意
 
 - `cargo test --workspace` は回していない(駆動の道具のテストの入口だけを回した)。このコンテナは root で動くので、main の `writing_files` の 4 件は、ここでは落ちる。
+
+---
+
+# 5 回目: 根の直し(PR #1744)の前後を、直した道具で比べ直した
+
+2026-12-05。前 = `c18918691^1` = `00966080f`(根の直しの前の main)、後 = `c18918691`(PR #1744 のマージ)。`sync_sim` は b80f48366 のもの(「見た」の決め方の誤り 2 つを直したあと)。4 回目の確かめは、直す前の道具でしたものである。誤りは「見た」を少なく数えたので、`kept:*` の失敗を隠していたかもしれない。それを確かめた。歩行は版ごとに 2 回で、2 回の結果は全部同じだった。
+
+## 決まった列(直した道具)
+
+| 列 | 前 | 後 |
+|---|---|---|
+| A、B、C | 何も破れない | 何も破れない |
+| D | `items:nobody-made-after-an-ordered-move` | 同じ + `kept:moveto` |
+| E、F、G、H | `items:nobody-made` | `items:nobody-made` |
+| I | 何も破れない | `items:nobody-made-after-an-ordered-move`、`kept:moveto` |
+| J | `aside:add`、`kept:add` | `aside:add`、`kept:add` |
+| 9 手 | `kept:add` | 何も破れない |
+| touch の 7 手、種 343 の 13 手 | `aside:add`、`kept:add` | 何も破れない |
+| 6 手(書き出した編集が負ける) | `aside:body` | `aside:body` |
+
+4 回目と同じ判定である。
+
+## 筋書き(`--ignored` の 15 件)
+
+前でも後でも、15 件とも通る(破れる決まりの種類は、前後で同じ)。
+
+## 2500 + 2500 本(直した道具)
+
+| 決まり | 時計なし 前 → 後 | 時計あり 前 → 後 |
+|---|---|---|
+| `kept:add` | 3 → 0 | 4 → 1 |
+| `aside:add` | 2 → 0 | 2 → 1 |
+| `kept:body` | 1 → 0 | – |
+| `kept:moveto` | 217 → 217 | 225 → 224 |
+| `kept:prop` | 233 → 234 | 249 → 249 |
+| `kept:tag` | 141 → 141 | 120 → 120 |
+| `kept-past-the-limit:*` | – | 3 / 5 / 4 → 同じ |
+| `alike:pages` / `alike:properties` | 208 / 1 → 同じ | 177 / 1 → 同じ |
+| `rest`、`kept:delete` | 0 → 0 | 0 → 0 |
+| `aside:body` | 63 → 61 | 68 → 65 |
+| `aside:prop` / `aside:tag` | 184 → 185 / 15 → 15 | 211 → 211 / 26 → 26 |
+| `items:nobody-made` | 134 → 136 | 127 → 131 |
+| `items:nobody-made-after-an-ordered-move` | 268 → 273 | 267 → 269 |
+
+### 前後で違う種(14 本と 13 本。4 回目と同じ種)
+
+- 足した項目が消えなくなった: 549、1005、2248 / 629、1497、2248。
+- `aside:body` が消えた: 1985、2129(`kept:body` も) / 815、1427、1985。`kept:moveto` が消えた: 1233 / 720。
+- 新しい id の項目が増えただけ: 806、883、1781、2021、2261、2284 / 186、1126、1394、1508、2021、2284。
+- **後だけで `kept:*` が破れる種は 2 つ(どちらも時計なし)**:
+  - **2231**(`kept:moveto`、`items:nobody-made-after-an-ordered-move`): 列 I。直した道具で縮め直しても同じ 9 手で、前は何も破れず、後は移動が戻り、x の文(`x-m2m`)は新しい id の項目として a に残る。**ADR 110 の代わり 1(二重になる。文は残る)**。5 回ずつ再生して同じ。
+  - **1488**(`aside:prop`、`kept:prop`): **違いではない。** 歩行が、26 手めから別の道を通る(乱歩は、端末の状態で次の出来事を選ぶ)。後の歩行の 40 手を前の版で再生すると、同じく `aside:prop`、`kept:prop`。前の歩行の 40 手を後の版で再生すると、同じく何も破れない。同じ出来事の列なら、前後で判定は同じである。破れる形は #1682(受け入れた動き)。
+- 後だけで `rest`、`alike:*` が破れる種: 無い。
+
+### 2 つめの直しで新しく見えた種は、根の直しの前も同じか
+
+| 種 | 前 | 後 |
+|---|---|---|
+| 728(時計なし) | `aside:prop`、`kept:prop` | 同じ |
+| 782、1607(時計なし・あり) | `items:nobody-made-after-an-ordered-move`、`kept:moveto` | 同じ |
+| 462、1518(時計あり) | `items:nobody-made-after-an-ordered-move`、`kept:moveto` | 同じ |
+| 1782(時計あり) | `aside:prop`、`items:nobody-made-after-an-ordered-move`、`kept:moveto`、`kept:prop` | 同じ |
+
+どれも、根の直しの前から同じである。根の直しで新しく出たものではないので、縮めていない。
+
+## まとめ
+
+- **「main が持っていたもので、根の直しのあとに新しく失うものは無い」は、直した道具でも成り立つ。** 後だけで `kept:*`、`rest`、`alike:*` が破れるのは、列 I(種 2231)だけで、ADR 110 の代わり 1 である。列 D も同じ。
+- 直す前の道具が隠していた `kept:*` は、根の直しの前後で同じ種に、同じ形で出る。

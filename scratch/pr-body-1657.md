@@ -101,17 +101,19 @@
 - 2 つめの直しで、乱歩の `aside:body` は 97 本から 61 本(時計あり: 100 本から 65 本)、`aside:tag` は 3 本ずつ減った。隠れていた `kept:moveto`(2 本と 5 本)と `kept:prop`(1 本)が出た。**新しい種類の決まりは破れていない。** 誤りは、誤報を出すだけでなく、「見た」を少なく数えることで `kept` の失敗を隠す向きにも働いていた。
 - 名前を付けた例 12 個、筋書きの一覧は、どれも変わらない(筋書きの中の走数だけが変わった: 時計を戻す筋書きの `aside:body` は 45 走から 7 走)。
 - 道具そのもののテスト 3 件を足した。直す前の版では、1 件めと 2 件めが落ちる。3 件めは、決まりを丸ごと外すと落ちる。
+- **#1721 の根の直し(PR #1744)の前後を、直した道具で比べ直した**(前 = 00966080f、後 = c18918691、同じ 2500 + 2500 本、2 回ずつ、揺れは 0 本)。前後で違う種は 14 本と 13 本で、直す前の道具で比べたときと同じ種だった。後だけで `kept:*` が破れるのは 2 つ: 種 2231(例 I。移動が戻り、項目が二重になる。文は残る。ADR 110 の代わり)と、種 1488(歩行が別の道を通るだけで、同じ出来事の列を前後の版で再生すると判定は同じ。違いではない)。後だけで `rest`、`alike:*` が破れる種は無い。`kept:add` は 3 → 0 と 4 → 1(残る 1 本は例 J)、`kept:moveto` は 217 → 217 と 225 → 224。2 つめの直しで新しく見えた `kept:moveto`、`kept:prop` の種(728、782、1607、462、1518、1782)は、根の直しの前も同じ形で破れる。
 
 ### main が進んで変わったこと
 
 - **PR #1711**(負けた中身を控えに残す): 編集と項目の削除(384 走)が、`aside:body` 34 走から「何も破れない」になりました。
-- **PR #1744**(#1721 の根の直し、ADR 110): 9 手と 7 手の知られた失敗 2 件が「何も破れない」になり、テストの名前と期待を書き換えました。乱歩 2500 本の `kept:add` は 3 本から 0 本です。ページの改名・移動と編集の筋書き 2 つで、`aside:body` が出なくなり、一覧から外しました。列 D と I は、`kept:moveto` が加わりました(ADR 110 の受け入れた代わり)。
+- **PR #1744**(#1721 の根の直し、ADR 110): 9 手と 7 手の知られた失敗 2 件が「何も破れない」になり、テストの名前と期待を書き換えました。乱歩 2500 本の `kept:add` は 3 本から 0 本です。ページの改名・移動と編集の筋書き 2 つは、一覧から `aside:body` を外しました(直す前の道具では、#1744 の前に出て、後に出ませんでした。直した道具では、前でも後でも出ません)。列 D と I は、`kept:moveto` が加わりました(ADR 110 の受け入れた代わり)。
 
 ## どのジョブが回すか、いくら掛かるか
 
 - 回すのは `scripts/checks.mjs` の **`journal` ジョブ**です。その `cargo test --workspace` と `cargo test -p journal-core --no-default-features` が、通常の 11 件を回します。CI では、カバレッジの段(`cargo cov`)も、もう 1 回回します。
 - 足される時間は、1 回の `cargo test` につき**約 5 秒**です(`it` 全体は、このコンテナで 21〜23 秒)。フック(PR を作る前)では 2 回で約 10 秒、CI では 3 回で約 15 秒です。
 - **フックにも CI にも入れます**(通常のテストなので、何も設定しなくても入ります)。`#[ignore]` の 15 件(約 4 分)と 2500 本の乱歩(約 3.5 分ずつ)は、どちらにも入れません。手で回します。
+- 時計の lint(PR #1681、`journal/clippy.toml`): 道具がシステムの時計を読むのは 1 か所(`drive.rs` の `stopwatch`、回した時間を報告に書くため。どの実行もそれを読まない)で、そこに理由を付けた `#[allow(clippy::disallowed_methods)]` を付けました。
 - **検証の設定は、何も緩めていません。** `scripts/checks.mjs`、フック、CI の定義、カバレッジの下限、clippy の設定は変えていません。変えたのは `journal/journal-core/tests/it/` の下だけです。テストを消したり、弱めたりもしていません。
 
 ## 回し方
@@ -158,17 +160,16 @@ SIM_EVENTS="d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; d1 body x; d1 wr
 | #1662 の歩行から #1721 | 乱歩で見つけ、9 手に縮めた。直しの試作 3 つと、マージの前の枝を、同じ 2500 + 2500 本で比べた |
 | #1436 | 見つからない(書き出しが 1 手のため) |
 
-## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` c18918691 をマージしたあと)
+## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` 72af29b54 をマージしたあと)
 
-- `cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D warnings`: 通った。
+- `node scripts/checks.mjs run journal`(fmt、`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`、`cargo test --workspace`、`cargo cov`、`--no-default-features`)と `run guard`(168 件): 通った。`cargo clippy --all-targets --workspace -- -D warnings` も通った。
 - `cargo test -p journal-core --test it sync_sim`: 11 件が通った。`-- --ignored`: 15 件が通った(221 秒)。
-- `cargo test --workspace` と `--no-default-features`: 全部通った(journal-core の lib 230、`it` 482、26 件は ignore。journal-server 83 + 38)。このコンテナは root で動くので、`setpriv --bounding-set=-dac_override,-dac_read_search` を付けて回した。付けないと、main の `writing_files` の 4 件(書けないフォルダを作るテスト)が落ちる。
+- `cargo test --workspace` と `--no-default-features`: 全部通った(journal-core の lib 234、`it` 488、26 件は ignore。journal-server 83 + 38)。このコンテナは root で動くので、`setpriv --bounding-set=-dac_override,-dac_read_search` を付けて回した。付けないと、main の `writing_files` の 4 件(書けないフォルダを作るテスト)が落ちる。
 - 乱歩 2500 本(時計の出来事なし)と 2500 本(`SIM_JUMPS=1`): 道具を直す前は、種ごとの結果が PR #1744 の枝で回したときと全部同じ。直したあとの違いは、上の「道具の誤報」に書いた。
 
 ## 確かめていないこと
 
 - issue #1657 のチェック項目のうち、この PR がするのは、数え上げと種の道具、検査、回す数と時間です。**proptest の性質テスト(`item_merger.rs`、`page_matcher.rs`)と、ADR 062 の届く順 2 つは、していません。** そのため `Refs` にしています。
-- カバレッジの段(`cargo cov`)は、ここでは回していない(CI に任せる段)。
 - Windows と macOS。本物の Dropbox。3 台以上。ページの改名・移動・削除を含む乱歩(`SIM_PAGES=1`)。
 - 変異テスト(テストだけの PR のため)。
 - 種 1604(#1756)の原因。
