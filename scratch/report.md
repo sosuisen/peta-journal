@@ -1,57 +1,44 @@
-2026-12-05 (UTC) — ページ間の移動と編集（効果2）: 場所の特定・赤テスト・修正案。実装はしていない。D は未実行、`fix/scan-takes-the-page-file-before-its-copies` は変更していない。
+2026-12-05 (UTC) — #1661 の小さい修正: 1〜5 完了。悪化なし。
 
-ブランチ `fix/move-and-edit-in-any-scan-order`（main a2f15d0ac から）、1 回 push: 96300335b。PR なし。
+ブランチ `fix/move-and-edit-in-any-scan-order` を push: 0976bc7ac（main a2f15d0ac から 4 コミット）。PR なし。本文の下書きは `scratch/pr-body-1661.md`。
 
-## 1. どこで結果が決まるか（`journal-core/src/infrastructure/export/item_merger.rs`）
+## 1. 修正（24a208f50）
 
-- **L374–383 `read_file_items`**: ファイルの項目の id が「この端末では別のページにある項目」のとき、`of_another_page = true` とし、id を捨てて新しい id を振る（「コピーペーストされた項目を奪わない」ための扱い）。移動とコピーを区別していない。
-- **L628–636 `plan_merge` の `None if …` の腕**: `fi.of_another_page && facts.file_modified < page_modified` のとき、その項目を黙って落とす。`file_lost` を立てないので `.conflict` は作られない（ADR 105 決定 4 は「後の変更・削除が拒んだ編集のファイルは残す」だが、別ページへ移動した項目は挙げていない）。
-- **L655–665 `plan_merge` の `existing` ループ**: ファイルにない項目は、`changed_after_file` か `not_written_yet`（`modified_date > last_synced || !was_in_file`）のときだけ残す。そうでなければ「相手が消した」として落とす。
+`item_merger.rs`: `read_file_items` が、別のページにある同じ id の項目を覚え、文が違えば `FileItem::differs_on_another_page` を立てる。`plan_merge` の「落とす」腕は、それが立っていれば `file_lost` を立てる。取り込みはそのファイルを `.conflict` として残す。
 
-### 順序つき（移動を取り込んでから編集）— 順序に依存する
+`existing` ループ（ファイルに無い項目を落とす）: 編集した端末は自分の編集済みの項目をここで落とすが、それは自分のファイルを書いたあとだけで、そのファイルは動かした端末に届いて、上の修正で `.conflict` に残る。ここで別に失われる文は見つからなかったので、変えていない。
 
-- a.md（出ていったページ）が先: y が a から落ち（L655–665）、次の b.md で y の id はどこにも無いので、そのままの id で入る。編集は通る。
-- b.md（入ったページ）が先: y はまだページ a にあるので L374–383 で**新しい id** になる。次の a.md で元の id の y が落ちる。端末 2 の y は別の id になり、元の id への編集は `Item not found` で拒否される。
+## 2. テスト（fd083c93f、7 本、すべて緑）
 
-### 同時（片方が移動、片方が編集）— 単体ファイルの流れでは順序に依存せず、どちらの順でも誤り
+- 損失の 2 本: 緑。終わりは `a[x,z] | b[w,y]`、文は動かした端末の `.conflict`。
+- 編集が新しい 2 本: 今の形 `a[x,y edited,z] | b[w,y]`（ADR 110 決定 1・2）を述べる。
+- 順序つき・b.md 先: 今の形（`Item not found` で断られる、#1661・#1683）を述べる。編集が通るようになると落ちる。
+- 順序つき・a.md 先: 編集が通り `b[w,y edited]`。
+- 手で行を別ページのファイルに写す: 新しい項目になり `.conflict` なし（同じ文・違う文）。既存の `a_line_with_the_id_of_an_item_of_another_page_leaves_that_item_alone` も緑のまま。
+- `#[ignore]` は使っていない。
 
-- 編集のほうが新しい: 編集した端末で、a.md に y が無くても編集済みの y は残る（L655–665 の `not_written_yet`）。b.md の y は L374–383 で新しい id になる。結果 `a[x, y edited, z] | b[w, y]`（項目が 2 つ、文は失われない。ADR 110 の費用 1 の形）。
-- 移動のほうが新しい: 移動した端末は、相手の a.md の「y edited」を L374–383 と L628–636 で黙って落とす（`.conflict` なし）。編集した端末は、自分のファイルを書いたあとなので、a.md に y が無いと L655–665 で編集済みの y を落とす。結果 `a[x, z] | b[w, y]`、**編集は `.conflict` も無く失われる**（`NOT_KEPT` の行と同じ形）。
+## 3. マトリクス（8 部、tmpfs と ext4、main と比較）
 
-マトリクスで同時の 5 行が a.md / b.md の順で変わったのは、書き出し済みファイルの衝突（conflicted copy）と走査が絡む流れで、上の 2 つの結果のどちらに落ちるかが変わるためと見ている。この経路は単体ファイルのテストでは再現していない（未確認）。
+- 変わった行: tmpfs 15、ext4 10。すべて「良くなった」（lost が `(印, false)` → `(印, true)`、`.conflict` が 1 つ増える、最終状態は同じ）。同じ 0、悪くなった 0。
+  - `body/move-to-page same-item` 同時: not written・Straight・ahead ×3、written・Straight・ahead ×3、written・Crossed・ahead ×3（最後の 3 行は tmpfs だけ。main の ext4 ではもともと損失なし）
+  - `move-to-page/body same-item` 同時: not written・Crossed・behind ×2、written・Crossed・behind ×2、written・Straight・behind ×2（最後の 2 行は tmpfs だけ。同上）
+- `NOT_KEPT` の 6 項目すべてが文を残すようになったので、リストと `is_not_kept` を外した（0976bc7ac）。外したあと、tmpfs も ext4 も 8 部とも通過。main の ext4 で落ちていた 5 行もこのブランチでは通る（項目が 2 つの形のままで、損失なし）。
+- 注意: この 5 行は、tmpfs と ext4 でまだ形が違う（tmpfs: 項目 1 つ＋`.conflict`、ext4: 項目 2 つ）。走査順のブランチで揃う見込み。
 
-## 2. 赤テスト（`journal-core/tests/it/move_and_edit_in_any_order.rs`、6 本）
+## 4. ウォーク（道具 9b1a483f7、種 0..2500、plain と jumps、各 2 回。2 回の差なし）
 
-順序の注入は、2 つのファイルを届けてから `sync_file` を指定の順で呼ぶ方法（ウォッチャーと同じ経路）。`list_files_as` は main に無いので使っていない。
+| 規則 | plain 前→後 | jumps 前→後 |
+|---|---|---|
+| `aside:body` | 61 → 29 | 65 → 35 |
+| `aside:prop` | 185 → 183 | 211 → 208 |
+| ほか | 変化なし | 変化なし |
 
-望む終わり方としてテストに書いたもの: 2 台が同じになる／項目 y は 1 つだけ／編集した文はページにある、または（移動が項目全体を取ったときは）`.conflict` にある。順序つきはさらに「編集が拒否されない」「ページ b が `[w, y edited]`」。
+修正後だけで破れる種: なし（全規則）。道具の通常テスト 11 本は修正後の木でも緑。
 
-| テスト | main での結果 |
-|---|---|
-| 順序つき・a.md 先 | 緑（望む終わり方の見張り） |
-| 順序つき・b.md 先 | 赤: `Item not found` |
-| 同時・編集が新しい・a.md 先 | 赤: 項目が 2 つ `[["x","y edited","z"],["w","y"]]` |
-| 同時・編集が新しい・b.md 先 | 赤: 同上 |
-| 同時・移動が新しい・a.md 先 | 赤: 文が失われる `[["x","z"],["w","y"]]`、バックアップなし |
-| 同時・移動が新しい・b.md 先 | 赤: 同上 |
+## 5. 検査
 
-同時のテストでは、変更が新しいほうの端末が先に相手のファイルを受け取る（逆向きだと「移動が新しい」場合も項目が 2 つになるだけで、損失は出なかった）。
+fmt、clippy（workspace、`-D clippy::disallowed_methods`）、`cargo test --workspace`（setpriv）、`--no-default-features`、`checks.mjs run guard`（169 本）すべて通過。
 
-私の考え: ADR 105（項目ごとに後の変更が残る）と、ページ内の移動と文の扱い（`MOVE_AND_TEXT`: 後のほうが項目全体を取り、文は失われない）に合わせるなら、**編集が新しいとき → ページ b に「y edited」が 1 つ**、**移動が新しいとき → ページ b に y が 1 つで、編集の文は `.conflict` に残る**（決定 4 の延長）。ADR 110 の費用 1（2 つになるが失われない）を受け入れる選択もあり得るが、その場合は「編集が新しい」2 本の期待を変える必要がある。これは開発者の判断。
+## 次
 
-## 3. 修正案（未実装）
-
-- **小さい修正（損失だけ止める）**: L628–636 の腕で、`of_another_page` の項目の内容がこの端末の同じ id の項目と違うとき `file_lost` を立てる。編集は `.conflict` に残る。項目が 2 つになる形と順序つきの拒否は残る。
-- **根本の修正**: L374–383 で、id が別ページにある項目を「移動」として扱う。id を保ったままこのページへ移し、文は項目の日付で後のほうを取る（負けた文は `.conflict`）。あわせて、移動で出ていった項目を元ページのファイルが「削除」として落とさないようにする。これで a.md / b.md の順に依らなくなる。コピーペースト（同じ id が 2 つのファイルにある）との区別が要る。元ページのファイルにまだその id があるかで分けられるが、ファイルが 1 つずつ届く間は分からないので、待つ仕組み（既存の `Waiting`）が要りそう。
-
-### マトリクスへの見込み（実行していない、推定）
-
-- `NOT_KEPT` の 6 項目: どちらの修正でも「失われない」に変わるはずで、リストから外すことになる（リストは古くなれない作り）。
-- `NOT_AS_TOGETHER` の `body/move-to-page same-item`（順序つき・Crossed、「古いファイルが来ると元のページにも残る」）: 根本の修正で変わる見込み。小さい修正では変わらない。
-- `move-to-page/body same-item` 順序つき 20 行の拒否: 根本の修正で、並べ替えに頼らず消える見込み。
-- `LATER_NOT_KEPT` という名前のリストは main の `sync_matrix.rs` には見当たらない（あるのは `NOT_AS_TOGETHER`、`NOT_ALIKE`、`NOT_KEPT`、`MOVE_AND_TEXT`）。
-
-## 未確認
-
-- 同時の 5 行が走査の順で変わる正確な経路（conflicted copy 経由）。
-- 修正案はどちらも試していない。
+マージ後、走査順のブランチに main をマージして C を両ファイルシステムでやり直し、D へ。
