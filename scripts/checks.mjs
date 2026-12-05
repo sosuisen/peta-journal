@@ -850,18 +850,25 @@ export function jobsFor(files) {
 // job.
 //
 // For a pull request, actions/checkout checks out refs/pull/N/merge: the head of the pull request
-// merged into main as it is now. Its first parent is that main, and its second the head. The diff
-// from where the head left that main (`main...head`, as GitHub shows the changed files and as the
-// hook counts them) holds only what the pull request changed. Not the base.sha of the event: it
-// stays where main was when the pull request was opened, and the diff from it also held what main
-// got after (#1739). When HEAD is not that merge (a merge of another head, or no merge at all),
-// what the pull request changed is not known: every file counts, so that the plan runs more jobs,
-// never fewer
+// merged into main as it is now. Its first parent is that main, and its second the head. The list
+// joins two diffs, as neither holds the other:
+// - from where the head left that main (`main...head`, as GitHub shows the changed files and as the
+//   hook counts them): also a file that main got in the same form in another commit;
+// - from that main to the merge (`main HEAD`): also a file that the three-dot diff drops when there
+//   are two merge bases (criss-cross), and git takes one of them.
+// Neither holds what main got after the pull request was opened. Not the base.sha of the event: it
+// stays where main was then, and the diff from it also held what main got after (#1739). When HEAD
+// is not that merge (a merge of another head, or no merge at all), what the pull request changed is
+// not known: every file counts, so that the plan runs more jobs, never fewer. A failure of git (no
+// merge base, in a shallow clone) throws, and the plan fails
 export function changedFiles(event, head, root = ROOT) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
   if (event === 'pull_request') {
     const [, main, merged] = git('rev-list', '--parents', '-n', '1', 'HEAD')[0].split(' ');
-    if (head && merged === head) return git('diff', '--name-only', `${main}...${merged}`);
+    if (head && merged === head) {
+      const files = [...git('diff', '--name-only', `${main}...${merged}`), ...git('diff', '--name-only', main, 'HEAD')];
+      return [...new Set(files)].sort();
+    }
   }
   return git('ls-files');
 }
