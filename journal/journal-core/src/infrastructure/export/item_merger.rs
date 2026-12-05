@@ -15,6 +15,7 @@ use crate::domain::model::{Item, Page};
 use crate::domain::property_key::PropertyKey;
 use crate::domain::search::SearchIndex;
 use crate::error::AppError;
+use crate::infrastructure::persistence::item_repository::Deletion;
 use crate::infrastructure::persistence::property_repository::list_values;
 use crate::infrastructure::persistence::{ItemRepository, PropertyRepository};
 
@@ -37,8 +38,12 @@ pub struct MergeResult {
     pub needs_write_back: bool,
     /// The page now holds a change that no file holds yet, so it is newer than the file.
     pub changed_here: bool,
-    /// A change in the file that was not seen here lost, so the file is worth keeping.
+    /// A change in the file that was not seen here lost, to a later change here or to the
+    /// deletion of its item here, so the file is worth keeping.
     pub file_lost: bool,
+    /// The items of the page as they were before the merge, when a change made here and not
+    /// written to a file yet lost to the file, so the page as it was is worth keeping.
+    pub lost_here: Option<ItemsBefore>,
     /// An item was edited in the file by hand, and got a date the file does not have yet.
     pub restamped: bool,
     /// The hashtags of the page's items before and after the merge, so the caller can keep
@@ -49,6 +54,22 @@ pub struct MergeResult {
     /// without the transclusion, which [`ItemMerger::transclude_waiting`] sets once the
     /// source comes in: a folder taken in for the first time brings the pages in any order.
     pub waiting_transclusions: Vec<(Hmtid, Hmtid)>,
+}
+
+/// What a merge is about to lose, for the caller to keep before anything changes.
+pub struct Losses<'a> {
+    /// See [`MergeResult::file_lost`].
+    pub file_lost: bool,
+    /// See [`MergeResult::lost_here`].
+    pub lost_here: Option<&'a ItemsBefore>,
+}
+
+/// The items of a page with their properties, as they were before a merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemsBefore {
+    pub items: Vec<Item>,
+    pub scalars: BTreeMap<String, BTreeMap<String, String>>,
+    pub lists: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 pub struct ItemMerger {
@@ -82,6 +103,7 @@ impl ItemMerger {
         file_modified: i64,
         mode: MergeMode,
         now: i64,
+        keep: &dyn Fn(&Losses) -> Result<(), AppError>,
     ) -> Result<MergeResult, AppError> {
         let page_id = &page.id;
         let page_rel_path = path_mapper::to_rel_path_of(page);
@@ -96,6 +118,8 @@ impl ItemMerger {
             PropertyRepository::find_scalar_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
         let lists = PropertyRepository::find_list_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
 
+        let in_file = ItemRepository::find_in_file_dates_in(&tx, page_id)?;
+
         let (file_items, any_missing_id) =
             self.read_file_items(&tx, parsed_items, &by_id, &page_rel_path)?;
         let plan = plan_merge(
@@ -106,10 +130,27 @@ impl ItemMerger {
                 page_modified: page.modified_date,
                 file_modified,
                 mode,
+                in_file: &in_file,
+                latest_given: self.items.db().latest_given(),
                 scalars: &scalars,
                 lists: &lists,
             },
         );
+        let lost_here = plan.lost_here.then(|| ItemsBefore {
+            items: existing.clone(),
+            scalars: scalars.clone(),
+            lists: lists.clone(),
+        });
+        // What loses is kept before the first change, within the transaction: nothing else
+        // changes the page between the decision and the commit, and when a copy cannot be
+        // written nothing is taken in. A stop between the copy and the commit leaves a copy
+        // of something that was not lost, which does no harm; the other order would lose it.
+        if plan.file_lost || lost_here.is_some() {
+            keep(&Losses {
+                file_lost: plan.file_lost,
+                lost_here: lost_here.as_ref(),
+            })?;
+        }
         let entries = &plan.entries;
         let n = entries.len();
 
@@ -240,6 +281,11 @@ impl ItemMerger {
                 }
             }
 
+            // The file of the page holds the item as it is here now. A copy is another file
+            if !matches!(mode, MergeMode::Copy { .. }) && !edited_by_hand {
+                ItemRepository::mark_in_file_in(&tx, id, modified_date)?;
+            }
+
             let have = scalars.get(id.as_str()).cloned().unwrap_or_default();
             if self.sync_scalar_properties(&tx, id.as_str(), &pi.properties, &have)? {
                 changed = true;
@@ -265,6 +311,7 @@ impl ItemMerger {
             needs_write_back,
             changed_here: plan.differs_from_file || restamped,
             file_lost: plan.file_lost,
+            lost_here,
             restamped,
             tags_before,
             tags_after,
@@ -342,7 +389,7 @@ impl ItemMerger {
                     self.ids.generate_item_id()
                 }
             };
-            let deleted_date = ItemRepository::deleted_date_in(tx, &id)?;
+            let deletion = ItemRepository::deletion_in(tx, &id)?;
             seen.insert(id.clone());
             // The file holds relative Markdown links; the app stores wikilinks and hashtags
             let body = page_link_converter::to_wikilinks(&pi.body, page_rel_path);
@@ -358,7 +405,7 @@ impl ItemMerger {
                 parsed: pi,
                 id,
                 of_another_page,
-                deleted_date,
+                deletion,
                 body,
                 transclude,
             });
@@ -470,8 +517,8 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
-    /// When the user deleted the item here, if so.
-    deleted_date: Option<i64>,
+    /// The record of the user deleting the item here, if so.
+    deletion: Option<Deletion>,
     body: String,
     transclude: Option<Hmtid>,
 }
@@ -522,6 +569,10 @@ struct MergeFacts<'a> {
     page_modified: i64,
     file_modified: i64,
     mode: MergeMode,
+    /// The date each item had when the file of the page last held it, as this device knows.
+    in_file: &'a BTreeMap<String, i64>,
+    /// The latest date the clock of this device gave or followed.
+    latest_given: i64,
     scalars: &'a BTreeMap<String, BTreeMap<String, String>>,
     lists: &'a BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
@@ -531,13 +582,16 @@ struct MergePlan<'a> {
     entries: Vec<Entry<'a>>,
     differs_from_file: bool,
     file_lost: bool,
+    /// A change made here and not written to a file yet lost to the file.
+    lost_here: bool,
 }
 
 /// Decides for every item which side it comes from, by the rules in
 /// docs/folder-sync-future.md: the later change of an item stays. An item only here stays when
 /// it changed after the file was written, or was not written to a file yet: the other device
 /// cannot have deleted it. An item only in the file comes in, unless the user deleted it here
-/// after its last change, or an older file holds it after it moved to another page.
+/// after its last change, or an older file holds it after it moved to another page. An item
+/// here that the file replaces is lost when no file holds it yet (ADR 105).
 fn plan_merge<'a>(
     file_items: &'a [FileItem<'a>],
     existing: &'a [Item],
@@ -547,6 +601,7 @@ fn plan_merge<'a>(
     let mut kept: Vec<&'a Item> = Vec::new();
     let mut differs_from_file = false;
     let mut file_lost = false;
+    let mut lost_here = false;
     let (by_item, is_copy, last_synced) = match facts.mode {
         MergeMode::WholeFile => (false, false, i64::MAX),
         MergeMode::ItemByItem { last_synced } => (true, false, last_synced),
@@ -572,22 +627,39 @@ fn plan_merge<'a>(
             }
             None if by_item
                 && ((is_copy && fi.body.is_empty())
-                    || fi.deleted_date.is_some_and(|date| date >= stamp)
+                    || deleted_since(fi, stamp)
                     || (fi.of_another_page && facts.file_modified < page_modified)) =>
             {
+                // The user deleted the item without seeing this edit, so the file is worth
+                // keeping
+                file_lost |= deleted_since(fi, stamp) && edited_before_deletion(fi);
                 differs_from_file = true;
             }
-            _ => from_file.push(Entry {
-                source: Source::File(fi),
-                old_idx: old.map(|o| o.idx.as_str()),
-            }),
+            _ => {
+                // The item here changed after the last sync, so no file holds what it says.
+                // A date the clock did not follow is of another device, which holds it
+                lost_here |= old.is_some_and(|o| {
+                    o.modified_date > last_synced
+                        && o.modified_date <= facts.latest_given
+                        && !same_content(o, fi, facts.scalars, facts.lists)
+                });
+                from_file.push(Entry {
+                    source: Source::File(fi),
+                    old_idx: old.map(|o| o.idx.as_str()),
+                });
+            }
         }
     }
     for old in existing {
         let in_file = file_items.iter().any(|fi| fi.id == old.id);
         let changed_after_file = old.modified_date > facts.file_modified;
-        if by_item && !in_file && (is_copy || changed_after_file || old.modified_date > last_synced)
-        {
+        // The other device can have deleted only what the file held: the item as it is now
+        // was in the file, as this device wrote it or took it in. A file this device wrote
+        // may never have reached the other device, so the dates must say so too: the item
+        // is not later than the last sync. The mark only ever keeps more (#1721)
+        let was_in_file = facts.in_file.get(old.id.as_str()) == Some(&old.modified_date);
+        let not_written_yet = old.modified_date > last_synced || !was_in_file;
+        if by_item && !in_file && (is_copy || changed_after_file || not_written_yet) {
             differs_from_file = true;
             kept.push(old);
         }
@@ -614,7 +686,23 @@ fn plan_merge<'a>(
         entries,
         differs_from_file,
         file_lost,
+        lost_here,
     }
+}
+
+/// The user deleted the item here at the date of the item in the file or after it, so the
+/// item does not come back.
+fn deleted_since(fi: &FileItem, stamp: i64) -> bool {
+    fi.deletion.is_some_and(|deletion| deletion.date >= stamp)
+}
+
+/// The item in the file is dated after the item the user deleted here was: the file holds
+/// an edit of another device. Only the date of the item itself tells; the date of its file
+/// moves with every other item. A deletion recorded without the date of the item tells
+/// nothing either.
+fn edited_before_deletion(fi: &FileItem) -> bool {
+    let deleted_at = fi.deletion.and_then(|deletion| deletion.item_date);
+    matches!((fi.parsed.modified, deleted_at), (Some(date), Some(at)) if date > at)
 }
 
 /// The fields of the item itself match; the properties and the index are not looked at.

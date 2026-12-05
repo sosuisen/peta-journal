@@ -336,7 +336,7 @@ final class ShellTests: JournalTestCase {
         var given: [String] = []
         repeat {
             waitUntil("the core orders a field to take the keyboard") { self.shell.waitsForTheKeyboard }
-            given += names(shell.keyboardTaken())
+            given += names(shell.keyboardTaken(id(of: "")))
             waitUntil("the core orders again or no longer holds") {
                 self.shell.waitsForTheKeyboard || !self.shell.holdsKeys
             }
@@ -362,11 +362,25 @@ final class ShellTests: JournalTestCase {
         XCTAssertTrue(shell.holdsKeys)
 
         shell.hold("c")
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
 
         waitUntil("the core orders the field again") { self.shell.waitsForTheKeyboard }
-        XCTAssertEqual(names(shell.keyboardTaken()), ["c"])
+        XCTAssertEqual(names(shell.keyboardTaken(id(of: ""))), ["c"])
         waitUntil("the core no longer holds") { !self.shell.holdsKeys }
+    }
+
+    // 注文には、その項目の欄がキーボードを取ったときだけ答える。ほかの項目の欄が取っても答えず、コアは預かり続ける（ADR 104 の決定2）。
+    func testAnOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() throws {
+        try pressEnterAtTheEndOfFirst()
+        waitForTheOrderOfTheNewItem()
+
+        XCTAssertEqual(shell.keyboardTaken(id(of: "first")), [])
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+        XCTAssertTrue(shell.holdsKeys)
+
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
+        XCTAssertFalse(shell.waitsForTheKeyboard)
+        XCTAssertFalse(shell.holdsKeys)
     }
 
     // 欄が最後の注文に答えると、預かりはすぐに終わる。そのあとすぐに打った文字は、捨てられずに欄へ入る。
@@ -374,7 +388,7 @@ final class ShellTests: JournalTestCase {
         try pressEnterAtTheEndOfFirst()
         waitForTheOrderOfTheNewItem()
 
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
 
         XCTAssertFalse(shell.holdsKeys)
     }
@@ -400,7 +414,7 @@ final class ShellTests: JournalTestCase {
 
         XCTAssertFalse(shell.waitsForTheKeyboard)
         waitUntil("the core no longer holds") { !self.shell.holdsKeys }
-        XCTAssertEqual(shell.keyboardTaken(), [])
+        XCTAssertEqual(shell.keyboardTaken(id(of: "")), [])
         XCTAssertEqual(bodies(), ["first", ""])
     }
 
@@ -478,7 +492,9 @@ final class ShellTests: JournalTestCase {
         _ what: String, _ holds: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line
     ) {
         let answering = {
-            _ = self.shell.keyboardTaken()
+            if let edited = self.shell.view.outline.rows.first(where: \.isEditing)?.item.id {
+                _ = self.shell.keyboardTaken(edited)
+            }
             return holds()
         }
         waitUntil(what, answering, file: file, line: line)

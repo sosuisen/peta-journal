@@ -1,5 +1,7 @@
 //! Item persistence.
 
+use std::collections::BTreeMap;
+
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -44,6 +46,16 @@ const SELECT_ITEM_WITH_DESCENDANTS: &str = "WITH RECURSIVE descendants AS (\
      SELECT b.id, b.page_id, b.parent_id, b.created_date, b.modified_date, b.idx, b.level, b.body, b.collapsed, b.transclude_item_id, \
      p.dir_path, p.name, p.type \
      FROM descendants b JOIN pages p ON b.page_id = p.id ORDER BY b.idx";
+
+/// The record of an item the user deleted here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deletion {
+    /// When the item was deleted.
+    pub date: i64,
+    /// The date the item had when it was deleted. A server before schema version 11 did not
+    /// record it.
+    pub item_date: Option<i64>,
+}
 
 #[derive(Debug, Clone)]
 pub struct ItemRepository {
@@ -361,6 +373,60 @@ impl ItemRepository {
         Ok(())
     }
 
+    /// The date each item of the page had when the file of the page last held it, as this
+    /// device knows: it wrote the item to the file with that date, or took it in from the
+    /// file. An item that is not here was never in the file as this device knows (#1721).
+    pub fn find_in_file_dates_in(
+        conn: &Connection,
+        page_id: &Hmtid,
+    ) -> Result<BTreeMap<String, i64>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, in_file_date FROM items WHERE page_id = ? AND in_file_date IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([page_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Remembers that the file of the page holds the item as it was at the date. A row that
+    /// says so already is not written again. Returns the number of rows written.
+    pub fn mark_in_file_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<usize, AppError> {
+        let mut stmt = conn.prepare_cached(
+            "UPDATE items SET in_file_date = ?1 WHERE id = ?2 AND in_file_date IS NOT ?1",
+        )?;
+        Ok(stmt.execute(params![date, id.as_str()])?)
+    }
+
+    /// The items among the given ones that the file of the page is not known to hold as they
+    /// are, with their dates: what a file written from the items has to be marked with. Reads
+    /// only, so that a file that changes nothing takes no write lock.
+    pub fn not_in_file_yet(
+        &self,
+        page_id: &Hmtid,
+        items: &[Item],
+    ) -> Result<Vec<(Hmtid, i64)>, AppError> {
+        let conn = self.db().conn()?;
+        let known = ItemRepository::find_in_file_dates_in(&conn, page_id)?;
+        Ok(items
+            .iter()
+            .filter(|i| known.get(i.id.as_str()) != Some(&i.modified_date))
+            .map(|i| (i.id.clone(), i.modified_date))
+            .collect())
+    }
+
+    /// Remembers that the file of the page holds the items as they were at the dates given.
+    pub fn mark_in_file(&self, in_file: &[(Hmtid, i64)]) -> Result<(), AppError> {
+        if in_file.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.db().conn()?;
+        let tx = conn.immediate()?;
+        for (id, date) in in_file {
+            ItemRepository::mark_in_file_in(&tx, id, *date)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Deletes an item on the given connection, as part of a larger transaction.
     pub fn delete_in(tx: &Connection, id: &Hmtid) -> Result<(), AppError> {
         // Foreign keys are not enforced on these connections, so the types are removed by hand
@@ -371,10 +437,18 @@ impl ItemRepository {
 
     /// Gives an item a new index on the given connection, as part of a larger transaction.
     /// Remembers that the user deleted the item here, for the files that still hold it.
-    pub fn record_deleted_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<(), AppError> {
+    /// `item_date` is the date the item had then: a file that holds the item with a later
+    /// date holds an edit the user did not see when deleting it (ADR 105).
+    pub fn record_deleted_in(
+        conn: &Connection,
+        id: &Hmtid,
+        date: i64,
+        item_date: i64,
+    ) -> Result<(), AppError> {
         conn.execute(
-            "INSERT OR REPLACE INTO deleted_items (id, deleted_date) VALUES (?, ?)",
-            params![id.as_str(), date],
+            "INSERT OR REPLACE INTO deleted_items (id, deleted_date, item_modified_date) \
+             VALUES (?, ?, ?)",
+            params![id.as_str(), date, item_date],
         )?;
         Ok(())
     }
@@ -387,14 +461,24 @@ impl ItemRepository {
 
     /// When the user deleted the item here, if so.
     pub fn deleted_date_in(conn: &Connection, id: &Hmtid) -> Result<Option<i64>, AppError> {
-        let date = conn
+        Ok(Self::deletion_in(conn, id)?.map(|deletion| deletion.date))
+    }
+
+    /// The record of the user deleting the item here, if so.
+    pub fn deletion_in(conn: &Connection, id: &Hmtid) -> Result<Option<Deletion>, AppError> {
+        let deletion = conn
             .query_row(
-                "SELECT deleted_date FROM deleted_items WHERE id = ?",
+                "SELECT deleted_date, item_modified_date FROM deleted_items WHERE id = ?",
                 [id.as_str()],
-                |r| r.get(0),
+                |r| {
+                    Ok(Deletion {
+                        date: r.get(0)?,
+                        item_date: r.get(1)?,
+                    })
+                },
             )
             .optional()?;
-        Ok(date)
+        Ok(deletion)
     }
 
     /// Gives an item a new modified date, for a change kept outside the item row.

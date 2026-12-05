@@ -105,6 +105,8 @@ pub struct OutlinePanel {
     pub focus_order: Option<FocusOrder>,
     pub focused_item_id: Option<String>,
     pub key_relay_holding: bool,
+    /// The number of the last key press that the core took (ADR 104, decision 3).
+    pub pressed: u64,
     pub wiki: WikiView,
     pub scrolled_from_top: bool,
 }
@@ -264,6 +266,7 @@ fn panels<B>(view: &ViewModel<B>) -> Vec<Panel> {
             focus_order: outline.focus_order.clone(),
             focused_item_id: outline.focused_item_id.clone(),
             key_relay_holding: outline.key_relay_holding,
+            pressed: outline.pressed,
             wiki: outline.wiki.clone(),
             scrolled_from_top: outline.scrolled_from_top,
         }),

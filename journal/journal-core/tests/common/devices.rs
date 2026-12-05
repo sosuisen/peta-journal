@@ -50,6 +50,13 @@ impl Device {
         }
     }
 
+    /// Sets the clock of the device back by the milliseconds given, as when the system
+    /// corrects a clock that ran ahead, or the user sets it back. The dates the device gave
+    /// so far stay, so they are later than its clock until the clock passes them (#1662).
+    pub fn set_clock_back(&self, millis: i64) {
+        self.clock.advance(-millis);
+    }
+
     pub fn new(dir: &Path) -> Device {
         Device::with(dir, WAIT)
     }
@@ -296,7 +303,30 @@ pub fn two_devices_made(
     let ahead = a_ahead_millis();
     a.clock.advance(ahead.max(0));
     b.clock.advance((-ahead).max(0));
+    a.set_clock_back(a_back_millis());
     (a, b)
+}
+
+/// The variable of the environment that sets the clock of A back by the milliseconds given,
+/// after A wrote its first pages and B took them in: a clock that the system corrected, or
+/// that the user set back. It is not a clock that was always behind: the dates A gave so far
+/// are later than its clock now. It is for a run by hand that looks at what goes wrong then
+/// (#1662):
+///
+/// ```text
+/// JOURNAL_TEST_A_BACK_MILLIS=3000 cargo test -p journal-core --test it
+/// ```
+pub const A_BACK_MILLIS: &str = "JOURNAL_TEST_A_BACK_MILLIS";
+
+/// How far `two_devices_made` sets the clock of A back after the first exchange: 0 unless
+/// `A_BACK_MILLIS` says otherwise
+pub fn a_back_millis() -> i64 {
+    let Ok(millis) = std::env::var(A_BACK_MILLIS) else {
+        return 0;
+    };
+    millis
+        .parse()
+        .unwrap_or_else(|e| panic!("{A_BACK_MILLIS}={millis}: {e}"))
 }
 
 /// The variable of the environment that puts the clocks of the two devices of every test
