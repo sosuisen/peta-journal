@@ -50,7 +50,7 @@ END A, B:              a=[4FQZ:x, 482S:x, y, z-B]    b=[w, 4BFH:x]
 直せない、と判断した。試したこと：
 
 - 取り込みがファイルに従って項目を消すとき、`deleted_items` に記録する（1行）。競合コピーは、記録のある項目を戻さなくなる。
-- 結果：リストDでは、ページbの x も入らなくなり、**x の本文がどこにも無くなった**（a=[0AWP:x…]、b=[w]。元の x が消えた）。`journal-core` の結合テストは9つ落ちた：`verify_1662_walk` の5つ、`item_merge::an_item_only_in_the_version_that_lost_comes_back_from_the_copy_on_both`、`item_merge::a_copy_of_the_file_written_here_waits_until_that_file_is_replaced`、シミュレーションの2つ。
+- 結果：リストDでは、ページbに x が入らなくなった（a=[0AWP:x, y, z-B]、b=[w]）。**移動の結果が失われる**。本文 x は、ページaの重複（新しいID）にだけ残る。`journal-core` の結合テストは9つ落ちた：`verify_1662_walk` の5つ、`item_merge::an_item_only_in_the_version_that_lost_comes_back_from_the_copy_on_both`、`item_merge::a_copy_of_the_file_written_here_waits_until_that_file_is_replaced`、シミュレーションの2つ。
 - 理由：5つの並びでも、端末は、相手のファイルに従って項目を消したあとで、競合コピーからその項目を戻す。D と同じ道である。この実験は捨てた（コミットしていない）。
 
 `move_items_in` が日付を進める点（レビューの指摘）は、D では効いていない。D で残るのは、動かした端末Aの項目ではなく、端末Bで競合コピーが戻した項目である。
