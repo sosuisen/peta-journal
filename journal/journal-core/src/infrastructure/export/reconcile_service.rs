@@ -163,6 +163,7 @@ impl MarkdownReconcileService {
                 tracing::warn!("Cannot walk {}: {e}", dir.display());
                 continue;
             }
+            in_scan_order(&root, &mut files);
             for file in files {
                 let rel = path_mapper::relativize(&root, &file);
                 if path_mapper::is_ignored(&rel) {
@@ -284,6 +285,19 @@ impl MarkdownReconcileService {
     }
 }
 
+/// Puts the files in the order a scan takes them in: the files of pages first, their
+/// conflicted copies after, each by name. The file system lists them in an order of its own
+/// (by name on NTFS, by a hash of the name on ext4 and APFS), and a copy taken in before the
+/// file of its page waits for the next scan. With one order the same folder gives the same
+/// result on every machine. The watcher still takes files in as they come, so nothing may
+/// depend on this order to be right.
+fn in_scan_order(root: &Path, files: &mut [PathBuf]) {
+    files.sort_by_cached_key(|file| {
+        let rel = path_mapper::relativize(root, file);
+        (path_mapper::conflicted_copy_of(&rel).is_some(), rel)
+    });
+}
+
 fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -301,5 +315,41 @@ fn unchanged_on_disk(file: &Path, state: &FileSyncState) -> bool {
     match std::fs::metadata(file) {
         Ok(meta) => meta.len() as i64 == state.file_size && mtime_millis(&meta) == state.file_mtime,
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 走査は、ページのファイルを先に、その競合コピーを後に取り込む。ファイルシステムが返す順には、よらない。
+    #[test]
+    fn a_scan_takes_the_files_of_pages_before_their_conflicted_copies() {
+        let root = Path::new("/w");
+        let mut files: Vec<PathBuf> = [
+            "docs/d/a (PC's conflicted copy 2026-12-05).md",
+            "docs/d/b.md",
+            "docs/d/a.md",
+            "docs/a (PC's conflicted copy 2026-12-05).md",
+        ]
+        .iter()
+        .map(|rel| root.join(rel))
+        .collect();
+
+        in_scan_order(root, &mut files);
+
+        let rels: Vec<String> = files
+            .iter()
+            .map(|f| path_mapper::relativize(root, f))
+            .collect();
+        assert_eq!(
+            rels,
+            [
+                "docs/d/a.md",
+                "docs/d/b.md",
+                "docs/a (PC's conflicted copy 2026-12-05).md",
+                "docs/d/a (PC's conflicted copy 2026-12-05).md",
+            ]
+        );
     }
 }
