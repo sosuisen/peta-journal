@@ -434,10 +434,10 @@ fn a_line_copied_by_hand_from_the_conflicted_copy_does_not_take_the_item_it_brou
     assert_eq!(bodies(&w.b, &w.pb), ["w", "x #moved"]);
 }
 
-// 別のページへ移る項目のプロパティは、届いたファイルのとおりになる。同じページで後の変更を取り込むときと同じである。
-// ファイルに無いプロパティが残ると、2台のプロパティが違ったままになる。
+// この端末でプロパティを付けた項目は、相手が動かした先のページへ移らない。この端末のプロパティは残る。
+// 項目を取ると、プロパティは届いたファイルのとおりになり、この端末で付けた値が控えなしで失われる。
 #[test]
-fn an_item_that_goes_to_its_new_page_has_the_properties_the_file_gives_it() {
+fn an_item_given_a_property_here_is_not_taken_by_the_page_it_was_moved_to() {
     let w = an_item_made_again_by_an_undo();
     w.b.ensure_defined("note");
     w.b.core
@@ -450,8 +450,9 @@ fn an_item_that_goes_to_its_new_page_has_the_properties_the_file_gives_it() {
 
     let item = w.b.core.journal.get_item(w.x.as_str()).unwrap().item;
     let item = serde_json::to_value(item).unwrap();
-    assert_eq!(item["pageId"], w.pb.as_str());
-    assert_eq!(item["properties"], json!({}));
+    assert_eq!(item["pageId"], w.pa.as_str());
+    assert_eq!(item["properties"], json!({"note": "here"}));
+    assert_eq!(bodies(&w.b, &w.pb), ["w", "x"]);
 }
 
 // 競合コピーは、別のページの項目を取らない。競合コピーは、ページのファイルではない。

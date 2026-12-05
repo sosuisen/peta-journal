@@ -364,7 +364,7 @@ impl ItemMerger {
                     None
                 };
                 if let Some(other) = elsewhere {
-                    if takes && moved_by_the_writer_in(tx, &other, pi.modified)? {
+                    if takes && moved_by_the_writer_in(tx, &other, pi, page_rel_path)? {
                         taken_from = Some(other.page_id);
                     } else {
                         // Belongs to another page (copy-pasted between files): don't steal it
@@ -676,14 +676,36 @@ fn plan_merge<'a>(
 ///   item edited here while the other device moved it: #1683, #1731).
 /// - The file has the item at a later date: a move gives the item a new date, and a line
 ///   copied by hand between files keeps its date.
+/// - The item says the same here as in the file, its properties included. An item that was
+///   edited here before the copy brought it back says something else, and the file would
+///   replace that edit with nothing kept aside. It stays, and the item of the file gets a
+///   new id, as before.
 fn moved_by_the_writer_in(
     tx: &Connection,
     other: &Item,
-    date_in_file: Option<i64>,
+    in_file: &ParsedItem,
+    page_rel_path: &str,
 ) -> Result<bool, AppError> {
     let held = ItemRepository::find_in_file_dates_in(tx, &other.page_id)?;
-    Ok(!held.contains_key(other.id.as_str())
-        && date_in_file.is_some_and(|date| date > other.modified_date))
+    let later = in_file
+        .modified
+        .is_some_and(|date| date > other.modified_date);
+    if held.contains_key(other.id.as_str()) || !later {
+        return Ok(false);
+    }
+    let id = [other.id.to_string()];
+    let scalars = PropertyRepository::find_scalar_by_targets_in(tx, ITEM_TARGET, &id)?;
+    let lists = PropertyRepository::find_list_by_targets_in(tx, ITEM_TARGET, &id)?;
+    let file_item = FileItem {
+        parsed: in_file,
+        id: other.id.clone(),
+        of_another_page: false,
+        taken_from: None,
+        deleted_date: None,
+        body: page_link_converter::to_wikilinks(&in_file.body, page_rel_path),
+        transclude: parse_id(in_file.transclude_item_id.as_deref()),
+    };
+    Ok(same_content(other, &file_item, &scalars, &lists))
 }
 
 /// The fields of the item itself match; the properties and the index are not looked at.
