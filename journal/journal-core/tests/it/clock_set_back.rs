@@ -80,6 +80,34 @@ fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_f
     );
 }
 
+// 時計を戻した端末は、相手のファイルを取り込んでから再起動しても、そのあとで足した項目を、相手の次のファイルで失わない。
+// 起動のとき、時計は「前回の同期」のいちばん後の時刻からも始める。
+#[test]
+fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_file_and_started_again(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    set_back(&a, 3_000);
+    b.add(&page, "from B");
+    b.export();
+    // The file of B reaches A a moment after B wrote it
+    real_time_passes();
+    a.receive(&b, PAGE);
+    let a = a.started_again();
+
+    a.add(&page, "from A");
+    time_passes(&[&b]);
+    b.add(&page, "more from B");
+    a.receive(&b, PAGE);
+
+    assert!(
+        a.bodies(&page).contains(&"from A".to_string()),
+        "{:?}",
+        a.bodies(&page)
+    );
+}
+
 // 原因3：10分より大きく時計を戻して再起動した端末は、前より前の日付を付ける。その端末の編集は、相手で負ける。
 // 起動のときにDBのいちばん後の日付から始める決まり（ADR 105の決定3）は、上限（今 + 10分）より後の日付を使わない。
 #[test]
