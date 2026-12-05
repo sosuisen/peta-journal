@@ -2,14 +2,14 @@
 # Broken: refresh no longer calls told.follow (Shell.swift, refresh).
 # Apply on the stickies-mac code with: git apply <this file>
 diff --git a/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift b/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
-index 59aefa311..8f2521d7c 100644
+index 6599d67ce..00adc93fa 100644
 --- a/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
 +++ b/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
-@@ -416,7 +416,6 @@ public final class Shell: ObservableObject {
+@@ -434,7 +434,6 @@ public final class Shell: ObservableObject {
          guard !changes.isEmpty else { return }
          view.apply(changes)
          if !changes.rows.isEmpty {
 -            told.follow(view.outline.rows)
              relay.shown(Set(view.outline.rows.map(\.item.id)))
          }
-     }
+         // An order that waits is over once the core asks for another item (#1575)

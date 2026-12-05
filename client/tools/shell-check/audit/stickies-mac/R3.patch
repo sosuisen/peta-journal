@@ -2,10 +2,10 @@
 # Broken: Shell.handle answers each order as it comes, and keeps its keys for the editor that takes the keyboard later (Shell.swift).
 # Apply on the stickies-mac code with: git apply <this file>
 diff --git a/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift b/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
-index 59aefa311..ff146b94a 100644
+index 6599d67ce..592176a29 100644
 --- a/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
 +++ b/client/apps/native-app/stickies-mac/Sources/PetaBorder/Shell.swift
-@@ -233,9 +233,8 @@ public final class Shell: ObservableObject {
+@@ -249,9 +249,8 @@ public final class Shell: ObservableObject {
      /// keys held since with an order of its own (ADR 104, decision 2). Returns the keys that the
      /// core held for the editor, once.
      public func keyboardTaken(_ itemId: String) -> [DeferredKey] {
@@ -17,7 +17,7 @@ index 59aefa311..ff146b94a 100644
      }
  
      /// The editor of the item lost the keyboard, or cannot take it. An order for it is answered:
-@@ -245,7 +244,8 @@ public final class Shell: ObservableObject {
+@@ -261,7 +260,8 @@ public final class Shell: ObservableObject {
      }
  
      /// True while an order of the core to put the cursor in an editor waits for its answer.
@@ -27,13 +27,14 @@ index 59aefa311..ff146b94a 100644
  
      /// The orders of the core to put the cursor in an editor, answered once that editor has the
      /// keyboard.
-@@ -353,7 +353,8 @@ public final class Shell: ObservableObject {
+@@ -369,8 +369,8 @@ public final class Shell: ObservableObject {
          // (as the body that a join made). An address with no number is answered by no editor:
          // the core gives every address with its number (#1700, PR #1701)
          for order in cursors {
--            relay.ordered(order.id, item: order.itemId, keys: order.keys)
+-            relay.ordered(
+-                order.id, item: order.itemId, keys: order.keys, request: view.outline.focusRequest?.seq)
 +            early[order.itemId ?? "", default: []] += order.keys
 +            Shell.must { try border.answer(order.id, with: .done) }
          }
          if !cursors.isEmpty {
-             ordersGiven += UInt64(cursors.count)
+             requestWhenOrdered = view.outline.focusRequest?.seq
