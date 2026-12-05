@@ -789,6 +789,22 @@ mod tests {
         assert_eq!(level_of(&conn, "minus"), 1);
     }
 
+    // 版9のデータベースで、レベルが1以上の項目は、起動しても、レベルが変わらない。
+    #[test]
+    fn a_database_at_version_9_keeps_the_items_at_level_1_or_more() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "one", 1);
+        add_item_at_level(&conn, "three", 3);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(level_of(&conn, "one"), 1);
+        assert_eq!(level_of(&conn, "three"), 3);
+    }
+
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
     #[test]
     fn the_latest_date_of_the_items_is_found_by_the_index() {
