@@ -202,32 +202,39 @@ final class Editor: NSObject, NSTextViewDelegate {
     /// core holds it with the letters, in the order they were pressed.
     func pressedElsewhere(_ key: DeferredKey) -> Bool {
         tellTheLetters()
-        guard shell.holdsKeys else { return false }
+        guard !replaying, shell.holdsKeys else { return false }
         shell.hold(key)
         return true
     }
 
     /// The view took the keyboard for an order of the core, once the screen carried the order out
-    /// (`putCursor`): the keys that the core held are typed into the view, and then the order is
-    /// answered (ADR 104, decision 2). This is the one way that puts the keys of an order in;
-    /// any other answer drops them.
+    /// (`putCursor`). The keys that the core held go in: the letters into the view, the other keys
+    /// to the core as pressed here, and then the order is answered (ADR 104, decisions 2 and 3).
+    /// The letters before the first other key go in at once; the rest waits for the next turn of
+    /// the main queue, as the screen may be drawn now (`KeyRelay.taken`). This is the one way that
+    /// puts the keys of an order in; any other answer drops them.
     private func keyboardTaken(by view: ItemTextView) {
-        let keys = shell.keyboardTaken(itemId)
-        guard !keys.isEmpty else { return }
-        // The letters before the first other key go in at once. The core may hold on after the
-        // answer, for the keys typed since its order, which it gives with an order of its own:
-        // played through the keyboard a moment later, the letters would be held again behind them
-        let letters = keys.prefix(while: HeldKeys.isLetter).map(\.key).joined()
-        let rest = Array(keys.drop(while: HeldKeys.isLetter))
-        if !letters.isEmpty { put(letters, into: view) }
-        // Not while the screen is drawn: the core would change what the screen draws. A played
-        // Enter splits the item again: the keys after it are held again, and come to the editor
-        // of the item after it
-        DispatchQueue.main.async { [self] in
-            tellTheLetters()
-            for key in rest { HeldKeys.play(key, into: view) }
-        }
+        shell.keyboardTaken(
+            itemId,
+            insert: { [weak self, weak view] letters in
+                guard let self, let view else { return }
+                put(letters, into: view)
+            },
+            press: { [weak self, weak view] key in
+                guard let self, let view else { return }
+                tellTheLetters()
+                // Given back by the core, the key is pressed here, and not held again
+                replaying = true
+                HeldKeys.play(key, into: view)
+                replaying = false
+            })
+        // The core hears of the letters put in at once a turn later, as of any change to the
+        // text: not while the screen is drawn
+        DispatchQueue.main.async { [weak self] in self?.tellTheLetters() }
     }
+
+    /// True while a key that the core gave back is pressed in the view.
+    private var replaying = false
 
     /// Puts `letters` into the view at its cursor, and not through the keyboard, which the core
     /// may hold. The body takes its number now, and the core is told of it a moment later
@@ -307,8 +314,12 @@ final class Editor: NSObject, NSTextViewDelegate {
                 if ordered != nil { shell.keyboardLost(itemId) }
                 return
             }
+            // The view the core gives may change meanwhile: an order made ready since, or a newer
+            // request for another item. What the core asked first is not carried out then (#1575)
             DispatchQueue.main.async { [self] in
-                putCursor(in: view, request: request, order: order, tries: tries - 1)
+                putCursor(
+                    in: view, request: shell.view.outline.focusRequest, order: shell.readyOrder,
+                    tries: tries - 1)
             }
             return
         }
