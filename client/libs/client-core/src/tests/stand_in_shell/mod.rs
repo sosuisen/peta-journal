@@ -131,11 +131,11 @@ fn letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_
     every_order_finds(&case, 1_000, &["#1610", "#1670"]);
 }
 
-// 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（mainでは#1695と、遅れたviewで落ちる）。
+// 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（#1699で直った）。
 #[test]
 fn an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order() {
     let case = two(vec![Letter('x'), Click("b"), Click("a")], &[], IN_ORDER);
-    every_order_finds(&case, 2_000, &["#1695", LATE_VIEW]);
+    every_order_finds(&case, 2_000, &[]);
 }
 
 // 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。

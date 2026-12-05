@@ -122,7 +122,7 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | #1613 | (a)。コアが預かったキーより、注文で返したキーが少ない |
 | #1636 | (a)、(b)、(e)。注文が名前のあるキーを返した |
 | #1670 | (a)、(c)、(f)。文字が、利用者のいない項目の入力欄に入った |
-| #1695 | (c) |
+| #1695 | (c)。#1699で、クリックで戻る形は直った。取り消しで戻る形が残る |
 | #1696 | (e)。サーバーが保存を断った |
 | #1697 | (e)。取り消しを含む |
 | #1700 | (d) |
@@ -153,7 +153,7 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 |---|---|---|
 | `letters_typed_after_enter_go_into_the_new_item_in_any_order` | 本物 | #1610 |
 | `letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order` | 本物 | #1610、#1670 |
-| `an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order` | 本物 | #1695、new: a late view moves the field（#1714） |
+| `an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order` | 本物 | なし（#1699で直った） |
 | `the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order` | 本物 | #1696 |
 | `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text` | 広い（`ANY_ORDER`） | #1695、#1697、(f) |
 | `enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders` | 本物 | #1610、#1636 |
