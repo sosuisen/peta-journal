@@ -279,3 +279,23 @@ fn the_item_clicked_ends_its_edit_when_it_blurs_before_the_save_of_the_item_left
     assert!(!h.model.state.is_editing("a"));
     assert!(!h.model.state.is_editing("b"));
 }
+
+// aをクリックし直して動かし、移動が終わったあと、aの保存が返る前に入力欄の外をクリックすると、保存が返ったあとにaの編集の印は残らない。終わった移動は、外れを止めない。
+#[test]
+fn an_item_clicked_again_moved_and_blurred_before_its_save_returns_is_no_longer_edited() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    h.blurs_when_drawn = Some("a".into());
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    h.blurs_when_drawn = None;
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.release_held();
+    assert_eq!(h.items_ids(), ["b", "a"]);
+    assert!(!h.model.state.is_editing("a"));
+}
