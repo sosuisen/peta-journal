@@ -237,6 +237,58 @@ public sealed class OutlineScreenTests
         Assert.AreEqual(7, screen.Editor.SelectionStart, screen.Looks);
     }
 
+    // Enterのすぐあとに打った文字は、コアがキーを預けている間に、新しい項目に入る。コアに答えるのは、そのあとである（ADR 104 の決定 3）。
+    [UITestMethod]
+    public async Task Letters_held_after_Enter_go_in_before_the_core_is_answered()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "firstsecond");
+        await screen.Edit(0);
+        await screen.MoveCursor(5);
+        await Screen.Settled();
+        var id = screen.Rows[0].Item.Id;
+        bool? holdingWhenIn = null;
+        void Changed()
+        {
+            if (holdingWhenIn is null && screen.Bodies().Any(body => body.StartsWith('x')))
+                holdingWhenIn = screen.Shell.View.Outline.KeyRelayHolding;
+        }
+        screen.Shell.ViewChanged += Changed;
+        try
+        {
+            // What Enter and two quick letters do, in one turn of the UI thread: the order of
+            // the core to put the cursor in the new item comes in a later turn, so the letters
+            // are surely held. A user can be that quick, as Letters_typed_right_after_Enter shows
+            var state = new EditorState
+            {
+                Text = "firstsecond",
+                SelectionStart = 5,
+                SelectionEnd = 5,
+                OnFirstLine = true,
+                OnLastLine = true,
+            };
+            Assert.IsTrue(
+                screen.Shell.Pressed(
+                    new KeyPress.InEditor(id, Input.ChordOf(VirtualKey.Enter, Held.None)!, state)
+                )
+            );
+            Assert.IsTrue(screen.Shell.Hold(Input.Deferred(VirtualKey.X, Held.None)!));
+            Assert.IsTrue(screen.Shell.Hold(Input.Deferred(VirtualKey.Y, Held.None)!));
+
+            await Screen.Until("the letters are in the new item", () =>
+                screen.BodiesAre("first", "xysecond")
+            );
+        }
+        finally
+        {
+            screen.Shell.ViewChanged -= Changed;
+        }
+        // Answered before: the core holds no more, and a key typed before the letters went in
+        // would go in before them, or to the core that holds nothing
+        Assert.IsTrue(holdingWhenIn, "the core was answered before the letters went in");
+        Assert.AreEqual(1, screen.Focused, screen.Looks);
+        Assert.AreEqual(2, screen.Editor.SelectionStart, screen.Looks);
+    }
+
     // Shift+Alt+下矢印は、項目を下へ動かす。カーソルは、その項目に残る。
     [UITestMethod]
     public async Task Shift_Alt_Down_moves_the_item_down()
