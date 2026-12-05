@@ -313,6 +313,11 @@ fn on_all_cores(seeds: std::ops::Range<u64>, run: impl Fn(u64) -> Run + Sync) ->
                     return;
                 };
                 let mut run = run(seed);
+                if std::env::var("SIM_LIST").is_ok() {
+                    // One line a seed, to hold two versions of the code against each other
+                    let kinds: Vec<&str> = run.broken.iter().map(|b| b.kind.as_str()).collect();
+                    println!("S\t{seed}\t{}", kinds.join(","));
+                }
                 for b in &mut run.broken {
                     b.detail = format!("seed {seed}: {}", b.detail);
                 }

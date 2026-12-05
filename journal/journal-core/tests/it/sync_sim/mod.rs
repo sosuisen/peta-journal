@@ -32,7 +32,7 @@
 //! ```text
 //! # every order of the scenarios of two changes, and drawn orders of those of three (minutes)
 //! cargo test -p journal-core --test it sync_sim -- --ignored every_order drawn_orders
-//! # walks: SIM_SEEDS=0..500 SIM_STEPS=40 SIM_SKEWS=0,-300000,0 (three devices) SIM_PAGES=1
+//! # walks: SIM_SEEDS=0..500 SIM_STEPS=40 SIM_SKEWS=0,-300000,0 (three devices) SIM_PAGES=1 SIM_LIST=1 (a line `S` for each seed with what it broke)
 //! # (pages are renamed, moved, deleted) SIM_JUMPS=1 (restarts and clock jumps) SIM_NO_WAITS=1
 //! SIM_SEEDS=0..500 cargo test -p journal-core --test it sync_sim::walks_of_seeds -- --ignored --nocapture
 //! # the shortest events of a seed that break a rule, with the same variables as its walk
