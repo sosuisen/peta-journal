@@ -212,6 +212,8 @@ ADR 062には、TLA+の試しのほかに、次の4つの決定がある。
   入れ替える仕組みは、#1658で作る。
 - `journal-core`は、日付を付ける時計を外から受け取る（`journal/journal-core/src/clock.rs`の`Clock`）。
   ただし、タスクの`begin`と`end`のプロパティの時刻は例外で、`journal/journal-core/src/application/item_service.rs`の`now_in_seconds()`が、`Clock`を通さずに`chrono::Utc::now()`を直接読む。
+  注（2026-12-05、issue 1668）：この例外はなくなった。
+  `begin`と`end`の時刻は、`ItemService`が受け取った端末の時計（`Clock`）から読む。
   2台のテスト（`journal/journal-core/tests/common/devices.rs`）は、端末ごとに`SteppedClock`を持つ。
   `time_passes`は渡した端末の時計を同じだけ進め、`acts_after`は片方の端末があとで動いたことにする。
   共有フォルダは、テストがファイルを写すことでまねている（`deliver`、`receive`）。
@@ -227,6 +229,11 @@ ADR 062には、TLA+の試しのほかに、次の4つの決定がある。
 同期の決まりの一部は、この更新時刻を比べる（`last_synced`など）。
 `begin`と`end`の時刻、exportとimportの待ち（`Instant::now`）、衝突の控えのファイル名の時刻も、テストの時計ではなく、システムの時計から来る（Confidence Level）。
 #1657は、これらの時刻と待ちをどう操るかを決める必要がある。
+
+注（2026-12-05、issue 1668）：`begin`と`end`の時刻と、exportとimportの待ちは、テストの時計から来るようになった。
+待ちは、`clock.rs`の`Wait`が、受け取った時計で測る。
+衝突の控えのファイル名の時刻は、PR 1711から、端末の時計（`Db::device_now_millis`）から来る。
+ファイルの更新時刻は、今もファイルシステムが付ける。
 
 ### 4. TLA+を考え直す条件
 
@@ -328,6 +335,11 @@ staterightは試していない。
   - コアの`client/libs/client-core/src/rest.rs`の`ClientId::new`は、クライアントのIDを`uuid::Uuid::new_v4()`で作る。
 
   規則を道具で確かめる仕組み（clippyの`disallowed-methods`など）は、どの規則にもない（`clippy.toml`はない）。
+  注（2026-12-05、issue 1668）：上の一覧のはじめの3つは、直した。
+  時計を直接読まない規則は、`journal/clippy.toml`の`disallowed-methods`が確かめる。
+  `journal`のジョブのclippyは、これをエラーにする（`scripts/checks.mjs`）。
+  時計を直接読む必要のある所は、理由を書いた`#[allow(clippy::disallowed_methods)]`で、1か所ずつ許している。
+  ほかの規則を確かめる仕組みは、今もない。
   `HashMap`をたどる所は、調べていない。
   ほかの所が規則を守っているかも、確かめていない。
   守っていない所があると、同じ種でも、同じ回にならない。
