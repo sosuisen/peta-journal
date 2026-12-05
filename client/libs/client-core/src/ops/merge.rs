@@ -318,7 +318,6 @@ pub struct Joined {
 /// where the two texts meet. The new items of the later blocks of a joined item inside a
 /// transclusion are on the source page: the page is read again.
 pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joined) -> Cmd {
-    let keys = model.key_relay.hand_over();
     let Joined {
         merged,
         moved,
@@ -331,10 +330,10 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         model.state.get_item_by_id(item_id),
         model.state.get_item_by_id(&merged.id),
     ) else {
-        // No editor is focused: no answer would end the hold
-        model.key_relay.release(None);
-        return done();
+        // The join is not shown, and no editor of it takes the keyboard (ADR 104, 3a)
+        return keys_back_where_the_hold_started(model);
     };
+    let keys = model.key_relay.hand_over();
     let meet = char_len(&before.body);
     model
         .state
@@ -389,13 +388,13 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
     model.state.add_editing_item(&focused);
     model.state.remove_editing_item(item_id);
     model.state.set_focused_item(&focused, Some(cursor));
-    model.state.order_focus(Some(&focused));
+    let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {
         (_, true) => done(),
         (Some(_), false) => read_again_if_out_of_place(model, &made_ids),
         (None, false) => reload_shown_page(model),
     };
-    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys).await });
+    let focus = run(move |api| async move { api.focus_editor(Some(focused), keys, order).await });
     Command::all([focus, read])
 }
 
