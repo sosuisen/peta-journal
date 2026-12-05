@@ -214,6 +214,10 @@ struct Shell {
     /// The number of the sent press whose view the shell has not drawn yet: the shell holds
     /// the keys of the user until then (ADR 104 decision 3).
     pressing: Option<u64>,
+    /// The last key given to the core, while no view that counted it is drawn
+    /// (`Held::Counted`). Unlike `pressing`, it does not hold the keys an order gives back:
+    /// they are older than the keys given.
+    giving: Option<u64>,
     /// The keys given to the core that no order has given back yet (`Held::Returned`).
     held_out: usize,
     focus_seq: u64,
@@ -778,6 +782,7 @@ impl World {
     fn holds_keys(&self) -> bool {
         (self.bounds.held == Held::Returned && self.shell.held_out > 0)
             || self.shell.pressing.is_some()
+            || self.shell.giving.is_some()
             || self
                 .shell
                 .drawn
@@ -824,7 +829,7 @@ impl World {
         let number = self.send(Event::KeyHeld(key));
         match self.bounds.held {
             Held::Drawn => {}
-            Held::Counted => self.shell.pressing = Some(number),
+            Held::Counted => self.shell.giving = Some(number),
             Held::Returned => self.shell.held_out += 1,
         }
     }
@@ -938,6 +943,11 @@ impl World {
         if let Some(pressed) = self.shell.pressing {
             if self.core_got >= pressed {
                 self.shell.pressing = None;
+            }
+        }
+        if let Some(given) = self.shell.giving {
+            if self.core_got >= given {
+                self.shell.giving = None;
             }
         }
         // The numbers of the items gone from the rows are dropped (ADR 104 decision 1)
