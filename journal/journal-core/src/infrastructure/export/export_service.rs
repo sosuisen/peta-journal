@@ -294,6 +294,9 @@ impl MarkdownExportService {
                 && file_path.exists()
             {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
+                // The file and the page are the same, so the file holds every item as it is
+                self.items
+                    .mark_in_file(&self.items.not_in_file_yet(page_id, &items)?)?;
                 return Ok(());
             }
         }
@@ -371,13 +374,14 @@ impl MarkdownExportService {
 
         self.reach(Step::AfterWrite);
         let meta = std::fs::metadata(&file_path)?;
-        self.file_sync_state.upsert_synced(
+        self.file_sync_state.upsert_written(
             &rel_path,
             page_id,
             &hash,
             meta.len() as i64,
             mtime_millis(&meta),
             content_date,
+            &self.items.not_in_file_yet(page_id, &items)?,
         )?;
         tracing::debug!("Exported page {} to {}", page.name, file_path.display());
         Ok(())

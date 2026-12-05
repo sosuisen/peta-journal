@@ -279,7 +279,8 @@ impl fmt::Display for Case {
 /// ahead it stays. ADR 105 names both under "what is not fixed". They are in #1661.
 ///
 /// - The tags and the properties of a page are taken whole from the newer page, so a later
-///   write of another item on A takes the later tag or property of B away.
+///   write of another item on A takes the later tag or property of B away. ADR 108 accepts
+///   this loss: the four entries of the tags and the properties of a page stay listed.
 /// - An item moved to another page stays on the old page too when an older file comes.
 const NOT_AS_TOGETHER: [(&str, bool); 5] = [
     ("body/tags same-page", false),

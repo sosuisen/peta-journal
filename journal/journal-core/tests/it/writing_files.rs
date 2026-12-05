@@ -425,6 +425,27 @@ fn a_device_that_stopped_right_after_the_first_file_was_written_keeps_the_items_
     assert!(a.holds(PAGE, "added meanwhile"));
 }
 
+// ファイルを書いた直後に止まった端末は、次の走査で自分のファイルを取り込み、その項目がファイルにあると覚える（`in_file_date`、ADR 110）。
+// 覚えないと、相手がそのファイルを受け取って消した項目が、この端末にいつまでも残る。
+#[test]
+fn an_item_of_a_file_written_right_before_the_device_stopped_goes_when_the_other_device_deletes_it()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+    b.receive(&a, PAGE);
+    b.acts_after(&a);
+    b.delete(&y);
+    a.receive(&b, PAGE);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+}
+
 // 書き直した直後に止まった端末が、次の走査で自分のファイルを取り込んでも、書いたあとにここで消した項目は戻らない（ADR 006）。
 #[test]
 fn an_item_deleted_here_after_the_write_does_not_come_back_from_the_file() {
