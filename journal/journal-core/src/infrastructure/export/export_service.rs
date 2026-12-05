@@ -320,7 +320,8 @@ impl MarkdownExportService {
                 self.queue_export(page_id);
                 return Ok(());
             }
-            backup_before_overwrite(&file_path, &page.name)?;
+            let now = self.file_sync_state.db().device_now_millis();
+            backup_before_overwrite(&file_path, &page.name, now)?;
         }
         self.waiting.lock().remove(page_id);
 
@@ -422,6 +423,21 @@ impl MarkdownExportService {
         page: &Page,
         items: &[Item],
     ) -> Result<String, AppError> {
+        let item_ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
+        let scalar_props = self.properties.find_scalar_by_targets("item", &item_ids)?;
+        let list_props = self.properties.find_list_by_targets("item", &item_ids)?;
+        self.serialize_with(page, items, &scalar_props, &list_props)
+    }
+
+    /// The markdown of the page with the items and the item properties given, which may be
+    /// those of an earlier moment. The properties of the page itself are read now.
+    pub fn serialize_with(
+        &self,
+        page: &Page,
+        items: &[Item],
+        scalar_props: &BTreeMap<String, BTreeMap<String, String>>,
+        list_props: &BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    ) -> Result<String, AppError> {
         let mut sb = String::new();
         let page_id = page.id.to_string();
         let page_scalars = self
@@ -436,15 +452,12 @@ impl MarkdownExportService {
             page_scalars.get(&page_id),
             page_lists.get(&page_id),
         );
-        let item_ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
-        let scalar_props = self.properties.find_scalar_by_targets("item", &item_ids)?;
-        let list_props = self.properties.find_list_by_targets("item", &item_ids)?;
         // Links are written relative to this file so the exported Markdown works on its own
         let rel_path = path_mapper::to_rel_path_of(page);
         sb.push_str(&flat_markdown_serializer::serialize_with(
             items,
-            &scalar_props,
-            &list_props,
+            scalar_props,
+            list_props,
             &|body| page_link_converter::to_markdown_links(body, &rel_path),
             &|item| Some(format_instant(item.modified_date)),
         ));
@@ -510,17 +523,11 @@ pub fn format_instant(millis: i64) -> String {
     }
 }
 
-/// Modification time of a file as epoch millis.
-/// Keeps the file that is to be written over as a conflict backup next to it. The file is
-/// not written over when this fails.
-fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
-    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let backup = file.with_file_name(path_mapper::conflict_file_name(
-        name,
-        ConflictSide::Remote,
-        &ts,
-    ));
-    std::fs::copy(file, &backup)?;
+/// Keeps the file that is to be written over as a conflict backup next to it, named with
+/// the time given. The file is not written over when this fails.
+fn backup_before_overwrite(file: &Path, name: &str, millis: i64) -> std::io::Result<()> {
+    let content = std::fs::read(file)?;
+    let backup = keep_conflict_copy(file, name, ConflictSide::Remote, millis, &content)?;
     tracing::warn!(
         "{} was not taken in; kept it as {} and wrote the page over it",
         file.display(),
@@ -529,6 +536,61 @@ fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Writes a conflict backup next to the file of a page: the content of the side that loses,
+/// under a name with that side and the time given, which is in milliseconds since 1970 and
+/// written to the second. No backup is written over. When the name is taken by another
+/// content, as with two backups within one second, a number follows the time:
+/// `name.conflict-<side>-<time>-2.md`. The same content is not kept twice under one time.
+/// Returns the file that holds the content.
+pub(super) fn keep_conflict_copy(
+    file: &Path,
+    name: &str,
+    side: ConflictSide,
+    millis: i64,
+    content: &[u8],
+) -> std::io::Result<PathBuf> {
+    let time = path_mapper::conflict_time(millis);
+    let mut number = 1;
+    loop {
+        let stamp = match number {
+            1 => time.clone(),
+            n => format!("{time}-{n}"),
+        };
+        let backup = file.with_file_name(path_mapper::conflict_file_name(name, side, &stamp));
+        let whole = |new: &mut std::fs::File| std::io::Write::write_all(new, content);
+        match write_new(&backup, whole) {
+            Ok(()) => return Ok(backup),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::read(&backup)? == content {
+                    return Ok(backup);
+                }
+                number += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Makes the file, which must not be there yet, and fills it with what `write` writes. When
+/// the writing fails the file is removed again: a part of the content under the name of a
+/// backup would pass for one.
+fn write_new(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut new = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = write(&mut new);
+    if written.is_err() {
+        drop(new);
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
+/// Modification time of a file as epoch millis.
 pub fn mtime_millis(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
@@ -555,6 +617,120 @@ fn has_markdown_files(dir: &Path) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const AT: i64 = 1_700_000_000_123;
+
+    fn keep(page_file: &Path, side: ConflictSide, millis: i64, content: &str) -> String {
+        let backup = keep_conflict_copy(page_file, "a", side, millis, content.as_bytes()).unwrap();
+        backup.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(dir).unwrap().flatten();
+        let mut names: Vec<String> = entries
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    // 控えは、ページのファイルの隣に、負けた側と渡した時刻の入った名前でできる。
+    #[test]
+    fn a_conflict_backup_is_written_next_to_the_page_with_the_side_and_the_time_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let time = path_mapper::conflict_time(AT);
+
+        let name = keep(&dir.path().join("a.md"), ConflictSide::Local, AT, "one");
+
+        assert_eq!(name, format!("a.conflict-local-{time}.md"));
+        assert_eq!(files_in(dir.path()), std::slice::from_ref(&name));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(name)).unwrap(),
+            "one"
+        );
+    }
+
+    // 同じ秒に、同じ側の、中身の違う控えを書くと、前の控えは上書きされず、後の控えの名前に番号が付く。
+    #[test]
+    fn a_second_backup_in_the_same_second_gets_a_number_and_the_first_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let page_file = dir.path().join("a.md");
+        let time = path_mapper::conflict_time(AT);
+
+        let names = ["one", "two", "three"].map(|c| keep(&page_file, ConflictSide::Remote, AT, c));
+
+        assert_eq!(
+            names,
+            [
+                format!("a.conflict-remote-{time}.md"),
+                format!("a.conflict-remote-{time}-2.md"),
+                format!("a.conflict-remote-{time}-3.md"),
+            ]
+        );
+        let kept = names.map(|n| std::fs::read_to_string(dir.path().join(n)).unwrap());
+        assert_eq!(kept, ["one", "two", "three"]);
+    }
+
+    // 同じ秒に、同じ中身の控えをもう一度書いても、控えは増えない。
+    #[test]
+    fn the_same_content_is_not_kept_twice_in_the_same_second() {
+        let dir = tempfile::tempdir().unwrap();
+        let page_file = dir.path().join("a.md");
+
+        let first = keep(&page_file, ConflictSide::Remote, AT, "one");
+        keep(&page_file, ConflictSide::Remote, AT, "two");
+        let again = [
+            keep(&page_file, ConflictSide::Remote, AT + 400, "one"),
+            keep(&page_file, ConflictSide::Remote, AT + 400, "two"),
+        ];
+
+        assert_eq!(files_in(dir.path()).len(), 2);
+        assert_eq!(again[0], first);
+        assert!(again[1].ends_with("-2.md"), "{again:?}");
+    }
+
+    // 秒が変われば、番号のない名前になる。側が違えば、同じ秒でも番号は付かない。
+    #[test]
+    fn a_backup_in_another_second_or_of_the_other_side_gets_no_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let page_file = dir.path().join("a.md");
+        let later = path_mapper::conflict_time(AT + 1_000);
+        keep(&page_file, ConflictSide::Remote, AT, "one");
+
+        let of_other_side = keep(&page_file, ConflictSide::Local, AT, "two");
+        let a_second_later = keep(&page_file, ConflictSide::Remote, AT + 1_000, "three");
+
+        assert!(
+            of_other_side.starts_with("a.conflict-local-") && !of_other_side.ends_with("-2.md")
+        );
+        assert_eq!(a_second_later, format!("a.conflict-remote-{later}.md"));
+    }
+
+    // 控えを途中までしか書けなかったときは、そのファイルを残さない。途中までの中身が、控えの名前で残らないためである。
+    #[test]
+    fn a_file_that_could_not_be_written_whole_does_not_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.conflict-remote-20261204-101500.md");
+
+        let result = write_new(&path, |new| {
+            std::io::Write::write_all(new, b"a part")?;
+            Err(std::io::Error::other("the disk is full"))
+        });
+
+        assert_eq!(result.unwrap_err().to_string(), "the disk is full");
+        assert!(!path.exists());
+    }
+
+    // 控えを書けないときは、失敗を返す。
+    #[test]
+    fn a_backup_that_cannot_be_written_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let page_file = dir.path().join("no-such-folder").join("a.md");
+
+        let result = keep_conflict_copy(&page_file, "a", ConflictSide::Remote, AT, b"one");
+
+        assert!(result.is_err());
+    }
 
     // 時刻はJavaと同じ形式に整形される。
     #[test]

@@ -45,6 +45,16 @@ const SELECT_ITEM_WITH_DESCENDANTS: &str = "WITH RECURSIVE descendants AS (\
      p.dir_path, p.name, p.type \
      FROM descendants b JOIN pages p ON b.page_id = p.id ORDER BY b.idx";
 
+/// The record of an item the user deleted here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deletion {
+    /// When the item was deleted.
+    pub date: i64,
+    /// The date the item had when it was deleted. A server before schema version 11 did not
+    /// record it.
+    pub item_date: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ItemRepository {
     db: Arc<Db>,
@@ -371,10 +381,18 @@ impl ItemRepository {
 
     /// Gives an item a new index on the given connection, as part of a larger transaction.
     /// Remembers that the user deleted the item here, for the files that still hold it.
-    pub fn record_deleted_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<(), AppError> {
+    /// `item_date` is the date the item had then: a file that holds the item with a later
+    /// date holds an edit the user did not see when deleting it (ADR 105).
+    pub fn record_deleted_in(
+        conn: &Connection,
+        id: &Hmtid,
+        date: i64,
+        item_date: i64,
+    ) -> Result<(), AppError> {
         conn.execute(
-            "INSERT OR REPLACE INTO deleted_items (id, deleted_date) VALUES (?, ?)",
-            params![id.as_str(), date],
+            "INSERT OR REPLACE INTO deleted_items (id, deleted_date, item_modified_date) \
+             VALUES (?, ?, ?)",
+            params![id.as_str(), date, item_date],
         )?;
         Ok(())
     }
@@ -387,14 +405,24 @@ impl ItemRepository {
 
     /// When the user deleted the item here, if so.
     pub fn deleted_date_in(conn: &Connection, id: &Hmtid) -> Result<Option<i64>, AppError> {
-        let date = conn
+        Ok(Self::deletion_in(conn, id)?.map(|deletion| deletion.date))
+    }
+
+    /// The record of the user deleting the item here, if so.
+    pub fn deletion_in(conn: &Connection, id: &Hmtid) -> Result<Option<Deletion>, AppError> {
+        let deletion = conn
             .query_row(
-                "SELECT deleted_date FROM deleted_items WHERE id = ?",
+                "SELECT deleted_date, item_modified_date FROM deleted_items WHERE id = ?",
                 [id.as_str()],
-                |r| r.get(0),
+                |r| {
+                    Ok(Deletion {
+                        date: r.get(0)?,
+                        item_date: r.get(1)?,
+                    })
+                },
             )
             .optional()?;
-        Ok(date)
+        Ok(deletion)
     }
 
     /// Gives an item a new modified date, for a change kept outside the item row.

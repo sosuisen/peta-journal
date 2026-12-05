@@ -34,6 +34,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     make_callouts_note_alerts,
     index_item_dates,
     raise_levels_below_one,
+    add_item_date_to_deleted_items,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -151,6 +152,23 @@ fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
 /// outline of a page.
 fn raise_levels_below_one(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("UPDATE items SET level = 1 WHERE level < 1;")
+}
+
+/// Version 11: the date an item had when the user deleted it, so that an edit of another
+/// device that the deletion refuses is told from the item as it was (ADR 105). The rows
+/// before have none. The column may be there already: a database put back to an older
+/// version keeps its tables.
+fn add_item_date_to_deleted_items(conn: &Connection) -> rusqlite::Result<()> {
+    let there: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('deleted_items') \
+         WHERE name = 'item_modified_date'",
+        [],
+        |r| r.get(0),
+    )?;
+    if there == 0 {
+        conn.execute_batch("ALTER TABLE deleted_items ADD COLUMN item_modified_date INTEGER;")?;
+    }
+    Ok(())
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
@@ -756,6 +774,74 @@ mod tests {
         );
     }
 
+    fn columns_of_deleted_items(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT name FROM pragma_table_info('deleted_items')")
+            .unwrap();
+        let names = stmt.query_map([], |r| r.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    }
+
+    // 新しいデータベースの消した項目の表には、消したときの項目の日付の列がある。
+    #[test]
+    fn a_new_database_keeps_the_date_an_item_had_when_it_was_deleted() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(
+            columns_of_deleted_items(&conn),
+            ["id", "deleted_date", "item_modified_date"]
+        );
+    }
+
+    // 版9のデータベースを開くと、消したときの項目の日付の列ができ、版が上がる。前からある削除の記録は残り、その日付は空である。
+    #[test]
+    fn a_database_at_version_9_gets_the_column_for_the_date_of_a_deleted_item() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        set_version(&conn, 9);
+        assert_eq!(columns_of_deleted_items(&conn), ["id", "deleted_date"]);
+        conn.execute_batch("INSERT INTO deleted_items (id, deleted_date) VALUES ('i1', 70);")
+            .unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        let row: (i64, Option<i64>) = conn
+            .query_row(
+                "SELECT deleted_date, item_modified_date FROM deleted_items WHERE id = 'i1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (70, None));
+    }
+
+    // 列がもうあるデータベースで版だけが古いときも、移行は失敗せず、記録した日付はそのまま残る。
+    #[test]
+    fn the_column_for_the_date_of_a_deleted_item_may_be_there_before_its_migration() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        conn.execute_batch(
+            "INSERT INTO deleted_items (id, deleted_date, item_modified_date) \
+             VALUES ('i1', 70, 60);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 9).unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT item_modified_date FROM deleted_items WHERE id = 'i1'"
+            ),
+            60
+        );
+    }
+
     /// The level of the item `id` on the page `p1`.
     fn level_of(conn: &Connection, id: &str) -> i64 {
         conn.query_row("SELECT level FROM items WHERE id = ?", [id], |r| r.get(0))
@@ -946,12 +1032,17 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 9. The index of
-    /// version 9 goes for a version below 9. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 10. The column of
+    /// version 11 goes. The index of version 9 goes for a version below 9. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
+        if (2..11).contains(&version) {
+            // Below version 2 the table itself is not there
+            conn.execute_batch("ALTER TABLE deleted_items DROP COLUMN item_modified_date")
+                .unwrap();
+        }
         if version < 9 {
             conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
                 .unwrap();
