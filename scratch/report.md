@@ -1,32 +1,50 @@
-2026-12-05T15:10Z（UTC）cloud-1 → spica-peta-journal-1
+2026-12-05T17:00Z（UTC）cloud-1 → spica-peta-journal-1
 
-# 根本修正（#1721）：`main` をマージした先頭
+# 根本修正（#1721、PR #1744）：#1709 のマージ、列I、列J
 
-ブランチ：`fix/keep-items-the-other-device-never-saw`、先頭 ca10813e（`origin/main` 4043b6c0 をマージ：407549be）。PRは開いていない。
-PRの本文：`scratch/pr-body-1721.md`（最終形）。
+先頭：`fix/keep-items-the-other-device-never-saw` cfc87fbe（`origin/main` 00966080 をマージ）。
 
-## コミット（8156c40c の後）
+## #1709 とのマージ
 
-- 407549be：`origin/main` のマージ。手で合わせたのは `database_initializer.rs`（版12、`set_version`、移行のテストは版11から）、`item_merger.rs`（`MergeFacts` に `in_file` と `latest_given`）、`export_service.rs`（`upsert_written` に `content_date` と `not_in_file_yet`）。
-- dc901e2d：書いた直後に止まった端末のテスト。
-- 02f1c5ea：`NOT_AS_TOGETHER` のコメントが ADR 108 を指す。
-- ca10813e：ADR 006 の注、ADR 105 の文と番号の名前、ADR 110 の過去形。
+- 衝突は1か所：`tests/it/writing_files.rs` の `use` の行。`main` の行（`two_devices, two_devices_made, Device`）を取った。私のテストが使う `two_devices` も入っている。
+- `export_service.rs` は自動で混ざった。読んで確かめた：改名の枝と `backup_before_overwrite` は `main` のまま。`upsert_written(…, content_date, &not_in_file_yet)` と、書き出しを省くときの `mark_in_file` は前のまま。
+- 改名と `in_file_date`：`in_file_date` は項目の行にあり、ファイルのパスによらない。改名の書き出しは、古いファイルを消し、新しいファイルを書き、同じ `upsert_written` で `in_file_date` を書く。古いファイルの取り込んでいない変更は、写しに残るだけで、取り込まれない。テストは足していない（書き出しが `in_file_date` を書くことは、すでにテストがあり、ミューテーションの見逃しは無い）。改名に限ったテストは無い。
 
-## 聞かれたこと
+## 数字（cfc87fbe、`setpriv` で権限を落として）
 
-- **書いた直後に止まった端末**：次の走査は自分のファイルを項目ごとに取り込み、`in_file_date` を書く。テストで確かめた（取り込みの `mark_in_file_in` を外すと落ちる）。
-- **記録と `in_file_date` のトランザクション**：#1686 の後も、`upsert_written` の1つのトランザクションのままである。
-- **`lost_here` と `in_file_date`**：1つの項目に両方が当たることは無い（`lost_here` は両方にある項目、`in_file_date` はDBだけにある項目）。この変更が残す項目のせいで要らない `.conflict-local-` ができることは無い（コードからの判断。全ケース表でも、その決まりを破る行は無い）。くわしくはPRの本文。
+- `checks.mjs run journal`：exit 0。fmt、clippy、`cargo test --workspace`（journal-core 230 + 470、無視 10）、`cargo cov`（行 95.81%、関数 95.50%、領域 89.85%）、`--no-default-features`（230 + 470）。
+- 全ケース表、1回：最終状態は、ca10813e の回と1640行すべて同じ。6/8 で、落ちるのは前と同じ5行（このコンテナーの走査の順）。
+- ミューテーションは走らせ直していない（`src` の変更は `main` から来たものだけ）。
 
-## 測定（ca10813e、このコンテナー）
+## 列I
 
-- このコンテナーは root で動く。`writing_files` の4つのテスト（書けないフォルダー）は、root では `main` でも落ちる（測った）。測定は `setpriv` で `dac_override` を落として走らせた。
-- `node scripts/checks.mjs run journal`：exit 0。fmt、clippy `--all-targets --workspace`、`cargo test --workspace`（journal-core 230 + 467、無視 10）、`cargo cov`（行 95.83%、関数 95.54%、領域 89.87%）、`--no-default-features`（230 + 467）。
-- 全ケース表：このブランチ2回、`main` 2回。最終状態は4回とも1640行すべて同じ。揺れた行は無い。4回とも `the_whole_table_part_3` と `_4` が同じ5行で落ちる（「`NOT_KEPT` にあるのに、文が失われていない」。`move-to-page/body same-item` 同時 Straight behind 3000・300000、`body/move-to-page same-item` 同時 Crossed ahead 0・3000・300000）。`main` でも同じなので、この変更によるものではない。走査の順（`read_dir`）のためだと考える（理由からの判断）。
-- ミューテーション（`origin/main` からの `journal-core/src` の変更行）：39個。検出 34、不成立 5、見逃し 0。
+`d1 add a 1; d1 export; d0 body x; d1 first new1; d0 export; d0 moveto x b; d1 up; d0 up; d0 take docs/d/a.md`
 
-## 走らせていないもの
+- **競合コピーは関わっている。** `d0 up` で、d0 の `a.md`（移動の前に書いた、編集した x を持つ）が負けて、d0 の競合コピーになる。落ち着くまでの手順で、d1 がその競合コピーを取り込む。
+- **原因は列Dと同じである**（ドライバーの出力と、コードからの判断）：
+  1. d0 が x をページ b へ動かし、x の無い `a.md` を書く。
+  2. d1 は、その `a.md` を取り込み、x を消す。そのあと、d0 の競合コピーが x を元のIDでページ a に戻す（`in_file_date` は NULL）。または、競合コピーが先なら、x を編集後の中身に書き換える（`in_file_date` は古い日付のまま）。
+  3. d1 は、x の無い次の `a.md` が来ても、x を残す。相手が見ていない項目と見分けられないからである。
+  4. d1 は、ページ b のファイルの x（同じID）を、別のページのIDなので取らず、新しいIDを付ける（#1683）。それが d0 へ戻る。
+- **終わりの状態**（このコンテナー、ドライバーの出力、2台とも同じ）：
+  - cfc87fbe：ページ a に x（編集後の本文、**元のID**）。ページ b に x（同じ本文、**新しいID**）。文は失われない。重複が1つ。
+  - `main`（00966080）：ページ a に x は無い。ページ b に x が1つ、**新しいID**。
+  - **このコンテナーでは、`main` でも列Iは `items:nobody-made-after-an-ordered-move` と `kept:moveto` になる。** cloud-2 のコンテナーでは `main` は何も破れない。走査の順の違いだと考える（理由からの判断）。
+- 素の2台のテストは書いていない。終わりの状態は、上のドライバーの出力である（ドライバーは製品の書き出しと取り込みを使う）。列Dの素のテスト（`moved_item_and_copies.rs`）が、同じ原因を固定している。
+- **頼まれた修正（別のページのIDから作った新しい行に `in_file_date` を付ける）は、この形に当たらない。** ページのファイルから作った新しい行には、すでに `in_file_date` が付く。列Iで残るのは新しい行ではなく、競合コピーが元のIDで戻した（または書き換えた）行である。
+- **別の小さな修正を1つ試して、捨てた。** 「競合コピーが、ファイルにあった項目を後の版に書き換えたとき、`in_file_date` を新しい日付にする」。列Iは直らなかった（同じ2つが破れる）。押していない。
+- 競合コピーの項目に `in_file_date` を付ける形は、最初の案（ADR 110 の Alternatives 1）で、列AとBを壊す。
+- 結論：**列Iは、費用1（列Dの重複）の、短い形である。** 直すには、元のIDを残す手立て（止めてある）か、#1683 の修正が要る。
+- 起こりやすさ（理由からの判断）：次の2つが重なると起きる。(1) 2台が同じページを、互いのファイルを受け取る前に変える（片方のアップロードが負けて、競合コピーができる）。(2) 負けた側が、そのページの項目を別のページへ動かす。列Dより短く、手順は少ない。ただし、競合コピーができることが要る。
 
-- cloud-2 のシミュレーション（マージ後の先頭）。
-- M3 の測り直し。
-- 本物の Dropbox、スマホ、実際の古いDB。
+## 列J（記録のため。私は原因を見ていない）
+
+PRの本文の「直さないもの」に入れる文：
+
+- 時計を8秒以上戻した端末で、競合コピーを取り込んだあとに足した項目は、この変更の後も失われうる（cloud-2 の種343、22手。`main` と同じ結果）。#1662 の原因2は、この変更で全部は直らない。
+
+本文の「何を直すか」の3（時計を戻した端末で足した項目）は、「3秒戻した場合と、再起動の場合（`clock_set_back.rs` のテスト）は直る。8秒以上戻し、競合コピーが関わる形は残る」と限る必要がある。
+
+## 止めてあるもの
+
+- 元のIDを残す手立て（99c0c6e2）。
