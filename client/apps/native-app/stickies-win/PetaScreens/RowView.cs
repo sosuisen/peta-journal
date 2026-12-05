@@ -265,6 +265,8 @@ internal sealed partial class RowView : Grid
             return;
         var left = model;
         model = null;
+        // A GotFocus after the row comes back, or for another row, is the user's
+        echoes.Forget();
         if (left.View == this)
             left.View = null;
         if (hasCursor)
