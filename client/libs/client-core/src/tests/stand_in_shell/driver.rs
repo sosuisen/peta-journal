@@ -4,7 +4,7 @@
 
 use super::world::{
     Act, Bounds, Broken, Step, World, CURSOR_BACK, DROPPED, ELSEWHERE, HELD_AGAIN, LET_GO,
-    MOVED_AWAY, NAMED_GIVEN_BACK,
+    MOVED_AWAY, NAMED_GIVEN_BACK, REFOCUSED,
 };
 use std::collections::BTreeMap;
 
@@ -42,7 +42,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
     let has = |mark: &str| run.trace.iter().any(|line| line.contains(mark));
     match rule {
         Broken::OrderWithoutNumber => "#1700",
-        Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) => {
+        Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) || has(REFOCUSED) => {
             "new: a late view moves the field"
         }
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => {
@@ -65,6 +65,10 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
         Broken::LeftOpen => "(f) an item left stays edited",
+        Broken::EditedAfterOutside if has(REFOCUSED) || has(MOVED_AWAY) => {
+            "new: a late view moves the field"
+        }
+        Broken::EditedAfterOutside => "(g) an item stays edited after a click outside",
     }
 }
 

@@ -24,6 +24,9 @@ pub const DROPPED: &str = "the core drops the key: it holds no keys";
 /// A line of a trace: the shell holds a key the core gave back, because the view of a press
 /// is not drawn yet (one reading of ADR 104 3a).
 pub const HELD_AGAIN: &str = "the shell holds a given-back key again";
+/// A line of a trace: an order gives the keyboard to a field after the user clicked outside
+/// every field.
+pub const REFOCUSED: &str = "an order takes the keyboard after the click outside";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -94,6 +97,9 @@ pub enum Broken {
     /// (f) Another item than the one whose field has the keyboard is still edited, after
     /// everything arrived.
     LeftOpen,
+    /// (g) The last act of the user was a click outside every field, and an item is still
+    /// edited after everything arrived.
+    EditedAfterOutside,
 }
 
 /// What the driver may deliver next.
@@ -137,7 +143,8 @@ struct Order {
 #[derive(Default)]
 struct Shell {
     /// The blurs of the fields clicks left, not sent yet (`Bounds::late_blur`).
-    late: VecDeque<Event>,
+    /// Each waits for the core to get the `EditRequested` of its click, sent as this number.
+    late: VecDeque<(u64, Event)>,
     drawn: Option<OutlineView<RichText>>,
     field: Option<Field>,
     /// The last number the shell gave the body of each item (ADR 104 decision 1).
@@ -175,6 +182,8 @@ pub struct World {
     orders_given: u64,
     /// The keys the core took into its hold, and the keys its orders gave back.
     keys_held: usize,
+    /// The last act of the user was a click outside every field.
+    outside_last: bool,
     keys_given: usize,
     numbers_before: u64,
     now_ms: u64,
@@ -228,6 +237,7 @@ impl World {
             core_got: 0,
             orders_given: 0,
             keys_held: 0,
+            outside_last: false,
             keys_given: 0,
             numbers_before: 0,
             now_ms: 1_000_000,
@@ -265,7 +275,7 @@ impl World {
         if !self.shell.outbox.is_empty() {
             steps.push(Step::CoreGets);
         }
-        if !self.shell.late.is_empty() {
+        if (self.shell.late.front()).is_some_and(|(after, _)| self.core_got >= *after) {
             steps.push(Step::LateBlur);
         }
         if self.shell.drawn.as_ref() != Some(&self.view) {
@@ -315,7 +325,7 @@ impl World {
                 self.user(act);
             }
             Step::LateBlur => {
-                let event = self.shell.late.pop_front().unwrap();
+                let (_, event) = self.shell.late.pop_front().unwrap();
                 self.trace
                     .push(format!("core gets the late {}", short(&event)));
                 self.core(event);
@@ -362,6 +372,17 @@ impl World {
 
     /// Checks what must hold when everything arrived.
     pub fn check_the_end(&mut self) {
+        let edited: Vec<String> = self
+            .model
+            .state
+            .editing_item_ids()
+            .iter()
+            .cloned()
+            .collect();
+        if self.outside_last && !edited.is_empty() {
+            let message = format!("{edited:?} still edited, the user clicked outside");
+            self.broke(Broken::EditedAfterOutside, message);
+        }
         if self.keys_held > self.keys_given {
             let line = format!(
                 "  {LET_GO}: {} held, {} given back",
@@ -648,6 +669,7 @@ impl World {
     }
 
     fn user(&mut self, act: Act) {
+        self.outside_last = act == Act::ClickOutside;
         if let Act::Click(item_id) = act {
             self.click(item_id);
             return;
@@ -738,7 +760,7 @@ impl World {
             text,
             cursor: len,
         });
-        self.send(Event::EditRequested {
+        let requested = self.send(Event::EditRequested {
             item_id: item_id.into(),
             place: EditPlace::Markdown(len),
         });
@@ -747,7 +769,7 @@ impl World {
             if self.bounds.late_blur {
                 self.trace
                     .push(format!("    shell will send {}", short(&blur)));
-                self.shell.late.push_back(blur);
+                self.shell.late.push_back((requested, blur));
             } else {
                 self.send(blur);
             }
@@ -780,7 +802,9 @@ impl World {
                             .any(|(_, sent)| matches!(sent, Sent::Event(Event::KeyHeld(_))))
                         || self.shell.orders.iter().any(|order| !order.keys.is_empty());
                     let left = field.is_none() || (meant.is_some() && meant == field);
-                    if left && !keys_on_way {
+                    if field.is_none() && self.outside_last {
+                        self.trace.push(format!("  {REFOCUSED}"));
+                    } else if left && !keys_on_way {
                         self.trace.push(format!(
                             "  {MOVED_AWAY}: to {}, from {}",
                             request.item_id,
@@ -846,6 +870,9 @@ impl World {
     /// into it, presses the named ones, and then answers (ADR 087, ADR 104 decisions 2, 3a).
     fn keyboard_taken(&mut self) {
         let order = self.shell.orders.pop_front().unwrap();
+        if self.shell.field.is_none() && self.outside_last {
+            self.trace.push(format!("  {REFOCUSED}"));
+        }
         let (target, _) = self.drawn_target(order.item_id.as_deref()).unwrap();
         let body = self.field_text(&target).unwrap();
         self.trace
