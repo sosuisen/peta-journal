@@ -1,0 +1,31 @@
+diff --git a/journal/journal-core/src/infrastructure/export/item_merger.rs b/journal/journal-core/src/infrastructure/export/item_merger.rs
+index b9422045..21dfdd69 100644
+--- a/journal/journal-core/src/infrastructure/export/item_merger.rs
++++ b/journal/journal-core/src/infrastructure/export/item_merger.rs
+@@ -334,10 +334,22 @@ impl ItemMerger {
+             let mut id = parse_id(pi.id.as_deref());
+             let mut of_another_page = false;
+             if let Some(candidate) = &id {
+-                if !seen.contains(candidate)
+-                    && !by_id.contains_key(candidate)
+-                    && ItemRepository::find_by_id_in(tx, candidate)?.is_some()
+-                {
++                let elsewhere = if !seen.contains(candidate) && !by_id.contains_key(candidate) {
++                    ItemRepository::find_by_id_in(tx, candidate)?
++                } else {
++                    None
++                };
++                // EXPERIMENT: an item kept on its old page though no file of that page held
++                // it as it is, and older than the file says: the writer of the file moved it
++                let moved_here = match &elsewhere {
++                    Some(other) => {
++                        let marks = ItemRepository::find_in_file_dates_in(tx, &other.page_id)?;
++                        !marks.contains_key(other.id.as_str())
++                            && pi.modified.is_some_and(|m| m > other.modified_date)
++                    }
++                    None => false,
++                };
++                if elsewhere.is_some() && !moved_here {
+                     // Belongs to another page (copy-pasted between files): don't steal it
+                     id = None;
+                     of_another_page = true;

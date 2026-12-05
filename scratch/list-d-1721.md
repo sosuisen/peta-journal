@@ -81,3 +81,8 @@ END A, B:              a=[4FQZ:x, 482S:x, y, z-B]    b=[w, 4BFH:x]
 
 - テスト：`fix/keep-items-the-other-device-never-saw` a436e5c4、`tests/it/moved_item_and_copies.rs`（待ちは 30 ms の `pause`、`verify_1662_walk.rs` と同じ形）。
 - ADR 110：`docs/adr-110-…` 8117b2e2、Consequences の「この決まりの費用」。
+
+## 追記（全体レビューのあと）
+
+- 元のIDへのトランスクルージョンは、確かめた：規則(i)では、元のIDは2台とも無くなり、トランスクルージョンしていた項目は2台とも本文だけの項目になる。`main` では、動かした端末に残る。テストが固定する。
+- 元のIDを残す小さい手立てを試した。結果は `scratch/report.md` と `scratch/keep-the-id-1721.patch`、ADR 110 の「列Dで元のIDを残す手立て」。
