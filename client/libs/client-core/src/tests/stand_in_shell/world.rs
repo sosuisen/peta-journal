@@ -536,7 +536,14 @@ impl World {
         let quiet = !self.model.key_relay.is_holding() && self.shell.orders.is_empty();
         if quiet && self.holds_keys() {
             self.trace.push(format!("  {SHELL_STILL_GIVING}"));
-            self.broke(Broken::StillHolding, "the shell still gives keys".into());
+            let why = format!(
+                "the shell still gives keys: pressing={:?} giving={:?} held_out={} view says holding={}",
+                self.shell.pressing,
+                self.shell.giving,
+                self.shell.held_out,
+                (self.shell.drawn.as_ref()).is_some_and(|view| view.key_relay_holding)
+            );
+            self.broke(Broken::StillHolding, why);
         }
         if self.model.key_relay.is_holding() || !self.shell.orders.is_empty() {
             self.broke(
