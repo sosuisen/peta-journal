@@ -526,6 +526,12 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) ->
         model.key_relay.release(None);
         return done();
     }
+    // #1704 (spike): the keys go to the item edited now; a played arrow may have moved the edit
+    let item_id = model
+        .state
+        .focused_item_id()
+        .map(str::to_string)
+        .or(item_id);
     let order = model.state.order_focus(item_id.as_deref());
     run(move |api| async move { api.focus_editor(item_id, keys, order).await })
 }
