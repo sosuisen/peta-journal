@@ -17,10 +17,9 @@ use journal_core::domain::search::SearchIndex;
 use super::pending_delete_prompt::PendingDeletePrompt;
 use journal_core::infrastructure::export::definitions_file::SETTINGS_DIR;
 use journal_core::infrastructure::export::export_service::MarkdownExportService;
-use journal_core::infrastructure::export::file_sync_state::FileSyncStateRepository;
 use journal_core::infrastructure::export::import_service::{self, MarkdownImportService, Outcome};
 use journal_core::infrastructure::export::path_mapper;
-use journal_core::infrastructure::export::reconcile_service::MarkdownReconcileService;
+use journal_core::infrastructure::export::reconcile_service::{Gone, MarkdownReconcileService};
 use journal_core::journal::FolderWatch;
 
 const MAX_RETRIES: i32 = 3;
@@ -49,7 +48,6 @@ pub struct MarkdownFolderWatcher {
     export: Arc<MarkdownExportService>,
     import: Arc<dyn FileImport>,
     reconcile: Arc<MarkdownReconcileService>,
-    file_sync_state: FileSyncStateRepository,
     prompt: Arc<PendingDeletePrompt>,
     search: Arc<dyn SearchIndex>,
     /// rel_path -> time of the last event (millis)
@@ -68,7 +66,6 @@ impl MarkdownFolderWatcher {
         export: Arc<MarkdownExportService>,
         import: Arc<dyn FileImport>,
         reconcile: Arc<MarkdownReconcileService>,
-        file_sync_state: FileSyncStateRepository,
         prompt: Arc<PendingDeletePrompt>,
         search: Arc<dyn SearchIndex>,
     ) -> MarkdownFolderWatcher {
@@ -79,7 +76,6 @@ impl MarkdownFolderWatcher {
             export,
             import,
             reconcile,
-            file_sync_state,
             prompt,
             search,
             pending: Mutex::new(HashMap::new()),
@@ -281,14 +277,9 @@ impl MarkdownFolderWatcher {
                 Outcome::Missing => {
                     // A file that waited for this one may have come in as the page moved
                     index_changed = true;
-                    if let Ok(Some(state)) = self.file_sync_state.find_by_path(&rel) {
-                        if !state.is_missing() {
-                            if let Err(e) = self.file_sync_state.mark_missing(&rel) {
-                                tracing::warn!("Cannot mark {rel} missing: {e}");
-                            } else {
-                                new_missing += 1;
-                            }
-                        }
+                    // Decided where the full scan decides, while no file of a page changes
+                    if self.reconcile.file_gone(&root, &rel) == Gone::Missing {
+                        new_missing += 1;
                     }
                     self.retries.lock().remove(&rel);
                 }

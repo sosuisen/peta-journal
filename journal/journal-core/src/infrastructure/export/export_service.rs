@@ -19,7 +19,7 @@ use crate::infrastructure::files::{delete_quietly, write_atomic};
 use crate::infrastructure::persistence::{ItemRepository, PageRepository, PropertyRepository};
 
 use super::export_queue_repository::{ExportQueueRepository, BATCH};
-use super::file_sync_state::FileSyncStateRepository;
+use super::file_sync_state::{FileSyncState, FileSyncStateRepository};
 use super::path_mapper::ConflictSide;
 use super::{page_link_converter, path_mapper};
 
@@ -37,6 +37,59 @@ pub struct MarkdownExportService {
     overwrite_wait: Duration,
     /// The pages that wait for the import of their file, and since when.
     waiting: Mutex<BTreeMap<Hmtid, Instant>>,
+    /// The files of the pages and their sync state, changed together (`files`).
+    files: FileGate,
+    /// What runs once at a step of the next change of a file (`at_next`).
+    #[cfg(feature = "test-hooks")]
+    hooks: Mutex<Vec<(Step, Hook)>>,
+}
+
+/// What a test runs at a step (`MarkdownExportService::at_next`).
+#[cfg(feature = "test-hooks")]
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// A step in the middle of a change of a file and its record, where a test runs something.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The export of a page that moved deleted the file at the old path, and not its record
+    /// yet. The delete of a page removed its files, and not their records yet.
+    OldFileGone,
+    /// The export recorded that it writes the file, and has not written it yet.
+    BeforeWrite,
+    /// The export wrote the file, and has not recorded its size and time yet.
+    AfterWrite,
+}
+
+/// One writer at a time for the files of the pages and their records in `file_sync_state`:
+/// the export, the import of a file and the scan for missing files. Reentrant, as an import
+/// writes the file of its page again on the same thread.
+#[derive(Default)]
+pub struct FileGate {
+    lock: parking_lot::ReentrantMutex<()>,
+    /// How many threads wait for the gate now; a test waits for a thread to be held here.
+    #[cfg(feature = "test-hooks")]
+    waiting: std::sync::atomic::AtomicUsize,
+}
+
+impl FileGate {
+    /// Waits for the gate and holds it until the guard goes.
+    pub fn hold(&self) -> parking_lot::ReentrantMutexGuard<'_, ()> {
+        #[cfg(feature = "test-hooks")]
+        self.waiting
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let held = self.lock.lock();
+        #[cfg(feature = "test-hooks")]
+        self.waiting
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        held
+    }
+
+    /// How many threads wait for the gate now.
+    #[cfg(feature = "test-hooks")]
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl MarkdownExportService {
@@ -60,8 +113,52 @@ impl MarkdownExportService {
             warned_dir_unavailable: AtomicBool::new(false),
             overwrite_wait,
             waiting: Mutex::new(BTreeMap::new()),
+            files: FileGate::default(),
+            #[cfg(feature = "test-hooks")]
+            hooks: Mutex::new(Vec::new()),
         }
     }
+
+    /// The gate of the files of the pages and their records.
+    pub fn files(&self) -> &FileGate {
+        &self.files
+    }
+
+    /// Runs `then` once, at `step` of the next change of a file. A test takes the folder in
+    /// at that moment, as a scan may (#1436), or stops there, as a crash would.
+    /// Only for tests; ADR 106 plans seams for such orders (#1657), which replace this one.
+    #[cfg(feature = "test-hooks")]
+    pub fn at_next(&self, step: Step, then: impl FnOnce() + Send + 'static) {
+        self.hooks.lock().push((step, Box::new(then)));
+    }
+
+    /// Runs what a test asked for at this step, if anything.
+    #[cfg(feature = "test-hooks")]
+    fn reach(&self, step: Step) {
+        let due: Vec<_> = {
+            let mut hooks = self.hooks.lock();
+            let (due, later) = std::mem::take(&mut *hooks)
+                .into_iter()
+                .partition(|(s, _)| *s == step);
+            *hooks = later;
+            due
+        };
+        for (_, then) in due {
+            then();
+        }
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn reach(&self, _step: Step) {}
+
+    /// Forgets what a test asked for at a step that this change does not reach.
+    #[cfg(feature = "test-hooks")]
+    fn skip(&self, step: Step) {
+        self.hooks.lock().retain(|(s, _)| *s != step);
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn skip(&self, _step: Step) {}
 
     pub fn queue_export(&self, page_id: &Hmtid) {
         if let Err(e) = self.export_queue.enqueue(page_id) {
@@ -169,6 +266,8 @@ impl MarkdownExportService {
         let root = self
             .markdown_root()
             .ok_or_else(|| AppError::internal("Markdown directory not available"))?;
+        // The file and its record change together: a scan sees them before or after
+        let _files = self.files.hold();
         let Some(page) = self.pages.find_by_id(page_id)? else {
             self.file_sync_state.delete_by_page_id(page_id)?;
             return Ok(());
@@ -178,20 +277,35 @@ impl MarkdownExportService {
         let rel_path = path_mapper::to_rel_path_of(&page);
         let hash = path_mapper::sha256(&markdown);
 
-        // The page was renamed or moved: remove the file at its old location
-        for stale in self.file_sync_state.find_by_page_id(page_id)? {
-            if stale.rel_path != rel_path {
-                delete_quietly(&root.join(&stale.rel_path));
-                self.file_sync_state.delete_by_path(&stale.rel_path)?;
-            }
-        }
-
         let file_path = root.join(&rel_path);
-        if let Some(state) = self.file_sync_state.find_by_path(&rel_path)? {
-            if !state.is_missing() && hash == state.content_hash && file_path.exists() {
+        let before = self.file_sync_state.find_by_path(&rel_path)?;
+        // The page was renamed or moved: the files at its old locations go
+        let stale: Vec<_> = self
+            .file_sync_state
+            .find_by_page_id(page_id)?
+            .into_iter()
+            .filter(|s| s.rel_path != rel_path)
+            .collect();
+        if let Some(state) = &before {
+            if stale.is_empty()
+                && !state.is_missing()
+                && !state.is_being_written()
+                && hash == state.content_hash
+                && file_path.exists()
+            {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
                 return Ok(());
             }
+        }
+
+        // Marked first: a device that stops before the export ends finds the mark at its next
+        // scan, and the scan meanwhile waits for the export (#1436). The mark comes before the
+        // check of the file on disk, as it may wait for the database
+        self.file_sync_state.mark_writing(&rel_path, page_id)?;
+        for old in stale {
+            delete_quietly(&root.join(&old.rel_path));
+            self.reach(Step::OldFileGone);
+            self.file_sync_state.delete_by_path(&old.rel_path)?;
         }
 
         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
@@ -202,6 +316,7 @@ impl MarkdownExportService {
                 .or_insert_with(Instant::now);
             if since.elapsed() < self.overwrite_wait {
                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
+                self.put_back(&rel_path, before.as_ref())?;
                 self.queue_export(page_id);
                 return Ok(());
             }
@@ -212,7 +327,14 @@ impl MarkdownExportService {
         if let Some(parent) = file_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        let content_date = items
+            .iter()
+            .map(|i| i.modified_date)
+            .fold(page.modified_date, i64::max);
+        self.reach(Step::BeforeWrite);
         if let Err(e) = write_atomic(&file_path, &markdown) {
+            self.skip(Step::AfterWrite);
+            self.put_back(&rel_path, before.as_ref())?;
             // File locked by another process, write to alternate name
             let alt = file_path.with_file_name(format!("{}.conflict.md", page.name));
             tracing::warn!(
@@ -224,6 +346,7 @@ impl MarkdownExportService {
             return Ok(());
         }
 
+        self.reach(Step::AfterWrite);
         let meta = std::fs::metadata(&file_path)?;
         self.file_sync_state.upsert_synced(
             &rel_path,
@@ -231,13 +354,18 @@ impl MarkdownExportService {
             &hash,
             meta.len() as i64,
             mtime_millis(&meta),
-            items
-                .iter()
-                .map(|i| i.modified_date)
-                .fold(page.modified_date, i64::max),
+            content_date,
         )?;
         tracing::debug!("Exported page {} to {}", page.name, file_path.display());
         Ok(())
+    }
+
+    /// Puts the record of the file back as it was before a write that failed.
+    fn put_back(&self, rel_path: &str, before: Option<&FileSyncState>) -> Result<(), AppError> {
+        match before {
+            Some(state) => self.file_sync_state.restore(state),
+            None => self.file_sync_state.delete_by_path(rel_path),
+        }
     }
 
     /// Whether the file has content that was neither written here nor taken in: it differs
@@ -274,6 +402,7 @@ impl MarkdownExportService {
 
     /// Removes the markdown file of a page that was deleted from the DB. Safe when the file is gone.
     pub fn delete_page_file(&self, page: &Page) {
+        let _files = self.files.hold();
         if let Some(root) = self.markdown_root() {
             delete_quietly(&root.join(path_mapper::to_rel_path_of(page)));
             if let Ok(states) = self.file_sync_state.find_by_page_id(&page.id) {
@@ -282,6 +411,7 @@ impl MarkdownExportService {
                 }
             }
         }
+        self.reach(Step::OldFileGone);
         if let Err(e) = self.file_sync_state.delete_by_page_id(&page.id) {
             tracing::warn!("Failed to delete file sync state of page {}: {e}", page.id);
         }

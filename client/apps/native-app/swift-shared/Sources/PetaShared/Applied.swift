@@ -192,6 +192,7 @@ extension OutlineView {
         self.init(
             rows: rows, selectionMode: panel.selectionMode, focusRequest: panel.focusRequest,
             focusOrder: panel.focusOrder, focusedItemId: panel.focusedItemId,
-            keyRelayHolding: panel.keyRelayHolding, wiki: panel.wiki, scrolledFromTop: panel.scrolledFromTop)
+            keyRelayHolding: panel.keyRelayHolding, pressed: panel.pressed, wiki: panel.wiki,
+            scrolledFromTop: panel.scrolledFromTop)
     }
 }

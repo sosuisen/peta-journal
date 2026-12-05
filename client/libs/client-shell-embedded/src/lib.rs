@@ -284,6 +284,14 @@ impl PetaCore {
         self.shell.press(key).map_err(|e| e.to_string())
     }
 
+    /// Takes a key of the shell, as `press` does, with the number `pressed` that the shell gave
+    /// it. When the core takes the key, the view shows the number (ADR 104, decision 3).
+    pub fn press_numbered(&self, key: &[u8], pressed: u64) -> Result<bool, String> {
+        self.shell
+            .press_numbered(key, pressed)
+            .map_err(|e| e.to_string())
+    }
+
     /// Takes the answer of the shell to the request `id`: the output of its operation.
     pub fn resolve(&self, id: u32, output: &[u8]) -> Result<(), String> {
         self.shell.resolve(id, output).map_err(|e| e.to_string())

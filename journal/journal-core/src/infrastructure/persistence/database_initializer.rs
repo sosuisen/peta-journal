@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    raise_levels_below_one,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -143,6 +144,13 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 /// without reading every item (ADR 105).
 fn index_item_dates(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_items_modified ON items(modified_date);")
+}
+
+/// Version 10: an item is at level 1 or more (#1687). An item below level 1 is put at level 1;
+/// the server refuses such a level from now on, and a level below 1 has no place in the
+/// outline of a page.
+fn raise_levels_below_one(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("UPDATE items SET level = 1 WHERE level < 1;")
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
@@ -740,12 +748,61 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
         assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
             1
         );
+    }
+
+    /// The level of the item `id` on the page `p1`.
+    fn level_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT level FROM items WHERE id = ?", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// An item of the level `level` on the page `p1`. Its index is its id.
+    fn add_item_at_level(conn: &Connection, id: &str, level: i64) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, level, body) \
+             VALUES (?, 'p1', 1, 2, ?, ?, ?)",
+            params![id, id, level, id],
+        )
+        .unwrap();
+    }
+
+    // 版9のデータベースを開くと、レベルが0と-1の項目はレベル1になり、版は最新になる（#1687）。
+    #[test]
+    fn a_database_at_version_9_puts_the_items_below_level_1_at_level_1() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "zero", 0);
+        add_item_at_level(&conn, "minus", -1);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(level_of(&conn, "zero"), 1);
+        assert_eq!(level_of(&conn, "minus"), 1);
+    }
+
+    // 版9のデータベースで、レベルが1以上の項目は、起動しても、レベルが変わらない。
+    #[test]
+    fn a_database_at_version_9_keeps_the_items_at_level_1_or_more() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "one", 1);
+        add_item_at_level(&conn, "three", 3);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(level_of(&conn, "one"), 1);
+        assert_eq!(level_of(&conn, "three"), 3);
     }
 
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
@@ -889,14 +946,16 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 8. The index of
-    /// version 9 goes. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 9. The index of
+    /// version 9 goes for a version below 9. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
-        conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
-            .unwrap();
+        if version < 9 {
+            conn.execute_batch("DROP INDEX IF EXISTS idx_items_modified")
+                .unwrap();
+        }
         if version < 7 {
             conn.execute_batch(
                 "ALTER TABLE property_definitions DROP COLUMN modified;

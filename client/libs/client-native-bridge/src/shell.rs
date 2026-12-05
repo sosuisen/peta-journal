@@ -347,6 +347,17 @@ impl NativeShell {
     /// Takes a key of the shell: a [`KeyPress`] as bytes (ADR 052). False when the key means
     /// nothing to the outline there, and the shell leaves it to its editor.
     pub fn press(&self, key: &[u8]) -> Result<bool, BorderError> {
+        self.take_press(key, None)
+    }
+
+    /// Takes a key of the shell, as [`NativeShell::press`] does, with the number `pressed`
+    /// that the shell gave it. When the core takes the key, the view shows the number, and the
+    /// shell stops giving keys to the core (ADR 104, decision 3).
+    pub fn press_numbered(&self, key: &[u8], pressed: u64) -> Result<bool, BorderError> {
+        self.take_press(key, Some(pressed))
+    }
+
+    fn take_press(&self, key: &[u8], pressed: Option<u64>) -> Result<bool, BorderError> {
         let press: KeyPress =
             BincodeFfiFormat::deserialize(key).map_err(BridgeError::DeserializeEvent)?;
         let (_, now_ms) = self.clock.now();
@@ -354,6 +365,9 @@ impl NativeShell {
             return Ok(false);
         };
         self.router.update(event);
+        if let Some(pressed) = pressed {
+            self.router.update(Event::Pressed { pressed });
+        }
         Ok(true)
     }
 
