@@ -142,6 +142,11 @@ pub fn switch_editor(model: &mut Model, from_id: &str, to_id: &str, cursor: usiz
     model.state.add_editing_item(to_id);
     model.state.set_focused_item(to_id, Some(cursor));
     model.state.remove_editing_item(from_id);
+    // #1704 (spike): an arrow played from an order moves the edit while keys are held: the keys
+    // after it go to the item the arrow moved to, by an order of its own
+    if model.key_relay.is_holding() {
+        return crate::ops::edit::focus_editor(model, Some(to_id.to_string()));
+    }
     done()
 }
 
