@@ -819,6 +819,15 @@ impl Harness {
                         Some(item_id),
                         "an editor is focused without an order in the view model"
                     );
+                    // A shell that counts the orders it got against the number in the view
+                    // carries out an order only when its count reaches that number (ADR 087)
+                    let given = self.focused_editor_requests().len() as u64 + 1;
+                    let number = self.model.state.focus_order().map_or(0, |o| o.number);
+                    assert!(
+                        given <= number,
+                        "an order to focus an editor came without a number of its own in the view \
+                         model: {given} orders, number {number}"
+                    );
                     if let Some(item_id) = self.blurs_when_drawn.take() {
                         let cmd = self
                             .app
