@@ -353,6 +353,26 @@ final class OutlineScreenTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === first, "the editor of the new item took the cursor back")
     }
 
+    // 窓にまだない入力欄は、request をやり直すとき、そのときの request を読み直す。もう新しい request がほかの項目を名指していれば、キーボードを取らない（#1575）。
+    func testAnEditorNotInItsWindowYetReadsTheRequestAgainWhenItTriesOnce() async throws {
+        window.makeFirstResponder(editors()[0])
+        try await waitUntil("the core asks for the first item") { self.shell.view.outline.focusRequest != nil }
+        let current = try XCTUnwrap(shell.view.outline.focusRequest)
+        let content = try XCTUnwrap(window.contentView)
+        let view = ItemTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 20))
+        let editor = Editor(shell: shell, itemId: "made", cursors: Cursors(), texts: ShownTexts(shell: shell))
+        XCTAssertNotEqual(current.itemId, "made")
+
+        // The request for the new item came while its editor was not in the window yet. The core
+        // has asked for another item since
+        editor.putCursor(
+            in: view, request: FocusRequest(seq: current.seq + 1, itemId: "made", cursor: 0, text: nil), order: nil)
+        content.addSubview(view)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+
+        XCTAssertFalse(window.firstResponder === view, "the editor carried out a request that is over")
+    }
+
     // 上矢印は、前の項目へ、同じ位置のまま移る。
     func testUpGoesToTheItemBeforeAtTheSamePlace() async throws {
         // The view of the core at each change, for a failure of this test (#1575)
