@@ -1,79 +1,57 @@
-2026-12-05 (UTC) — scan order, steps A to C. Stopped after C as told: 5 rows are worse than main on ext4. D and E not started.
+2026-12-05 (UTC) — ページ間の移動と編集（効果2）: 場所の特定・赤テスト・修正案。実装はしていない。D は未実行、`fix/scan-takes-the-page-file-before-its-copies` は変更していない。
 
-Branch `fix/scan-takes-the-page-file-before-its-copies`, pushed once: da5f67f25 (66144e951 + merge of main a2f15d0ac + one test commit). No PR opened.
+ブランチ `fix/move-and-edit-in-any-scan-order`（main a2f15d0ac から）、1 回 push: 96300335b。PR なし。
 
-## A. Branch brought to main, scan read again
+## 1. どこで結果が決まるか（`journal-core/src/infrastructure/export/item_merger.rs`）
 
-- Merge of main a2f15d0ac, one conflict in `reconcile_service.rs` (both sides kept: `in_scan_order` and `Gone`). Commit 2d99c344f.
-- There is one scan only: `do_scan` (reconcile_service.rs). Every path ends there:
-  - server start and the watcher's request: `scan_async` (state.rs:219, `run_requested_scan`)
-  - the `scan` API: `scan()` (rest/sync.rs:70), also page_files.rs:35 and asset_names.rs:106
-  - the phone: `client-shell-embedded` lib.rs:222 calls `core.reconcile.scan()`
-  So `in_scan_order` is applied on every scan path. The watcher takes single files as they come (not a scan).
-- Other things in `do_scan` that depend on an order:
-  1. The sort is done per top folder (`docs`, then `journals`). A copy is merged by the path of its page, which is in the same top folder, so this is fine.
-  2. `take_in_definitions` reads `settings/` in `read_dir` order (not sorted). The merge is key by key by date, so I expect no effect, but I did not test it.
-  3. Files gone (`states.values()`, a BTreeMap) and pages without a file (`find_all`) do not come from `read_dir`.
-  4. **The order between the files of two pages matters** (found in C, below). The sort fixes it by name; it does not make it right.
+- **L374–383 `read_file_items`**: ファイルの項目の id が「この端末では別のページにある項目」のとき、`of_another_page = true` とし、id を捨てて新しい id を振る（「コピーペーストされた項目を奪わない」ための扱い）。移動とコピーを区別していない。
+- **L628–636 `plan_merge` の `None if …` の腕**: `fi.of_another_page && facts.file_modified < page_modified` のとき、その項目を黙って落とす。`file_lost` を立てないので `.conflict` は作られない（ADR 105 決定 4 は「後の変更・削除が拒んだ編集のファイルは残す」だが、別ページへ移動した項目は挙げていない）。
+- **L655–665 `plan_merge` の `existing` ループ**: ファイルにない項目は、`changed_after_file` か `not_written_yet`（`modified_date > last_synced || !was_in_file`）のときだけ残す。そうでなければ「相手が消した」として落とす。
 
-## B. Test at the root
+### 順序つき（移動を取り込んでから編集）— 順序に依存する
 
-- New seam under the existing feature `test-hooks`: `MarkdownReconcileService::list_files_as(order)`, applied right after `walk_files`, before `in_scan_order`.
-- New test `item_merge::a_scan_gives_the_same_result_in_whatever_order_the_folder_lists_its_files`: the folder of A holds the version of B that won and A's own version as a conflicted copy; one scan with the files listed by name, one with them listed backwards.
-  - Red without the sort call: `left: (["from B", "x", "y"], true)`, `right: (["from A", "from B", "x", "y"], false)` (copy first: the copy waits and stays).
-  - Green with it. The unit test `a_scan_takes_the_files_of_pages_before_their_conflicted_copies` is unchanged and green.
-- Branch: fmt ok, clippy (`-D clippy::disallowed_methods`) ok, `cargo test --workspace` green (with setpriv), `--no-default-features` green except the 4 known `writing_files` tests that fail as root.
+- a.md（出ていったページ）が先: y が a から落ち（L655–665）、次の b.md で y の id はどこにも無いので、そのままの id で入る。編集は通る。
+- b.md（入ったページ）が先: y はまだページ a にあるので L374–383 で**新しい id** になる。次の a.md で元の id の y が落ちる。端末 2 の y は別の id になり、元の id への編集は `Item not found` で拒否される。
 
-## C. Matrix, all 8 parts, 1640 rows, main a2f15d0ac vs branch, each on tmpfs (/dev/shm) and on ext4 (/tmp)
+### 同時（片方が移動、片方が編集）— 単体ファイルの流れでは順序に依存せず、どちらの順でも誤り
 
-| | tmpfs | ext4 |
-|---|---|---|
-| main | 8 parts pass | **parts 3 and 4 fail** (the 5 rows below) |
-| branch | 8 parts pass | 8 parts pass |
+- 編集のほうが新しい: 編集した端末で、a.md に y が無くても編集済みの y は残る（L655–665 の `not_written_yet`）。b.md の y は L374–383 で新しい id になる。結果 `a[x, y edited, z] | b[w, y]`（項目が 2 つ、文は失われない。ADR 110 の費用 1 の形）。
+- 移動のほうが新しい: 移動した端末は、相手の a.md の「y edited」を L374–383 と L628–636 で黙って落とす（`.conflict` なし）。編集した端末は、自分のファイルを書いたあとなので、a.md に y が無いと L655–665 で編集済みの y を落とす。結果 `a[x, z] | b[w, y]`、**編集は `.conflict` も無く失われる**（`NOT_KEPT` の行と同じ形）。
 
-- Branch tmpfs vs branch ext4: **0 rows differ** (item ids in the `refused` text left out). Main tmpfs vs main ext4: 47 rows differ.
-- No expectation in `sync_matrix.rs` was changed. None needed a change.
-- Rows that change, main → branch (full lists by case: `scratch/scan-order-matrix-tmpfs.txt`, `scratch/scan-order-matrix-ext4.txt`):
+マトリクスで同時の 5 行が a.md / b.md の順で変わったのは、書き出し済みファイルの衝突（conflicted copy）と走査が絡む流れで、上の 2 つの結果のどちらに落ちるかが変わるためと見ている。この経路は単体ファイルのテストでは再現していない（未確認）。
 
-| change | rows on tmpfs | rows on ext4 | verdict |
-|---|---|---|---|
-| one `.conflict` backup fewer on one device (1→0 or 2→1), same final state, nothing lost | 215 | 180 | same (fewer needless backups) |
-| `delete/delete same-item`, concurrent: a conflicted copy left in the folder 1→0 | 5 | 3 | better (stuck copy gone) |
-| `body/move-to-page` and `move-to-page/body same-item`, concurrent: the edited item twice in page a (`a[x,y-E1,y-E1,z]`) → once | 5 | 0 | better |
-| `move-to-page/body same-item`, ordered, all 20 rows: the edit of the second device was refused ("Item not found") → made (`b[w,y]` → `b[w,y-E2]`) | 20 | 20 | better |
-| **the 5 rows below**: `a[x,y-E1,z] \| b[w,y]`, lost `[]` → `a[x,z] \| b[w,y]`, lost `[("1", false)]` | 0 | 5 | **worse than main on ext4**, same as main on tmpfs |
+## 2. 赤テスト（`journal-core/tests/it/move_and_edit_in_any_order.rs`、6 本）
 
-Devices end alike in every changed row, before and after.
+順序の注入は、2 つのファイルを届けてから `sync_file` を指定の順で呼ぶ方法（ウォッチャーと同じ経路）。`list_files_as` は main に無いので使っていない。
 
-### The 5 rows (the container-only rows)
+望む終わり方としてテストに書いたもの: 2 台が同じになる／項目 y は 1 つだけ／編集した文はページにある、または（移動が項目全体を取ったときは）`.conflict` にある。順序つきはさらに「編集が拒否されない」「ページ b が `[w, y edited]`」。
 
-- `body/move-to-page same-item`, concurrent, written first, Crossed, second ahead, skew 0 / 3000 / 300000
-- `move-to-page/body same-item`, concurrent, written first, Straight, second behind, skew 3000 / 300000
-
-| | final state | lost |
-|---|---|---|
-| main on tmpfs | `a[x,z] \| b[w,y]` | the edit, no `.conflict` (listed in `NOT_KEPT`) |
-| main on ext4 | `a[x,y-E,z] \| b[w,y]` (item twice, ADR 110 cost 1 shape) | nothing — so the test fails: "though listed in NOT_KEPT" |
-| branch, both | `a[x,z] \| b[w,y]` | the edit, no `.conflict` (as `NOT_KEPT` expects) |
-
-So these rows pass on the branch now on both file systems, but they pass because the known loss happens everywhere. On ext4 main happened to keep the edit.
-
-### Why: two order effects, not one (local experiment, not committed)
-
-I ran the matrix with three other orders (env switch in a local build only):
-
-| order | vs branch |
+| テスト | main での結果 |
 |---|---|
-| copies first, pages by name | the 215 backups and the 5 stuck copies come back; nothing else |
-| pages by name backwards (b.md before a.md), copies after | the 5 rows keep the edit (item twice, nothing lost); but the 20 ordered `move-to-page/body` rows are refused again ("Item not found"); parts 3 and 4 fail |
-| both | both effects |
+| 順序つき・a.md 先 | 緑（望む終わり方の見張り） |
+| 順序つき・b.md 先 | 赤: `Item not found` |
+| 同時・編集が新しい・a.md 先 | 赤: 項目が 2 つ `[["x","y edited","z"],["w","y"]]` |
+| 同時・編集が新しい・b.md 先 | 赤: 同上 |
+| 同時・移動が新しい・a.md 先 | 赤: 文が失われる `[["x","z"],["w","y"]]`、バックアップなし |
+| 同時・移動が新しい・b.md 先 | 赤: 同上 |
 
-1. Copy after its page: only good (fewer backups, no stuck copy). This is what the fix is for.
-2. The file of the page an item left (a.md) and the file of the page it went to (b.md): taken a first, the ordered edit works and the concurrent edit is lost; taken b first, the concurrent edit is kept (twice) and the ordered edit is refused. By-name order picks "a first" here only because of the names. A move from b to a would get the other result. This is a defect of taking in a move between pages file by file; the sort only makes it the same on every machine.
+同時のテストでは、変更が新しいほうの端末が先に相手のファイルを受け取る（逆向きだと「移動が新しい」場合も項目が 2 つになるだけで、損失は出なかった）。
 
-## Decision needed (not mine to make)
+私の考え: ADR 105（項目ごとに後の変更が残る）と、ページ内の移動と文の扱い（`MOVE_AND_TEXT`: 後のほうが項目全体を取り、文は失われない）に合わせるなら、**編集が新しいとき → ページ b に「y edited」が 1 つ**、**移動が新しいとき → ページ b に y が 1 つで、編集の文は `.conflict` に残る**（決定 4 の延長）。ADR 110 の費用 1（2 つになるが失われない）を受け入れる選択もあり得るが、その場合は「編集が新しい」2 本の期待を変える必要がある。これは開発者の判断。
 
-- Take the branch as it is: same result everywhere, expectations unchanged, 30 rows better, but the 5 rows lose the edit on every file system (today only where the listing order happens to be "a first", e.g. tmpfs).
-- Or first fix effect 2 (e.g. take in a move between pages as one step, whatever the order), then this.
+## 3. 修正案（未実装）
 
-I did not change expectations and did not start D (walks) or E (#1759). Tell me whether to go on with D on this branch as it is.
+- **小さい修正（損失だけ止める）**: L628–636 の腕で、`of_another_page` の項目の内容がこの端末の同じ id の項目と違うとき `file_lost` を立てる。編集は `.conflict` に残る。項目が 2 つになる形と順序つきの拒否は残る。
+- **根本の修正**: L374–383 で、id が別ページにある項目を「移動」として扱う。id を保ったままこのページへ移し、文は項目の日付で後のほうを取る（負けた文は `.conflict`）。あわせて、移動で出ていった項目を元ページのファイルが「削除」として落とさないようにする。これで a.md / b.md の順に依らなくなる。コピーペースト（同じ id が 2 つのファイルにある）との区別が要る。元ページのファイルにまだその id があるかで分けられるが、ファイルが 1 つずつ届く間は分からないので、待つ仕組み（既存の `Waiting`）が要りそう。
+
+### マトリクスへの見込み（実行していない、推定）
+
+- `NOT_KEPT` の 6 項目: どちらの修正でも「失われない」に変わるはずで、リストから外すことになる（リストは古くなれない作り）。
+- `NOT_AS_TOGETHER` の `body/move-to-page same-item`（順序つき・Crossed、「古いファイルが来ると元のページにも残る」）: 根本の修正で変わる見込み。小さい修正では変わらない。
+- `move-to-page/body same-item` 順序つき 20 行の拒否: 根本の修正で、並べ替えに頼らず消える見込み。
+- `LATER_NOT_KEPT` という名前のリストは main の `sync_matrix.rs` には見当たらない（あるのは `NOT_AS_TOGETHER`、`NOT_ALIKE`、`NOT_KEPT`、`MOVE_AND_TEXT`）。
+
+## 未確認
+
+- 同時の 5 行が走査の順で変わる正確な経路（conflicted copy 経由）。
+- 修正案はどちらも試していない。
