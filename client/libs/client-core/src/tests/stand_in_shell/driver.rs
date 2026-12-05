@@ -49,6 +49,11 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
     match rule {
         Broken::OrderWithoutNumber => "#1700",
         _ if has(STALE_ANSWER) => "中1: a stale answer sends the edit back",
+        Broken::EditedAfterOutside | Broken::FocusWithoutEdit | Broken::LeftOpen
+            if has(SELECTED) =>
+        {
+            L6
+        }
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) || has(REFOCUSED) => {
             "new: a late view moves the field"
         }
@@ -75,11 +80,6 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
         Broken::LeftOpen => "(f) an item left stays edited",
-        Broken::EditedAfterOutside | Broken::FocusWithoutEdit | Broken::LeftOpen
-            if has(SELECTED) =>
-        {
-            L6
-        }
         // Only a field given back after the click outside explains an item still edited
         Broken::EditedAfterOutside if has(REFOCUSED) => "new: a late view moves the field",
         Broken::EditedAfterOutside => "(g) an item stays edited after a click outside",
