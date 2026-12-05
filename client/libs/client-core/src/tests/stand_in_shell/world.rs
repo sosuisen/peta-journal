@@ -884,7 +884,7 @@ fn short(event: &Event) -> String {
             ..
         } => format!("Typed({item_id}, {body:?}, told {told})"),
         Event::KeyHeld(key) => format!("KeyHeld({})", key.key),
-        Event::EditorFocused { item_id } => format!("EditorFocused({item_id:?})"),
+        Event::EditorFocused { item_id, .. } => format!("EditorFocused({item_id:?})"),
         other => {
             let text = format!("{other:?}");
             text.chars().take(60).collect()
