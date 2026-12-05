@@ -40,6 +40,7 @@ mod properties;
 mod search;
 mod stash;
 mod sync_matrix;
+mod sync_sim;
 mod tasks;
 mod transclusion;
 mod two_blocks;
