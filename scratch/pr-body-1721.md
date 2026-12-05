@@ -1,0 +1,75 @@
+# fix(journal): 相手の端末が見ていない項目を、取り込みで消さない（#1721）
+
+Refs #1721
+
+ブランチ：`fix/keep-items-the-other-device-never-saw`（`origin/main` 77c10108 から）
+
+## 何が起きていたか
+
+- ページのファイルに無く、DBだけにある項目を、取り込みは「相手の端末が消した」とみなして消すことがある。
+- 判断は日付だけで行っていた：項目の `modified` が `last_synced` 以下で、ファイルの日付以下なら消す。
+- しかし、この端末がその項目を一度もファイルに書いていない、または、書いたファイルが相手に届く前に置き換わった場合、相手はその項目を消せない。日付だけでは、この場合を見分けられない。
+- `tests/it/verify_1662_walk.rs` の5つのテストが、この形を再現する。`main` では、項目が黙って消える（バックアップにも残らない場合がある）。
+
+## 何を変えたか
+
+- 列 `items.in_file_date` を足した。ページのファイルが最後にその項目を持っていたときの、項目の `modified_date` である。
+- 印を付ける所：
+  - 書き出し：`FileSyncStateRepository::upsert_written` が、ファイルの記録と同じトランザクションで付ける。値が変わる行だけを書く（`ItemRepository::not_in_file_yet` が読み、`mark_in_file_in` が `in_file_date IS NOT ?1` の行だけを更新する）。
+  - 取り込み：`ItemMerger::merge` が、ページのファイルから来た項目に付ける。競合コピー（`MergeMode::Copy`）と、手で編集されて日付を付け直した項目には付けない。
+- 規則（`plan_merge`、設計メモの (i)）：DBだけにある項目を消すのは、印が今の `modified_date` と等しく、**かつ**、これまでの日付の規則も「消す」と言うときだけである。
+
+  | 印 == 今の `modified_date` | これまでの日付の規則 | `main` | この変更 |
+  |---|---|---|---|
+  | はい | 消す | 消す | 消す |
+  | はい | 残す | 残す | 残す |
+  | いいえ | 消す | 消す | **残す** |
+  | いいえ | 残す | 残す | 残す |
+
+  この変更が消す場合は、`main` が消す場合の部分集合である。印は、残す方にしか働かない。
+- 古いDB：移行 `add_in_file_dates` が、`modified_date` がそのページの `last_synced`（`file_sync_state` の最大）以下の項目に印を付ける。移行の直後は、`main` と同じふるまいになる。
+- `docs/folder-sync-future.md` の規則の一覧に、1行足した。
+
+## 入れていないもの
+
+- スキャンの順序（ページのファイルを競合コピーより先に取る）は、別のブランチ `fix/scan-takes-the-page-file-before-its-copies` にある。マトリックスの25行を変えるためである（`scratch/scan-order-1721.md`）。
+- #1662 の案イ（`fix/clock-rises-past-file-times`）は、このブランチの下に要らない。このブランチは `origin/main` だけから作り、下の測定はすべて案イなしで行った。
+- #1662 の案エ（`fix/keep-items-the-merge-deletes`）はやめる。原因2は、この変更が直す。
+- #1731（移動と編集で、編集が失われる）と #1683（項目が両方のページに残る）は、扱っていない。
+- #1740（スマホが、まだ送っていないローカルのファイルを上書きする）は、**直らない**。この変更は、取り込みが項目を消す判断だけを変える。ファイルを上書きする経路は変えていない。これは理由からの判断で、走らせていない。
+
+## コミット
+
+1. `cdc7ce46`、`fc9a2f79`：テストの道具（`set_clock_back`、`a_back_millis`、`clock_set_back.rs`）。
+2. `723b3b4f`：Red。5つの walk のテスト、リストAとBを両方のコピーの順で（4つ）、時刻だけ変わったファイルの場合、時計を戻した場合。
+3. `2a8f1fd6`：Green。
+4. `28e66644`：`docs/folder-sync-future.md`。
+@@EXTRA_COMMITS@@
+
+## テスト
+
+- `verify_1662_walk.rs` の5つ：正しい結果（項目が両方の端末にある）を主張する。`main` で落ち、この変更で通る。
+- リストA、B（`an_item_whose_file_never_reached_the_other_device_stays_…`、4つ）：印だけで決める最初の案が壊した形である。この変更で通る。
+- `an_item_added_before_only_the_time_of_the_file_changed_stays_when_the_next_file_comes`：中身が同じで時刻だけ変わったファイル。
+- `clock_set_back.rs`：原因2（3秒戻し、再起動）と、1日戻して足した項目。原因1と原因3のテストは `#[ignore]` のままである（案イの範囲）。
+- `file_sync_state.rs` の単体テスト：記録と印が同じトランザクションであること、印が付けられなければ記録も付かないこと、値が同じ印は書き直さないこと。
+- `database_initializer.rs`：バージョン9のDBが、`last_synced` 以下の項目に印を持って始まること。
+- 消したり弱めたりした既存のテストは無い。
+
+## 測定（このコンテナーで、ブランチの先頭で測った）
+
+@@MEASURE@@
+
+## マージの注意
+
+- **移行の番号**：`main` はバージョン9である。このブランチの `add_in_file_dates` は、`MIGRATIONS` の最後に置いたので10になる。PR #1698 と #1711 も10を取る。先にマージされた方の後ろに、`add_in_file_dates` を置き直すだけでよい。番号は `MIGRATIONS` の中の位置だけが決める。テストは `MIGRATIONS.len()` と位置の検索を使い、数を直接は書いていない。移行は、列がすでにあれば何もしない。
+- **案イと合わせるとき**：両方が `file_sync_state.rs` と `tests/it/clock_set_back.rs` を触る。案イが先に入ったら、`upsert_written` にも `self.db.sees(file_mtime)` が要る（スパイク 477f2a32 は、この形で全テストが通った）。
+- 案イの ADR 105 への追記（提案）は、原因2が残る前提の文を持つ。ADR 110 を受理するなら、書き直す必要がある。
+- ADR は別のブランチ `docs/adr-110-a-device-remembers-the-items-the-page-file-held` にある（Proposed）。
+
+## 確かめていないこと
+
+- 本物の Dropbox。競合コピーの名前と、置かれる順と時刻は、テストの道具のものである。
+- スマホ（リモートフォルダー同期）。
+- 実際の古いDBでの移行。テストは、今のスキーマから列を落として作ったバージョン9のDBを使う。
+- 移行の直後の1回めの取り込みは `main` と同じなので、移行の前に起きていた #1721 の形は、移行の後の1回は起こりうる。
