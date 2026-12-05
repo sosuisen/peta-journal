@@ -156,6 +156,10 @@ mod tests {
         #[test]
         fn confirm_says_no_at_once_when_no_client_listens() {
             let service = ConfirmService::new(clients(false), Duration::from_secs(5));
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a test of how long the call takes, by the real time"
+            )]
             let started = std::time::Instant::now();
 
             let ok = service.confirm("Insert the template?");

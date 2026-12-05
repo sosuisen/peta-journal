@@ -6,6 +6,7 @@ use std::sync::Arc;
 use hmtid::Hmtid;
 use rusqlite::{Connection, Transaction};
 
+use crate::clock::Clock;
 use crate::domain::fractional_index;
 use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
@@ -171,11 +172,19 @@ pub struct ItemService {
     ids: Arc<IdGenerator>,
     /// Keeps the tag pages in step with the hashtags of the bodies.
     page_service: Arc<PageService>,
+    /// The clock of the device, for the times a task begins and ends. Not the clock that
+    /// dates the rows: that one may be ahead of the device (ADR 105), and the time between
+    /// `begin` and `end` would be wrong when it falls back in step.
+    clock: Arc<dyn Clock>,
 }
 
-/// Formats the current time like `Instant.now().truncatedTo(SECONDS).toString()`.
-fn now_in_seconds() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+/// Formats a time in milliseconds since 1970 like
+/// `Instant.ofEpochMilli(..).truncatedTo(SECONDS).toString()`.
+fn in_seconds(millis: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(millis)
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
 }
 
 /// Refuses to restore an item that exists, or one the server did not delete: only an id the
@@ -204,6 +213,7 @@ impl ItemService {
         properties: PropertyRepository,
         ids: Arc<IdGenerator>,
         page_service: Arc<PageService>,
+        clock: Arc<dyn Clock>,
     ) -> ItemService {
         ItemService {
             items,
@@ -213,6 +223,7 @@ impl ItemService {
             properties,
             ids,
             page_service,
+            clock,
         }
     }
 
@@ -1069,11 +1080,12 @@ impl ItemService {
                 ITEM_TARGET,
                 &id,
                 "begin",
-                &now_in_seconds(),
+                &in_seconds(self.clock.now_millis()),
             )?;
             touched_in(&tx, &existing, now)?
         } else if has_begin && !has_end {
-            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "end", &now_in_seconds())?;
+            let end = in_seconds(self.clock.now_millis());
+            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "end", &end)?;
             touched_in(&tx, &existing, now)?
         } else {
             let r = patch_task_in(&tx, &existing, false, now)?;
