@@ -122,4 +122,63 @@ public sealed class FocusOrdersTests
         orders.KeyboardTaken("b", _ => { });
         Assert.Equal([1U], answered);
     }
+
+    // 利用者のクリックでキーボードを持つ入力欄の項目に、キーつきの注文の宛先が先に届いても、その注文で入力欄がキーボードを取るまで、キーを入れず、答えない。窓は、注文と一緒に来た描き直しを当て、カーソルを置いてから、キーを入れる（ADR 104 の決定2と3、#1669 の見直し）。
+    [Fact]
+    public void An_order_for_the_field_the_user_clicked_waits_until_the_order_takes_the_keyboard()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        void Insert(IReadOnlyList<DeferredKey> keys) =>
+            events.AddRange(keys.Select(key => key.Key));
+        orders.KeyboardTaken("a", Insert);
+
+        orders.Given(7, "a", [Key("x")]);
+        Assert.Empty(events);
+
+        orders.KeyboardTaken("a", Insert);
+        Assert.Equal(["x", "answer 7"], events);
+    }
+
+    // 窓は、宛先がまだ届いていない注文の番号を実行しない。宛先が届いたら、その番号と、それより前の番号を実行してよい。番号は、コアが注文を出すとすぐにビューに入り、宛先は、あとでメインスレッドを通って届く（#1301）。
+    [Fact]
+    public void The_window_carries_out_an_order_only_once_its_address_is_here()
+    {
+        var orders = new FocusOrders(_ => { }, _ => { });
+        Assert.False(orders.Ready(1));
+
+        orders.Given(5, "a", []);
+        Assert.True(orders.Ready(1));
+        Assert.False(orders.Ready(2));
+
+        orders.Given(6, "b", []);
+        Assert.True(orders.Ready(2));
+    }
+
+    // 項目を名指さない注文の、預けたキーは、キーボードを取った入力欄に入る。コアは、最初の項目の入力欄を意味する。
+    [Fact]
+    public void The_keys_of_an_order_for_no_item_go_into_the_field_that_takes_the_keyboard()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        orders.Given(3, null, [Key("x")]);
+
+        orders.KeyboardTaken("a", keys => events.AddRange(keys.Select(key => key.Key)));
+
+        Assert.Equal(["x", "answer 3"], events);
+    }
+
+    // あとの注文に置き換えられた、ほかの項目への注文は、答えるが、そのキーはこの入力欄に入れない。
+    [Fact]
+    public void The_keys_of_an_order_that_a_later_one_replaced_do_not_go_into_the_field()
+    {
+        List<string> events = [];
+        var orders = new FocusOrders(_ => { }, id => events.Add($"answer {id}"));
+        orders.Given(3, "b", [Key("x")]);
+        orders.Given(4, "a", [Key("y")]);
+
+        orders.KeyboardTaken("a", keys => events.AddRange(keys.Select(key => key.Key)));
+
+        Assert.Equal(["answer 3", "y", "answer 4"], events);
+    }
 }
