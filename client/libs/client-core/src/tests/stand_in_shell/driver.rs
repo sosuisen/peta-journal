@@ -36,6 +36,12 @@ pub struct Found {
     pub first: BTreeMap<&'static str, (usize, Run)>,
 }
 
+/// The user selected items while keys were held, and the keys pull the edit back (L6 of the
+/// review of #1706).
+pub const L6: &str = "L6: keys held over a selection pull the edit back";
+/// A line of a trace: the user selects items.
+const SELECTED: &str = "user: ShiftUp";
+
 /// What a broken rule of a run comes from, by the issue of the known hole whose mark the
 /// trace has; "new: ..." when it has none of them.
 pub fn cause(rule: &Broken, run: &Run) -> &'static str {
@@ -53,6 +59,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::FocusWithoutEdit => "#1695",
         Broken::Letters if has(DROPPED) => "#1610",
         Broken::Letters if has(LET_GO) => "#1613",
+        Broken::Letters if has(SELECTED) => L6,
         Broken::Letters if has(MOVED_AWAY) => "new: a late view moves the field",
         Broken::Letters if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => "#1704",
         Broken::Letters if has(ELSEWHERE) => "#1670",
@@ -68,6 +75,11 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
         Broken::LeftOpen => "(f) an item left stays edited",
+        Broken::EditedAfterOutside | Broken::FocusWithoutEdit | Broken::LeftOpen
+            if has(SELECTED) =>
+        {
+            L6
+        }
         // Only a field given back after the click outside explains an item still edited
         Broken::EditedAfterOutside if has(REFOCUSED) => "new: a late view moves the field",
         Broken::EditedAfterOutside => "(g) an item stays edited after a click outside",
