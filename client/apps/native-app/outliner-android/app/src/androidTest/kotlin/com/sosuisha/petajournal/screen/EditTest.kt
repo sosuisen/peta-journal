@@ -450,6 +450,50 @@ class EditTest : JournalScreenFixture() {
         compose.onNodeWithTag(EDITOR_TAG).assertDoesNotExist()
     }
 
+    // 検索欄のキーボードが上がったまま項目の編集を始め、システムの側でキーボードを閉じると、編集が終わり、項目は選ばれたままになる。
+    @Test
+    fun closing_the_keyboard_of_the_search_from_the_system_ends_the_edit_begun_under_it() {
+        download("notes.md", "a word" + NL)
+        openNotes()
+        waitFor("a word")
+        // The keyboard of the search stays up: the edit starts with no move of the keyboard
+        compose.waitUntil(WAIT_MS) { keyboardIsUp() }
+        touchEnd("a word")
+        compose.waitUntil(WAIT_MS) { editorHasFocus() && keyboardIsUp() }
+        compose.waitForIdle()
+
+        onWindow { ViewCompat.getWindowInsetsController(it)?.hide(WindowInsetsCompat.Type.ime()) }
+
+        compose.waitUntil(WAIT_MS) { shell.view.outline.rows.single().isSelected }
+        compose.onNodeWithTag(EDITOR_TAG).assertDoesNotExist()
+    }
+
+    // 編集の間に検索欄に触れ、ページを開き直して、キーボードが上がったまま項目の編集を始める。システムの側でキーボードを閉じると、その編集が終わる。
+    @Test
+    fun closing_the_keyboard_ends_an_edit_begun_after_the_search_took_it_from_an_edit() {
+        download("notes.md", "a word" + NL)
+        openNotes()
+        waitFor("a word")
+        touchEnd("a word")
+        compose.waitUntil(WAIT_MS) { editorHasFocus() && keyboardIsUp() }
+        // The search takes the keyboard, up, and the edit ends
+        compose.onNodeWithTag(SEARCH_TAG).performClick()
+        compose.waitUntil(WAIT_MS) { shell.view.outline.rows.none { it.isEditing } }
+        type("notes")
+        waitFor("notes")
+        compose.onAllNodes(shown("notes")).onFirst().performClick()
+        waitFor("a word")
+        compose.waitUntil(WAIT_MS) { keyboardIsUp() }
+        touchEnd("a word")
+        compose.waitUntil(WAIT_MS) { editorHasFocus() && keyboardIsUp() }
+        compose.waitForIdle()
+
+        onWindow { ViewCompat.getWindowInsetsController(it)?.hide(WindowInsetsCompat.Type.ime()) }
+
+        compose.waitUntil(WAIT_MS) { shell.view.outline.rows.single().isSelected }
+        compose.onNodeWithTag(EDITOR_TAG).assertDoesNotExist()
+    }
+
     /** Runs [act] on the main thread with the root view of the window of the app. */
     private fun onWindow(act: (View) -> Unit) =
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
