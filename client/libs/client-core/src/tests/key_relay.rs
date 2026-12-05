@@ -849,7 +849,6 @@ fn held_after_enter(keys: &[DeferredKey]) -> Harness {
 
 // 預かり中に上の矢印と「x」を打つと、シェルが矢印を新しい項目の欄で押し、編集が上の項目へ移る。「x」はその上の項目に入り、編集は新しい項目へ戻らない（ADR 104 決定3、#1636）。
 #[test]
-#[ignore = "#1704: the keys after a played arrow go to the item of the order"]
 fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
     let mut h = held_after_enter(&[named("ArrowUp"), key("x")]);
     assert_eq!(
@@ -875,7 +874,6 @@ fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
 
 // 預かり中にShift+上の矢印と「x」を打つと、シェルがShift+矢印を新しい項目の欄で押し、項目の選択に移る。編集している項目はなくなるので、「x」はどの欄にも渡らず、コアは選択の画面から編集へ引き戻さない（ADR 104、3a「選択の画面に移ったとき」）。
 #[test]
-#[ignore = "L6 of the review of #1646: 3a reopens the item where the hold began; to decide"]
 fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
     let mut h = held_after_enter(&[
         DeferredKey {
@@ -901,4 +899,97 @@ fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
         replayed(&h)
     );
     assert!(!h.view().outline.key_relay_holding);
+    assert!(
+        crate::app::take_logged()
+            .iter()
+            .any(|line| line.contains("held keys went")),
+        "the log tells that the keys went"
+    );
+}
+
+// ---- One rule (spike): held keys go to the item the user is in now ----
+
+/// The log lines of the core in this test thread.
+fn logged() -> Vec<String> {
+    crate::app::take_logged()
+}
+
+// 分割の答えの前に「x」、項目bのクリック、「y」と打つと、xは分割でできた項目に入り、yはクリックしたbに入る。編集はbに残る（1つの決まり、(ウ)）。
+#[test]
+fn keys_typed_before_a_click_go_to_the_new_item_and_the_keys_after_it_to_the_item_clicked() {
+    let mut h = harness();
+    h.model.state.set_focused_item("a", Some(5));
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: crate::app::EditPlace::Markdown(1),
+    });
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.send(Event::KeyHeld(key("y")));
+
+    h.release_held();
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("inserted1".to_string()), vec!["x".to_string()]))
+    );
+    h.take_focus();
+
+    let b = Some("b".to_string());
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(b.clone(), vec!["y".to_string()]))
+    );
+    h.take_focus();
+    assert_eq!(edited(&h).0, b);
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 分割の答えの前に「x」と項目bのクリックだけを打つと、xは分割でできた項目に入り、そのあと、キーボードはクリックしたbへ戻る（1つの決まり、(ウ)）。
+#[test]
+fn after_the_keys_before_a_click_the_keyboard_goes_back_to_the_item_clicked() {
+    let mut h = harness();
+    h.model.state.set_focused_item("a", Some(5));
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    h.send(Event::KeyHeld(key("x")));
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: crate::app::EditPlace::Markdown(1),
+    });
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.release_held();
+    h.take_focus();
+
+    assert_eq!(replayed(&h).last(), Some(&(Some("b".to_string()), vec![])));
+}
+
+// 項目を選んでいる間に、預けたキーが届くと、コアはどの欄にも返さず、捨てたことをログに残す（1つの決まり、ADR 104 3a「選択の画面に移ったとき」）。
+#[test]
+fn a_key_held_while_items_are_selected_goes_nowhere_and_the_log_tells_so() {
+    let mut h = held_after_enter(&[DeferredKey {
+        shift_key: true,
+        ..named("ArrowUp")
+    }]);
+    h.send(Event::ShiftSelect {
+        item_id: "inserted1".into(),
+    });
+    h.take_focus();
+    let orders = replayed(&h).len();
+    logged();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert_eq!(replayed(&h).len(), orders);
+    assert!(h.model.state.editing_item_ids().is_empty());
+    assert!(
+        logged().iter().any(|line| line.contains("held keys went")),
+        "the log tells that the key went"
+    );
 }

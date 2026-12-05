@@ -1082,7 +1082,22 @@ pub fn log_error(message: impl fmt::Display) {
         let _ = message;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("[client-core] {message}");
+    {
+        #[cfg(test)]
+        LOGGED.with(|logged| logged.borrow_mut().push(message.to_string()));
+        eprintln!("[client-core] {message}");
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines logged in this test thread since the last call.
+#[cfg(test)]
+pub fn take_logged() -> Vec<String> {
+    LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
 }
 
 // ---- Model ----
