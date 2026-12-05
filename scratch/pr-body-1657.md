@@ -38,7 +38,7 @@
 
 ## テストと、知られた失敗
 
-通常の `cargo test` で回るもの(7 件、**約 2.5 秒**。このコンテナ、4 コアで 2.43 秒):
+通常の `cargo test` で回るもの(7 件、**約 2.5 秒**。このコンテナ、4 コアで 2.48 秒):
 
 | テスト | 中身 |
 |---|---|
@@ -52,19 +52,20 @@
 
 `item_merge.rs`: `an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_old_page_comes_first` は通ります。`…_new_page_comes_first` は `#[ignore]` の知られた失敗です(項目が新しい id になる。#1683 と同じ枝)。
 
-`-- --ignored` で回るもの(15 件、**約 221 秒**、main をマージしたあと、ほかの仕事と並べて回したときは 384 秒): 全順序 6 件、抽選した 400 順 5 件、省いた順の確かめ 1 件、手で回す入口 3 件。破れると知られている決まりは、筋書きごとの一覧に、issue と一緒に書いてあります。筋書きは、一覧にない決まりを破ったときと、**一覧の決まりを破らなくなったとき**に落ちます。
+`-- --ignored` で回るもの(15 件、**約 232 秒**): 全順序 6 件、抽選した 400 順 5 件、省いた順の確かめ 1 件、手で回す入口 3 件。破れると知られている決まりは、筋書きごとの一覧に、issue と一緒に書いてあります。筋書きは、一覧にない決まりを破ったときと、**一覧の決まりを破らなくなったとき**に落ちます。
 
 | 一覧の印 | issue |
 |---|---|
 | `kept:add` | #1721 |
-| `aside:add`、`aside:body`(負けた中身が控えに無い) | #1642、ADR 105 決定 4(PR #1711)。別のページへの移動に負けた編集は #1731 |
+| `aside:body`(ファイルに書き出したあとで負けた編集が、控えに無い) | #1642。PR #1711(ADR 105 決定 4)は、どのファイルにも無い中身(前の同期のあとで変えた項目)だけを控えに残す。別のページへの移動に負けた編集は #1731 |
+| `aside:add`(まだ書き出していない足した項目が、控えなしで消える) | #1721 |
 | `kept:prop`、`kept:tag`、`aside:prop`、`aside:tag`、`alike:pages`、`asked:page-still-here:tag` | #1682(受け入れた動き、ADR 108) |
 | `items:nobody-made*`、`kept:moveto` | #1683 |
 | ページの改名・移動と編集(`pages:*`、`alike:ids` など) | #1684 |
 
 ### マージの順で変わること
 
-- **PR #1711 が先に入ると**: `aside:body` の一部が出なくなり、いくつかの `--ignored` の筋書きが「一覧の決まりを破らなくなった」で落ちます。一覧から外す直しが要ります(通常の 7 件は変わりません。PR #1711 のブランチで 6 件が通ることを確かめました。7 件めは、そのあとで足しました)。
+- **PR #1711 は入りました**(main 4043b6c0e をマージ済み)。変わったのは 1 つです: `every_order_of_an_edit_and_a_deletion_of_one_item`(編集と項目の削除、384 走)が、`aside:body` 34 走から「何も破れない」になり、一覧から外しました。2 台が同じ項目を編集する筋書きの `aside:body` は残ります(578 走のうち 8 走。いちばん短い形は、先の編集をファイルに書き出したあとで、もう 1 台の conflicted copy に負ける 6 手)。乱歩 2500 本では、`aside:body` が 237 本から 102 本(時計の出来事あり: 251 本から 106 本)に減りました。
 - **#1721 の直しが入ると**: 上の知られた失敗 2 件が落ちます。期待を「何も破れない」に書き換えます。それが、この道具の役目です。
 
 ## 回し方
@@ -111,16 +112,15 @@ SIM_EVENTS="d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; d1 body x; d1 wr
 | #1662 の歩行から #1721 | 乱歩で見つけ、9 手に縮めた |
 | #1436 | 見つからない(書き出しが 1 手のため) |
 
-## 確かめたこと(クラウドのコンテナ、Linux、4 コア)
+## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` 4043b6c0e をマージしたあと)
 
-- `cargo fmt --check`、`cargo clippy -p journal-core --all-targets`: 通った。
-- `cargo test -p journal-core --test it sync_sim`: 7 件、2.43 秒。`-- --ignored`: 15 件が通った。
-- `origin/main`(77c101083)をマージしたあとで回した。
+- `cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D warnings`: 通った。
+- `cargo test -p journal-core --test it sync_sim`: 7 件、2.48 秒。`-- --ignored`: 15 件が通った(232 秒)。
+- `cargo test --workspace` と `--no-default-features`: journal-core の `it` で 454 件が通り、**4 件が落ちた**。落ちたのは main の `writing_files` の 4 件(書けないフォルダを、モード 0o555 で作るテスト)で、このコンテナは root で動くので、フォルダに書けてしまう。この PR のテストではない。ほかのクレートは全部通った。
 
 ## 確かめていないこと
 
-- main をマージしたあとの `cargo test --workspace` と `--no-default-features` の全体(マージの前は、どちらも通った)。
-- Windows と macOS。本物の Dropbox。3 台以上。
+- root でない利用者での `cargo test --workspace`(上の 4 件)。Windows と macOS。本物の Dropbox。3 台以上。
 - 変異テスト(テストだけの PR のため)。
 
 Refs #1657
