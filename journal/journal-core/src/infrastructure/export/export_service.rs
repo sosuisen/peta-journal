@@ -433,7 +433,12 @@ pub(super) fn keep_conflict_copy(
             .open(&backup)
         {
             Ok(mut new) => {
-                std::io::Write::write_all(&mut new, content)?;
+                if let Err(e) = std::io::Write::write_all(&mut new, content) {
+                    // A part of the content under the name of a backup would pass for one
+                    drop(new);
+                    let _ = std::fs::remove_file(&backup);
+                    return Err(e);
+                }
                 return Ok(backup);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
