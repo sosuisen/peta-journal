@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use hmtid::Hmtid;
 use journal_core::domain::model::ItemPosition;
 use journal_core::infrastructure::export::export_service::Step;
 use journal_core::infrastructure::export::import_service::Outcome;
@@ -478,7 +479,7 @@ fn a_file_deleted_elsewhere_in_a_stop_comes_back_with_every_item_when_the_user_r
     std::fs::remove_file(a.root.join(PAGE)).unwrap();
     assert_eq!(a.missing(), [PAGE]);
 
-    // The answer "restore" of the page of the files that went
+    // The user answers "restore" for the page whose file went
     a.core.export.export_page(&page).unwrap();
 
     assert!(a.holds(PAGE, "x") && a.holds(PAGE, "y"));
@@ -486,7 +487,7 @@ fn a_file_deleted_elsewhere_in_a_stop_comes_back_with_every_item_when_the_user_r
     assert!(a.missing().is_empty(), "{:?}", a.missing());
 }
 
-// 止まっている間によそで消されたファイルについて尋ねられ、「削除」と答えると、ページは消え、その記録も残らない。
+// 止まっている間によそで消されたファイルについて尋ねられ、「削除」と答えると、ページは消え、その記録も残らない。次の走査でも、ページは戻らない。
 #[test]
 fn a_file_deleted_elsewhere_in_a_stop_takes_its_page_away_when_the_user_deletes_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -499,7 +500,7 @@ fn a_file_deleted_elsewhere_in_a_stop_takes_its_page_away_when_the_user_deletes_
     std::fs::remove_file(a.root.join(PAGE)).unwrap();
     assert_eq!(a.missing(), [PAGE]);
 
-    // The answer "delete" of the page of the files that went
+    // The user answers "delete" for the page whose file went
     a.core.page_service.delete_page(&page).unwrap();
 
     assert!(a.page_in("d/", "a").is_none());
@@ -584,12 +585,12 @@ fn a_device_that_stopped_in_the_write_of_a_renamed_page_writes_it_under_the_new_
     }
 }
 
-// 名前の変更が交差しても（ページ A の a.md を書く前に、ページ B を a に改名した）、B を a.md に書いた直後に止まった端末は、書いたあとに B に足した項目を失わない。
-#[test]
-fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_stopped_after_its_write(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let a = Device::new(dir.path());
+/// A device that stopped right after it wrote the page `second` to `d/a.md`, in a crossing of
+/// renames: the page `first` was `a` and became `z`, and then `second` (`c`) became `a`, before
+/// `first` was written under its new name. An item was added to `second` after the write. The
+/// device has scanned once after the stop.
+fn stopped_after_the_write_of_a_crossing_rename(dir: &std::path::Path) -> (Device, Hmtid, Hmtid) {
+    let a = Device::new(dir);
     let first = a.doc("a");
     a.add(&first, "x");
     a.core.export.export_page(&first).unwrap();
@@ -626,13 +627,32 @@ fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_sto
 
     let a = a.stopped_while_writing(&second, Step::AfterWrite);
     a.scan();
+    (a, first, second)
+}
+
+// 名前の変更が交差しても（ページ A の a.md を書く前に、ページ B を a に改名した）、B を a.md に書いた直後に止まった端末は、書いたあとに B に足した項目を失わない。
+#[test]
+fn a_page_renamed_to_the_old_name_of_another_keeps_its_items_when_the_device_stopped_after_its_write(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _, second) = stopped_after_the_write_of_a_crossing_rename(dir.path());
 
     assert_eq!(a.bodies(&second), ["y", "added meanwhile"]);
-    // The page that had the name before is not asked about, and is written under its new name
+    a.export();
+    assert!(a.holds(PAGE, "added meanwhile"));
+}
+
+// 名前の変更が交差して、B を a.md に書いた直後に止まった端末では、前に a だった A は、消すかを尋ねられず、新しい名前のファイルに書かれる。
+#[test]
+fn the_page_that_had_the_name_before_a_crossing_rename_is_not_asked_about_and_goes_to_its_new_name()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (a, first, _) = stopped_after_the_write_of_a_crossing_rename(dir.path());
+
     assert!(a.missing().is_empty(), "{:?}", a.missing());
     a.export();
     assert!(a.holds("docs/d/z.md", "x"));
-    assert!(a.holds(PAGE, "added meanwhile"));
+    assert_eq!(a.bodies(&first), ["x"]);
 }
 
 // 書き直した直後に止まった端末は、次の走査で自分のファイルを取り込んでも、項目を失わない。
