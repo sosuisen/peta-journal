@@ -302,6 +302,45 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             ),
             Some(3000),
         ),
+        // The answers may come in any order: the save of a may come last
+        (
+            "x click b, a, move, outside, any order, late blur, move blur",
+            two(
+                vec![Letter('x'), Click("b"), Click("a"), MoveDown, ClickOutside],
+                &[],
+                Bounds {
+                    arrive_in_order: false,
+                    move_blur: true,
+                    ..LATE_BLUR
+                },
+            ),
+            Some(5000),
+        ),
+        (
+            "x click b, y, any order, late blur, move blur",
+            two(
+                vec![Letter('x'), Click("b"), Letter('y')],
+                &[],
+                Bounds {
+                    arrive_in_order: false,
+                    move_blur: true,
+                    ..LATE_BLUR
+                },
+            ),
+            Some(3000),
+        ),
+        (
+            "x Enter, click a, y, move blur",
+            two(
+                vec![Letter('x'), Enter, Click("a"), Letter('y')],
+                &[],
+                Bounds {
+                    move_blur: true,
+                    ..LATE_BLUR
+                },
+            ),
+            Some(3000),
+        ),
         // The shapes of the review of #1646 (中1, 中2, 中3)
         (
             "Enter x, click b, y",
