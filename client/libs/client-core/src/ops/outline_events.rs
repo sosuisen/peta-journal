@@ -25,15 +25,12 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
         .focused_item_id()
         .filter(|id| *id != item_id)
         .map(str::to_string);
-    // The item left is left before the item is focused: the handover that saves it begins
-    // before the edit of the item, so the blur of the item ends its edit (`finish_edit`)
-    let left = match left {
-        Some(left) => leave(model, &left),
-        None => done(),
-    };
     model.state.add_editing_item(item_id);
     model.state.set_focused_item(item_id, Some(cursor));
-    left
+    match left {
+        Some(left) => leave(model, &left),
+        None => done(),
+    }
 }
 
 /// The place in the Markdown of the item that `place` names, in characters.
