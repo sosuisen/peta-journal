@@ -311,6 +311,38 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertFalse(relay.waits)
     }
 
+    // 注文が来たあとに、コアがほかの項目にカーソルを置く request を出したら、その注文は追い越された。答え、そのキーは捨てる。その入力欄は、もうキーボードを取らない（#1575）。
+    func testAnOrderThatARequestForAnotherItemOvertookIsAnsweredAndItsKeysAreDropped() {
+        relay.ordered(1, item: "b", keys: [key("x")], request: 5)
+
+        relay.asked(6, item: "a")
+
+        XCTAssertEqual(log, ["shell answer 1"])
+        XCTAssertFalse(relay.waits)
+        relay.taken("b") { _ in self.log.append("played") }
+        XCTAssertEqual(log, ["shell answer 1"])
+    }
+
+    // 同じ項目への request は、番号が進んでも、注文を追い越さない。注文は、その入力欄がキーボードを取るまで待つ。
+    func testARequestForTheItemOfTheOrderDoesNotOvertakeIt() {
+        relay.ordered(1, item: "b", keys: [], request: 5)
+
+        relay.asked(6, item: "b")
+
+        XCTAssertEqual(log, [])
+        XCTAssertTrue(relay.waits)
+    }
+
+    // 注文が来たときの request は、ほかの項目を名指していても、注文を追い越さない。コアは、request なしに注文を出すことがある（入力欄が移ったあとの注文など）。
+    func testTheRequestThatWasThereWhenTheOrderCameDoesNotOvertakeIt() {
+        relay.ordered(1, item: "b", keys: [], request: 5)
+
+        relay.asked(5, item: "a")
+
+        XCTAssertEqual(log, [])
+        XCTAssertTrue(relay.waits)
+    }
+
     // 行にある項目への注文は、描き直しのあとも、その入力欄がキーボードを取るまで待つ。
     func testAnOrderForAnItemInTheRowsGoesOnWaiting() {
         relay.ordered(1, item: "b", keys: [])
