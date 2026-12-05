@@ -208,6 +208,9 @@ fn an_item_added_before_only_the_time_of_the_file_changed_stays_when_the_next_fi
     b.add(&page, "z");
     a.receive(&b, PAGE);
 
-    assert_eq!(a.bodies(&page), ["x", "y", "z"]);
+    // y and z were both added at the end, so the ids decide their order
+    let mut bodies = a.bodies(&page);
+    bodies.sort();
+    assert_eq!(bodies, ["x", "y", "z"]);
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }

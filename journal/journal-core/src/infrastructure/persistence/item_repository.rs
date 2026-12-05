@@ -1,5 +1,7 @@
 //! Item persistence.
 
+use std::collections::BTreeMap;
+
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -358,6 +360,41 @@ impl ItemRepository {
                 stmt.execute(params![idx, level, id.as_str(), page_id.as_str()])?;
             }
         }
+        Ok(())
+    }
+
+    /// The date each item of the page had when the file of the page last held it, as this
+    /// device knows: it wrote the item to the file with that date, or took it in from the
+    /// file. An item that is not here was never in the file as this device knows (#1721).
+    pub fn find_in_file_dates_in(
+        conn: &Connection,
+        page_id: &Hmtid,
+    ) -> Result<BTreeMap<String, i64>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, in_file_date FROM items WHERE page_id = ? AND in_file_date IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([page_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Remembers that the file of the page holds the item as it was at the date.
+    pub fn mark_in_file_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<(), AppError> {
+        conn.execute(
+            "UPDATE items SET in_file_date = ? WHERE id = ?",
+            params![date, id.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers that the file of the page holds the items as they are given: it was written
+    /// from them.
+    pub fn mark_in_file(&self, items: &[Item]) -> Result<(), AppError> {
+        let mut conn = self.db().conn()?;
+        let tx = conn.immediate()?;
+        for item in items {
+            ItemRepository::mark_in_file_in(&tx, &item.id, item.modified_date)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

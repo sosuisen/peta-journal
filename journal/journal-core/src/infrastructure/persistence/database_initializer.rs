@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     add_definition_dates,
     make_callouts_note_alerts,
     index_item_dates,
+    add_in_file_dates,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -139,6 +140,25 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         tx.commit()?;
     }
     Ok(())
+}
+
+/// Version 10: the date each item had when the file of its page last held it, as this
+/// device knows (#1721). A device knew this only from dates before: an item not changed
+/// after the last sync of its page counted as written to the file. The rows start with
+/// that, so that the first file after the update is taken in as it was before.
+fn add_in_file_dates(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'in_file_date'")?
+        .exists([])?;
+    if has_column {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE items ADD COLUMN in_file_date INTEGER;
+         UPDATE items SET in_file_date = modified_date
+         WHERE modified_date <= (SELECT MAX(last_synced) FROM file_sync_state
+                                 WHERE file_sync_state.page_id = items.page_id);",
+    )
 }
 
 /// Version 9: an index on the dates of the items, so that a start finds the latest date
@@ -742,7 +762,7 @@ mod tests {
 
         run(&conn, &IdGenerator::default()).unwrap();
 
-        assert_eq!(user_version(&conn).unwrap(), 9);
+        assert_eq!(user_version(&conn).unwrap(), 10);
         assert!(indexes_of_items(&conn).contains(&"idx_items_modified".to_string()));
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),

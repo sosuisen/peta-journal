@@ -190,6 +190,7 @@ impl MarkdownExportService {
         if let Some(state) = self.file_sync_state.find_by_path(&rel_path)? {
             if !state.is_missing() && hash == state.content_hash && file_path.exists() {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
+                self.items.mark_in_file(&items)?;
                 return Ok(());
             }
         }
@@ -236,6 +237,7 @@ impl MarkdownExportService {
                 .map(|i| i.modified_date)
                 .fold(page.modified_date, i64::max),
         )?;
+        self.items.mark_in_file(&items)?;
         tracing::debug!("Exported page {} to {}", page.name, file_path.display());
         Ok(())
     }

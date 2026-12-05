@@ -96,6 +96,8 @@ impl ItemMerger {
             PropertyRepository::find_scalar_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
         let lists = PropertyRepository::find_list_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
 
+        let in_file = ItemRepository::find_in_file_dates_in(&tx, page_id)?;
+
         let (file_items, any_missing_id) =
             self.read_file_items(&tx, parsed_items, &by_id, &page_rel_path)?;
         let plan = plan_merge(
@@ -106,6 +108,7 @@ impl ItemMerger {
                 page_modified: page.modified_date,
                 file_modified,
                 mode,
+                in_file: &in_file,
                 scalars: &scalars,
                 lists: &lists,
             },
@@ -238,6 +241,11 @@ impl ItemMerger {
                     to_index.push(item);
                     changed = true;
                 }
+            }
+
+            // The file of the page holds the item as it is here now. A copy is another file
+            if !matches!(mode, MergeMode::Copy { .. }) && !edited_by_hand {
+                ItemRepository::mark_in_file_in(&tx, id, modified_date)?;
             }
 
             let have = scalars.get(id.as_str()).cloned().unwrap_or_default();
@@ -522,6 +530,8 @@ struct MergeFacts<'a> {
     page_modified: i64,
     file_modified: i64,
     mode: MergeMode,
+    /// The date each item had when the file of the page last held it, as this device knows.
+    in_file: &'a BTreeMap<String, i64>,
     scalars: &'a BTreeMap<String, BTreeMap<String, String>>,
     lists: &'a BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
@@ -586,8 +596,10 @@ fn plan_merge<'a>(
     for old in existing {
         let in_file = file_items.iter().any(|fi| fi.id == old.id);
         let changed_after_file = old.modified_date > facts.file_modified;
-        if by_item && !in_file && (is_copy || changed_after_file || old.modified_date > last_synced)
-        {
+        // The other device can have deleted only what the file held: the item as it is now
+        // was in the file, as this device wrote it or took it in. No date says that (#1721)
+        let was_in_file = facts.in_file.get(old.id.as_str()) == Some(&old.modified_date);
+        if by_item && !in_file && (is_copy || changed_after_file || !was_in_file) {
             differs_from_file = true;
             kept.push(old);
         }
