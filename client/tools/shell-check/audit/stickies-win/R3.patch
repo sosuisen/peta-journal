@@ -1,15 +1,15 @@
 # audit #1644 R3. ADR 104 decision 2: answer FocusEditor after the field takes the keyboard. Broken: answer before Focus().
 # Apply on the stickies-win code with: git apply <this file>
 diff --git a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
-index 79b9dd11b..47b6c63d1 100644
+index 24bd0ec37..bdec7d55d 100644
 --- a/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
 +++ b/client/apps/native-app/stickies-win/PetaScreens/RowView.cs
-@@ -684,6 +684,8 @@ internal sealed partial class RowView : Grid
+@@ -679,6 +679,8 @@ internal sealed partial class RowView : Grid
          hasCursor = true;
          DrawMarkdown(row);
          UpdateLayout();
 +        // audit #1644 R3: answered before the field has the keyboard
 +        Shell.KeyboardTaken(row.Item.Id, Play);
          // A field that has the keyboard already gets no GotFocus
-         focusEchoes = editor.FocusState == FocusState.Unfocused;
+         echoes.Gave(hadFocus: editor.FocusState != FocusState.Unfocused);
          if (!editor.Focus(FocusState.Programmatic))
