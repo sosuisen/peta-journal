@@ -247,3 +247,20 @@ fn the_typing_in_an_item_clicked_again_is_saved_when_it_blurs_before_the_first_s
     assert!(!h.model.state.is_editing("a"));
     assert!(!h.model.state.is_editing("b"));
 }
+
+// aに打ってbをクリックし、bにも打ってからaをクリックし直し、保存が返る前に入力欄の外をクリックすると、保存が返ったあと、aにもbにも編集の印は残らない。
+#[test]
+fn an_item_clicked_again_from_a_typed_item_and_blurred_before_the_saves_return_is_no_longer_edited()
+{
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    typed(&mut h, "b", "body of b!");
+    click(&mut h, "a");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+    assert!(!h.model.state.is_editing("b"));
+}
