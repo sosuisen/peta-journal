@@ -95,6 +95,9 @@ impl FileSyncStateRepository {
         file_mtime: i64,
         content_date: i64,
     ) -> Result<(), AppError> {
+        // The time of the file is a date read too: what this device changes from now on is
+        // dated after `last_synced`, also when its clock was set back (ADR 105, #1662)
+        self.db.sees(file_mtime);
         let now = self.db.now_millis();
         let last_synced = last_synced(file_mtime, content_date, now);
         let conn = self.db.conn()?;
@@ -252,5 +255,53 @@ mod tests {
     #[test]
     fn a_date_of_the_content_after_now_counts_as_now() {
         assert_eq!(last_synced(10, 99, 30), 30);
+    }
+
+    const NOW: i64 = 1_700_000_000_000;
+
+    /// The last sync recorded for a file with the time `file_mtime`, by a device whose clock
+    /// stands at `NOW`, and the date the device gives next.
+    fn last_sync_and_next_date(file_mtime: i64) -> (i64, i64) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let clock = Arc::new(SteppedClock::stopped_at(NOW));
+        let db = Arc::new(Db::open(&dir.path().join("journal.db"), clock).unwrap());
+        let ids = IdGenerator::default();
+        initialize(&db, &ids).unwrap();
+        let states = FileSyncStateRepository::new(db.clone());
+        states
+            .upsert_synced(
+                "docs/notes.md",
+                &ids.generate_page_id(),
+                "hash",
+                1,
+                file_mtime,
+                0,
+            )
+            .unwrap();
+        let state = states.find_by_path("docs/notes.md").unwrap().unwrap();
+        (state.last_synced, db.now_millis())
+    }
+
+    // 端末の時計より先の時刻のファイルを記録すると、端末の次の日付は、前回の同期より後になる。
+    #[test]
+    fn the_next_date_is_after_the_last_sync_when_the_time_of_the_file_is_ahead_of_the_clock() {
+        let (last_synced, next) = last_sync_and_next_date(NOW + 3_000);
+
+        assert_eq!(last_synced, NOW + 3_000);
+        assert!(next > last_synced, "{next} <= {last_synced}");
+    }
+
+    // ファイルの時刻も、上限（今 + 10分）ちょうどまでは時計が追う。それより先の時刻は追わず、端末の日付は進まない。
+    #[test]
+    fn the_clock_follows_the_time_of_a_file_up_to_the_limit_and_no_further() {
+        let limit = NOW + crate::clock::RISE_LIMIT_MILLIS;
+
+        let (last_synced, next) = last_sync_and_next_date(limit);
+        assert_eq!(last_synced, limit);
+        assert!(next > limit, "{next} <= {limit}");
+
+        let (last_synced, next) = last_sync_and_next_date(limit + 1);
+        assert_eq!(last_synced, limit + 1);
+        assert!(next < NOW + 1_000, "{next}");
     }
 }

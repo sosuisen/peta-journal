@@ -13,6 +13,7 @@ mod batch;
 mod batch_insert;
 mod callout_migration;
 mod changes_told;
+mod clock_set_back;
 mod clocks_apart;
 mod config;
 mod creating_items;
