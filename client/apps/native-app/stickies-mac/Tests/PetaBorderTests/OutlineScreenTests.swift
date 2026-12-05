@@ -1,10 +1,11 @@
 import AppKit
 import Combine
 import PetaBorder
-import PetaScreens
 import PetaTypes
 import SwiftUI
 import XCTest
+
+@testable import PetaScreens
 
 /// The screen in a real window, with the keys given to its editors as AppKit gives them. These
 /// need a real journal server, so they are skipped without `PETA_E2E_SERVER`.
@@ -323,6 +324,33 @@ final class OutlineScreenTests: XCTestCase {
         return "items: \(bodies()), the core holds keys: \(shell.holdsKeys), editors: \(editors.count), "
             + "the editor with the cursor: \(focused), in the editors: \(editors.map(\.string)), "
             + "an order waits for its editor: \(shell.waitsForTheKeyboard)"
+    }
+
+    // 入力欄が、request でキーボードを取ったあとに、同じ項目への注文が ready になっても、その注文は、新しい request でほかの入力欄へ移ったキーボードを、あとの描き直しで取り返さない（#1575）。Enter のあとの request と注文は、別々の描き直しで入力欄に届くことがある。
+    func testAnOrderReadyAfterItsEditorTookTheCursorDoesNotTakeItBackFromANewerRequest() throws {
+        let cursors = Cursors()
+        let texts = ShownTexts(shell: shell)
+        let content = try XCTUnwrap(window.contentView)
+        let first = ItemTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 20))
+        let second = ItemTextView(frame: NSRect(x: 0, y: 30, width: 200, height: 20))
+        content.addSubview(first)
+        content.addSubview(second)
+        let firstEditor = Editor(shell: shell, itemId: "first", cursors: cursors, texts: texts)
+        let secondEditor = Editor(shell: shell, itemId: "second", cursors: cursors, texts: texts)
+        // After Enter: the request for the new item comes before its order is ready
+        secondEditor.putCursor(
+            in: second, request: FocusRequest(seq: 2, itemId: "second", cursor: 0, text: nil), order: nil)
+        XCTAssertTrue(window.firstResponder === second)
+        let order = FocusOrder(number: 1, itemId: "second")
+
+        // Up: the core asks for the item before
+        let up = FocusRequest(seq: 3, itemId: "first", cursor: 3, text: nil)
+        firstEditor.putCursor(in: first, request: up, order: order)
+        XCTAssertTrue(window.firstResponder === first)
+        // The row of the new item is drawn again, as the core no longer counts it as edited
+        secondEditor.putCursor(in: second, request: up, order: order)
+
+        XCTAssertTrue(window.firstResponder === first, "the editor of the new item took the cursor back")
     }
 
     // 上矢印は、前の項目へ、同じ位置のまま移る。
