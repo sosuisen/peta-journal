@@ -842,6 +842,7 @@ const CLOCK_READS = [
   'chrono::Utc::now',
   'std::time::Instant::now',
   'std::time::SystemTime::now',
+  'tokio::time::Instant::now',
 ];
 
 // The paths of the `disallowed-methods` of a clippy.toml, sorted. Reads the one array as data: a

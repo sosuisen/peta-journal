@@ -6,4 +6,5 @@ disallowed-methods = [
     { path = "chrono::Local::now", reason = "read the time through the injected `Clock` (ADR 106)" },
     { path = "std::time::SystemTime::now", reason = "read the time through the injected `Clock` (ADR 106)" },
     { path = "std::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
+    { path = "tokio::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
 ]
