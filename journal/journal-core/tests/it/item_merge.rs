@@ -1053,6 +1053,39 @@ fn an_item_only_in_the_version_that_lost_comes_back_from_the_copy_on_both() {
     assert!(!a.has_copy());
 }
 
+// 勝った版のファイルと、負けた自分の版のコピーが同時に届いたフォルダーを1回走査した結果は、フォルダーがファイルを並べる順によらない。どちらの順でも、コピーは合流して消える。
+#[test]
+fn a_scan_gives_the_same_result_in_whatever_order_the_folder_lists_its_files() {
+    let by_name = |files: &mut Vec<std::path::PathBuf>| files.sort();
+    let by_name_backwards = |files: &mut Vec<std::path::PathBuf>| {
+        files.sort();
+        files.reverse();
+    };
+    let after_a_scan = |listed: fn(&mut Vec<std::path::PathBuf>)| {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, page, _, _) = two_devices_with_items(dir.path());
+        a.add(&page, "from A");
+        let version_of_a = a.file(PAGE);
+        b.add(&page, "from B");
+        a.deliver(&b, PAGE);
+        std::fs::write(a.root.join(COPY), version_of_a).unwrap();
+        a.core.reconcile.list_files_as(listed);
+
+        a.scan();
+
+        let mut bodies = a.bodies(&page);
+        bodies.sort();
+        (bodies, a.has_copy())
+    };
+
+    let copy_first = after_a_scan(by_name);
+    let page_first = after_a_scan(by_name_backwards);
+
+    assert_eq!(copy_first, page_first);
+    let merged = ["from A", "from B", "x", "y"].map(String::from).to_vec();
+    assert_eq!(page_first, (merged, false));
+}
+
 // 自分が書いたファイルと同じ内容のコピーは、そのファイルが差し替わるまで残り、そのあと合流する。
 #[test]
 fn a_copy_of_the_file_written_here_waits_until_that_file_is_replaced() {

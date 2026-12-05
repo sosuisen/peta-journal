@@ -44,7 +44,14 @@ pub struct MarkdownReconcileService {
     search: Arc<dyn SearchIndex>,
     scanning: AtomicBool,
     scan_requested: AtomicBool,
+    /// The order a test has the folder list its files in (`list_files_as`).
+    #[cfg(feature = "test-hooks")]
+    listed: parking_lot::Mutex<Option<Listed>>,
 }
+
+/// Puts the files a folder lists into the order of another file system.
+#[cfg(feature = "test-hooks")]
+type Listed = Box<dyn Fn(&mut Vec<PathBuf>) + Send + Sync>;
 
 impl MarkdownReconcileService {
     pub fn new(
@@ -66,8 +73,29 @@ impl MarkdownReconcileService {
             search,
             scanning: AtomicBool::new(false),
             scan_requested: AtomicBool::new(false),
+            #[cfg(feature = "test-hooks")]
+            listed: parking_lot::Mutex::new(None),
         }
     }
+
+    /// Has the folder list its files to the scans from now on in the order `listed` puts
+    /// them in, as another file system would. Only for tests: the order a file system
+    /// lists in cannot be chosen, and a scan must give the same result in every order.
+    #[cfg(feature = "test-hooks")]
+    pub fn list_files_as(&self, listed: impl Fn(&mut Vec<PathBuf>) + Send + Sync + 'static) {
+        *self.listed.lock() = Some(Box::new(listed));
+    }
+
+    /// Puts the files into the order a test asked for, if any.
+    #[cfg(feature = "test-hooks")]
+    fn as_listed(&self, files: &mut Vec<PathBuf>) {
+        if let Some(listed) = self.listed.lock().as_ref() {
+            listed(files);
+        }
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn as_listed(&self, _files: &mut Vec<PathBuf>) {}
 
     /// Asks for a scan on the next scheduler tick (used by the watcher for directory-level events).
     pub fn request_scan(&self) {
@@ -167,6 +195,7 @@ impl MarkdownReconcileService {
                 tracing::warn!("Cannot walk {}: {e}", dir.display());
                 continue;
             }
+            self.as_listed(&mut files);
             in_scan_order(&root, &mut files);
             for file in files {
                 let rel = path_mapper::relativize(&root, &file);
