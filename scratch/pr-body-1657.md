@@ -38,7 +38,7 @@
 
 ## テストと、知られた失敗
 
-通常の `cargo test` で回るもの(8 件、**約 4.5〜4.9 秒**。このコンテナ、4 コア、3 回測った):
+通常の `cargo test` で回るもの(11 件、**約 5 秒**。このコンテナ、4 コアで 4.5〜5.1 秒):
 
 | テスト | 中身 |
 |---|---|
@@ -50,6 +50,9 @@
 | `an_item_not_written_yet_stays_after_the_time_of_its_file_alone_rises` | #1721 の 7 手(ファイルの時刻だけが後になる)。何も破れない |
 | `a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device` | **受け入れた動き**(#1682、ADR 108) |
 | `each_example_breaks_the_rules_written_of_it_and_no_other` | 名前を付けた例 12 個(下の表)。約 3.2 秒 |
+| `a_change_the_tool_refused_does_not_hide_what_a_later_change_saw` | 道具そのもののテスト。道具が断った変更は、変更に数えない(#1755 の誤報) |
+| `an_edit_has_seen_the_edit_it_wrote_over_whoever_edited_the_item_before` | 同上。同じ項目の編集は、本文で見分ける |
+| `a_deletion_two_devices_made_apart_is_seen_by_neither` | 同上(逆の向き)。互いを見ずにした同じ削除は、どちらも「見た」にならない |
 
 ### 名前を付けた例(`EXAMPLES`)
 
@@ -77,14 +80,27 @@
 
 乱歩(`KNOWN_TO_WALKS`)は、`kept:add` と `aside:add` を**許しません**。
 
-### この PR では許していない、main に残るもの(乱歩 2500 本で 3 つの種)
+### この PR では許していない、main に残るもの(乱歩 2500 本で 1 つの種)
 
-既定の `SIM_SEEDS=0..200` と、通常の 8 本の乱歩には出ません。`SIM_SEEDS=0..2500` で回すと、次の 3 つの種で落ちます。どれも、根の直しの前の main でも同じでした。
+既定の `SIM_SEEDS=0..200` と、通常の 8 本の乱歩には出ません。`SIM_SEEDS=0..2500` で回すと、次の種で落ちます。
 
 | 種 | 破れる決まり | 中身 |
 |---|---|---|
-| 924、1527 | `aside:add` | 足した項目を、届いたファイルを取り込む前に編集する。その中身が、どの端末にも控えにも無い。issue はまだ無い |
-| 1604 | `alike:properties`、`kept:prop` | プロパティの定義(`settings/properties.json`)が、2 台で違ったまま落ち着く(縮めて 27 手)。issue はまだ無い |
+| 1604 | `alike:properties`、`kept:prop` | プロパティの定義(`settings/properties.json`)が、2 台で違ったまま落ち着く(縮めて 27 手)。#1756 |
+
+### 道具の誤報を 2 つ見つけて、直しました
+
+「変更をしたとき、その端末は前の変更を見ていたか」の決め方に、誤りが 2 つありました。どちらも `sync_sim/world.rs` の同じ場所(`World::change`)です。
+
+1. **道具が断った変更を、「同じ変更が 2 回された」に数えていた。** 2 人が互いを見ずに同じ変更をしたときは、誰が見たかを決めない、という決まりが、断られた変更にも当たっていました。そのため、取り込んだ項目をそのあとで編集しただけの列(7 手)が、「足した文が控えなしで消えた」(`aside:add`)と出ました。issue #1755 はこの誤報で、閉じました。
+2. **同じ項目の編集を、本文が違っても「同じ変更」に数えていた。** 編集、項目を足す、改名、タグ、プロパティは、変更ごとに違う印の付いた文を書くので、端末が持つ中身で見分けられます。「2 回された」に数えるのは、印を残さない変更(削除、別のページへの移動、ページの移動・削除・作成、定義)だけにしました。
+
+確かめたこと:
+
+- 直しの前と後で、同じ 2500 + 2500 本を回して比べた。1 つめで `aside:add` が消えた種は 924、1527(時計の出来事なし)、924、1209(あり)。`aside:body` が消えた 5 つ(144、1915 / 1750、1868、1915)を 1 つずつ縮めて読んだ。1915 と 1750 は、断られた変更(まだ無い項目の編集)が入っていて、それを除くと、直す前の道具でも何も破れない(1 つめの形)。**144 と 1868 は、断られた変更が無く、1 つめの形に当てはまらなかった。** そこから 2 つめの誤りを見つけた。どちらの列も、最初の編集を除くと、直す前の道具でも何も破れない。144 の終わりの姿では、負けた編集は `.conflict` にあり、「無い」と言われた文は、それを見たあとの編集で置き換わっただけだった。
+- 2 つめの直しで、乱歩の `aside:body` は 97 本から 61 本(時計あり: 100 本から 65 本)、`aside:tag` は 3 本ずつ減った。隠れていた `kept:moveto`(2 本と 5 本)と `kept:prop`(1 本)が出た。**新しい種類の決まりは破れていない。** 誤りは、誤報を出すだけでなく、「見た」を少なく数えることで `kept` の失敗を隠す向きにも働いていた。
+- 名前を付けた例 12 個、筋書きの一覧は、どれも変わらない(筋書きの中の走数だけが変わった: 時計を戻す筋書きの `aside:body` は 45 走から 7 走)。
+- 道具そのもののテスト 3 件を足した。直す前の版では、1 件めと 2 件めが落ちる。3 件めは、決まりを丸ごと外すと落ちる。
 
 ### main が進んで変わったこと
 
@@ -93,8 +109,8 @@
 
 ## どのジョブが回すか、いくら掛かるか
 
-- 回すのは `scripts/checks.mjs` の **`journal` ジョブ**です。その `cargo test --workspace` と `cargo test -p journal-core --no-default-features` が、通常の 8 件を回します。CI では、カバレッジの段(`cargo cov`)も、もう 1 回回します。
-- 足される時間は、1 回の `cargo test` につき**約 4.5〜4.9 秒**です(`it` 全体は、このコンテナで 21〜23 秒)。フック(PR を作る前)では 2 回で約 10 秒、CI では 3 回で約 15 秒です。
+- 回すのは `scripts/checks.mjs` の **`journal` ジョブ**です。その `cargo test --workspace` と `cargo test -p journal-core --no-default-features` が、通常の 11 件を回します。CI では、カバレッジの段(`cargo cov`)も、もう 1 回回します。
+- 足される時間は、1 回の `cargo test` につき**約 5 秒**です(`it` 全体は、このコンテナで 21〜23 秒)。フック(PR を作る前)では 2 回で約 10 秒、CI では 3 回で約 15 秒です。
 - **フックにも CI にも入れます**(通常のテストなので、何も設定しなくても入ります)。`#[ignore]` の 15 件(約 4 分)と 2500 本の乱歩(約 3.5 分ずつ)は、どちらにも入れません。手で回します。
 - **検証の設定は、何も緩めていません。** `scripts/checks.mjs`、フック、CI の定義、カバレッジの下限、clippy の設定は変えていません。変えたのは `journal/journal-core/tests/it/` の下だけです。テストを消したり、弱めたりもしていません。
 
@@ -145,9 +161,9 @@ SIM_EVENTS="d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; d1 body x; d1 wr
 ## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` c18918691 をマージしたあと)
 
 - `cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D warnings`: 通った。
-- `cargo test -p journal-core --test it sync_sim`: 8 件が通った。`-- --ignored`: 15 件が通った(232 秒)。
-- `cargo test --workspace` と `--no-default-features`: 全部通った(journal-core の lib 230、`it` 479、26 件は ignore。journal-server 83 + 38)。このコンテナは root で動くので、`setpriv --bounding-set=-dac_override,-dac_read_search` を付けて回した。付けないと、main の `writing_files` の 4 件(書けないフォルダを作るテスト)が落ちる。
-- 乱歩 2500 本(時計の出来事なし)と 2500 本(`SIM_JUMPS=1`): 種ごとの結果は、PR #1744 の枝で回したときと全部同じ。
+- `cargo test -p journal-core --test it sync_sim`: 11 件が通った。`-- --ignored`: 15 件が通った(221 秒)。
+- `cargo test --workspace` と `--no-default-features`: 全部通った(journal-core の lib 230、`it` 482、26 件は ignore。journal-server 83 + 38)。このコンテナは root で動くので、`setpriv --bounding-set=-dac_override,-dac_read_search` を付けて回した。付けないと、main の `writing_files` の 4 件(書けないフォルダを作るテスト)が落ちる。
+- 乱歩 2500 本(時計の出来事なし)と 2500 本(`SIM_JUMPS=1`): 道具を直す前は、種ごとの結果が PR #1744 の枝で回したときと全部同じ。直したあとの違いは、上の「道具の誤報」に書いた。
 
 ## 確かめていないこと
 
@@ -155,6 +171,8 @@ SIM_EVENTS="d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; d1 body x; d1 wr
 - カバレッジの段(`cargo cov`)は、ここでは回していない(CI に任せる段)。
 - Windows と macOS。本物の Dropbox。3 台以上。ページの改名・移動・削除を含む乱歩(`SIM_PAGES=1`)。
 - 変異テスト(テストだけの PR のため)。
-- 上の「許していないもの」の 3 つの種の原因。
+- 種 1604(#1756)の原因。
+- 2 つめの直しで `aside:body` が消えた種(36 本と 35 本)のうち、1 つずつ読んだのは 144 と 1868 だけ。
+- 前に #1721 の確かめで報告した「種ごとの違い」は、直す前の道具で、前と後を同じ道具で比べたもの。例 A〜J の判定は、直したあとも同じ。
 
 Refs #1657
