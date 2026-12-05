@@ -708,6 +708,29 @@ public sealed class OutlineScreenTests
         );
     }
 
+    // 窓がフォーカスを与えたあと、GotFocus が届く前に、行が別の項目に使い回されたら、その GotFocus は、使い回した先の項目の編集の始まりとして、コアに伝わる（#1688、#1710 の見直し）。
+    [UITestMethod]
+    public async Task The_GotFocus_of_a_row_used_again_for_another_item_reaches_the_core()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var first = screen.Rows[0];
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // In one turn of the UI thread: the window gives the field the focus, and the list
+        // takes the view for another item before WinUI sends the GotFocus, in a later turn
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        view.Show(new RowModel(first));
+        Assert.IsFalse(gotFocus, "the GotFocus came before the row was used again");
+        Assert.IsNull(screen.Shell.View.Outline.FocusedItemId, "the core was told before");
+
+        await Screen.Until("the GotFocus came", () => gotFocus);
+        await Screen.Settled();
+
+        Assert.AreEqual(first.Item.Id, screen.Shell.View.Outline.FocusedItemId, screen.Looks);
+    }
+
     // ほかの項目に映されている項目を消すときは、先に確かめる。OKで消える。
     [UITestMethod]
     public async Task Deleting_an_item_that_another_item_transcludes_asks_first_and_OK_deletes_it()
