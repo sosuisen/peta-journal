@@ -312,7 +312,12 @@ impl MarkdownExportService {
                 // backup of the file at the new path may come in the same second
                 let old_name = path_mapper::from_rel_path(&old.rel_path)
                     .map_or_else(|| page.name.clone(), |location| location.name);
-                backup_before_overwrite(&old_path, &old_name)?;
+                let backup = backup_before_overwrite(&old_path, &old_name)?;
+                tracing::warn!(
+                    "{} was not taken in; kept it as {} and deleted it, as its page was renamed",
+                    old_path.display(),
+                    backup.display()
+                );
             }
             delete_quietly(&old_path);
             self.reach(Step::OldFileGone);
@@ -331,7 +336,12 @@ impl MarkdownExportService {
                 self.queue_export(page_id);
                 return Ok(());
             }
-            backup_before_overwrite(&file_path, &page.name)?;
+            let backup = backup_before_overwrite(&file_path, &page.name)?;
+            tracing::warn!(
+                "{} was not taken in; kept it as {} and wrote the page over it",
+                file_path.display(),
+                backup.display()
+            );
         }
         self.waiting.lock().remove(page_id);
 
@@ -524,7 +534,9 @@ pub fn format_instant(millis: i64) -> String {
 /// Modification time of a file as epoch millis.
 /// Keeps the file that is to be written over as a conflict backup next to it. The file is
 /// not written over when this fails.
-fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
+/// Copies `file`, not taken in, beside it under the name of a backup made from `name`, and
+/// returns where. What is done with the file then is the caller's to tell.
+fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<PathBuf> {
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup = file.with_file_name(path_mapper::conflict_file_name(
         name,
@@ -532,12 +544,7 @@ fn backup_before_overwrite(file: &Path, name: &str) -> std::io::Result<()> {
         &ts,
     ));
     std::fs::copy(file, &backup)?;
-    tracing::warn!(
-        "{} was not taken in; kept it as {} and wrote the page over it",
-        file.display(),
-        backup.display()
-    );
-    Ok(())
+    Ok(backup)
 }
 
 pub fn mtime_millis(meta: &std::fs::Metadata) -> i64 {
