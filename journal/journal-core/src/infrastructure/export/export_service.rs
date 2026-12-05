@@ -427,20 +427,9 @@ pub(super) fn keep_conflict_copy(
             n => format!("{time}-{n}"),
         };
         let backup = file.with_file_name(path_mapper::conflict_file_name(name, side, &stamp));
-        match std::fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(&backup)
-        {
-            Ok(mut new) => {
-                if let Err(e) = std::io::Write::write_all(&mut new, content) {
-                    // A part of the content under the name of a backup would pass for one
-                    drop(new);
-                    let _ = std::fs::remove_file(&backup);
-                    return Err(e);
-                }
-                return Ok(backup);
-            }
+        let whole = |new: &mut std::fs::File| std::io::Write::write_all(new, content);
+        match write_new(&backup, whole) {
+            Ok(()) => return Ok(backup),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 if std::fs::read(&backup)? == content {
                     return Ok(backup);
@@ -450,6 +439,25 @@ pub(super) fn keep_conflict_copy(
             Err(e) => return Err(e),
         }
     }
+}
+
+/// Makes the file, which must not be there yet, and fills it with what `write` writes. When
+/// the writing fails the file is removed again: a part of the content under the name of a
+/// backup would pass for one.
+fn write_new(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut new = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = write(&mut new);
+    if written.is_err() {
+        drop(new);
+        let _ = std::fs::remove_file(path);
+    }
+    written
 }
 
 /// Modification time of a file as epoch millis.
@@ -566,6 +574,21 @@ mod tests {
             of_other_side.starts_with("a.conflict-local-") && !of_other_side.ends_with("-2.md")
         );
         assert_eq!(a_second_later, format!("a.conflict-remote-{later}.md"));
+    }
+
+    // 控えを途中までしか書けなかったときは、そのファイルを残さない。途中までの中身が、控えの名前で残らないためである。
+    #[test]
+    fn a_file_that_could_not_be_written_whole_does_not_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.conflict-remote-20261204-101500.md");
+
+        let result = write_new(&path, |new| {
+            std::io::Write::write_all(new, b"a part")?;
+            Err(std::io::Error::other("the disk is full"))
+        });
+
+        assert_eq!(result.unwrap_err().to_string(), "the disk is full");
+        assert!(!path.exists());
     }
 
     // 控えを書けないときは、失敗を返す。
