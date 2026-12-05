@@ -3,7 +3,7 @@
 //! world again and follows the picks so far.
 
 use super::world::{
-    Act, Bounds, Broken, Step, World, DROPPED, ELSEWHERE, MOVED_AWAY, NAMED_GIVEN_BACK,
+    Act, Bounds, Broken, Step, World, DROPPED, ELSEWHERE, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK,
 };
 use std::collections::BTreeMap;
 
@@ -44,10 +44,15 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) => {
             "new: a late view moves the field"
         }
+        Broken::FocusWithoutEdit | Broken::LeftOpen if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => {
+            "#1704"
+        }
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(ELSEWHERE) => "#1670",
         Broken::FocusWithoutEdit => "#1695",
         Broken::Letters if has(DROPPED) => "#1610",
+        Broken::Letters if has(LET_GO) => "#1613",
         Broken::Letters if has(MOVED_AWAY) => "new: a late view moves the field",
+        Broken::Letters if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => "#1704",
         Broken::Letters if has(ELSEWHERE) => "#1670",
         Broken::ServerDiffers if has("server refuses") => "#1696",
         Broken::ServerDiffers if has("user: Undo") => "#1697",

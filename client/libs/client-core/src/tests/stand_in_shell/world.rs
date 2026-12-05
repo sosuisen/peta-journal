@@ -21,6 +21,8 @@ use std::collections::{BTreeMap, VecDeque};
 /// A line of a trace: a key held by the shell reached the core when it held no keys, and the
 /// core ordered no field for it.
 pub const DROPPED: &str = "the core drops the key: it holds no keys";
+/// A line of a trace, at the end: the core took keys into its hold and gave fewer back.
+pub const LET_GO: &str = "the core let held keys go";
 /// A line of a trace: the shell put a letter into the field of another item than the user
 /// is in.
 pub const ELSEWHERE: &str = "the letter goes into the field of another item";
@@ -158,6 +160,9 @@ pub struct World {
     reference: Option<Reference>,
     core_got: u64,
     orders_given: u64,
+    /// The keys the core took into its hold, and the keys its orders gave back.
+    keys_held: usize,
+    keys_given: usize,
     numbers_before: u64,
     now_ms: u64,
     pub trace: Vec<String>,
@@ -209,6 +214,8 @@ impl World {
             reference: (!undoes).then(|| Reference::new(items, start)),
             core_got: 0,
             orders_given: 0,
+            keys_held: 0,
+            keys_given: 0,
             numbers_before: 0,
             now_ms: 1_000_000,
             trace: Vec::new(),
@@ -300,6 +307,9 @@ impl World {
                         let unheld = matches!(event, Event::KeyHeld(_))
                             && !self.model.key_relay.is_holding();
                         let orders = self.orders_given;
+                        if matches!(event, Event::KeyHeld(_)) && !unheld {
+                            self.keys_held += 1;
+                        }
                         self.core(event);
                         // A core that gives the key back at once orders a field for it
                         if unheld && self.orders_given == orders {
@@ -330,6 +340,13 @@ impl World {
 
     /// Checks what must hold when everything arrived.
     pub fn check_the_end(&mut self) {
+        if self.keys_held > self.keys_given {
+            let line = format!(
+                "  {LET_GO}: {} held, {} given back",
+                self.keys_held, self.keys_given
+            );
+            self.trace.push(line);
+        }
         let numbers = self.number() - self.numbers_before;
         if numbers != self.orders_given {
             let message = format!(
@@ -480,6 +497,7 @@ impl World {
                         ..
                     } => {
                         self.orders_given += 1;
+                        self.keys_given += replay_keys.len();
                         let numbers = self.number() - self.numbers_before;
                         self.trace.push(format!(
                         "  core orders {item_id:?} focused with {:?} (order {}, number {numbers})",
@@ -727,7 +745,13 @@ impl World {
                     let meant = self.reference.as_ref().and_then(|r| r.edited_id());
                     let field = self.shell.field.as_ref().map(|f| f.item_id.clone());
                     // The field is where the user is, or the user left every field
-                    if field.is_none() || (meant.is_some() && meant == field) {
+                    // Keys on their way may still move the edit where the user is
+                    let keys_on_way = self.model.key_relay.is_holding()
+                        || (self.shell.outbox.iter())
+                            .any(|(_, sent)| matches!(sent, Sent::Event(Event::KeyHeld(_))))
+                        || self.shell.orders.iter().any(|order| !order.keys.is_empty());
+                    let left = field.is_none() || (meant.is_some() && meant == field);
+                    if left && !keys_on_way {
                         self.trace.push(format!(
                             "  {MOVED_AWAY}: to {}, from {}",
                             request.item_id,

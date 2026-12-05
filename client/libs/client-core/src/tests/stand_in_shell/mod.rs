@@ -238,6 +238,26 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER),
             Some(20),
         ),
+        // The shapes of the review of #1646 (中1, 中2, 中3)
+        (
+            "Enter x, click b, y",
+            two(
+                vec![Enter, Letter('x'), Click("b"), Letter('y')],
+                &[],
+                IN_ORDER,
+            ),
+            Some(300),
+        ),
+        (
+            "Enter Up x",
+            two(vec![Enter, Up, Letter('x')], &[], IN_ORDER),
+            Some(300),
+        ),
+        (
+            "Enter, Backspace at start, y",
+            two(vec![Enter, BackspaceAtStart, Letter('y')], &[], IN_ORDER),
+            Some(300),
+        ),
     ]
 }
 
