@@ -32,8 +32,8 @@
 //! Changes at the same time are held to the last three rules only: one of them loses, and
 //! which one follows the clocks (ADR 105, "what is not fixed").
 //!
-//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
-//! `NOT_ALIKE` and `NOT_KEPT`. A listed case that keeps the rule after all fails too, so the
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
+//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the
 //! lists cannot go stale.
 //!
 //! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
@@ -322,33 +322,6 @@ fn is_not_alike(case: &Case) -> bool {
         .any(|(pair, ordered, written_first, arrival)| {
             case.is(pair, *ordered, *written_first, *arrival)
         })
-}
-
-/// The cases in which a text is lost and no `.conflict` file holds it: an item is edited on
-/// one device and moved to another page on the other at the same time, and the move is the
-/// later of the two by the dates. The device that moved the item takes the item in the file
-/// of the old page for an item of another page and refuses it (`of_another_page`). ADR 105
-/// keeps a file whose edit a later change or a deletion refuses (decision 4), and names no
-/// item moved to another page. The device that edited the item drops it afterwards as an
-/// item the other device deleted, once it wrote its file. They are in #1661.
-const NOT_KEPT: [(&str, bool, Arrival); 6] = [
-    ("body/move-to-page same-item", false, Arrival::Straight),
-    ("body/move-to-page same-item", true, Arrival::Straight),
-    ("body/move-to-page same-item", true, Arrival::Crossed),
-    ("move-to-page/body same-item", false, Arrival::Crossed),
-    ("move-to-page/body same-item", true, Arrival::Straight),
-    ("move-to-page/body same-item", true, Arrival::Crossed),
-];
-
-fn is_not_kept(case: &Case) -> bool {
-    let listed = NOT_KEPT
-        .iter()
-        .any(|(pair, written_first, arrival)| case.is(pair, false, *written_first, *arrival));
-    // The second change is made a second after the first, so it is the later one unless the
-    // clock of the second device is behind
-    let second_is_later = case.second_ahead || case.skew == 0;
-    let move_is_second = matches!(case.second, Change::MoveToPageB(_));
-    listed && move_is_second == second_is_later
 }
 
 /// The pairs in which one device moves an item within its page and the other changes the
@@ -892,14 +865,9 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
     let all_kept = end.lost.iter().all(|(_, kept)| *kept);
-    if inside_the_limit && all_kept == is_not_kept(case) {
+    if inside_the_limit && !all_kept {
         broken.push(format!(
-            "{case}: {}: {:?}\n  A: {}\n  B: {}",
-            if all_kept {
-                "no text is lost without a .conflict file, though listed in NOT_KEPT"
-            } else {
-                "a lost text is in no .conflict file (the mark of its change, kept)"
-            },
+            "{case}: a lost text is in no .conflict file (the mark of its change, kept): {:?}\n  A: {}\n  B: {}",
             end.lost,
             end.a,
             end.b
