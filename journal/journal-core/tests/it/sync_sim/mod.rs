@@ -151,9 +151,9 @@ const KNOWN_TO_WALKS: [(&str, &str); 12] = [
     ),
     ("items:nobody-made-after-an-ordered-move", "as above"),
     ("kept:moveto", "as above"),
-    // An item added to a page is lost when the other device moves an item to that page
-    // at the same time. Not in an issue yet: see the report of #1657
-    ("kept:add", "new"),
+    // An item added and written is lost when two files of the other device follow, or
+    // when the other device moves an item to that page: the rule of cause 2 of #1662
+    ("kept:add", "#1662"),
     ("kept:prop", "#1682"),
     ("kept:tag", "#1682"),
     // The page of a tag that was lost stays on one device, which asks about its file
@@ -252,7 +252,7 @@ fn every_order_of_an_edit_and_a_deletion_of_one_item() {
     );
 }
 
-// 2台が同じプロパティを変える。負けた値は、控えにない（#1682）。
+// 2台が同じページのプロパティ（タグを含む）を変える。負けた値は、控えにない（受け入れた動き、ADR 107、#1682）。
 #[test]
 #[ignore = "by hand: a few seconds"]
 fn every_order_of_two_changes_of_one_property() {
@@ -270,7 +270,7 @@ fn every_order_of_two_pages_made_at_one_path() {
     every_order(&[0, 0], "d0 newpage 1; d1 newpage 1", &[]);
 }
 
-// あとから変えたプロパティが、同じページの別の項目を編集したファイルで消える（#1682）。
+// あとから変えたページのプロパティ（タグを含む）が、同じページの項目を編集したファイルで消える（受け入れた動き、ADR 107、#1682）。
 #[test]
 #[ignore = "by hand: half a minute"]
 fn drawn_orders_of_a_property_changed_twice_and_an_edit() {
@@ -339,6 +339,41 @@ fn drawn_orders_of_edits_around_a_clock_set_back() {
         "d0 body y; d0 clock -300000; d0 body y; d1 body y",
         &[("aside:body", NO_BACKUP)],
     );
+}
+
+/// The rules that the events break, with devices that wait and clocks in step
+fn broken_by(events: &str) -> Vec<String> {
+    let setup = Setup {
+        waits: true,
+        ..Setup::of(&[0, 0])
+    };
+    let run = replay(&Template::new(&setup), &parse(events));
+    run.broken.iter().map(|b| b.kind.clone()).collect()
+}
+
+// 足して書き出した項目は、もう1台の同時の編集が2回届くと、消える（#1662の原因2と同じ条件式。時計は合っている）。
+#[test]
+fn an_item_added_is_lost_when_two_files_of_the_other_device_follow() {
+    // The file with the new item becomes a conflicted copy. The item goes with the first
+    // file of the other device and comes back from the copy; the second file takes it
+    // again, and the copy is gone by then. A known failure: this test fails when it is
+    // fixed, and then states the opposite.
+    let events = "d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; \
+                  d1 body x; d1 write; d0 down docs/d/a.md; d0 scan";
+    assert_eq!(broken_by(events), ["kept:add"]);
+    // With one file of the other device, the copy brings the item back
+    let once = "d0 add a 2; d1 body y; d1 write; d0 write; d0 scan";
+    assert_eq!(broken_by(once), [] as [&str; 0]);
+}
+
+// ページのプロパティ（タグを含む）をあとから変えても、同じページの項目を編集したもう1台のファイルで元に戻る。受け入れた動き（ADR 107、#1682）。
+#[test]
+fn a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device() {
+    let of_a_property = "d0 prop a note; d0 write; d1 down docs/d/a.md; d1 scan; \
+                         d1 prop a note; d0 body z; d0 write; d1 down docs/d/a.md; d1 scan";
+    assert_eq!(broken_by(of_a_property), ["aside:prop", "kept:prop"]);
+    let of_a_tag = "d1 tag a; d0 body z; d0 write; d1 down docs/d/a.md; d1 scan";
+    assert_eq!(broken_by(of_a_tag), ["aside:tag", "kept:tag"]);
 }
 
 /// The setup the environment gives: `SIM_SKEWS=0,-300000` for the skews and so the number
