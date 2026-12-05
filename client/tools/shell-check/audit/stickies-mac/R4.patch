@@ -1,0 +1,20 @@
+# audit #1644 R4. ADR 104 decision 3: put the given-back keys in, then answer.
+# Broken: the letters go in on the next turn of the main queue, after the answer (ItemText.swift, keyboardTaken).
+# Apply on the stickies-mac code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+index e8efd356c..1e700ee5d 100644
+--- a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
++++ b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+@@ -219,11 +219,11 @@ final class Editor: NSObject, NSTextViewDelegate {
+         // played through the keyboard a moment later, the letters would be held again behind them
+         let letters = keys.prefix(while: HeldKeys.isLetter).map(\.key).joined()
+         let rest = Array(keys.drop(while: HeldKeys.isLetter))
+-        if !letters.isEmpty { put(letters, into: view) }
+         // Not while the screen is drawn: the core would change what the screen draws. A played
+         // Enter splits the item again: the keys after it are held again, and come to the editor
+         // of the item after it
+         DispatchQueue.main.async { [self] in
++            if !letters.isEmpty { put(letters, into: view) }
+             tellTheLetters()
+             for key in rest { HeldKeys.play(key, into: view) }
+         }

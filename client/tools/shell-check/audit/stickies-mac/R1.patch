@@ -1,0 +1,16 @@
+# audit #1644 R1. ADR 104 decision 1: overwrite the field only when told has the last number and no IME composition.
+# Broken: always overwrite, when no IME composition (ItemText.swift, edit).
+# Apply on the stickies-mac code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+index e8efd356c..8d0ebc23b 100644
+--- a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
++++ b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+@@ -79,7 +79,7 @@ struct ItemText: NSViewRepresentable {
+         }
+         // Text that the core has not taken yet, typed or still being composed, must not be lost
+         // to what the core has (ADR 104)
+-        if shell.mayOverwrite(item.id, told: told, composing: view.hasMarkedText()), view.string != item.body {
++        if !view.hasMarkedText(), view.string != item.body {
+             let cursor = min(view.selectedRange().location, (item.body as NSString).length)
+             view.string = item.body
+             view.setSelectedRange(NSRange(location: cursor, length: 0))

@@ -1,0 +1,25 @@
+# audit #1644 R6. ADR 104 decision 3: hold the keys typed while keyRelayHolding.
+# Broken: typedElsewhere and pressedElsewhere never hold (ItemText.swift).
+# Apply on the stickies-mac code with: git apply <this file>
+diff --git a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+index e8efd356c..b4a6b933a 100644
+--- a/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
++++ b/client/apps/native-app/stickies-mac/Sources/PetaScreens/ItemText.swift
+@@ -193,7 +193,7 @@ final class Editor: NSObject, NSTextViewDelegate {
+     /// and gives them to the editor that takes the cursor next.
+     func typedElsewhere(_ text: String) -> Bool {
+         tellTheLetters()
+-        guard shell.holdsKeys else { return false }
++        guard false else { return false }
+         for letter in text { shell.hold(HeldKeys.letter(letter)) }
+         return true
+     }
+@@ -202,7 +202,7 @@ final class Editor: NSObject, NSTextViewDelegate {
+     /// core holds it with the letters, in the order they were pressed.
+     func pressedElsewhere(_ key: DeferredKey) -> Bool {
+         tellTheLetters()
+-        guard shell.holdsKeys else { return false }
++        guard false else { return false }
+         shell.hold(key)
+         return true
+     }
