@@ -371,15 +371,14 @@ impl ItemMerger {
         let mut any_missing_id = false;
         for pi in parsed_items {
             let mut id = parse_id(pi.id.as_deref());
-            let mut of_another_page = false;
+            let mut on_another_page = None;
             if let Some(candidate) = &id {
-                if !seen.contains(candidate)
-                    && !by_id.contains_key(candidate)
-                    && ItemRepository::find_by_id_in(tx, candidate)?.is_some()
-                {
+                if !seen.contains(candidate) && !by_id.contains_key(candidate) {
+                    on_another_page = ItemRepository::find_by_id_in(tx, candidate)?;
+                }
+                if on_another_page.is_some() {
                     // Belongs to another page (copy-pasted between files): don't steal it
                     id = None;
-                    of_another_page = true;
                 }
             }
             let id = match id {
@@ -404,7 +403,8 @@ impl ItemMerger {
             file_items.push(FileItem {
                 parsed: pi,
                 id,
-                of_another_page,
+                of_another_page: on_another_page.is_some(),
+                differs_on_another_page: on_another_page.is_some_and(|there| there.body != body),
                 deletion,
                 body,
                 transclude,
@@ -517,6 +517,9 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
+    /// The item with that id on the other page says something else than this one: the file
+    /// holds a text that the item did not take with it when it moved.
+    differs_on_another_page: bool,
     /// The record of the user deleting the item here, if so.
     deletion: Option<Deletion>,
     body: String,
@@ -631,8 +634,10 @@ fn plan_merge<'a>(
                     || (fi.of_another_page && facts.file_modified < page_modified)) =>
             {
                 // The user deleted the item without seeing this edit, so the file is worth
-                // keeping
+                // keeping. So is a file with a text of an item that moved to another page
+                // here without that text (#1661)
                 file_lost |= deleted_since(fi, stamp) && edited_before_deletion(fi);
+                file_lost |= fi.differs_on_another_page;
                 differs_from_file = true;
             }
             _ => {
