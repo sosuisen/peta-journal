@@ -13,7 +13,7 @@ mod world;
 
 use driver::{by_seed, every_order, seeded, Found, Scenario};
 use world::Act::{self, *};
-use world::{Bounds, Overtaken};
+use world::{Bounds, Held, Overtaken};
 
 const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
 const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
@@ -29,6 +29,7 @@ const IN_ORDER: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// A wide bound: as `IN_ORDER`, but the requests may reach the server in any order. No real
@@ -41,6 +42,7 @@ const ANY_ORDER: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// As `IN_ORDER`, but the blur of the field a click leaves may reach the core at any later
@@ -53,6 +55,7 @@ const LATE_BLUR: Bounds = Bounds {
     save_last: false,
     redraw_blur: false,
     overtaken: Overtaken::First,
+    held: Held::Drawn,
 };
 
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
@@ -455,6 +458,12 @@ fn print_the_holes_of_every_scenario() {
         println!("MODE {mode:?}");
         for (name, mut case, seeds) in every_scenario() {
             case.bounds.overtaken = mode;
+            // SIS_HELD: until when the shell gives keys after it gave one (#1716)
+            match std::env::var("SIS_HELD").as_deref() {
+                Ok("counted") => case.bounds.held = Held::Counted,
+                Ok("returned") => case.bounds.held = Held::Returned,
+                _ => {}
+            }
             // SIS_ONLY: the scenarios whose name has one of the words, split by "|"
             if let Ok(only) = std::env::var("SIS_ONLY") {
                 if !only.split('|').any(|word| name.contains(word)) {
