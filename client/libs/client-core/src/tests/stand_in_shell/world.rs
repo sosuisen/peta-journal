@@ -355,7 +355,13 @@ impl World {
         if (self.shell.late.front()).is_some_and(|(after, _)| self.core_got >= *after) {
             steps.push(Step::LateBlur);
         }
-        if self.shell.drawn.as_ref() != Some(&self.view) {
+        // A view that counts a key pressed or given is a new view, even when nothing else in it
+        // changed: the core counts the key in `pressed` (#1716 plan 1, #1672)
+        let counted = |number: Option<u64>| number.is_some_and(|n| self.core_got >= n);
+        if self.shell.drawn.as_ref() != Some(&self.view)
+            || counted(self.shell.pressing)
+            || counted(self.shell.giving)
+        {
             steps.push(Step::ShellDraws);
             // Fairness: a shell draws in time. Without this, a shell that never draws holds a
             // key given back again and again, and the run never ends
@@ -531,10 +537,19 @@ impl World {
             );
             self.broke(Broken::OrderWithoutNumber, message);
         }
-        // (h) Once all is quiet, the shell gives no more keys to the core
-        if self.holds_keys() {
+        // (h) Once all is quiet, the shell gives no more keys to the core. While the core
+        // holds, or an order waits, the shell rightly gives them: that is "still holding"
+        let quiet = !self.model.key_relay.is_holding() && self.shell.orders.is_empty();
+        if quiet && self.holds_keys() {
             self.trace.push(format!("  {SHELL_STILL_GIVING}"));
-            self.broke(Broken::StillHolding, "the shell still gives keys".into());
+            let why = format!(
+                "the shell still gives keys: pressing={:?} giving={:?} held_out={} view says holding={}",
+                self.shell.pressing,
+                self.shell.giving,
+                self.shell.held_out,
+                (self.shell.drawn.as_ref()).is_some_and(|view| view.key_relay_holding)
+            );
+            self.broke(Broken::StillHolding, why);
         }
         if self.model.key_relay.is_holding() || !self.shell.orders.is_empty() {
             self.broke(
