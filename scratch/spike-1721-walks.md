@@ -105,3 +105,77 @@ C: d0 delete y; d0 export; d0 up; d1 body y; d1 export; d1 up; d0 body x; d1 sca
 
 - 雲の模型: 先に送ったほうが勝ち、後のほうが conflicted copy になる。本物の Dropbox では確かめていない。列 A と B は、この前提の上にある。
 - 3 台以上は回していない。ページの改名・移動・削除を含む歩行(`SIM_PAGES=1`)は回していない。
+
+---
+
+# 2 回目のスパイク: 477f2a32b(決まり (i)、走査の順)
+
+2026-12-05。前 = `830960ab3`、後 = `477f2a32b`。同じ `sync_sim`(`test/sync-as-a-simulation` の eda1d4303)を両方に置いて回した。新しい場面は足していない。
+
+## 決まった列(前で壊れていたものと、1 回目のスパイクの後戻り)
+
+| 列 | 後(477f2a32b) |
+|---|---|
+| A(12 手、足した項目) | 何も破れない |
+| B(12 手、足した項目) | 何も破れない |
+| C(12 手、編集) | 何も破れない |
+| 9 手(#1721) | 何も破れない |
+| touch の 7 手 | 何も破れない |
+| 種 343 の 13 手 | 何も破れない |
+
+- 普通のテスト 7 本のうち、既知の失敗 2 本(`an_item_added_is_lost_when_two_files_of_the_other_device_follow`、`an_item_not_written_yet_is_lost_after_the_time_of_its_file_alone_rises`)が「何も破れない」で落ちる。直ったしるしである。ほかの 5 本は通る。
+- 編集と削除の順の全部: ページの削除 25 本は何も破れない。項目の削除 134 本(ほかに、離れた出来事を入れ替えるだけの 20 通りは省かれる)は、`aside:body` が 41 本で、`kept:delete` も `rest` も無い。前の報告の「384」は、この 134 本をずれ 3 通りで回した数ではなく、古い数え方である。今回はずれ [0, 0] だけを回した。
+
+## 2500 + 2500 本の歩行
+
+- **消した項目が戻る(`kept:delete`)**: 0 本。
+- **落ち着かない(`rest`)**: 0 本。
+- **足した項目が消える(`kept:add`)**: 前は 3 本(時計なし)と 4 本(時計あり)、後は 0 本と 0 本。
+- `aside:add` だけが残る種 924 は、前も後も同じ(別の形、上に書いた 7 手)。
+
+### 種ごとの比べは、3 つに分けて読む必要があった
+
+前と後をそのまま比べると、違う種は 264 本(時計なし)と 280 本(時計あり)ある。1 回目のスパイクでは 21 本と 17 本だった。分けて測った。
+
+1. **走査の順のコミット(de0a5cead)だけ**を前に載せた中間点を作り、同じ種を回した。前 → 中間点で違う種は 263 本と 273 本。差のほとんどは、走査の順が変わったことによる(ページのファイルを conflicted copy より先に取り込む)。数は、失う側と失わなくなる側の両方にある(時計なし: 失うようになった 78 本、失わなくなった 107 本)。種類は、どれも既知のもの(`aside:body`、`aside:prop`/`kept:prop`、`kept:moveto`、`kept:tag`、`items:nobody-made*`、`alike:pages`)。
+2. **同じ版を 2 回回すと、結果が違う種がある。** 後で 7 本と 2 本、中間点で 5 本と 6 本。違うのは `aside:body` と `aside:prop` だけ(控えがあるかどうかの判定)。歩行は全部の芯で並べて回すので、時刻の重なり方が回ごとに変わるためと考える(考えた。確かめていない)。**1 回目の報告の「`aside:body` が増えた/消えた」の種にも、この揺れが混じっている可能性がある。** 列 C は 1 つずつ再生して確かめたので、揺れではない。
+3. 揺れる種を除くと、**中間点 → 後(決まり (i) と、書いたファイルのしるし)で違う種は 3 本と 5 本**だけ。
+
+| | 時計の出来事なし | 時計と再起動あり |
+|---|---|---|
+| 足した項目が消えなくなった | 2248 | 629、2248 |
+| `aside:body` が消えた | 182、1985 | 1985 |
+| `kept:moveto` が消えた | – | 720 |
+| **`kept:moveto` が新しく出る** | – | **17** |
+
+## 後で失い、前で失わないもの: 1 つ(列 D、移動)
+
+種 17(時計あり)を、「後では `kept:moveto`、中間点では失うものなし」という条件で縮めた 14 手。時計の出来事は要らない。5 回ずつ再生して、毎回同じだった。
+
+```text
+D: d0 moveto x b; d0 export; d1 body z; d1 export; d0 up; d1 up; d0 down docs/d/a (d1's conflicted copy 2026-11-05).md; d1 take docs/d/a.md; d1 export; d0 take docs/d/a (d1's conflicted copy 2026-11-05).md; d0 export; d1 take docs/d/a (d1's conflicted copy 2026-11-05).md; d0 up; d1 up
+```
+
+| | 破れた決まり |
+|---|---|
+| 前(830960ab3) | `items:nobody-made-after-an-ordered-move` |
+| 中間点(前 + de0a5cead) | `items:nobody-made-after-an-ordered-move` |
+| 後(477f2a32b) | `items:nobody-made-after-an-ordered-move`、**`kept:moveto`** |
+
+- 後では、d0 が x をページ b へ移したことが、d0 の上で無くなる(`change 1 (d0 moveto x b) had seen all it meets and is lost on d0`)。前と中間点では、移動は残る。
+- 3 つの版とも、x が新しい id になる(`items:nobody-made-after-an-ordered-move`、候補 1 と同じ種類)。後は、その上に移動そのものが戻る。
+- 種 17 の 40 手の歩行そのものは、前でも `kept:moveto` を出す。後戻りと言えるのは、縮めた 14 手についてである。
+- なぜ後だけで戻るかは、調べていない(探すのを止めているため)。
+
+## まとめ(聞かれた 4 つ)
+
+- **後で失い、前で失わない**: 列 A、B、C は直った。歩行からは **列 D が 1 つ**(移動が戻る。足した項目でも編集でもない)。`aside:*` の種の違いは、同じ版を 2 回回しても出る揺れの中にあり、後戻りとは言えない。
+- **直った種**: 2248(両方)、629(時計あり)。`kept:add` は 5000 本で 0 本。ほかに 182、1985、720。
+- **消した項目が戻る**: 無い。
+- **落ち着かない回**: 無い。
+
+## 再生
+
+- 中間点: `git worktree add --detach <dir> 830960ab3` の上で `git cherry-pick -n de0a5cead`。
+- 種ごとの一覧: `SIM_LIST=1 SIM_SEEDS=0..2500 [SIM_JUMPS=1] cargo test -p journal-core --test it sync_sim::walks_of_seeds -- --ignored --nocapture`。
+- 列: `SIM_EVENTS="<列>" TMPDIR=/dev/shm cargo test -p journal-core --test it sync_sim::the_events_given -- --ignored --nocapture`。
