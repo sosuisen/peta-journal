@@ -339,7 +339,8 @@ What each class does:
   A touch on a tool leaves the focus in the field.
 - When the keyboard goes down, the edit ends and the item stays selected. This happens by the
   tool or by the button of the system. The app hears of the system button only through the
-  room the keyboard takes (`KeyboardWatch` in `JournalScreen`).
+  room the keyboard takes (`KeyboardWatch` in `JournalScreen`). An edit begun while the
+  keyboard of the search is up ends the same way, though that keyboard did not move for it.
   - While items are selected, the tools stay. The pad of the cursor becomes a pad of up and
     down, which selects the item above or below. The keyboard tool shows the keyboard again
     and edits the item.

@@ -456,7 +456,13 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
 #[ignore = "prints; run with --ignored --nocapture"]
 fn print_the_holes_of_every_scenario() {
     let modes = match std::env::var("SIS_OVERTAKEN").as_deref() {
-        Ok("all") => vec![Overtaken::First, Overtaken::Never, Overtaken::After],
+        Ok("all") => vec![
+            Overtaken::First,
+            Overtaken::Never,
+            Overtaken::After,
+            Overtaken::Drop,
+            Overtaken::LettersOnly,
+        ],
         _ => vec![Overtaken::First],
     };
     // SIS_LONG: the longer scenarios too, in the real bound, by 1500 seeds

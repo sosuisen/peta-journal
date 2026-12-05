@@ -217,6 +217,26 @@ public sealed class OutlineScreenTests
         await Screen.Until("the items are joined", () => screen.BodiesAre("firstsecond"));
     }
 
+    // クリックで入った項目の末尾でDeleteを押し、すぐに打った文字は、つないだ項目のつなぎ目に入る。次の項目の文字は消えない（ADR 104、#1669 の見直し）。
+    [UITestMethod]
+    public async Task Letters_typed_right_after_Delete_at_the_end_of_a_clicked_item_go_in_at_the_join()
+    {
+        await using var screen = await Screen.Open(Port);
+        await screen.TwoItems();
+        // A click, not Up: the user, not an order of the core, gives the first item the keyboard
+        await screen.Edit(0);
+        await screen.MoveCursor(5);
+
+        // Not awaited in between: the letters come while the core joins the items
+        Screen.Press(VirtualKey.Delete);
+        Screen.Press(VirtualKey.X);
+        Screen.Press(VirtualKey.Y);
+
+        await Screen.Until("the letters are at the join", () => screen.BodiesAre("firstxysecond"));
+        Assert.AreEqual(0, screen.Focused, screen.Looks);
+        Assert.AreEqual(7, screen.Editor.SelectionStart, screen.Looks);
+    }
+
     // Shift+Alt+下矢印は、項目を下へ動かす。カーソルは、その項目に残る。
     [UITestMethod]
     public async Task Shift_Alt_Down_moves_the_item_down()
@@ -596,6 +616,44 @@ public sealed class OutlineScreenTests
         );
 
         Assert.IsTrue(closed);
+    }
+
+    // クリックの GotFocus が、Shift+上矢印で始めた選択のあとに届いても、選択は続く（#1688）。
+    [UITestMethod]
+    public async Task A_selection_made_before_the_late_GotFocus_of_a_click_stays()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var id = screen.Rows[1].Item.Id;
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // What a click and a quick Shift+Up do, in one turn of the UI thread. WinUI sends the
+        // GotFocus of Focus() only in a later turn: here it comes after the selection began,
+        // as it did now and then in the CI
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        screen.Window.GotCursor(id);
+        var state = new EditorState
+        {
+            Text = "second",
+            SelectionStart = 6,
+            SelectionEnd = 6,
+            OnFirstLine = true,
+            OnLastLine = true,
+        };
+        Assert.IsTrue(
+            screen.Shell.Pressed(
+                new KeyPress.InEditor(id, Input.ChordOf(VirtualKey.Up, Held.Shift)!, state)
+            )
+        );
+        Assert.IsFalse(gotFocus, "the GotFocus came before the selection");
+        Assert.IsTrue(screen.SelectedAre("second"), "the selection did not begin");
+        await Screen.Until("the GotFocus of the click came", () => gotFocus);
+        await Screen.Settled();
+        Assert.IsTrue(
+            screen.SelectedAre("second"),
+            $"selected=[{string.Join(", ", screen.Selected())}]"
+        );
     }
 
     // ほかの項目に映されている項目を消すときは、先に確かめる。OKで消える。
