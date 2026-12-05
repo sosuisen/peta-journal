@@ -597,9 +597,12 @@ fn plan_merge<'a>(
         let in_file = file_items.iter().any(|fi| fi.id == old.id);
         let changed_after_file = old.modified_date > facts.file_modified;
         // The other device can have deleted only what the file held: the item as it is now
-        // was in the file, as this device wrote it or took it in. No date says that (#1721)
+        // was in the file, as this device wrote it or took it in. A file this device wrote
+        // may never have reached the other device, so the dates must say so too: the item
+        // is not later than the last sync. The mark only ever keeps more (#1721)
         let was_in_file = facts.in_file.get(old.id.as_str()) == Some(&old.modified_date);
-        if by_item && !in_file && (is_copy || changed_after_file || !was_in_file) {
+        let not_written_yet = old.modified_date > last_synced || !was_in_file;
+        if by_item && !in_file && (is_copy || changed_after_file || not_written_yet) {
             differs_from_file = true;
             kept.push(old);
         }
