@@ -1,8 +1,9 @@
 //! One device moves an item from the page a to the page b, and the other device changes the
 //! text of that item. The files of the two pages reach a device in an order nobody chooses:
 //! a scan takes them in the order the folder lists them in, and the watcher as they come.
-//! The end must not depend on that order (#1661): the text stays, the item is there once,
-//! and the two devices end alike.
+//! No text may be lost in either order (#1661). What still depends on the order, or ends
+//! otherwise than wanted, is stated here as it is, each with its issue, so that a change of
+//! it shows.
 
 use hmtid::Hmtid;
 use journal_core::domain::model::ItemPosition;
@@ -76,35 +77,23 @@ fn settle(first: &Device, second: &Device, order: Order) {
     }
 }
 
-/// Holds the end against what is wanted: the two devices hold the same pages, the item is
-/// there once, and the text written into it is in a page, or in a backup of a conflict when
-/// the move took the whole item.
-fn assert_text_kept_once_and_alike(first: &Device, second: &Device, pages: &Pages) {
+/// What the two devices hold in the end: the same pages, and one text of backups each
+fn end(first: &Device, second: &Device, pages: &Pages) -> ([Vec<String>; 2], [String; 2]) {
     let (of_first, kept_by_first) = first.pages_and_backups(pages);
     let (of_second, kept_by_second) = second.pages_and_backups(pages);
     assert_eq!(of_first, of_second, "the devices end apart");
-    let of_the_item: Vec<&String> = of_first
-        .iter()
-        .flatten()
-        .filter(|body| body.starts_with('y'))
-        .collect();
-    assert_eq!(
-        of_the_item.len(),
-        1,
-        "the item is not there once: {of_first:?}"
-    );
-    let in_a_page = of_the_item[0] == "y edited";
-    let in_a_backup = kept_by_first.contains("y edited") || kept_by_second.contains("y edited");
-    assert!(
-        in_a_page || in_a_backup,
-        "the text is lost: {of_first:?}, backups: {:?} {:?}",
-        first.conflicts(),
-        second.conflicts()
-    );
+    (of_first, [kept_by_first, kept_by_second])
 }
 
-/// The second device takes in the move, and then its user changes the text of the item
-fn an_edit_after_the_move_was_taken_in(order: Order) {
+fn texts(page_a: &[&str], page_b: &[&str]) -> [Vec<String>; 2] {
+    [page_a, page_b].map(|page| page.iter().map(|body| body.to_string()).collect())
+}
+
+/// The second device takes in the move, and then its user changes the text of the item.
+/// Gives what the edit came to
+fn an_edit_after_the_move_was_taken_in(
+    order: Order,
+) -> (Device, Device, Pages, Result<(), String>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let (first, second, pages) = two_devices_with_two_pages(dir.path());
     first.move_to_page(&pages.y, &pages.b);
@@ -114,12 +103,12 @@ fn an_edit_after_the_move_was_taken_in(order: Order) {
     let edited = second
         .core
         .item_service
-        .update_item(&pages.y, Some("y edited"), None, None);
+        .update_item(&pages.y, Some("y edited"), None, None)
+        .map(|_| ())
+        .map_err(|e| format!("{e:?}"));
 
-    assert!(edited.is_ok(), "the edit is refused: {:?}", edited.err());
     settle(&first, &second, order);
-    assert_text_kept_once_and_alike(&first, &second, &pages);
-    assert_eq!(first.bodies(&pages.b), ["w", "y edited"]);
+    (first, second, pages, edited, dir)
 }
 
 /// Which of the two changes made at the same time has the later date
@@ -131,7 +120,10 @@ enum Later {
 
 /// The second device changes the text of the item while the first moves it, neither seeing
 /// the other
-fn an_edit_at_the_same_time_as_the_move(order: Order, later: Later) {
+fn an_edit_at_the_same_time_as_the_move(
+    order: Order,
+    later: Later,
+) -> (Device, Device, Pages, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let (first, second, pages) = two_devices_with_two_pages(dir.path());
     match later {
@@ -146,53 +138,107 @@ fn an_edit_at_the_same_time_as_the_move(order: Order, later: Later) {
             first.move_to_page(&pages.y, &pages.b);
         }
     }
-
     // The device whose change is the later gets the files of the other first
     match later {
         Later::Edit => second.receive_in(order, &first),
         Later::Move => first.receive_in(order, &second),
     }
     settle(&first, &second, order);
+    (first, second, pages, dir)
+}
 
-    assert_text_kept_once_and_alike(&first, &second, &pages);
+/// The move is the later change, so it takes the item as it was: the page b holds the item
+/// once with the text before the edit, and the device that moved it keeps the text of the
+/// edit in a backup of the file that brought it (ADR 105, decision 4).
+fn the_move_takes_the_item_and_the_text_is_kept_in_a_backup(order: Order) {
+    let (first, second, pages, _dir) = an_edit_at_the_same_time_as_the_move(order, Later::Move);
+
+    let (held, [kept_by_first, kept_by_second]) = end(&first, &second, &pages);
+    assert_eq!(held, texts(&["x", "z"], &["w", "y"]));
+    assert!(
+        kept_by_first.contains("y edited"),
+        "the text is lost: {:?}",
+        first.conflicts()
+    );
+    assert_eq!(kept_by_second, "");
+}
+
+/// The edit is the later change. The text stays on the page the item left, and the item
+/// that moved is on the page b too, with a new id on the device that edited: the item is
+/// there twice, and no text is lost (ADR 110, decisions 1 and 2; #1683 is to keep the id).
+fn the_item_is_there_twice_and_no_text_is_lost(order: Order) {
+    let (first, second, pages, _dir) = an_edit_at_the_same_time_as_the_move(order, Later::Edit);
+
+    let (held, _) = end(&first, &second, &pages);
+    assert_eq!(held, texts(&["x", "y edited", "z"], &["w", "y"]));
 }
 
 // 項目を別のページへ動かしたあと、それを取り込んだ端末がその項目の文を変えられる。元のページのファイルを先に取り込んだときである。
 #[test]
 fn an_item_moved_to_another_page_is_edited_after_the_file_of_the_page_it_left_came_first() {
-    an_edit_after_the_move_was_taken_in(LEFT_PAGE_FIRST);
+    let (first, second, pages, edited, _dir) = an_edit_after_the_move_was_taken_in(LEFT_PAGE_FIRST);
+
+    assert_eq!(edited, Ok(()));
+    let (held, _) = end(&first, &second, &pages);
+    assert_eq!(held, texts(&["x", "z"], &["w", "y edited"]));
 }
 
-// 項目を別のページへ動かしたあと、それを取り込んだ端末がその項目の文を変えられる。移動先のページのファイルを先に取り込んだときも同じである。
+// 今の形（#1661、#1683）: 移動先のページのファイルを先に取り込むと、項目は新しいidになり、元のidへの編集は「Item not found」で断られる。文は書かれていないので、失われる文はない。
 #[test]
-fn an_item_moved_to_another_page_is_edited_after_the_file_of_its_new_page_came_first() {
-    an_edit_after_the_move_was_taken_in(NEW_PAGE_FIRST);
+fn an_edit_of_an_item_moved_to_another_page_is_refused_after_the_file_of_its_new_page_came_first() {
+    let (first, second, pages, edited, _dir) = an_edit_after_the_move_was_taken_in(NEW_PAGE_FIRST);
+
+    let refused = edited.expect_err("the edit is made now: #1661 and #1683 changed");
+    assert!(refused.contains("Item not found"), "{refused}");
+    let (held, _) = end(&first, &second, &pages);
+    assert_eq!(held, texts(&["x", "z"], &["w", "y"]));
 }
 
-// 1台が項目を別のページへ動かし、もう1台が同時にその文を変えると、文は残り、項目は1つで、2台は同じになる。文の変更のほうが新しく、元のページのファイルを先に取り込んだときである。
+// 今の形（ADR 110の決定1と2）: 1台が項目を別のページへ動かし、もう1台がそのあとの日付で同時にその文を変えると、項目は2つになり、文は失われない。元のページのファイルを先に取り込んだときである。
 #[test]
-fn a_text_changed_after_its_item_moved_to_another_page_stays_when_the_file_of_the_page_it_left_comes_first(
+fn an_item_edited_after_it_moved_to_another_page_is_there_twice_when_the_file_of_the_page_it_left_comes_first(
 ) {
-    an_edit_at_the_same_time_as_the_move(LEFT_PAGE_FIRST, Later::Edit);
+    the_item_is_there_twice_and_no_text_is_lost(LEFT_PAGE_FIRST);
 }
 
-// 1台が項目を別のページへ動かし、もう1台が同時にその文を変えると、文は残り、項目は1つで、2台は同じになる。文の変更のほうが新しく、移動先のページのファイルを先に取り込んだときである。
+// 今の形（ADR 110の決定1と2）: 1台が項目を別のページへ動かし、もう1台がそのあとの日付で同時にその文を変えると、項目は2つになり、文は失われない。移動先のページのファイルを先に取り込んだときも同じである。
 #[test]
-fn a_text_changed_after_its_item_moved_to_another_page_stays_when_the_file_of_its_new_page_comes_first(
+fn an_item_edited_after_it_moved_to_another_page_is_there_twice_when_the_file_of_its_new_page_comes_first(
 ) {
-    an_edit_at_the_same_time_as_the_move(NEW_PAGE_FIRST, Later::Edit);
+    the_item_is_there_twice_and_no_text_is_lost(NEW_PAGE_FIRST);
 }
 
-// 1台が項目の文を変え、もう1台が同時にその項目を別のページへ動かすと、文は残り、項目は1つで、2台は同じになる。移動のほうが新しく、元のページのファイルを先に取り込んだときである。
+// 1台が項目の文を変え、もう1台がそのあとの日付で同時にその項目を別のページへ動かすと、移動が項目を取り、変えた文は動かした端末の.conflictに残る（#1661）。元のページのファイルを先に取り込んだときである。
 #[test]
-fn a_text_changed_before_its_item_moved_to_another_page_stays_when_the_file_of_the_page_it_left_comes_first(
+fn a_text_changed_before_its_item_moved_to_another_page_is_kept_in_a_backup_when_the_file_of_the_page_it_left_comes_first(
 ) {
-    an_edit_at_the_same_time_as_the_move(LEFT_PAGE_FIRST, Later::Move);
+    the_move_takes_the_item_and_the_text_is_kept_in_a_backup(LEFT_PAGE_FIRST);
 }
 
-// 1台が項目の文を変え、もう1台が同時にその項目を別のページへ動かすと、文は残り、項目は1つで、2台は同じになる。移動のほうが新しく、移動先のページのファイルを先に取り込んだときである。
+// 1台が項目の文を変え、もう1台がそのあとの日付で同時にその項目を別のページへ動かすと、移動が項目を取り、変えた文は動かした端末の.conflictに残る（#1661）。移動先のページのファイルを先に取り込んだときも同じである。
 #[test]
-fn a_text_changed_before_its_item_moved_to_another_page_stays_when_the_file_of_its_new_page_comes_first(
+fn a_text_changed_before_its_item_moved_to_another_page_is_kept_in_a_backup_when_the_file_of_its_new_page_comes_first(
 ) {
-    an_edit_at_the_same_time_as_the_move(NEW_PAGE_FIRST, Later::Move);
+    the_move_takes_the_item_and_the_text_is_kept_in_a_backup(NEW_PAGE_FIRST);
+}
+
+// 項目の行を、手でidごと別のページのファイルに写しても、これまでどおり新しい項目になる。元の項目は元のページに残り、.conflictはできない。同じ文でも、違う文でも同じである。
+#[test]
+fn a_line_copied_by_hand_to_the_file_of_another_page_is_a_new_item_and_leaves_no_backup() {
+    for pasted in ["y", "y pasted"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second, pages) = two_devices_with_two_pages(dir.path());
+        let mut file = first.file(B);
+        file.push_str(&format!("\n<!-- @ {} idx=\"a9\" -->\n{pasted}\n", pages.y));
+        std::fs::write(first.root.join(B), file).unwrap();
+
+        first.sync(B);
+        settle(&first, &second, LEFT_PAGE_FIRST);
+
+        let (held, kept) = end(&first, &second, &pages);
+        assert_eq!(held, texts(&["x", "y", "z"], &["w", pasted]));
+        assert_eq!(kept, [String::new(), String::new()]);
+        let on_a = first.core.item_service.get_item_by_id(&pages.y).unwrap();
+        assert_eq!(on_a.page_id, pages.a);
+    }
 }
