@@ -26,6 +26,28 @@ pub fn is_bad_request(batch: &Result<BatchAnswer, AppError>) -> bool {
     matches!(batch, Err(AppError::BadRequest(_)))
 }
 
+// バッチの挿入と作り直しは、階層が1より小さい項目を作らない。バッチは断られ、ページは変わらない（#1687）。
+#[test]
+fn a_batch_that_inserts_or_restores_an_item_below_level_one_is_refused() {
+    let notes = Core::new();
+    let page = notes.new_doc_page("items-batch-level-zero");
+    let rows = notes.fill(&page, &["a", "b"]);
+    notes
+        .batch(json!([{"op": "delete", "id": id(&rows[1])}]))
+        .unwrap();
+
+    let inserted = notes.batch(json!([
+        {"op": "insert", "pageId": page, "position": "last", "level": 0, "body": "x"},
+    ]));
+    let restored = notes.batch(json!([
+        {"op": "restore", "id": id(&rows[1]), "pageId": page, "position": "last", "level": 0, "body": "b"},
+    ]));
+
+    assert!(is_bad_request(&inserted), "{inserted:?}");
+    assert!(is_bad_request(&restored), "{restored:?}");
+    assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
+}
+
 // 更新の操作は、本文、階層、折りたたみを書き、書いた項目を答える。
 #[test]
 fn a_batch_update_writes_the_body_the_level_and_the_collapsed_state() {

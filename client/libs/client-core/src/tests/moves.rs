@@ -187,7 +187,9 @@ fn after_a_failed_move_nothing_moves_and_the_typed_text_is_auto_saved_again() {
 #[test]
 fn the_answer_to_a_move_of_items_no_longer_shown_changes_nothing() {
     let mut h = Harness::with_items(vec![item("x", 1, "other page")]);
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.model.move_in_progress = true;
     h.send(Event::Moved {
         moved: vec![item("b", 1, ""), item("b1", 2, "")],
@@ -221,7 +223,9 @@ fn the_edit_goes_on_in_the_moved_item_though_its_editor_blurs_when_it_is_drawn_a
 #[test]
 fn keys_pressed_while_a_move_is_on_its_way_are_played_into_the_moved_item() {
     let mut h = page_harness();
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.send(Event::KeyHeld(crate::model::DeferredKey {
         key: "x".into(),
         code: "KeyX".into(),
@@ -306,7 +310,9 @@ fn text_typed_into_a_transclusion_travels_in_the_move_of_the_transclusion() {
 #[test]
 fn the_answer_to_a_move_inside_a_transclusion_no_longer_shown_reads_and_focuses_nothing() {
     let mut h = Harness::with_items(vec![item("x", 1, "other page")]);
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.model.move_in_progress = true;
     h.send(Event::MovedInTransclusion {
         item_id: "c2".into(),

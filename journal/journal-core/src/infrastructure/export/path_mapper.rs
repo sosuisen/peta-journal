@@ -154,6 +154,15 @@ pub fn conflict_file_name(name: &str, side: ConflictSide, timestamp: &str) -> St
     format!("{name}{CONFLICT_MARKER}-{side}-{timestamp}{MD_EXT}")
 }
 
+/// The time in the name of a conflict backup: the time given, in milliseconds since 1970, as
+/// the local time of this device to the second, `yyyyMMdd-HHmmss`.
+pub fn conflict_time(millis: i64) -> String {
+    use chrono::TimeZone;
+    let time = chrono::Local.timestamp_millis_opt(millis).single();
+    time.map(|t| t.format("%Y%m%d-%H%M%S").to_string())
+        .unwrap_or_default()
+}
+
 pub fn sha256(content: &str) -> String {
     hex::encode(Sha256::digest(content.as_bytes()))
 }
@@ -234,6 +243,18 @@ mod tests {
             conflict_file_name("a", ConflictSide::Local, "20260927-101500"),
             "a.conflict-local-20260927-101500.md"
         );
+    }
+
+    // 控えの名前の日時は、渡した時刻を、この端末のローカル時刻で秒まで書いたものである。
+    #[test]
+    fn the_time_in_the_name_of_a_conflict_backup_is_the_local_time_to_the_second() {
+        use chrono::TimeZone;
+        let stamp = conflict_time(1_700_000_000_123);
+
+        let read = chrono::NaiveDateTime::parse_from_str(&stamp, "%Y%m%d-%H%M%S").unwrap();
+        let local = chrono::Local.from_local_datetime(&read).single().unwrap();
+        assert_eq!(local.timestamp_millis(), 1_700_000_000_000);
+        assert_eq!(stamp.len(), "20231114-221320".len());
     }
 
     // 写しの名前は、同期が無視する名前である。

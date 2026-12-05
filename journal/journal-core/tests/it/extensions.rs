@@ -111,6 +111,16 @@ fn ext_core() -> Core {
                 peta.createItem({ position: 'last', level: 1, body: '# H\\nPara' });
             };",
         );
+        // Its second item is below level 1, which the server refuses
+        install(
+            config_dir,
+            "m-level-zero",
+            "globalThis.onPageCreate = (page) => {
+                if (!page.fileName.startsWith('level-zero-')) return;
+                peta.createItem({ position: 'last', level: 1, body: 'M1' });
+                peta.createItem({ position: 'last', level: 0, body: 'M0' });
+            };",
+        );
         // The old form, which ran in an iframe of the frontend: no main.js
         let old = config_dir.join("functions").join("k-iframe");
         std::fs::create_dir_all(&old).unwrap();
@@ -301,6 +311,16 @@ fn an_extension_that_asks_for_a_body_of_two_blocks_writes_nothing() {
     let notes = ext_core();
 
     let created = notes.open_doc("blocks-doc");
+
+    assert_eq!(bodies(&created["items"]), vec![(1, String::new())]);
+}
+
+// 拡張が、階層が1より小さい項目を頼めば、その拡張は何も書かない（#1687）。
+#[test]
+fn an_extension_that_asks_for_an_item_below_level_one_writes_nothing() {
+    let notes = ext_core();
+
+    let created = notes.open_doc("level-zero-doc");
 
     assert_eq!(bodies(&created["items"]), vec![(1, String::new())]);
 }
