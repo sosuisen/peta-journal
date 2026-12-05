@@ -8,7 +8,7 @@ use journal_core::clock::{Clock, RISE_LIMIT_MILLIS};
 use journal_core::infrastructure::export::definitions_file::DEFINITIONS_FILE;
 use journal_core::infrastructure::export::import_service::Outcome;
 
-use crate::common::devices::{a_ahead_millis, two_devices, Device, ATLAS};
+use crate::common::devices::{a_ahead_millis, a_back_millis, two_devices, Device, ATLAS};
 use crate::item_merge::dated;
 
 const PAGE: &str = "docs/d/a.md";
@@ -49,7 +49,7 @@ fn a_ahead_by(millis: i64) -> Devices {
 
 /// Puts the clock of A ahead of the clock of B by the milliseconds given. No clock goes back: the dates of a device never do.
 fn put_a_ahead_by(millis: i64, a: &Device, b: &Device) {
-    let more = millis - a_ahead_millis();
+    let more = millis - a_ahead_millis() + a_back_millis();
     a.clock.advance(more.max(0));
     b.clock.advance((-more).max(0));
 }

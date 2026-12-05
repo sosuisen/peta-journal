@@ -50,6 +50,13 @@ impl Device {
         }
     }
 
+    /// Sets the clock of the device back by the milliseconds given, as when the system
+    /// corrects a clock that ran ahead, or the user sets it back. The dates the device gave
+    /// so far stay, so they are later than its clock until the clock passes them (#1662).
+    pub fn set_clock_back(&self, millis: i64) {
+        self.clock.advance(-millis);
+    }
+
     pub fn new(dir: &Path) -> Device {
         Device::with(dir, WAIT)
     }
@@ -141,14 +148,35 @@ impl Device {
         self.sync(rel_path)
     }
 
-    /// Puts the file the other device wrote into the folder, before the device takes it in
+    /// Takes the file as the other device wrote it and dated it, as a cloud folder that keeps
+    /// the times of files brings it.
+    pub fn receive_with_its_time(&self, from: &Device, rel_path: &str) -> Outcome {
+        self.put(from, rel_path, true);
+        self.sync(rel_path)
+    }
+
+    /// Puts the file the other device wrote into the folder, before the device takes it in.
+    /// The file is dated when it arrives. With `JOURNAL_TEST_KEEP_FILE_TIMES` set, a run by
+    /// hand, it keeps the time the writing device gave it, as a cloud folder that keeps the
+    /// times of files does (#1662: which of the two a real cloud folder does is not known).
     pub fn deliver(&self, from: &Device, rel_path: &str) {
+        let keeps_time = std::env::var_os("JOURNAL_TEST_KEEP_FILE_TIMES").is_some();
+        self.put(from, rel_path, keeps_time);
+    }
+
+    fn put(&self, from: &Device, rel_path: &str, keeps_time: bool) {
         from.export();
-        let content = std::fs::read(from.root.join(rel_path))
+        let source = from.root.join(rel_path);
+        let content = std::fs::read(&source)
             .unwrap_or_else(|e| panic!("{rel_path}: {e} in {:?}", walk(&from.root)));
         let target = self.root.join(rel_path);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, content).unwrap();
+        if keeps_time {
+            let time = std::fs::metadata(&source).unwrap().modified().unwrap();
+            let file = std::fs::File::options().write(true).open(&target).unwrap();
+            file.set_modified(time).unwrap();
+        }
     }
 
     /// The file as it is on disk now, without writing the queued pages first
@@ -296,7 +324,30 @@ pub fn two_devices_made(
     let ahead = a_ahead_millis();
     a.clock.advance(ahead.max(0));
     b.clock.advance((-ahead).max(0));
+    a.set_clock_back(a_back_millis());
     (a, b)
+}
+
+/// The variable of the environment that sets the clock of A back by the milliseconds given,
+/// after A wrote its first pages and B took them in: a clock that the system corrected, or
+/// that the user set back. It is not a clock that was always behind: the dates A gave so far
+/// are later than its clock now. It is for a run by hand that looks at what goes wrong then
+/// (#1662):
+///
+/// ```text
+/// JOURNAL_TEST_A_BACK_MILLIS=3000 cargo test -p journal-core --test it
+/// ```
+pub const A_BACK_MILLIS: &str = "JOURNAL_TEST_A_BACK_MILLIS";
+
+/// How far `two_devices_made` sets the clock of A back after the first exchange: 0 unless
+/// `A_BACK_MILLIS` says otherwise
+pub fn a_back_millis() -> i64 {
+    let Ok(millis) = std::env::var(A_BACK_MILLIS) else {
+        return 0;
+    };
+    millis
+        .parse()
+        .unwrap_or_else(|e| panic!("{A_BACK_MILLIS}={millis}: {e}"))
 }
 
 /// The variable of the environment that puts the clocks of the two devices of every test
