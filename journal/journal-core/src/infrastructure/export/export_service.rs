@@ -393,7 +393,6 @@ pub fn format_instant(millis: i64) -> String {
     }
 }
 
-/// Modification time of a file as epoch millis.
 /// Keeps the file that is to be written over as a conflict backup next to it, named with
 /// the time given. The file is not written over when this fails.
 fn backup_before_overwrite(file: &Path, name: &str, millis: i64) -> std::io::Result<()> {
@@ -448,6 +447,7 @@ pub(super) fn keep_conflict_copy(
     }
 }
 
+/// Modification time of a file as epoch millis.
 pub fn mtime_millis(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
