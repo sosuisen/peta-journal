@@ -47,10 +47,11 @@
 //! `JOURNAL_TEST_MATRIX_SKEWS=540000,660000` gives the skews in milliseconds in place of
 //! those of the table; a skew of the limit or more is run, printed and held to the second
 //! rule only. `JOURNAL_TEST_MATRIX_PRINT=1` with `--nocapture` prints one line a
-//! case, tab separated, to make the table again. The last two columns are the lost texts,
-//! each with the mark of its change and whether a `.conflict` file holds it, and the number
-//! of copies the devices kept of their own pages. `scripts/sync-matrix-summary.py` counts
-//! the lines:
+//! case, tab separated, to make the table again, after one line with the names of the
+//! columns (`COLUMNS`). The last two columns are the lost texts, each with the mark of its
+//! change and whether a `.conflict` file holds it, and the number of copies the devices kept
+//! of their own pages. `scripts/sync-matrix-summary.py` counts the lines, and finds its
+//! columns by their names:
 //!
 //! ```text
 //! JOURNAL_TEST_MATRIX_PRINT=1 cargo test -p journal-core --test it sync_matrix -- \
@@ -504,9 +505,14 @@ impl World {
                 std::fs::create_dir_all(target.parent().unwrap()).unwrap();
                 let time_before = std::fs::metadata(&target).and_then(|m| m.modified());
                 std::fs::write(&target, content).unwrap();
-                // A cloud folder brings a file later than the device wrote its own. Here it
-                // can come within the same tick of the file system, with the same size: the
-                // scan would take the file for the one it wrote. So the file is dated later. A
+                // This helper brings a file with a later time than the device wrote its own:
+                // that is what it assumes of a cloud folder, not what was checked of a real
+                // one. Here a file can come within the same tick of the file system, with
+                // the same size, and the scan skips a file whose size and time, to the
+                // millisecond, are those of its record, without a look at its content
+                // (`unchanged_on_disk` in `reconcile_service.rs`): it would take the file for
+                // the one it wrote. So the file is dated later, and the table does not see
+                // what a real folder does there: issue #1733. A
                 // file written long before keeps the time of this write: dated back to just
                 // after the old one, it would look older than the change it brings
                 if let Ok(before) = time_before {
@@ -808,31 +814,61 @@ fn skews() -> Vec<i64> {
         .collect()
 }
 
+/// The names of the columns of a printed line, in their order. The line `H` carries them,
+/// and `scripts/sync-matrix-summary.py` finds its columns by these names: a column may be
+/// added or moved here without a change there, a name it reads may not be changed.
+const COLUMNS: [&str; 16] = [
+    "pair",
+    "order",
+    "second",
+    "arrival",
+    "skew",
+    "written_first",
+    "a",
+    "b",
+    "backups_a",
+    "backups_b",
+    "copies_left",
+    "refused",
+    "missing_a",
+    "missing_b",
+    "lost",
+    "local_backups",
+];
+
+/// The case and its end as the columns of a printed line
+fn row(case: &Case, end: &End) -> [String; COLUMNS.len()] {
+    let order = if case.ordered {
+        "ordered"
+    } else {
+        "concurrent"
+    };
+    let second = if case.second_ahead { "ahead" } else { "behind" };
+    [
+        case.pair.to_string(),
+        order.to_string(),
+        second.to_string(),
+        format!("{:?}", case.arrival),
+        case.skew.to_string(),
+        (case.written_first as u8).to_string(),
+        end.a.to_string(),
+        end.b.to_string(),
+        end.backups[0].to_string(),
+        end.backups[1].to_string(),
+        end.copies_left.to_string(),
+        end.refused.to_string(),
+        end.missing[0].to_string(),
+        end.missing[1].to_string(),
+        format!("{:?}", end.lost),
+        end.local_backups.to_string(),
+    ]
+}
+
 fn print(case: &Case, end: &End) {
+    static HEADER: std::sync::Once = std::sync::Once::new();
     if std::env::var("JOURNAL_TEST_MATRIX_PRINT").is_ok() {
-        println!(
-            "R\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{}",
-            case.pair,
-            if case.ordered {
-                "ordered"
-            } else {
-                "concurrent"
-            },
-            if case.second_ahead { "ahead" } else { "behind" },
-            case.arrival,
-            case.skew,
-            case.written_first as u8,
-            end.a,
-            end.b,
-            end.backups[0],
-            end.backups[1],
-            end.copies_left,
-            end.refused,
-            end.missing[0],
-            end.missing[1],
-            end.lost,
-            end.local_backups,
-        );
+        HEADER.call_once(|| println!("H\t{}", COLUMNS.join("\t")));
+        println!("R\t{}", row(case, end).join("\t"));
     }
 }
 
