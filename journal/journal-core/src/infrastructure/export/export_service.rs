@@ -190,7 +190,9 @@ impl MarkdownExportService {
         if let Some(state) = self.file_sync_state.find_by_path(&rel_path)? {
             if !state.is_missing() && hash == state.content_hash && file_path.exists() {
                 tracing::debug!("Page {} unchanged on disk, skipping export", page.name);
-                self.items.mark_in_file(&items)?;
+                // The file and the page are the same, so the file holds every item as it is
+                self.items
+                    .mark_in_file(&self.items.not_in_file_yet(page_id, &items)?)?;
                 return Ok(());
             }
         }
@@ -226,7 +228,7 @@ impl MarkdownExportService {
         }
 
         let meta = std::fs::metadata(&file_path)?;
-        self.file_sync_state.upsert_synced(
+        self.file_sync_state.upsert_written(
             &rel_path,
             page_id,
             &hash,
@@ -236,8 +238,8 @@ impl MarkdownExportService {
                 .iter()
                 .map(|i| i.modified_date)
                 .fold(page.modified_date, i64::max),
+            &self.items.not_in_file_yet(page_id, &items)?,
         )?;
-        self.items.mark_in_file(&items)?;
         tracing::debug!("Exported page {} to {}", page.name, file_path.display());
         Ok(())
     }

@@ -377,22 +377,41 @@ impl ItemRepository {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Remembers that the file of the page holds the item as it was at the date.
-    pub fn mark_in_file_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<(), AppError> {
-        conn.execute(
-            "UPDATE items SET in_file_date = ? WHERE id = ?",
-            params![date, id.as_str()],
+    /// Remembers that the file of the page holds the item as it was at the date. A row that
+    /// says so already is not written again. Returns the number of rows written.
+    pub fn mark_in_file_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<usize, AppError> {
+        let mut stmt = conn.prepare_cached(
+            "UPDATE items SET in_file_date = ?1 WHERE id = ?2 AND in_file_date IS NOT ?1",
         )?;
-        Ok(())
+        Ok(stmt.execute(params![date, id.as_str()])?)
     }
 
-    /// Remembers that the file of the page holds the items as they are given: it was written
-    /// from them.
-    pub fn mark_in_file(&self, items: &[Item]) -> Result<(), AppError> {
+    /// The items among the given ones that the file of the page is not known to hold as they
+    /// are, with their dates: what a file written from the items has to be marked with. Reads
+    /// only, so that a file that changes nothing takes no write lock.
+    pub fn not_in_file_yet(
+        &self,
+        page_id: &Hmtid,
+        items: &[Item],
+    ) -> Result<Vec<(Hmtid, i64)>, AppError> {
+        let conn = self.db().conn()?;
+        let known = ItemRepository::find_in_file_dates_in(&conn, page_id)?;
+        Ok(items
+            .iter()
+            .filter(|i| known.get(i.id.as_str()) != Some(&i.modified_date))
+            .map(|i| (i.id.clone(), i.modified_date))
+            .collect())
+    }
+
+    /// Remembers that the file of the page holds the items as they were at the dates given.
+    pub fn mark_in_file(&self, in_file: &[(Hmtid, i64)]) -> Result<(), AppError> {
+        if in_file.is_empty() {
+            return Ok(());
+        }
         let mut conn = self.db().conn()?;
         let tx = conn.immediate()?;
-        for item in items {
-            ItemRepository::mark_in_file_in(&tx, &item.id, item.modified_date)?;
+        for (id, date) in in_file {
+            ItemRepository::mark_in_file_in(&tx, id, *date)?;
         }
         tx.commit()?;
         Ok(())
