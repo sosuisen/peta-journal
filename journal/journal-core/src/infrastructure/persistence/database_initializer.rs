@@ -748,6 +748,39 @@ mod tests {
         );
     }
 
+    /// The level of the item `id` on the page `p1`.
+    fn level_of(conn: &Connection, id: &str) -> i64 {
+        conn.query_row("SELECT level FROM items WHERE id = ?", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// An item of the level `level` on the page `p1`. Its index is its id.
+    fn add_item_at_level(conn: &Connection, id: &str, level: i64) {
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, level, body) \
+             VALUES (?, 'p1', 1, 2, ?, ?, ?)",
+            params![id, id, level, id],
+        )
+        .unwrap();
+    }
+
+    // 版9のデータベースで、レベルが0と-1の項目は、起動でレベル1になる（#1687）。
+    #[test]
+    fn a_database_at_version_9_puts_the_items_below_level_1_at_level_1() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        add_item_at_level(&conn, "zero", 0);
+        add_item_at_level(&conn, "minus", -1);
+        set_version(&conn, 9);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), 10);
+        assert_eq!(level_of(&conn, "zero"), 1);
+        assert_eq!(level_of(&conn, "minus"), 1);
+    }
+
     // いちばん後の日付は、項目の日付の索引で探す。表の全部は読まない。
     #[test]
     fn the_latest_date_of_the_items_is_found_by_the_index() {
