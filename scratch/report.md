@@ -1,7 +1,7 @@
-2026-12-05T07:36:59Z (UTC)
+2026-12-05T07:55:18Z (UTC)
 
-# 報告: spike/1721 を回した結果、PR #1711 の直し
+# 報告: spike/1721 の種ごとの比べ、#1657 の PR の用意、PR #1711 の 1 コミット
 
-- `scratch/spike-1721-walks.md`: spike は元の消え方(9 手、touch、種 343)を直す。消した項目が戻る例は無い。**ただし、前は残っていた足した項目が後では消える列が 2 つある**(時計は合っている、12 手、控えにも無い)。
-- PR #1711: `feat/keep-the-losing-content-in-conflict-files` `6d1e1e3a1`。本文に足す節は `claude/conflict-pr-body-2026-12-05` の `scratch/pr-body-addition.md`。
-- 道具: `test/sync-as-a-simulation` に `SIM_LIST=1`(種ごとに 1 行)を足した。
+- `scratch/spike-1721-walks.md`: 種ごとの比べを足した。前後で違う種は 21 本と 17 本。後戻りは列 A、B(足した項目)に加えて列 C(編集、種 1131 の 12 手)。探すのは、ここで止めた。
+- `test/sync-as-a-simulation`(`eda1d4303`): main をマージし、知られた失敗に開いている issue の番号を付けた。通常 7 件 2.43 秒、`--ignored` 15 件が通る。本文は `scratch/pr-body-1657.md`。PR は開いていない。
+- PR #1711: レビューの 1 点(途中までの控えを残さないことのテスト)を、ローカルに 1 コミットで作った(`6f7e8bb8b`)。**push していない。** 失くさないよう、パッチを `scratch/1711-not-pushed-yet.patch` に置いた。
