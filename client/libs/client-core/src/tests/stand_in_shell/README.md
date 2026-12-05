@@ -19,7 +19,7 @@
 
 | 出来事 | 届けてよいとき |
 |---|---|
-| 利用者の次の手（文字、Enter、先頭でBackspace、上下の矢印、クリック、入力欄の外をクリック、取り消し、項目を下へ移す） | 筋書きの手が残っているとき。順に1つずつ |
+| 利用者の次の手（文字、Enter、先頭でBackspace、上下の矢印、クリック、入力欄の外をクリック、取り消し、項目を下へ移す、最初の行でShift+↑） | 筋書きの手が残っているとき。順に1つずつ |
 | シェルが送ったものがコアに届く | 送った順に1つずつ |
 | シェルが描く | コアのviewが、前に描いたときから変わったとき |
 | 注文の入力欄がキーボードを取る | 古い注文から。その行と、その注文と同じ更新のviewが描かれているとき |
@@ -44,6 +44,8 @@ ADR 104とADR 087のとおりに動きます。
 - クリックでは、その項目の入力欄がキーボードを取り、`EditRequested`を送り、続けて前の項目の`EditFinished`を送ります。
   `late_blur`のときは、前の項目の`EditFinished`を、あとで別に届けます（stickies-winの`FinishEditingLater`）。
 - 入力欄の外をクリックすると、キーボードを持つ入力欄の`EditFinished`を送ります。
+- Shift+↑では、`ShiftSelect`を送り、入力欄を閉じます。参照のアウトライナーは選択に移り、そのあとのキーは、クリックまでどこにも入りません。(g)は、最後に編集から出た手（外のクリックか、Shift+↑）のあとに、編集中の項目が残らないことを確かめます。
+- 先頭でないBackspaceは、何もしません。参照のアウトライナーも同じです。文字を消すBackspaceは、どちらも知りません。
 - `move_blur`のときは、入力欄の行が別の位置に描かれると、その入力欄が外れ、`EditFinished`を送ります。
 - 返されたキーは、前の押下の描画がまだなら、もう一度預けます（ADR 104の3aの1つの読み方。トレースの「the shell holds a given-back key again」）。
 
@@ -59,6 +61,7 @@ ADR 104とADR 087のとおりに動きます。
 | `move_blur` | 行が別の位置に描かれると、その入力欄が外れる | シェルによる |
 | `save_last` | 保存（`UpdateItem`）は、ほかに届けるものがないときだけ答える | 起きない。広い境 |
 | `redraw_blur` | ほかの行が描き直されると、入力欄が外れる | 誤った穴を出すので、stickies-winの答え（#1658）を待っている |
+| `held` | シェルが`KeyHeld`で預けたあと、いつまで預けるか。`Drawn`（既定、今のADR 104）、`Counted`（#1716の案1：そのキーを数えたviewまで。注文で返されたキーは止めない）、`Returned`（#1716の案2：預けたキーが注文で戻るまで） | 今のシェルは`Drawn` |
 | `overtaken` | 追い越された注文への答え方。`First`（既定、古い注文から答える）、`Never`（答えない）、`After`（新しい注文のあとに答える） | stickies-winは`First`。KotlinとiOSは、離れる欄の`EditFinished`の直後に答える。Webは、あとで欄がフォーカスを取ったときに答える |
 
 `Never`と`After`では、追い越された注文のキーを、新しい注文の入力欄に入れます。本物のシェルがそうするかは分かりません。そこから出る食い違いは、「model: keys of an overtaken order」として、穴と分けます。
@@ -99,6 +102,10 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
   - すべての順が2万を超えて終わらない筋書きは、同じ筋書きを種3000でも回し、「`seeds 3000 (orders did not end)`」の行を足します。
   - 環境変数`SIS_ONLY`に、`|`で区切った言葉を渡すと、名前にその言葉を含む筋書きだけを回します（例：`SIS_ONLY="Enter x, click|move Enter"`）。
   - 環境変数`SIS_OVERTAKEN=all`で、`overtaken`の3つの答え方を順に回し、「`MODE First`」などの行で区切ります。
+  - `SIS_OVERTAKEN`に`never`、`after`、`drop`、`letters`を渡すと、その答え方だけで回します。`drop`は#1702の「捨てる」（今のstickies-winと、#1633のあとのSwift）、`letters`は「文字だけ回す」です。`never`と`after`は「全部回す」です。
+  - 環境変数`SIS_HELD`に`counted`か`returned`を渡すと、`held`をその形にします。
+  - 環境変数`SIS_SEEDS`に数を渡すと、種で回す筋書きを、少なくともその数の種で回します。
+  - 環境変数`SIS_LONG`があると、長い筋書き6つを、本物の境と種1500（`SIS_SEEDS`があればその数）で足します。
 
 直しのブランチを測るときは、そのブランチにこのブランチを取り込んだ使い捨てのブランチを作り、最後の1件を回します。
 
@@ -120,6 +127,8 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | #1697 | (e)。取り消しを含む |
 | #1700 | (d) |
 | #1704 | #1670の印と、名前のあるキーを返した注文の両方 |
+| #1716 | (a)。預かっていないコアに届いたキーが、注文で返った。そのあとに打ったキーが、欄に直接入って追い越した |
+| L6: keys held over a selection pull the edit back | (a)、(c)、(f)、(g)。Shift+↑で選択に移ったあとも、預かったキーが項目へ返り、編集へ引き戻す（PR #1706の見直しのL6） |
 | 中1: a stale answer sends the edit back | どの決まりでも。追い越された古い注文の答えで、コアが、新しい注文の項目でない前の項目へ、編集を戻す（#1646の見直しの中1。#1706で直る） |
 | 3a: held keys go to the item clicked | (a)。預かったキーが、`EditFinished`で、クリックした項目へ返った。ADR 104の3aの設計どおりで、穴ではない。参照のアウトライナーは時刻を知らないので、打った項目に置く |
 | model: keys of an overtaken order | (a)。`overtaken`が`Never`か`After`で、追い越された注文のキーを新しい入力欄に入れた。模型の決めごとによる |

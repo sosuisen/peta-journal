@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use hmtid::Hmtid;
 use journal_core::assembly::JournalCore;
-use journal_core::clock::SteppedClock;
+use journal_core::clock::{Clock, SteppedClock};
 use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::journal::AddPropertyDefinitionInput;
 
@@ -40,8 +40,11 @@ impl Device {
     /// devices take the newer of two dates, so a test that tells which device changed later
     /// says so with this.
     pub fn acts_after(&self, other: &Device) {
+        // The clock under the dates moves, not the dates alone: the dates of a device that
+        // took in a later date are ahead of its clock (ADR 105), and stay where they are
+        // until its clock passes them.
         let theirs = other.core.db.now_millis();
-        let mine = self.core.db.now_millis();
+        let mine = self.clock.now_millis();
         if mine <= theirs {
             self.clock.advance(theirs - mine + 1);
         }
@@ -71,6 +74,15 @@ impl Device {
         copy_folder(&from.root, &dir.join("markdown"));
         let clock = SteppedClock::default();
         clock.advance(60_000);
+        Device::with_clock(dir, WAIT, clock)
+    }
+
+    /// A device whose clock is ahead of the clock of the system by the milliseconds given,
+    /// or behind it when the number is negative, from its first date on. Two devices made
+    /// with different numbers have clocks that far apart (ADR 105)
+    pub fn with_clock_ahead_by(dir: &Path, millis: i64) -> Device {
+        let clock = SteppedClock::default();
+        clock.advance(millis);
         Device::with_clock(dir, WAIT, clock)
     }
 
@@ -279,5 +291,31 @@ pub fn two_devices_made(
     for rel_path in ["docs/index.md", INDEX, "docs/d/a.md", ATLAS] {
         b.receive(&a, rel_path);
     }
+    // The clock that is ahead moves on. A clock put back would leave the dates of its
+    // device standing, as they never go back.
+    let ahead = a_ahead_millis();
+    a.clock.advance(ahead.max(0));
+    b.clock.advance((-ahead).max(0));
     (a, b)
+}
+
+/// The variable of the environment that puts the clocks of the two devices of every test
+/// apart, in milliseconds: the clock of A ahead of the clock of B, or behind it when the
+/// number is negative. It is for a run by hand that checks that no test needs the two clocks
+/// to agree (ADR 105):
+///
+/// ```text
+/// JOURNAL_TEST_A_AHEAD_MILLIS=3000 cargo test -p journal-core --test it
+/// ```
+pub const A_AHEAD_MILLIS: &str = "JOURNAL_TEST_A_AHEAD_MILLIS";
+
+/// How far `two_devices_made` puts the clock of A ahead of the clock of B: 0 unless
+/// `A_AHEAD_MILLIS` says otherwise
+pub fn a_ahead_millis() -> i64 {
+    let Ok(millis) = std::env::var(A_AHEAD_MILLIS) else {
+        return 0;
+    };
+    millis
+        .parse()
+        .unwrap_or_else(|e| panic!("{A_AHEAD_MILLIS}={millis}: {e}"))
 }

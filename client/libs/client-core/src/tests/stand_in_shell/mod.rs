@@ -413,6 +413,23 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             two(vec![Enter, ShiftUp, Letter('x')], &[], IN_ORDER),
             Some(300),
         ),
+        // The keys go nowhere once the items are selected; the user goes on typing after it
+        (
+            "Enter ShiftUp x, click a, y z",
+            two(
+                vec![
+                    Enter,
+                    ShiftUp,
+                    Letter('x'),
+                    Click("a"),
+                    Letter('y'),
+                    Letter('z'),
+                ],
+                &[],
+                IN_ORDER,
+            ),
+            Some(1000),
+        ),
         // Two orders before the first field takes the keyboard: the second overtakes it
         (
             "Enter Enter y",
@@ -456,7 +473,17 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
 #[ignore = "prints; run with --ignored --nocapture"]
 fn print_the_holes_of_every_scenario() {
     let modes = match std::env::var("SIS_OVERTAKEN").as_deref() {
-        Ok("all") => vec![Overtaken::First, Overtaken::Never, Overtaken::After],
+        Ok("all") => vec![
+            Overtaken::First,
+            Overtaken::Never,
+            Overtaken::After,
+            Overtaken::Drop,
+            Overtaken::LettersOnly,
+        ],
+        Ok("never") => vec![Overtaken::Never],
+        Ok("after") => vec![Overtaken::After],
+        Ok("drop") => vec![Overtaken::Drop],
+        Ok("letters") => vec![Overtaken::LettersOnly],
         _ => vec![Overtaken::First],
     };
     // SIS_LONG: the longer scenarios too, in the real bound, by 1500 seeds
