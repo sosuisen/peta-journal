@@ -442,6 +442,31 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    // カーソルを置く注文を受けたあと、どの入力欄もキーボードを取らないうちに、request がほかの項目へ進むと、その注文は追い越されたとして答えられ、コアはキーを預かるのをやめる。Enter のあと、新しい項目の入力欄が窓に入る前に、ほかの項目をクリックしたときである（#1575、#1712 の見直し）。
+    func testAnOrderThatARequestForAnotherItemOvertookIsAnsweredAndTheCoreStopsHolding() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+
+        // The user clicks the first item before the editor of the new one takes the keyboard
+        shell.startEditing(first)
+        try await waitUntil("the core asks for the first item") {
+            shell.dayMayHaveChanged()
+            return shell.view.outline.focusRequest?.itemId == first
+        }
+
+        try await waitUntil("the order is answered, and the core stops holding keys") {
+            shell.dayMayHaveChanged()
+            return !shell.waitsForTheKeyboard && !shell.holdsKeys
+        }
+    }
+
     // このシェルは、番号のない宛先には答えない。その注文の入力欄がキーボードを持っていても、画面がその注文を実行することはなく、注文は待ったままになる。コアが、どの宛先にも番号を付ける（#1700、PR #1701）。
     func testAnAddressWithNoNumberIsAnsweredByNoEditor() async throws {
         let shell = try await shellWithPage()
