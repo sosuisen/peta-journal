@@ -82,6 +82,8 @@ pub struct OutlineState {
     item_selection_mode: bool,
     focus_request: Option<FocusRequest>,
     focus_seq: u64,
+    /// The number of the focus request that focused the focused item.
+    focused_seq: u64,
     focus_order: Option<FocusOrder>,
     transcluded_trees: HashMap<String, Vec<ItemRef>>,
 }
@@ -144,6 +146,17 @@ impl OutlineState {
 
     pub fn focus_request(&self) -> Option<&FocusRequest> {
         self.focus_request.as_ref()
+    }
+
+    /// The number of the last focus request: a request made later has a greater one.
+    pub fn focus_seq(&self) -> u64 {
+        self.focus_seq
+    }
+
+    /// True when the item is focused, by a request made after the request `seq`: an edit of it
+    /// began since.
+    pub fn focused_after(&self, item_id: &str, seq: u64) -> bool {
+        self.focused_item_id.as_deref() == Some(item_id) && self.focused_seq > seq
     }
 
     pub fn focus_order(&self) -> Option<&FocusOrder> {
@@ -442,6 +455,7 @@ impl OutlineState {
     pub fn set_focused_item(&mut self, item_id: &str, cursor: Option<usize>) {
         self.focused_item_id = Some(item_id.to_string());
         self.focus_seq += 1;
+        self.focused_seq = self.focus_seq;
         self.focus_request = Some(FocusRequest {
             seq: self.focus_seq,
             item_id: item_id.to_string(),
