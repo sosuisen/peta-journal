@@ -543,6 +543,10 @@ pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
 
 /// The editor that is edited now, other than that of `leaving`, with its cursor where it is.
 fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
+    // L6 (spike): while items are selected, the user types in no field
+    if model.state.item_selection_mode() {
+        return None;
+    }
     model
         .state
         .focused_item_id()
