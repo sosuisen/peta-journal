@@ -355,7 +355,13 @@ impl World {
         if (self.shell.late.front()).is_some_and(|(after, _)| self.core_got >= *after) {
             steps.push(Step::LateBlur);
         }
-        if self.shell.drawn.as_ref() != Some(&self.view) {
+        // A view that counts a key pressed or given is a new view, even when nothing else in it
+        // changed: the core counts the key in `pressed` (#1716 plan 1, #1672)
+        let counted = |number: Option<u64>| number.is_some_and(|n| self.core_got >= n);
+        if self.shell.drawn.as_ref() != Some(&self.view)
+            || counted(self.shell.pressing)
+            || counted(self.shell.giving)
+        {
             steps.push(Step::ShellDraws);
             // Fairness: a shell draws in time. Without this, a shell that never draws holds a
             // key given back again and again, and the run never ends
