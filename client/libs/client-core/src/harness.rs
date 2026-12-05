@@ -202,7 +202,7 @@ impl FakeApi {
 
     /// `stored` is the item the server has for an id: the fake keeps no items of its own,
     /// so the harness lets it look at those of the model.
-    fn answer(
+    pub(crate) fn answer(
         &mut self,
         op: &ApiOp,
         stored: &dyn Fn(&str) -> Option<Item>,
