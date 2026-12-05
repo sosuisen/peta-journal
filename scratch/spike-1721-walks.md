@@ -179,3 +179,72 @@ D: d0 moveto x b; d0 export; d1 body z; d1 export; d0 up; d1 up; d0 down docs/d/
 - 中間点: `git worktree add --detach <dir> 830960ab3` の上で `git cherry-pick -n de0a5cead`。
 - 種ごとの一覧: `SIM_LIST=1 SIM_SEEDS=0..2500 [SIM_JUMPS=1] cargo test -p journal-core --test it sync_sim::walks_of_seeds -- --ignored --nocapture`。
 - 列: `SIM_EVENTS="<列>" TMPDIR=/dev/shm cargo test -p journal-core --test it sync_sim::the_events_given -- --ignored --nocapture`。
+
+---
+
+# 3 回目: 複写が戻した項目の id を保つ手当て(ec1a2e53)
+
+2026-12-05。前 = `8156c40c`、後 = `ec1a2e53`(`fix/keep-the-id-of-an-item-the-copy-brought-back`)。同じ `sync_sim`(eda1d4303)。新しい場面は足していない。歩行は、版ごとに 2 回ずつ回し、2 回で結果が違う種(揺れ)は比べから外した。残った違いは、1 つずつ再生して確かめた。
+
+## 決まった列
+
+| 列 | 前(8156c40c) | 後(ec1a2e53) |
+|---|---|---|
+| A、B、C、9 手、touch の 7 手、種 343 の 13 手 | 何も破れない | 何も破れない |
+| D(14 手) | `items:nobody-made-after-an-ordered-move`、`kept:moveto` | `items:nobody-made-after-an-ordered-move` |
+
+- **列 D の `kept:moveto` は、後で消える。** `items:nobody-made-after-an-ordered-move`(新しい id の項目ができる)は、後にも残る。
+- 編集と削除の順: ページの削除 25 本は何も破れない。項目の削除 384 本は、前も後も `aside:body` 34 本で同じ。`kept:delete`、`rest` は無い。(2 回目の報告の「134 本、41 本」は 477f2a32b での数で、この版では 384 本に戻っている。)
+
+## 2500 + 2500 本
+
+- **消した項目が戻る(`kept:delete`)**: 0 本(前も後も)。
+- **落ち着かない(`rest`)**: 0 本(前も後も)。
+- `kept:add`: 時計なし 0 本、時計あり 1 本(前も後も同じ種)。
+- `kept:moveto`: 215 → 205(時計なし)、219 → 206(時計あり)。
+- 揺れ(同じ版の 2 回で違う種): 前 6 本と 5 本、後 3 本と 6 本。どれも `aside:body` だけ。
+
+### 揺れを除いて前後で違う種
+
+| | 時計の出来事なし | 時計と再起動あり |
+|---|---|---|
+| `kept:moveto` が消えた(移動が残るようになった) | 413、475、969、1104、1239、1419、1754、1932、2128、2362 | 354、413、475、570、812、1152、1239、1394、2030、2128、2261、2265、2439 |
+| そのうち、新しい id の項目も出なくなった | 475、969、1104、1239 | 475、812、1239、2265、2439、2030 |
+| `aside:body` が消えた | 2285 | – |
+| `items:nobody-made` が消えた(ほかは同じ) | – | 1332 |
+| **`aside:body` が新しく出る(負けた編集が、どの端末にも控えにも無い)** | **392、459、616** | **392、2382** |
+
+種 1645(時計あり)は、後の 1 回だけ `aside:body`。1 つずつ再生すると前でも出るので、違いではない。
+
+## 後で失い、前で失わないもの: 編集(列 E、F、G、H)
+
+4 つの種を、「後では `aside:body`、前では `aside:body` なし」で縮めた。5 回ずつ再生して、毎回同じ。前では、どれも `items:nobody-made`(項目が新しい id で二重になり、編集の文は残る)だけ。後では、編集の文が、どの端末にも控えにも無い。
+
+```text
+E(種 392、7 手):  d0 body w; d1 moveto w a; d1 export; d0 export; d1 up; d0 up; d0 scan
+F(種 616、8 手):  d0 add b 1; d0 export; d1 body w; d0 up; d1 export; d1 up; d1 take docs/d/b.md; d0 moveto w a
+G(種 459、15 手): d1 moveto y b; d0 body x; d1 export; d0 export; d1 up; d0 up; d0 take docs/d/a.md; d0 down docs/d/b.md; d0 scan; d0 first y; d0 export; d1 body y; d0 up; d0 body y; d1 down docs/d/b.md
+H(種 2382、時計あり、17 手): d0 body z; d0 export; d1 body y; d1 export; d0 up; d1 up; d0 moveto x b; d1 body x; d1 take docs/d/a.md; d0 export; d0 up; d0 clock 300000; d0 last y; d1 export; d0 last x; d1 up; d1 take docs/d/a.md
+```
+
+| 列 | 前 | 後 | 後で無くなる変更 |
+|---|---|---|---|
+| E | `items:nobody-made` | `aside:body` | `d0 body w` |
+| F | `items:nobody-made` | `aside:body` | `d1 body w` |
+| G | `items:nobody-made` | `aside:body` | `d1 body y` |
+| H | `items:nobody-made` | `aside:body` | `d1 body x` |
+
+- 形はどれも同じ: 片方の端末が項目を編集し、もう片方が同じ項目を別のページへ移す。前は、項目が二重になって編集が残った。後は、項目が id を保って移り、編集が控えなしで負ける。
+- E は undo を使わない。cloud-1 が見つけた「undo で作り直した項目」の形とは別で、ふつうの編集と移動だけで起きる。
+- **PR #1711(負けた内容を控えに残す)が入ると控えができるかは、確かめられなかった。** ec1a2e53 に #1711 の枝を手元で重ねてみたが、`database_initializer.rs` が衝突し(どちらも版 11 の移行を足す)、それを解いても `item_merger.rs` が自動で混ざった結果は組めなかった(`unclosed delimiter`)。押していないし、残してもいない。#1711 が先に入るなら、この枝の側で `item_merger.rs` を手で合わせる必要がある。
+
+## undo
+
+歩行に undo の出来事は無い(`sync_sim` に undo は無い)。cloud-1 の見つけた形には届かない。出来事は足していない。
+
+## まとめ(聞かれたこと)
+
+- **後で失い、前で失わない**: **ある。編集が 4 列(E、F、G、H)。** 文、項目、移動で新しく失うものは無い。
+- **列 D の `kept:moveto`**: 後で消えた。
+- **消した項目が戻る**: 無い。**落ち着かない回**: 無い。
+- **違う種**: 上の表。移動が残るようになった種は 10 本と 13 本。
