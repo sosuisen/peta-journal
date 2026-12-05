@@ -612,11 +612,11 @@ impl World {
         let mut saw = BTreeSet::new();
         for earlier in &self.made {
             // Two users may make the same change, each without seeing the other: such a
-            // change shows nothing about who made it
+            // change shows nothing about who made it. A change a device refused was not made
             let made_twice = self
                 .made
                 .iter()
-                .any(|m| m.n != earlier.n && m.change == earlier.change);
+                .any(|m| m.n != earlier.n && m.refused.is_none() && m.change == earlier.change);
             // Where an item is in its page shows nothing either: the items added since
             // move it too
             let place = matches!(earlier.change, Change::MoveFirst(_) | Change::MoveLast(_));
