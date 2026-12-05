@@ -521,6 +521,13 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) ->
     if last != Some(order) || model.key_relay.moved_after_order() {
         return done();
     }
+    // One rule (spike): the keys go to the item the user is in now, which a played arrow may
+    // have changed; with none, as while items are selected, they go nowhere
+    let Some(target) = edited(model, None) else {
+        model.key_relay.release(None);
+        return done();
+    };
+    let item_id = Some(target.item_id);
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
         model.key_relay.release(None);
