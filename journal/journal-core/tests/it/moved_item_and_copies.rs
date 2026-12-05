@@ -1,4 +1,4 @@
-//! What the rule of #1721 costs: an item that a conflicted copy brings back is kept, though
+//! What the decision of ADR 110 (#1721) costs: an item that a conflicted copy brings back is kept, though
 //! the other device moved it away. The walk is list D of the simulation of #1662:
 //! `d0 moveto x b; d0 export; d1 body z; d1 export; d0 up; d1 up; d0 down <copy>;
 //! d1 take a.md; d1 export; d0 take <copy>; d0 export; d1 take <copy>; d0 up; d1 up`,
@@ -7,9 +7,11 @@
 //! B takes in the file of A, which holds x no more, and deletes x. Its own conflicted copy
 //! then brings x back to the page, as a copy does for any item that only the version that
 //! lost holds. B cannot tell this x from an item that A never saw (the five walks of
-//! `verify_1662_walk`), so it keeps it when the next file of A comes. No text is lost: the
-//! page that x left holds x once more than on main, and x on the page it moved to has a new
-//! id (an id is not taken from another page: #1683).
+//! `items_the_other_device_never_saw`), so it keeps it when the next file of A comes. No text is lost: the
+//! page that x left holds x once more than on main. But x on the page it moved to has a new
+//! id (an id that is on another page is not taken: the open issue #1683), so the id that x
+//! had is gone on both devices, and an item that transcluded x keeps only its text. On main
+//! the device that moved x keeps the id and the transclusion.
 
 use std::time::Duration;
 
@@ -20,6 +22,7 @@ use crate::common::devices::{two_devices, Device};
 
 const A_MD: &str = "docs/d/a.md";
 const B_MD: &str = "docs/d/b.md";
+const C_MD: &str = "docs/d/c.md";
 const COPY1: &str = "docs/d/a (B's conflicted copy 2026-12-05).md";
 const COPY2: &str = "docs/d/a (B's conflicted copy 2026-12-06).md";
 
@@ -56,8 +59,9 @@ fn bodies(d: &Device, page: &Hmtid) -> Vec<String> {
     bodies
 }
 
-// 相手が別のページへ動かした項目を、競合コピーが元のページへ戻すと、その項目は残る。
-// 本文は失われない。元のページに、本文の同じ項目が main より1つ多く残る（#1721 の決まりの費用）。
+// 相手が別のページへ動かした項目を、競合コピーが元のページへ戻すと、その項目は残る（ADR 110の決まりの費用）。
+// 本文は失われない。元のページに、本文の同じ項目がmainより1つ多く残る。
+// 動かした項目の元のIDは2台とも無くなり、その項目をトランスクルージョンしていた項目は、2台とも本文だけの項目になる。mainでは、動かした端末に元のIDとトランスクルージョンが残る。
 #[test]
 fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text() {
     let dir = tempfile::tempdir().unwrap();
@@ -68,8 +72,13 @@ fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text
     a.add(&pa, "y");
     let z = a.add(&pa, "z");
     a.add(&pb, "w");
+    // An item of a third page shows x
+    let pc = a.doc("c");
+    let t = a.add(&pc, "");
+    a.core.item_service.set_transclusion(&t, &x).unwrap();
     b.receive(&a, A_MD);
     b.receive(&a, B_MD);
+    b.receive(&a, C_MD);
     pause();
 
     a.core
@@ -107,10 +116,12 @@ fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text
         pause();
         take(&a, A_MD, &b.on_disk(A_MD));
         take(&a, B_MD, &b.on_disk(B_MD));
+        take(&a, C_MD, &b.on_disk(C_MD));
         a.export();
         pause();
         take(&b, A_MD, &a.on_disk(A_MD));
         take(&b, B_MD, &a.on_disk(B_MD));
+        take(&b, C_MD, &a.on_disk(C_MD));
     }
     for d in [&a, &b] {
         // The move stands and nothing is lost
@@ -121,4 +132,15 @@ fn an_item_moved_away_that_a_copy_brings_back_stays_as_one_more_copy_of_its_text
     }
     assert_eq!(rows(&a, &pa), rows(&b, &pa));
     assert_eq!(rows(&a, &pb), rows(&b, &pb));
+    for d in [&a, &b] {
+        let items = &d.core.item_service;
+        // The id that x had is on no page: the x of the page it moved to has a new id. main
+        // keeps the id on A (and loses it on B)
+        assert!(items.get_item_by_id(&x).is_err());
+        // So the item that showed x shows nothing any more: it holds the text of x as its
+        // own. main keeps the transclusion on A (and loses it on B)
+        let shown = items.get_item_by_id(&t).unwrap();
+        assert_eq!(shown.body, "x");
+        assert_eq!(shown.transclude_item_id, None);
+    }
 }

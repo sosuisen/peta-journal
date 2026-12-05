@@ -29,6 +29,7 @@ const COPY1: &str = "docs/d/a (A's conflicted copy 2026-12-05).md";
 /// day of its own, as the simulation does (a ` (1)` inside the brackets is not taken for a
 /// copy by `path_mapper::conflicted_copy_of`)
 const COPY2: &str = "docs/d/a (A's conflicted copy 2026-12-06).md";
+const COPY_OF_B: &str = "docs/d/a (B's conflicted copy 2026-12-05).md";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Variant {
@@ -64,51 +65,14 @@ fn a_loses(a: &Device, b: &Device, copy: &str, keep_mtime: bool) {
     bring(&b.root, &a.root, PAGE, PAGE, keep_mtime);
 }
 
-fn millis(t: std::time::SystemTime) -> i64 {
-    t.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
-
-fn modified_line(device: &Device) -> String {
-    let text = device.on_disk(PAGE);
-    let line = text
-        .lines()
-        .find(|l| l.starts_with("modified"))
-        .unwrap_or("-");
-    line.to_string()
-}
-
-fn state(tag: &str, d: &Device, added: &str) {
-    let page = d.page_in("d/", "a").unwrap();
-    let items = d.core.page_service.get_page_items(&page).unwrap();
-    let item = items.iter().find(|i| i.body == added);
-    let st = d.core.file_sync_state.find_by_path(PAGE).unwrap().unwrap();
-    let mtime = millis(
-        std::fs::metadata(d.root.join(PAGE))
-            .unwrap()
-            .modified()
-            .unwrap(),
-    );
-    eprintln!(
-        "{tag}: item_date={:?} last_synced={} file_mtime={} on_disk_mtime={} file:{} \
-         bodies={:?} conflicts={:?}",
-        item.map(|i| i.modified_date),
-        st.last_synced,
-        st.file_mtime,
-        mtime,
-        modified_line(d),
-        items.iter().map(|i| i.body.as_str()).collect::<Vec<_>>(),
-        d.conflicts()
-    );
-}
-
 fn has(d: &Device, body: &str) -> bool {
     let page = d.page_in("d/", "a").unwrap();
     let items = d.core.page_service.get_page_items(&page).unwrap();
     items.iter().any(|i| i.body == body)
 }
 
-/// Returns whether the added item is on A and on B at the end, and the files that hold it
-fn run(variant: Variant, keep_mtime: bool) -> (bool, bool, Vec<String>) {
+/// Returns whether the added item is on A and on B at the end
+fn run(variant: Variant, keep_mtime: bool) -> (bool, bool) {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     let page = a.page_in("d/", "a").unwrap();
@@ -148,24 +112,18 @@ fn run(variant: Variant, keep_mtime: bool) -> (bool, bool, Vec<String>) {
     pause();
     // 3. d0 write: A's upload loses to B's file
     a.export();
-    state("A after its own export", &a, added);
     pause();
     a_loses(&a, &b, COPY1, keep_mtime);
     if variant == Variant::BTakesCopyFirst {
         bring(&a.root, &b.root, COPY1, COPY1, keep_mtime);
         b.scan();
-        eprintln!("B took the copy: has the item = {}", has(&b, added));
     }
     pause();
     // 4. d0 scan
     a.scan();
-    state("A after scan 1", &a, added);
-    let copy_left = a.root.join(COPY1).exists();
-    eprintln!("copy still in A's folder after scan 1: {copy_left}");
     pause();
     if variant == Variant::AExportsBeforeSecond {
         a.export();
-        state("A after export of the merged page", &a, added);
         pause();
     }
     // 5. d1 body x; d1 write
@@ -188,79 +146,89 @@ fn run(variant: Variant, keep_mtime: bool) -> (bool, bool, Vec<String>) {
         bring(&b.root, &a.root, PAGE, PAGE, keep_mtime);
     }
     a.scan();
-    state("A after scan 2", &a, added);
     pause();
     // Let the two settle: A writes, B takes A's file
     a.export();
     b.receive(&a, PAGE);
-    let on_a = has(&a, added);
-    let on_b = has(&b, added);
-    let mut holders = Vec::new();
-    for root in [&a.root, &b.root] {
-        for f in walk(root) {
-            if std::fs::read_to_string(&f)
-                .unwrap_or_default()
-                .contains(added)
-            {
-                holders.push(f);
-            }
-        }
-    }
-    eprintln!("{variant:?} keep_mtime={keep_mtime}: on A={on_a} on B={on_b} held in {holders:?}");
-    eprintln!(
-        "A conflicts {:?} / B conflicts {:?}",
-        a.conflicts(),
-        b.conflicts()
-    );
-    (on_a, on_b, holders)
+    (has(&a, added), has(&b, added))
 }
 
-fn walk(dir: &Path) -> Vec<String> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(walk(&path));
-        } else {
-            found.push(path.to_string_lossy().into_owned());
-        }
-    }
-    found
-}
-
+// 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る（#1721）。
+// 届いたファイルは、書いた端末の時刻を保つ（Dropboxと同じ）。mainでは項目が消える。
 #[test]
-fn as_reported_with_kept_file_times() {
-    let (on_a, on_b, _) = run(Variant::AsReported, true);
-    eprintln!("RESULT as_reported kept: A={on_a} B={on_b}");
-    assert!(on_a && on_b, "the added item is on both devices");
+fn an_item_added_stays_on_both_when_two_files_of_the_other_device_follow() {
+    assert_eq!(run(Variant::AsReported, true), (true, true));
 }
 
+// 同じ。届いたファイルに、届いた時刻が付く。mainでは項目が消える。
 #[test]
-fn as_reported_with_times_of_arrival() {
-    let (on_a, on_b, _) = run(Variant::AsReported, false);
-    eprintln!("RESULT as_reported arrival: A={on_a} B={on_b}");
-    assert!(on_a && on_b, "the added item is on both devices");
+fn an_item_added_stays_on_both_when_the_files_are_dated_at_their_arrival() {
+    assert_eq!(run(Variant::AsReported, false), (true, true));
 }
 
+// 同じ。2つめのファイルが届く前に、この端末が、競合コピーで変わったページを書き出す。
+// mainでは、走査がフォルダーのファイルを取る順による：競合コピーを先に取るファイルシステムでは項目が消え、ほかでは通る。
 #[test]
-fn a_exports_before_the_second_file() {
-    let (on_a, on_b, _) = run(Variant::AExportsBeforeSecond, true);
-    eprintln!("RESULT a_exports: A={on_a} B={on_b}");
-    assert!(on_a && on_b);
+fn an_item_added_stays_on_both_when_this_device_exports_before_the_second_file() {
+    assert_eq!(run(Variant::AExportsBeforeSecond, true), (true, true));
 }
 
+// 同じ。相手が、2つめの変更の前に、この端末の競合コピーを取り込む。mainでも通る。
 #[test]
-fn b_takes_the_copy_first() {
-    let (on_a, on_b, _) = run(Variant::BTakesCopyFirst, true);
-    eprintln!("RESULT b_takes_copy: A={on_a} B={on_b}");
-    assert!(on_a && on_b);
+fn an_item_added_stays_on_both_when_the_other_device_takes_the_copy_first() {
+    assert_eq!(run(Variant::BTakesCopyFirst, true), (true, true));
 }
 
+// 同じ。相手の最初の変更が、編集ではなく項目の追加である。mainでは項目が消える。
 #[test]
-fn b_adds_first() {
-    let (on_a, on_b, _) = run(Variant::BAddsFirst, true);
-    eprintln!("RESULT b_adds_first: A={on_a} B={on_b}");
-    assert!(on_a && on_b, "the added item is on both devices");
+fn an_item_added_stays_on_both_when_the_other_device_adds_an_item_first() {
+    assert_eq!(run(Variant::BAddsFirst, true), (true, true));
+}
+
+// 相手の削除と同時に編集した項目は、自分のファイルが負けて、相手のファイルが2つ続けて届いても、残る（#1721の試作で見つかった後戻り、列C）。
+// 列C：`d0 delete y; d0 export; d0 up; d1 body y; d1 export; d1 up; d0 body x; d1 scan; d0 export; d0 up; d1 down docs/d/a.md; d1 scan`。
+// 編集した項目は、自分が書き出したのでファイルにあったが、そのファイルは相手に届いていない。日付の比較が残す。
+#[test]
+fn an_item_edited_stays_when_its_file_lost_and_two_files_of_the_device_that_deleted_it_follow() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    let items = &a.core.item_service;
+    let x = items
+        .create_item(&page, &ItemPosition::Last, 1, "x")
+        .unwrap()
+        .id;
+    let y = items
+        .create_item(&page, &ItemPosition::Last, 1, "y")
+        .unwrap()
+        .id;
+    b.receive(&a, PAGE);
+    pause();
+
+    items.delete_item(&y).unwrap();
+    pause();
+    a.export();
+    pause();
+    b.core
+        .item_service
+        .update_item(&y, Some("y-B"), None, None)
+        .unwrap();
+    pause();
+    b.export();
+    pause();
+    // The upload of B lost: its file becomes the conflicted copy and the file of A, with the
+    // time A gave it, takes its place
+    std::fs::rename(b.root.join(PAGE), b.root.join(COPY_OF_B)).unwrap();
+    bring(&a.root, &b.root, PAGE, PAGE, true);
+    items.update_item(&x, Some("x-A"), None, None).unwrap();
+    pause();
+    b.scan();
+    a.export();
+    pause();
+    bring(&a.root, &b.root, PAGE, PAGE, true);
+    b.scan();
+
+    assert!(has(&b, "y-B"), "the edit of B is on B");
 }
 
 /// What B did before A sent its file, in the walks that the simulation found on the first
@@ -330,7 +298,6 @@ fn run_unseen_export(first: BFirst, copy_first: bool) -> (bool, bool, bool) {
     // A writes its file. Its upload loses to the first file of B: the file of A becomes the
     // conflicted copy, and the first file of B takes its place
     a.export();
-    state("A after its own export", &a, added);
     std::fs::rename(a.root.join(PAGE), a.root.join(COPY1)).unwrap();
     std::fs::copy(&first_of_b, a.root.join(PAGE)).unwrap();
     let f = std::fs::File::options()
@@ -341,47 +308,38 @@ fn run_unseen_export(first: BFirst, copy_first: bool) -> (bool, bool, bool) {
     pause();
     // A takes in the first file of B alone
     a.sync(PAGE);
-    state("A after the first file of B", &a, added);
     pause();
     // The second file of B comes; A takes it in and its own copy, in the order given
     bring(&b.root, &a.root, PAGE, PAGE, true);
     if copy_first {
         a.sync(COPY1);
-        state("A after its copy", &a, added);
         a.sync(PAGE);
     } else {
         a.sync(PAGE);
-        state("A after the second file of B", &a, added);
         a.sync(COPY1);
     }
-    state("A at the end", &a, added);
     let on_a_at_once = has(&a, added);
     pause();
     a.export();
     b.receive(&a, PAGE);
     a.receive(&b, PAGE);
-    eprintln!(
-        "{first:?} copy_first={copy_first}: at once on A={on_a_at_once}, settled A={} B={}; \
-         A conflicts {:?}",
-        has(&a, added),
-        has(&b, added),
-        a.conflicts()
-    );
     (on_a_at_once, has(&a, added), has(&b, added))
 }
 
 // この端末が書いたファイルが、相手に届かずに競合コピーになっても、足した項目は残る（#1721の試作で見つかった後戻り、列A）。
+// 競合コピーを、相手の2つめのファイルより先に取り込む。
 #[test]
 fn an_item_whose_file_never_reached_the_other_device_stays_when_the_copy_comes_first() {
     assert_eq!(run_unseen_export(BFirst::EditsY, true), (true, true, true));
 }
 
+// 列Aで、競合コピーを、相手の2つめのファイルより後に取り込む。
 #[test]
 fn an_item_whose_file_never_reached_the_other_device_stays_when_the_copy_comes_last() {
     assert_eq!(run_unseen_export(BFirst::EditsY, false), (true, true, true));
 }
 
-// 同じ。相手の最初の変更が、別の項目の削除である（列B）。
+// 列Aと同じで、相手の最初の変更が、別の項目の削除である（列B）。競合コピーを先に取り込む。
 #[test]
 fn an_item_whose_file_never_reached_the_other_device_stays_after_a_deletion_there_copy_first() {
     assert_eq!(
@@ -390,6 +348,7 @@ fn an_item_whose_file_never_reached_the_other_device_stays_after_a_deletion_ther
     );
 }
 
+// 列Bで、競合コピーを後に取り込む。
 #[test]
 fn an_item_whose_file_never_reached_the_other_device_stays_after_a_deletion_there_copy_last() {
     assert_eq!(
