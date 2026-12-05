@@ -1677,6 +1677,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         WikiPick { title } => ops::wiki::pick(model, &title),
         OpenLinkAt { item_id, cursor } => ops::wiki::open_link_at(model, &item_id, cursor),
         ShiftSelect { item_id } => {
+            // L6 (spike): the user left the edit for the selection: the keys held are typed
+            // after it, and go nowhere (ADR 104 3a, the one place where keys go, with the log)
+            model.key_relay.release(None);
             // Typed text is saved first: a move of the selected item would bring back the
             // text the server has (ADR 052)
             let save = ops::edit::finish_edit(model, &item_id);
