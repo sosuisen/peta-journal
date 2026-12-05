@@ -95,6 +95,9 @@ impl FileSyncStateRepository {
         file_mtime: i64,
         content_date: i64,
     ) -> Result<(), AppError> {
+        // The time of the file is a date read too: what this device changes from now on is
+        // dated after `last_synced`, also when its clock was set back (ADR 105, #1662)
+        self.db.sees(file_mtime);
         let now = self.db.now_millis();
         let last_synced = last_synced(file_mtime, content_date, now);
         let conn = self.db.conn()?;
