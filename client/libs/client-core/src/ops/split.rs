@@ -10,6 +10,7 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model};
 use crate::file_body::{body_and_cursor_in_file, has_two_blocks_or_more, split_into_blocks};
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TranscludedTrees};
+use crate::ops::edit::keys_back_where_the_hold_started;
 use crate::ops::edit::{
     discard_pending_edit, focus_editor, record_typing, show_parsed, typed_body,
 };
@@ -21,6 +22,7 @@ use crate::outline::tree::{
     has_sibling_below, place_of_split_off_items, position_before, transclusion_context_of,
 };
 use crate::outline::CursorState;
+use crate::outline::KeyTarget;
 use crate::util::{char_len, split_at_char};
 use crux_core::Command;
 use std::collections::HashMap;
@@ -48,7 +50,9 @@ pub fn handle_enter(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
         return body_changed(model, item_id, body);
     }
     // The next editor is focused after the next render; keys pressed before that are kept for it
-    model.key_relay.hold_until_focus();
+    model
+        .key_relay
+        .hold_until_focus(KeyTarget::new(item_id, Some(cursor)));
     let discard = discard_pending_edit(model, &item);
 
     if item.body.is_empty()
@@ -392,12 +396,11 @@ pub fn show_split(
             host_page_id,
         );
     }
-    let keys = model.key_relay.hand_over();
     let (Some(before), Some(places)) = (model.state.get_item_by_id(item_id), places) else {
-        // No editor is focused: no answer would end the hold
-        model.key_relay.release();
-        return done();
+        // The split is not shown, and no editor of it takes the keyboard (ADR 104, 3a)
+        return keys_back_where_the_hold_started(model);
     };
+    let keys = model.key_relay.hand_over();
     model
         .state
         .update_item(item_id, |i| i.body = written.body.clone());
@@ -425,22 +428,23 @@ pub fn show_split(
     model.state.remove_editing_item(item_id);
     // The caret stays where the text was cut
     model.state.set_focused_item(focus_id, Some(0));
-    model.state.order_focus(Some(focus_id));
+    let order = model.state.order_focus(Some(focus_id));
     let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     let reread = read_again_if_out_of_place(model, &ids);
     let target = focus_id.to_string();
-    let focus = run(move |api| async move { api.focus_editor(Some(target), keys).await });
+    let focus = run(move |api| async move { api.focus_editor(Some(target), keys, order).await });
     Command::all([focus, reread])
 }
 
 /// Ends the wait for the next editor after a split that did not reach the server, and
 /// schedules the auto-save of the typed text the split was to carry.
 pub fn split_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
-    model.key_relay.release();
-    match (model.cloned_item(item_id), typed_body(model, item_id)) {
+    let back = keys_back_where_the_hold_started(model);
+    let save = match (model.cloned_item(item_id), typed_body(model, item_id)) {
         (Some(item), Some(typed)) if unsaved => record_typing(model, &item, &typed),
         _ => done(),
-    }
+    };
+    Command::all([back, save])
 }
 
 /// The page that shows the item through a transclusion: the page of the transclusion.
@@ -522,21 +526,20 @@ pub fn focus_after_split(
     if asked_at.is_overtaken(model) {
         return leave_the_edit(model);
     }
-    let keys = model.key_relay.hand_over();
     let (target, cursor) = if model.state.get_visible_item(created_id).is_some() {
         (created_id.to_string(), 0)
     } else if let Some(item) = model.current_item(item_id) {
         (item_id.to_string(), char_len(&item.body))
     } else {
-        // No editor is focused: no answer would end the hold
-        model.key_relay.release();
-        return done();
+        // Neither item of the split is here: no editor of it takes the keyboard (ADR 104, 3a)
+        return keys_back_where_the_hold_started(model);
     };
+    let keys = model.key_relay.hand_over();
     model.state.add_editing_item(&target);
     if target != item_id {
         model.state.remove_editing_item(item_id);
     }
     model.state.set_focused_item(&target, Some(cursor));
-    model.state.order_focus(Some(&target));
-    run(move |api| async move { api.focus_editor(Some(target), keys).await })
+    let order = model.state.order_focus(Some(&target));
+    run(move |api| async move { api.focus_editor(Some(target), keys, order).await })
 }

@@ -141,9 +141,7 @@ impl ItemPatch {
             return Err("bodyTypes must not be null when body is set".to_string());
         }
         if let Some(l) = level {
-            if l < 1 {
-                return Err(format!("level must be 1 or more: {l}"));
-            }
+            check_level(l)?;
         }
         Ok(ItemPatch {
             body,
@@ -158,6 +156,16 @@ impl ItemPatch {
     pub fn changes_body(&self) -> bool {
         self.body.is_some()
     }
+}
+
+/// The rule for the level of an item a client gives, when it makes the item or changes its
+/// level: 1 is the top. A level below 1 has no place in a file: it would be written as level 1
+/// and come back as level 1 from an import (#1687).
+pub fn check_level(level: i32) -> Result<(), String> {
+    if level < 1 {
+        return Err(format!("level must be 1 or more: {level}"));
+    }
+    Ok(())
 }
 
 /// The new place of one item in a move.

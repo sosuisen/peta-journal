@@ -39,7 +39,7 @@ modified: <ISO 日時>
 - メタデータ行は本文の**上**に置く。`@`の数がlevel(`@` = 1、`@@` = 2)
 - プロパティは`key="value"`。順は`idx`、`collapsed`、`transclude`、`modified`、残りはキーのアルファベット順。`idx`は常に書く。`collapsed="true"`は折りたたみ時だけ、`transclude`はトランスクルージョン時だけ
 - `modified`はアイテムの更新日時。項目ごとの Last-Writer-Wins に使う(ADR 006)。アトラスのファイルには書かない
-- frontmatter には、`id`、`created`、`modified` のあとに、ページのタグとプロパティが続く
+- frontmatter には、`id`、`created`、`modified` のあとに、ページのプロパティ（タグを含む）が続く
 - 本文が空のアイテムはメタデータ行だけになる
 
 ページ ID・アイテム ID・`idx` がファイルに入っているので、両 PC は同じ ID と同じ `idx` を持つ。
@@ -159,9 +159,9 @@ PC B の Watcher: `.dropbox.cache` 配下は無視(`.` で始まるフォルダ�
 片方にだけあるアイテム:
 
 - DB にだけあるアイテムは、前回の同期より後に変えたか、まだ書き出していなければ残す。それ以外は、相手が消したとみなして消す
-- ファイルにだけあるアイテムは足す。ただし、ユーザーがこの PC で、そのアイテムの `modified` より後に消したもの(`deleted_items` テーブル)は足さない
+- ファイルにだけあるアイテムは足す。ただし、ユーザーがこの PC で、そのアイテムの `modified` より後に消したもの(`deleted_items` テーブル)は足さない。足さないアイテムの `modified` が、消したときのアイテムの日付(`deleted_items` の `item_modified_date`)より後なら、相手の編集なので、届いたファイルを `name.conflict-remote-yyyyMMdd-HHmmss.md` として残す(ADR 105)
 
-この PC で見ていないファイルの変更が負けたときは、ファイルを `name.conflict-remote-yyyyMMdd-HHmmss.md` として残す。アトラスは今までどおりページ単位で、DB が新しければファイルをバックアップして DB から書き直す。
+この PC で見ていないファイルの変更が負けたときは、ファイルを `name.conflict-remote-yyyyMMdd-HHmmss.md` として残す。この PC で変えて、まだファイルに書いていない項目がファイルに負けたときは、取り込む前のページを `name.conflict-local-yyyyMMdd-HHmmss.md` として残す(ADR 105)。アトラスは今までどおりページ単位で、DB が新しければファイルをバックアップして DB から書き直す。
 
 ### 補足: 書き戻し(write back)は 1 往復で収束する
 

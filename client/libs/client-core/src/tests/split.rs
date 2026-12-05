@@ -556,7 +556,9 @@ fn a_failed_split_saves_nothing_when_the_item_had_no_unsaved_text() {
 fn the_answer_to_a_split_of_an_item_no_longer_shown_changes_nothing() {
     let mut h = harness();
     h.model.state.delete_item("a");
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.send(Event::SplitDone {
         item_id: "a".into(),
         cursor_before: 0,
@@ -1163,7 +1165,9 @@ fn keys_pressed_while_waiting_for_the_next_editor_are_played_into_it() {
     };
     let mut h = harness();
     h.send(Event::KeyHeld(held("z")));
-    h.model.key_relay.hold_until_focus();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("a", None));
     h.send(Event::KeyHeld(held("x")));
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),

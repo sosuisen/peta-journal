@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, reportOf, runJob, selects } from './checks.mjs';
+import { JOBS, KINDS, PASSES, ROOT, betaLeftOut, changedFiles, commandOf, jobsFor, logFileFor, moduleOf, publishFor, publishersOf, reportOf, runJob, selects } from './checks.mjs';
 import { internalDependencies, modulesOf, outsideReferences } from './internal-dependencies.mjs';
 import { failedJobs, issueTitle, openIssues, openRerunIssues, rerunTests, rerunTitle, runJobs } from './main-failures.mjs';
 import { tempFolder } from './temp-folder.mjs';
@@ -1486,13 +1486,33 @@ test('a pull request picks a job by its modules, its uses, its crates and what e
   assert.deepEqual(jobsFor(['README.md']), ['guard']);
 });
 
+// The step of the plan job that writes the files it counts: changedFiles, with the event of the run
+// and the head of the pull request (scripts/changed-files.test.mjs)
+const PLAN_FILES =
+  /\n {10}EVENT: \$\{\{ github\.event_name \}\}\n {10}PR_HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n[^]*\n {10}node scripts\/checks\.mjs changed "\$EVENT" "\$PR_HEAD" > "\$RUNNER_TEMP\/files"\n/;
+
+// PRでは、planのジョブは、PR自身が変えたファイルだけから、回すジョブを選ぶ。mainがあとで進んでも、mainに入った変更は数えない（ADR 100、#1739）。
+// チェックアウトは、refを指定せず、PRを今のmainにマージしたコミット（refs/pull/N/merge）を、全履歴とともに取る。
+test('on a pull request the plan job counts only the files that the pull request changed itself', () => {
+  const plan = ciJob('plan');
+  assert.match(plan, PLAN_FILES);
+  assert.match(plan, /\n {6}- uses: actions\/checkout@v\d+\n {8}with:\n {10}fetch-depth: 0\n {6}- /);
+  assert.ok(!plan.includes('github.event.pull_request.base'));
+  assert.ok(!/git (diff|ls-files)/.test(plan));
+});
+
+// planの段は、パイプのどのコマンドが落ちても落ちる（pipefail）。jobsのnodeが落ちても、jqが`[]`を出して、ジョブを何も言わずに飛ばすことはない。
+test('the plan step fails when any command of its pipe fails, and never picks no job in silence', () => {
+  assert.match(ciJob('plan'), /\n {8}run: \|\n {10}set -o pipefail\n/);
+});
+
 // mainへのプッシュでは、すべてのジョブを回す。betaのジョブだけは回さない（ADR 100の(3)、ADR 092）。
 test('a push to main runs every job but the beta ones', () => {
   const ci = read('.github/workflows/ci.yml');
-  const plan = ciJob('plan');
-  assert.match(plan, /if \[ "\$EVENT" = pull_request \] && git cat-file -e "\$BASE\^\{commit\}" 2>\/dev\/null; then/);
-  assert.match(plan, /git ls-files > "\$RUNNER_TEMP\/files"/);
+  assert.match(ciJob('plan'), PLAN_FILES);
   const files = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  assert.deepEqual(changedFiles('push', ''), files);
+  assert.deepEqual(changedFiles('workflow_dispatch', ''), files);
   assert.deepEqual(jobsFor(files).sort(), PICKABLE().flatMap((n) => [n, ...publishersOf(n)]).filter((n, i, a) => a.indexOf(n) === i).sort());
   assert.ok(ci.includes('cargo metadata') || read('scripts/checks.mjs').includes('cargo metadata'));
 });

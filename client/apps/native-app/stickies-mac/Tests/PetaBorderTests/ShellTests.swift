@@ -399,12 +399,152 @@ final class ShellTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.01)
             shell.dayMayHaveChanged()
         }
-        if shell.readyOrder == shell.view.outline.focusOrder {
-            XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"], "the order came without its keys")
+        if let order = shell.readyOrder, order == shell.view.outline.focusOrder {
+            XCTAssertEqual(
+                shell.keyboardTaken(try XCTUnwrap(order.itemId)).map(\.key), ["x"], "the order came without its keys")
+            return
         }
 
         try await waitUntil("the order comes to the editors") { shell.readyOrder == shell.view.outline.focusOrder }
-        XCTAssertEqual(shell.takeKeysToReplay().map(\.key), ["x"])
+        XCTAssertEqual(shell.keyboardTaken(try XCTUnwrap(shell.readyOrder?.itemId)).map(\.key), ["x"])
+    }
+
+    // カーソルを置く注文には、その項目の入力欄がキーボードを取ったときに答える。それまで、コアはキーを預かり続け、取ったときに入力欄へ渡す（ADR 104 の決定2）。
+    func testTheOrderToPutTheCursorIsAnsweredOnlyWhenTheEditorOfItsItemTakesTheKeyboard() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        let second = try XCTUnwrap(shell.readyOrder?.itemId)
+        shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+
+        // No editor took the keyboard: the order is not answered, and the core goes on holding what
+        // is typed. Only an answer ends the holding
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+        XCTAssertTrue(shell.holdsKeys)
+
+        // The key was held after the order: the core gives it with an order of its own, once the
+        // first is answered
+        XCTAssertEqual(shell.keyboardTaken(second).map(\.key), [])
+        let answered = try XCTUnwrap(shell.readyOrder?.number)
+        try await waitUntil("the core gives the held key with an order of its own") {
+            shell.dayMayHaveChanged()
+            return (shell.readyOrder?.number ?? 0) > answered
+        }
+        XCTAssertEqual(shell.keyboardTaken(second).map(\.key), ["x"])
+        try await waitUntil("the core stops holding keys") {
+            shell.dayMayHaveChanged()
+            return !shell.holdsKeys
+        }
+    }
+
+    // 注文のキーは、入力欄がキーボードを取ったとき、文字を入れ、名前のあるキーをコアへ押してから、答える。押して答えるのは次の番で、その間に打った文字は、コアが預かり、注文のキーの後ろに並ぶ（ADR 104 の決定2と3、PR #826）。
+    func testTheKeysOfAnOrderGoInBeforeTheAnswerAndAKeyTypedMeanwhileComesAfterThem() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        // Typed before the split: an x and an Enter, which the core gives with the order
+        shell.hold(DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+        shell.hold(
+            DeferredKey(key: "Enter", code: "Enter", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        let second = try XCTUnwrap(shell.readyOrder?.itemId)
+        var body = ""
+
+        shell.keyboardTaken(
+            second, insert: { body += $0 },
+            press: { [self] key in
+                // The editor tells the letters before the key, as the screen does
+                shell.typed(body, into: second)
+                XCTAssertEqual(key.key, "Enter")
+                XCTAssertTrue(press(shell, .enter, in: second, editor(body, cursor: UInt64(body.count))))
+            })
+        // The letter is in at once; the Enter and the answer wait for the next turn
+        XCTAssertEqual(body, "x")
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+        XCTAssertTrue(shell.holdsKeys)
+        // A y typed in that turn goes to the core, as the editor does while the core holds
+        shell.hold(DeferredKey(key: "y", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false))
+
+        try await waitUntil("the core gives the y for the item after the second") {
+            shell.readyOrder.map { $0.itemId != first && $0.itemId != second } ?? false
+        }
+        let third = try XCTUnwrap(shell.readyOrder?.itemId)
+        var after = ""
+        shell.keyboardTaken(third, insert: { after += $0 }, press: { _ in XCTFail("the order has only a letter") })
+        XCTAssertEqual(after, "y")
+        shell.typed(after, into: third)
+        try await waitUntil("the letters are in two new items, in the order they were typed") {
+            bodies(shell) == ["first", "x", "y"]
+        }
+    }
+
+    // カーソルを置く注文を受けたあと、どの入力欄もキーボードを取らないうちに、request がほかの項目へ進むと、その注文は追い越されたとして答えられ、コアはキーを預かるのをやめる。Enter のあと、新しい項目の入力欄が窓に入る前に、ほかの項目をクリックしたときである（#1575、#1712 の見直し）。
+    func testAnOrderThatARequestForAnotherItemOvertookIsAnsweredAndTheCoreStopsHolding() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+        XCTAssertTrue(shell.waitsForTheKeyboard)
+
+        // The user clicks the first item before the editor of the new one takes the keyboard
+        shell.startEditing(first)
+        try await waitUntil("the core asks for the first item") {
+            shell.dayMayHaveChanged()
+            return shell.view.outline.focusRequest?.itemId == first
+        }
+
+        try await waitUntil("the order is answered, and the core stops holding keys") {
+            shell.dayMayHaveChanged()
+            return !shell.waitsForTheKeyboard && !shell.holdsKeys
+        }
+    }
+
+    // ほかの項目への request に追い越された注文は、もう画面の入力欄に渡らない。その入力欄が、あとの描き直しで注文を実行すると、新しい request の入力欄からキーボードを取り返す（#1575。Enter のすぐあとに Up）。
+    func testAnOrderThatARequestForAnotherItemOvertookIsNoLongerReadyForTheEditors() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        shell.startEditing(first)
+        shell.typed("first", into: first)
+        XCTAssertTrue(press(shell, .enter, in: first, editor("first", cursor: 5)))
+        try await waitUntil("the order of the split comes to the editors") {
+            shell.readyOrder.map { $0.itemId != first } ?? false
+        }
+
+        shell.startEditing(first)
+        try await waitUntil("the core asks for the first item") {
+            shell.dayMayHaveChanged()
+            return shell.view.outline.focusRequest?.itemId == first
+        }
+
+        XCTAssertNil(shell.readyOrder)
+    }
+
+    // コアは、もう番号のない宛先を出さない。どの宛先にも番号を付ける（#1700、PR #1701）。このシェルは、番号のない宛先が来ても答えない。その注文の入力欄がキーボードを持っていても、画面がその注文を実行することはなく、注文は待ったままになる。
+    func testAnAddressWithNoNumberIsAnsweredByNoEditor() async throws {
+        let shell = try await shellWithPage()
+        let first = shell.view.outline.rows[0].item.id
+        // The editor of the item has the keyboard, as after an order before
+        XCTAssertEqual(shell.keyboardTaken(first), [])
+        let ready = shell.readyOrder
+
+        let x = DeferredKey(key: "x", code: "", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false)
+        shell.handle([Request(id: 4242, effect: .ui(.focusEditor(itemId: first, replayKeys: [x])))])
+
+        XCTAssertEqual(shell.readyOrder, ready, "the address came with no number")
+        XCTAssertTrue(shell.waitsForTheKeyboard)
     }
 
     // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
@@ -608,9 +748,16 @@ final class ShellTests: XCTestCase {
         let (first, second) = (shell.view.outline.rows[0].item.id, shell.view.outline.rows[1].item.id)
         shell.typed("second", into: second)
         shell.startEditing(first)
+        // As on the screen: the editor of the item before loses the cursor
+        shell.keyboardLost(second)
 
         XCTAssertTrue(press(shell, .down, in: first, editor("first", cursor: 0), holding: [.shift, .option]))
-        try await waitUntil("the first item is below") { self.bodies(shell) == ["second", "first"] }
+        // The core ends a move once the editor of the item answers that it has the keyboard, as the
+        // editor on the screen does (ADR 104, decision 2)
+        try await waitUntil("the first item is below") {
+            _ = shell.keyboardTaken(first)
+            return self.bodies(shell) == ["second", "first"] && !shell.waitsForTheKeyboard
+        }
         XCTAssertTrue(press(shell, .up, in: first, editor("first", cursor: 0), holding: [.shift, .option]))
         try await waitUntil("the first item is on top again") { self.bodies(shell) == ["first", "second"] }
     }

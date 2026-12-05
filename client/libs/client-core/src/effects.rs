@@ -1120,8 +1120,14 @@ impl<Event: Send + 'static> Api<Event> {
 impl Api<crate::app::Event> {
     /// Focuses an editor after the next render; resolves when its field takes the keyboard.
     /// Then the core stops holding keys for it, or orders the same editor again with the keys
-    /// held since (ADR 087).
-    pub async fn focus_editor(&self, item_id: Option<String>, replay_keys: Vec<DeferredKey>) {
+    /// held since (ADR 087). `order` is the number of the order in the view model: the answer
+    /// carries it, so that the core tells an answer to an older order.
+    pub async fn focus_editor(
+        &self,
+        item_id: Option<String>,
+        replay_keys: Vec<DeferredKey>,
+        order: u64,
+    ) {
         let _ = self
             .ctx
             .request_from_shell(UiOp::FocusEditor {
@@ -1129,6 +1135,6 @@ impl Api<crate::app::Event> {
                 replay_keys,
             })
             .await;
-        self.send_event(crate::app::Event::EditorFocused { item_id });
+        self.send_event(crate::app::Event::EditorFocused { item_id, order });
     }
 }
