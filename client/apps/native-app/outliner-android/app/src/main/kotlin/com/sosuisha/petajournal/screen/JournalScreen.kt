@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -125,6 +126,8 @@ fun JournalScreen(
                 }
                 return@Surface
             }
+            // When the keyboard that goes down ends the edit
+            val down = remember { KeyboardDown() }
             CompositionLocalProvider(LocalCaret provides remember { Caret() }) {
                 Column(Modifier.safeDrawingPadding()) {
                     // At the top, where it stays while an item is edited and the keyboard is up
@@ -146,7 +149,10 @@ fun JournalScreen(
                             singleLine = true,
                             placeholder = { Text("Search") },
                             modifier =
-                                Modifier.weight(1f).padding(horizontal = 4.dp).testTag(SEARCH_TAG),
+                                Modifier.weight(1f)
+                                    .padding(horizontal = 4.dp)
+                                    .testTag(SEARCH_TAG)
+                                    .onFocusChanged { if (it.isFocused) down.searchFocused() },
                         )
                         TodayButton(shell::today)
                     }
@@ -170,7 +176,7 @@ fun JournalScreen(
                         (edited ?: rows.firstOrNull { it.isSelected })?.takeUnless { searching }
                     // Full or shrunk, whatever is edited or selected. Full at first
                     var full by rememberSaveable { mutableStateOf(true) }
-                    KeyboardWatch(edited, shell)
+                    KeyboardWatch(edited, shell, down)
                     BackHandler(enabled = edited == null && rows.any { it.isSelected }) {
                         shell.unselect()
                     }
@@ -217,14 +223,13 @@ fun JournalScreen(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun KeyboardWatch(edited: OutlineRow?, shell: Shell) {
+private fun KeyboardWatch(edited: OutlineRow?, shell: Shell, down: KeyboardDown) {
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
     val source = WindowInsets.imeAnimationSource
     val target = WindowInsets.imeAnimationTarget
     val now by rememberUpdatedState(edited)
-    val down = remember { KeyboardDown() }
-    LaunchedEffect(edited == null) { if (edited == null) down.editEnded() }
+    LaunchedEffect(edited == null) { if (edited == null) down.editEnded() else down.editStarted() }
     LaunchedEffect(density) {
         snapshotFlow { source.getBottom(density) to target.getBottom(density) }
             .collect { (from, to) ->
