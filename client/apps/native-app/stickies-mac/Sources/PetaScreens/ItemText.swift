@@ -297,11 +297,8 @@ final class Editor: NSObject, NSTextViewDelegate {
         in view: ItemTextView, request: FocusRequest?, order: FocusOrder?, tries: Int = 10
     ) {
         let asked = request.flatMap { $0.itemId == itemId && $0.seq != cursors.request ? $0 : nil }
-        // The core names the item of every order it gives: none is for the first editor alone.
-        // The core gives an order with a request for the same item: a request for another item
-        // is newer, and the order is over, as after Enter and then Up (#1575)
-        let current = request.map { $0.itemId == itemId } ?? true
-        let ordered = order.flatMap { $0.number != cursors.order && $0.itemId == itemId && current ? $0 : nil }
+        // The core names the item of every order it gives: none is for the first editor alone
+        let ordered = order.flatMap { $0.number != cursors.order && $0.itemId == itemId ? $0 : nil }
         guard asked != nil || ordered != nil else { return }
         guard let window = view.window else {
             // The editor of a new item is not in its window yet when the order comes with it

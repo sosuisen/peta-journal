@@ -220,9 +220,25 @@ public final class Shell: ObservableObject {
     /// it, and its keys come a turn of the main queue later, with its request. A screen drawn
     /// in between would carry out the order without them, and the keys would go to no editor
     /// (#1224).
+    ///
+    /// An order that a request for another item overtook is not ready: the core asked for another
+    /// item after it, as when the user clicked another item before the editor of the order was
+    /// drawn, and the order was answered then (`KeyRelay.asked`). An editor that carried it out
+    /// would take the keyboard back from the newer request (#1575). The core gives some orders
+    /// with no request of their own, so a request for another item that was there before the
+    /// order does not overtake it.
     public var readyOrder: FocusOrder? {
-        view.outline.focusOrder.flatMap { $0.number <= ordersGiven ? $0 : nil }
+        guard let order = view.outline.focusOrder, order.number <= ordersGiven else { return nil }
+        if let request = view.outline.focusRequest, request.itemId != order.itemId,
+            request.seq != requestWhenOrdered
+        {
+            return nil
+        }
+        return order
     }
+
+    /// The number of the request to put the cursor in an editor when the last orders came.
+    private var requestWhenOrdered: UInt64?
 
     /// How many orders to put the cursor in an editor came with their keys. The core counts its
     /// orders from 1, and gives each with one request (`UiOp.focusEditor`).
@@ -357,6 +373,7 @@ public final class Shell: ObservableObject {
                 order.id, item: order.itemId, keys: order.keys, request: view.outline.focusRequest?.seq)
         }
         if !cursors.isEmpty {
+            requestWhenOrdered = view.outline.focusRequest?.seq
             ordersGiven += UInt64(cursors.count)
             refresh()
         }
