@@ -128,14 +128,48 @@ fn closing_from_the_entrance_saves_the_body_waiting_to_be_saved() {
         .any(|line| line.starts_with("PUT /api/items/a ")));
 }
 
-// 読めないバイト列は、イベントとしても答えとしても、エラーの文として返る。
+// 読めないバイト列は、イベントとしても、番号を付けたキーとしても、答えとしても、エラーの文として返る。
 #[test]
 fn bytes_that_cannot_be_read_come_back_as_an_error() {
     let (address, _seen) = start_server();
     let core = PetaCore::new(address, Arc::new(Kept::default()));
 
     assert!(core.update(&[0xff; 3]).is_err());
+    assert!(core.press_numbered(&[0xff; 3], 1).is_err());
     assert!(core.resolve(9_999, &[]).is_err());
+}
+
+// 入口から、番号を付けたキーを渡せる。アウトラインに意味のあるキーは取られ、意味のないキー（Shift+Enter）は編集欄に任される（ADR 104 決定3）。
+#[test]
+fn a_numbered_key_is_taken_from_the_entrance_when_it_means_something() {
+    use client_core_api::keys::{Chord, EditorState, Key, KeyPress};
+    let (address, _seen) = start_server();
+    let core = PetaCore::new(address, Arc::new(Kept::default()));
+    let bytes = |shift| {
+        let press = KeyPress::InEditor {
+            item_id: "a".into(),
+            chord: Chord {
+                key: Key::Enter,
+                shift,
+                ctrl: false,
+                alt: false,
+                cmd: false,
+            },
+            editor: EditorState {
+                text: "ab".into(),
+                selection_start: 1,
+                selection_end: 1,
+                on_first_line: true,
+                on_last_line: true,
+            },
+        };
+        let mut bytes = Vec::new();
+        BincodeFfiFormat::serialize(&mut bytes, &press).unwrap();
+        bytes
+    };
+
+    assert_eq!(core.press_numbered(&bytes(false), 1), Ok(true));
+    assert_eq!(core.press_numbered(&bytes(true), 2), Ok(false));
 }
 
 // 入口から、URLでページを開ける。サーバーに、そのページを尋ねる。何も指さないURLは、エラーの文になる。

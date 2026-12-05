@@ -38,6 +38,8 @@ class KeyRelayTest {
                 listOf("user enter ${enter.getString("item")} ${enter.getInt("cursor")}")
             }
             step.has("key") -> listOf("user key ${step.getString("key")}")
+            // Only the core hears of it: what follows comes from the core
+            step.has("does") -> listOf("${step.getString("by")} ${step.getString("does")}")
             step.has("focusEditor") -> {
                 val order = step.getJSONObject("focusEditor")
                 val keys =
@@ -108,6 +110,7 @@ class KeyRelayTest {
                             )
                         }
                     }
+                    "server" -> shellLog += lines(step)
                     "os" -> {
                         shellLog += lines(step)
                         shell.taken(ordered!!) { keys ->

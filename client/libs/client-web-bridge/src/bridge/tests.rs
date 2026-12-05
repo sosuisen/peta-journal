@@ -478,6 +478,27 @@ fn a_key_that_means_nothing_to_the_outline_is_left_to_the_editor_and_one_that_do
     assert!(changes.contains(r#""focused_item_id":"b""#), "{changes}");
 }
 
+// 番号を付けたキーをコアが取ると、差分の`pressed`がその番号になる。取らなかったキーの番号は伝わらない（ADR 104 決定3）。
+#[test]
+fn a_numbered_key_that_the_core_takes_shows_its_number_in_the_changes() {
+    let screen = Screen::new();
+    screen.open_notes();
+    screen.bridge.changes();
+
+    let letter = screen
+        .bridge
+        .press_numbered(&key_in_a(r#"{"Letter":"x"}"#), 3)
+        .unwrap();
+    let down = screen
+        .bridge
+        .press_numbered(&key_in_a(r#""Down""#), 4)
+        .unwrap();
+
+    assert_eq!(letter, None);
+    let changes = down.expect("the key moves to the next item");
+    assert!(changes.contains(r#""pressed":4"#), "{changes}");
+}
+
 // 編集欄への入力は、行の本文を変える。
 #[test]
 fn typing_in_an_editor_changes_the_body_of_its_row() {

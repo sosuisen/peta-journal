@@ -96,6 +96,7 @@ fn the_first_changes_are_a_reset_of_every_list_and_every_panel() {
                     focus_order: outline.focus_order.clone(),
                     focused_item_id: outline.focused_item_id.clone(),
                     key_relay_holding: outline.key_relay_holding,
+                    pressed: outline.pressed,
                     wiki: outline.wiki.clone(),
                     scrolled_from_top: outline.scrolled_from_top,
                 }),

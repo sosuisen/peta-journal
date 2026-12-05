@@ -16,6 +16,7 @@ use crate::effects::Api;
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, Page};
 use crate::ops::blocks::{take_carried, with_new_children, Carried, Split};
+use crate::ops::edit::keys_back_where_the_hold_started;
 use crate::ops::edit::{auto_save_again, begin_handover, end_handover};
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
 use crate::ops::split::host_page_of_transclusion;
@@ -25,6 +26,7 @@ use crate::outline::tree::{
     selected_root_items, transclusion_context_of, transclusion_scoped_items, ScanDirection,
     TransclusionContext,
 };
+use crate::outline::KeyTarget;
 use crate::screens;
 use crate::util::date::shift_iso_date;
 use crux_core::Command;
@@ -147,7 +149,9 @@ pub fn request_move(
     let (carried, discard) = take_carried(model, &item);
     // The editor is focused again when the item is at its new place; keys pressed before
     // that are kept for it
-    model.key_relay.hold_until_focus();
+    model
+        .key_relay
+        .hold_until_focus(KeyTarget::new(&item.id, None));
     let request = run(move |api| async move {
         let Some(split) = split_first(&api, carried, &item.id).await else {
             return;
@@ -236,9 +240,9 @@ pub fn show_moved_to_day(model: &mut Model, moved: CrossDayMove) -> Cmd {
 pub fn show_moved_in_transclusion(model: &mut Model, item_id: String, moved: Vec<Item>) -> Cmd {
     // A journal shows the pages of many days: the page to read is the one of the transclusion
     let Some(page_id) = host_page_of_transclusion(model, &item_id) else {
-        // The screen went on to another page while the server was asked
-        model.key_relay.release();
-        return move_done(model, false);
+        // The screen went on to another page while the server was asked (ADR 104, 3a)
+        let back = keys_back_where_the_hold_started(model);
+        return Command::all([back, move_done(model, false)]);
     };
     let before: Vec<Item> = moved
         .iter()
@@ -275,10 +279,10 @@ pub fn focus_moved_at(model: &mut Model, item_id: String, asked_at: AskedAt) -> 
         let done = run(|api| async move { api.send_event(Event::MoveDone { handover: true }) });
         return Command::all([keys, done]);
     }
-    model.state.order_focus(Some(&item_id));
+    let order = model.state.order_focus(Some(&item_id));
     let keys = model.key_relay.hand_over();
     run(move |api| async move {
-        api.focus_editor(Some(item_id), keys).await;
+        api.focus_editor(Some(item_id), keys, order).await;
         api.send_event(Event::MoveDone { handover: true });
     })
 }
@@ -319,9 +323,9 @@ pub fn show_moved(
         .map(|item| (*item).clone())
         .collect();
     if before.len() != moved.len() {
-        // The screen went on to another page while the server was asked
-        model.key_relay.release();
-        return move_done(model, false);
+        // The screen went on to another page while the server was asked (ADR 104, 3a)
+        let back = keys_back_where_the_hold_started(model);
+        return Command::all([back, move_done(model, false)]);
     }
     model
         .undo
@@ -339,11 +343,11 @@ pub fn show_moved(
 /// Ends the wait for the editor after a move that did not reach the server, and schedules
 /// the auto-save of the typed text the move was to carry.
 pub fn move_failed(model: &mut Model, unsaved: Option<&str>) -> Cmd {
-    model.key_relay.release();
+    let back = keys_back_where_the_hold_started(model);
     // The undos waited for this move, which did not happen
     model.held_replays.clear();
     let save = auto_save_again(model, unsaved);
-    Command::all([save, move_done(model, false)])
+    Command::all([back, save, move_done(model, false)])
 }
 
 enum MovePlan {
