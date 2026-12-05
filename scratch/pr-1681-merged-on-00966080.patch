@@ -1,0 +1,829 @@
+diff --git a/journal/clippy.toml b/journal/clippy.toml
+new file mode 100644
+index 00000000..4cff04c7
+--- /dev/null
++++ b/journal/clippy.toml
+@@ -0,0 +1,9 @@
++# The time is read only through the injected `Clock` (journal-core/src/clock.rs), so that a
++# test decides the time and a seeded test runs the same way each time (ADR 106, #1668).
++# A place that must read the time of the system allows the lint there, and gives the reason.
++disallowed-methods = [
++    { path = "chrono::Utc::now", reason = "read the time through the injected `Clock` (ADR 106)" },
++    { path = "chrono::Local::now", reason = "read the time through the injected `Clock` (ADR 106)" },
++    { path = "std::time::SystemTime::now", reason = "read the time through the injected `Clock` (ADR 106)" },
++    { path = "std::time::Instant::now", reason = "measure a wait with `clock::Wait` (ADR 106)" },
++]
+diff --git a/journal/hmtid/src/lib.rs b/journal/hmtid/src/lib.rs
+index 58223b12..603dd3ef 100644
+--- a/journal/hmtid/src/lib.rs
++++ b/journal/hmtid/src/lib.rs
+@@ -320,6 +320,10 @@ impl Generator {
+     }
+ 
+     /// Generates the next ID for the current time.
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "for a caller without a clock; journal-core gives the time of its `Clock` to `generate_at`"
++    )]
+     pub fn generate(&self) -> Hmtid {
+         let now = SystemTime::now()
+             .duration_since(UNIX_EPOCH)
+diff --git a/journal/journal-core/examples/commit_bench.rs b/journal/journal-core/examples/commit_bench.rs
+index 017f3abb..a9774607 100644
+--- a/journal/journal-core/examples/commit_bench.rs
++++ b/journal/journal-core/examples/commit_bench.rs
+@@ -1,4 +1,8 @@
+ //! Times the parts of an item save: markdown parsing, the SQLite patch and the search index commit.
++#![allow(
++    clippy::disallowed_methods,
++    reason = "a benchmark: it times the work, by the real time"
++)]
+ use hmtid::Hmtid;
+ use journal_core::application::markdown_parser::MarkdownParser;
+ use journal_core::domain::model::Item;
+diff --git a/journal/journal-core/src/application/confirm_service.rs b/journal/journal-core/src/application/confirm_service.rs
+index 6a1ec64c..82a51132 100644
+--- a/journal/journal-core/src/application/confirm_service.rs
++++ b/journal/journal-core/src/application/confirm_service.rs
+@@ -156,6 +156,10 @@ mod tests {
+         #[test]
+         fn confirm_says_no_at_once_when_no_client_listens() {
+             let service = ConfirmService::new(clients(false), Duration::from_secs(5));
++            #[allow(
++                clippy::disallowed_methods,
++                reason = "a test of how long the call takes, by the real time"
++            )]
+             let started = std::time::Instant::now();
+ 
+             let ok = service.confirm("Insert the template?");
+diff --git a/journal/journal-core/src/application/extension_runtime/quickjs.rs b/journal/journal-core/src/application/extension_runtime/quickjs.rs
+index f1ef7919..3f28b02a 100644
+--- a/journal/journal-core/src/application/extension_runtime/quickjs.rs
++++ b/journal/journal-core/src/application/extension_runtime/quickjs.rs
+@@ -101,6 +101,10 @@ impl ExtensionRuntime {
+     }
+ 
+     /// Runs the `main.js` in `dir` for `event`, and returns the items it asked for.
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "the time limit of an extension is real time: it stops a script that does not end, which no clock of a test can do"
++    )]
+     pub fn run(&self, dir: &Path, event: &ExtensionEvent) -> anyhow::Result<Vec<ItemRequest>> {
+         let source = std::fs::read_to_string(dir.join(MAIN_FILE))
+             .with_context(|| format!("cannot read {MAIN_FILE} in {}", dir.display()))?;
+@@ -222,6 +226,10 @@ fn read_file_fn<'js>(ctx: &Ctx<'js>, dir: PathBuf) -> rquickjs::Result<Function<
+ 
+ /// `confirm(message)`: asks the user, and returns true for yes. The time limit is for the
+ /// script, so the wait for the user moves the `deadline` back.
++#[allow(
++    clippy::disallowed_methods,
++    reason = "the time limit of an extension is real time: it stops a script that does not end, which no clock of a test can do"
++)]
+ fn confirm_fn<'js>(
+     ctx: &Ctx<'js>,
+     confirmer: Arc<dyn Confirmer>,
+@@ -636,6 +644,10 @@ mod tests {
+                 ..ExtensionLimits::default()
+             });
+ 
++            #[allow(
++                clippy::disallowed_methods,
++                reason = "a test of how long the call takes, by the real time"
++            )]
+             let started = Instant::now();
+             let result = runtime.run(dir.path(), &ExtensionEvent::PageCreate(page()));
+ 
+@@ -658,6 +670,10 @@ mod tests {
+                 ..ExtensionLimits::default()
+             });
+ 
++            #[allow(
++                clippy::disallowed_methods,
++                reason = "a test of how long the call takes, by the real time"
++            )]
+             let started = Instant::now();
+             let result = runtime.run(dir.path(), &ExtensionEvent::PageCreate(page()));
+ 
+diff --git a/journal/journal-core/src/application/item_service.rs b/journal/journal-core/src/application/item_service.rs
+index e64fd27c..b0dd5313 100644
+--- a/journal/journal-core/src/application/item_service.rs
++++ b/journal/journal-core/src/application/item_service.rs
+@@ -6,6 +6,7 @@ use std::sync::Arc;
+ use hmtid::Hmtid;
+ use rusqlite::{Connection, Transaction};
+ 
++use crate::clock::Clock;
+ use crate::domain::fractional_index;
+ use crate::domain::hashtag;
+ use crate::domain::id_generator::IdGenerator;
+@@ -171,11 +172,19 @@ pub struct ItemService {
+     ids: Arc<IdGenerator>,
+     /// Keeps the tag pages in step with the hashtags of the bodies.
+     page_service: Arc<PageService>,
++    /// The clock of the device, for the times a task begins and ends. Not the clock that
++    /// dates the rows: that one may be ahead of the device (ADR 105), and the time between
++    /// `begin` and `end` would be wrong when it falls back in step.
++    clock: Arc<dyn Clock>,
+ }
+ 
+-/// Formats the current time like `Instant.now().truncatedTo(SECONDS).toString()`.
+-fn now_in_seconds() -> String {
+-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
++/// Formats a time in milliseconds since 1970 like
++/// `Instant.ofEpochMilli(..).truncatedTo(SECONDS).toString()`.
++fn in_seconds(millis: i64) -> String {
++    chrono::DateTime::from_timestamp_millis(millis)
++        .unwrap_or_default()
++        .format("%Y-%m-%dT%H:%M:%SZ")
++        .to_string()
+ }
+ 
+ /// Refuses to restore an item that exists, or one the server did not delete: only an id the
+@@ -204,6 +213,7 @@ impl ItemService {
+         properties: PropertyRepository,
+         ids: Arc<IdGenerator>,
+         page_service: Arc<PageService>,
++        clock: Arc<dyn Clock>,
+     ) -> ItemService {
+         ItemService {
+             items,
+@@ -213,6 +223,7 @@ impl ItemService {
+             properties,
+             ids,
+             page_service,
++            clock,
+         }
+     }
+ 
+@@ -1069,11 +1080,12 @@ impl ItemService {
+                 ITEM_TARGET,
+                 &id,
+                 "begin",
+-                &now_in_seconds(),
++                &in_seconds(self.clock.now_millis()),
+             )?;
+             touched_in(&tx, &existing, now)?
+         } else if has_begin && !has_end {
+-            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "end", &now_in_seconds())?;
++            let end = in_seconds(self.clock.now_millis());
++            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "end", &end)?;
+             touched_in(&tx, &existing, now)?
+         } else {
+             let r = patch_task_in(&tx, &existing, false, now)?;
+diff --git a/journal/journal-core/src/assembly.rs b/journal/journal-core/src/assembly.rs
+index 515c5d99..9cdc322d 100644
+--- a/journal/journal-core/src/assembly.rs
++++ b/journal/journal-core/src/assembly.rs
+@@ -20,7 +20,7 @@ use crate::application::journal_service::JournalService;
+ use crate::application::markdown_parser::MarkdownParser;
+ use crate::application::page_service::PageService;
+ use crate::application::startup;
+-use crate::clock::Clock;
++use crate::clock::{Clock, Wait};
+ use crate::domain::id_generator::IdGenerator;
+ use crate::domain::search::SearchIndex;
+ use crate::dto::ItemDtoAssembler;
+@@ -103,6 +103,7 @@ impl JournalCore {
+     pub fn build(settings: &CoreSettings, host: CoreHost) -> anyhow::Result<JournalCore> {
+         let messages = Arc::new(ClientMessages::new(host.events));
+         let ids = Arc::new(IdGenerator::new(Arc::clone(&host.clock)));
++        let clock = Arc::clone(&host.clock);
+         let db = Arc::new(Db::open(&settings.db_path, host.clock)?);
+         database_initializer::initialize(&db, &ids)?;
+ 
+@@ -128,7 +129,7 @@ impl JournalCore {
+             pages.clone(),
+             items.clone(),
+             properties.clone(),
+-            settings.export_overwrite_wait,
++            Wait::new(Arc::clone(&clock), settings.export_overwrite_wait),
+         ));
+         let page_service = Arc::new(PageService::new(
+             pages.clone(),
+@@ -147,6 +148,7 @@ impl JournalCore {
+             properties.clone(),
+             Arc::clone(&ids),
+             Arc::clone(&page_service),
++            Arc::clone(&clock),
+         ));
+         let journal_service = Arc::new(JournalService::new(
+             pages.clone(),
+@@ -190,7 +192,7 @@ impl JournalCore {
+             messages.clone(),
+             Arc::clone(&page_service),
+             Arc::clone(&definitions_file),
+-            settings.import_copy_wait,
++            Wait::new(clock, settings.import_copy_wait),
+         ));
+         let reconcile = Arc::new(MarkdownReconcileService::new(
+             settings.import_enabled,
+diff --git a/journal/journal-core/src/clock.rs b/journal/journal-core/src/clock.rs
+index 300c6f7d..9cc8c13c 100644
+--- a/journal/journal-core/src/clock.rs
++++ b/journal/journal-core/src/clock.rs
+@@ -11,17 +11,54 @@
+ use std::fmt::Debug;
+ use std::sync::atomic::{AtomicI64, Ordering};
+ use std::sync::Arc;
++use std::time::Duration;
+ 
+ pub trait Clock: Debug + Send + Sync {
+     /// The time now, in milliseconds since 1970 (UTC).
+     fn now_millis(&self) -> i64;
+ }
+ 
++/// A time to wait, measured by a clock given: the clock of the device in an app, and a clock
++/// that a test moves on in a test. A clock of the system that was set ahead makes a wait
++/// shorter. One that was set back starts the wait again from the time it went back to: the
++/// wait does not also last for the time the clock went back, an hour or more.
++#[derive(Debug, Clone)]
++pub struct Wait {
++    clock: Arc<dyn Clock>,
++    time: Duration,
++}
++
++impl Wait {
++    pub fn new(clock: Arc<dyn Clock>, time: Duration) -> Wait {
++        Wait { clock, time }
++    }
++
++    /// The time now by the clock of the wait, to keep as the start of a wait.
++    pub fn now(&self) -> i64 {
++        self.clock.now_millis()
++    }
++
++    /// Whether the time to wait has passed since the start given, a time `now` gave. When the
++    /// clock went back before the start, the start moves back to now.
++    pub fn is_over(&self, since: &mut i64) -> bool {
++        let now = self.now();
++        if now < *since {
++            *since = now;
++            return false;
++        }
++        u128::try_from(now - *since).is_ok_and(|passed| passed >= self.time.as_millis())
++    }
++}
++
+ /// The clock of the system.
+ #[derive(Debug, Clone, Copy, Default)]
+ pub struct SystemClock;
+ 
+ impl Clock for SystemClock {
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "the real clock: the one place that reads the time of the system"
++    )]
+     fn now_millis(&self) -> i64 {
+         chrono::Utc::now().timestamp_millis()
+     }
+@@ -135,6 +172,54 @@ impl Clock for SteppedClock {
+ mod tests {
+     use super::*;
+ 
++    // 待ちは、待つ時間がちょうど過ぎたときに終わる。
++    #[test]
++    fn a_wait_is_over_once_its_time_has_passed_by_its_clock() {
++        let clock = Arc::new(SteppedClock::stopped_at(1_000));
++        let wait = Wait::new(clock.clone(), Duration::from_millis(300));
++        let mut since = wait.now();
++        assert_eq!(since, 1_000);
++
++        clock.advance(299);
++        assert!(!wait.is_over(&mut since));
++        clock.advance(1);
++        assert!(wait.is_over(&mut since));
++        clock.advance(1);
++        assert!(wait.is_over(&mut since));
++    }
++
++    // 時計が戻ったときは、待ちは終わらない。待つ時間が0でも同じである。
++    #[test]
++    fn a_wait_is_not_over_when_the_clock_went_back() {
++        let clock = Arc::new(SteppedClock::stopped_at(1_000));
++        clock.advance(-1);
++
++        assert!(!Wait::new(clock.clone(), Duration::from_millis(1)).is_over(&mut 1_000));
++        assert!(!Wait::new(clock, Duration::ZERO).is_over(&mut 1_000));
++    }
++
++    // 待つ間に時計が大きく戻ると、待ちは戻った時刻から数え直す。戻った分まで待たない。
++    #[test]
++    fn a_wait_starts_again_from_the_time_the_clock_went_back_to() {
++        let clock = Arc::new(SteppedClock::stopped_at(10_000_000));
++        let wait = Wait::new(clock.clone(), Duration::from_millis(300));
++        let mut since = wait.now();
++
++        clock.advance(-3_600_000);
++        assert!(!wait.is_over(&mut since));
++        clock.advance(300);
++
++        assert!(wait.is_over(&mut since));
++    }
++
++    // 待つ時間が0のときは、すぐ終わる。
++    #[test]
++    fn a_wait_of_no_time_is_over_at_once() {
++        let wait = Wait::new(Arc::new(SteppedClock::stopped_at(1_000)), Duration::ZERO);
++
++        assert!(wait.is_over(&mut wait.now()));
++    }
++
+     // 進めた時計は、進めた分だけシステムの時計より先の時刻を返す。
+     #[test]
+     fn a_stepped_clock_is_ahead_of_the_system_clock_by_what_was_added() {
+diff --git a/journal/journal-core/src/infrastructure/export/export_service.rs b/journal/journal-core/src/infrastructure/export/export_service.rs
+index 6ce6ccdb..263eb5e0 100644
+--- a/journal/journal-core/src/infrastructure/export/export_service.rs
++++ b/journal/journal-core/src/infrastructure/export/export_service.rs
+@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::Arc;
+-use std::time::{Duration, Instant};
+ 
+ use hmtid::Hmtid;
+ use parking_lot::Mutex;
+ 
+ use crate::application::config_service::ConfigService;
+ use crate::application::flat_markdown_serializer;
++use crate::clock::Wait;
+ use crate::domain::model::{Item, Page};
+ use crate::error::AppError;
+ use crate::infrastructure::files::{delete_quietly, write_atomic};
+@@ -34,9 +34,9 @@ pub struct MarkdownExportService {
+     processing: AtomicBool,
+     warned_dir_unavailable: AtomicBool,
+     /// How long a page waits for the import of its file before the file is written over.
+-    overwrite_wait: Duration,
++    overwrite_wait: Wait,
+     /// The pages that wait for the import of their file, and since when.
+-    waiting: Mutex<BTreeMap<Hmtid, Instant>>,
++    waiting: Mutex<BTreeMap<Hmtid, i64>>,
+     /// The files of the pages and their sync state, changed together (`files`).
+     files: FileGate,
+     /// What runs once at a step of the next change of a file (`at_next`).
+@@ -100,7 +100,7 @@ impl MarkdownExportService {
+         pages: PageRepository,
+         items: ItemRepository,
+         properties: PropertyRepository,
+-        overwrite_wait: Duration,
++        overwrite_wait: Wait,
+     ) -> MarkdownExportService {
+         MarkdownExportService {
+             config,
+@@ -325,12 +325,13 @@ impl MarkdownExportService {
+         }
+ 
+         if self.has_changes_not_taken_in(&file_path, &rel_path, &markdown)? {
+-            let since = *self
+-                .waiting
+-                .lock()
+-                .entry(page_id.clone())
+-                .or_insert_with(Instant::now);
+-            if since.elapsed() < self.overwrite_wait {
++            let now = self.overwrite_wait.now();
++            let over = {
++                let mut waiting = self.waiting.lock();
++                let since = waiting.entry(page_id.clone()).or_insert(now);
++                self.overwrite_wait.is_over(since)
++            };
++            if !over {
+                 tracing::debug!("{rel_path} changed on disk, waiting for the import");
+                 self.put_back(&rel_path, before.as_ref())?;
+                 self.queue_export(page_id);
+diff --git a/journal/journal-core/src/infrastructure/export/import_service.rs b/journal/journal-core/src/infrastructure/export/import_service.rs
+index 21b66036..c997872a 100644
+--- a/journal/journal-core/src/infrastructure/export/import_service.rs
++++ b/journal/journal-core/src/infrastructure/export/import_service.rs
+@@ -22,11 +22,11 @@
+ use std::collections::BTreeMap;
+ use std::path::Path;
+ use std::sync::Arc;
+-use std::time::{Duration, Instant};
+ 
+ use parking_lot::Mutex;
+ 
+ use crate::application::page_service::PageService;
++use crate::clock::Wait;
+ use crate::domain::model::Page;
+ use crate::error::AppError;
+ 
+@@ -59,9 +59,10 @@ pub trait ImportEvents: Send + Sync {
+ }
+ 
+ /// A file that waits, with the file of the same page and when it began to wait.
+-struct Wait {
++struct WaitingFile {
+     other: String,
+-    since: Instant,
++    /// By the clock of the device, in milliseconds since 1970
++    since: i64,
+ }
+ 
+ pub struct MarkdownImportService {
+@@ -77,9 +78,9 @@ pub struct MarkdownImportService {
+     /// Takes in `settings/properties.json`, which holds the definitions of the user keys
+     definitions: Arc<DefinitionsFileService>,
+     /// How long a file waits for the file of the same page to go before it is a copy.
+-    copy_wait: Duration,
++    copy_wait: Wait,
+     /// The files that wait, by path. They are lost on a restart; the scan brings them again.
+-    waiting: Mutex<BTreeMap<String, Wait>>,
++    waiting: Mutex<BTreeMap<String, WaitingFile>>,
+     /// The items that show a source item not taken in yet, with that source. They are lost on
+     /// a restart; the scan brings their files again only when they change, so the item keeps
+     /// the body it had and shows no source.
+@@ -104,7 +105,7 @@ impl MarkdownImportService {
+         events: Arc<dyn ImportEvents>,
+         page_service: Arc<PageService>,
+         definitions: Arc<DefinitionsFileService>,
+-        copy_wait: Duration,
++        copy_wait: Wait,
+     ) -> MarkdownImportService {
+         MarkdownImportService {
+             parser,
+@@ -359,6 +360,10 @@ impl MarkdownImportService {
+         hash: &str,
+         attrs: &FileAttrs,
+     ) -> Result<Outcome, AppError> {
++        #[allow(
++            clippy::disallowed_methods,
++            reason = "times the work for a log line only; nothing that is written takes this time"
++        )]
+         let started = std::time::Instant::now();
+         if content.trim().is_empty() {
+             // Sync tools and some editors create an empty file first and fill it in later.
+@@ -378,7 +383,8 @@ impl MarkdownImportService {
+         let now = self.file_sync_state.db().now_millis();
+ 
+         let since = self.waiting.lock().get(rel_path).map(|w| w.since);
+-        let copy_allowed = since.unwrap_or_else(Instant::now).elapsed() >= self.copy_wait;
++        let mut waits_since = since.unwrap_or_else(|| self.copy_wait.now());
++        let copy_allowed = self.copy_wait.is_over(&mut waits_since);
+         let matched =
+             self.page_matcher
+                 .match_file(root, rel_path, loc, fm, file_modified, copy_allowed)?;
+@@ -398,9 +404,9 @@ impl MarkdownImportService {
+                 }
+                 self.waiting.lock().insert(
+                     rel_path.to_string(),
+-                    Wait {
++                    WaitingFile {
+                         other,
+-                        since: since.unwrap_or_else(Instant::now),
++                        since: waits_since,
+                     },
+                 );
+                 return Ok(Outcome::Waiting);
+diff --git a/journal/journal-core/src/infrastructure/export/reconcile_service.rs b/journal/journal-core/src/infrastructure/export/reconcile_service.rs
+index b04714a8..a6d2e351 100644
+--- a/journal/journal-core/src/infrastructure/export/reconcile_service.rs
++++ b/journal/journal-core/src/infrastructure/export/reconcile_service.rs
+@@ -123,6 +123,10 @@ impl MarkdownReconcileService {
+         })
+     }
+ 
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "times the work for a log line only; nothing that is written takes this time"
++    )]
+     fn do_scan(&self) -> ScanSummary {
+         let started = std::time::Instant::now();
+         let Some(root) = self.export.markdown_root() else {
+diff --git a/journal/journal-core/src/infrastructure/search.rs b/journal/journal-core/src/infrastructure/search.rs
+index 2ed281a4..1fe0df6c 100644
+--- a/journal/journal-core/src/infrastructure/search.rs
++++ b/journal/journal-core/src/infrastructure/search.rs
+@@ -215,6 +215,10 @@ impl TantivySearchService {
+     /// Commits and reloads the reader. The caller holds the writer lock, so no write can land in
+     /// between; `dirty` is cleared only at the end, so a searcher that finds it set waits for the
+     /// lock and therefore for this commit and reload.
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "times the work for a log line only; nothing that is written takes this time"
++    )]
+     fn commit(&self, writer: &mut IndexWriter<TantivyDocument>) {
+         let t0 = std::time::Instant::now();
+         if let Err(e) = writer.commit() {
+diff --git a/journal/journal-core/tests/common/mod.rs b/journal/journal-core/tests/common/mod.rs
+index 5253086b..4b679307 100644
+--- a/journal/journal-core/tests/common/mod.rs
++++ b/journal/journal-core/tests/common/mod.rs
+@@ -224,6 +224,10 @@ impl Recorded {
+     /// The first message the test looks for, waiting for it up to five seconds, as a
+     /// thread of the core may send it a little later
+     #[cfg(feature = "extensions")]
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "the limit of a test that waits for another thread, in real time"
++    )]
+     pub fn wait_for(&self, wanted: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+         let deadline = std::time::Instant::now() + Duration::from_secs(5);
+         loop {
+diff --git a/journal/journal-core/tests/it/atlas_sync.rs b/journal/journal-core/tests/it/atlas_sync.rs
+index 3921ca7b..b201df30 100644
+--- a/journal/journal-core/tests/it/atlas_sync.rs
++++ b/journal/journal-core/tests/it/atlas_sync.rs
+@@ -6,6 +6,11 @@ use hmtid::Hmtid;
+ use journal_core::infrastructure::export::import_service::Outcome;
+ 
+ use crate::common::devices::{two_devices, two_devices_with, Device, INDEX};
++use crate::common::WAIT;
++
++/// The wait of a device before it takes a copy and before it writes over a file, in
++/// milliseconds.
++const WAIT_MILLIS: i64 = WAIT.as_millis() as i64;
+ 
+ impl Device {
+     pub(crate) fn atlas_id(&self) -> Hmtid {
+@@ -121,6 +126,95 @@ fn a_file_not_taken_in_yet_is_not_written_over() {
+         .contains("from A"));
+ }
+ 
++// 複製されたファイルは、渡した時計で待機の時間が過ぎるまで待つ。
++#[test]
++fn a_copied_file_waits_until_the_wait_is_over_by_the_clock_given() {
++    let dir = tempfile::tempdir().unwrap();
++    let device = Device::with_stopped_clock(dir.path());
++    let a = device.doc("a");
++    device.export();
++    std::fs::copy(
++        device.root.join("docs/d/a.md"),
++        device.root.join("docs/d/a2.md"),
++    )
++    .unwrap();
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
++
++    device.clock.advance(WAIT_MILLIS - 1);
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
++    assert_eq!(device.page_in("d/", "a2"), None);
++
++    device.clock.advance(1);
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Imported);
++    assert_ne!(device.page_in("d/", "a2"), Some(a));
++    assert!(device.page_in("d/", "a2").is_some());
++}
++
++// 上書きを待つ間に時計が1時間戻っても、戻ったあとに待機の時間が過ぎれば上書きされる。
++#[test]
++fn a_file_not_taken_in_is_written_over_a_wait_after_the_clock_went_back_an_hour() {
++    let dir = tempfile::tempdir().unwrap();
++    let (a, b) = two_devices_with(dir.path(), Device::with_stopped_clock);
++    let page = a.page_in("d/", "a").unwrap();
++    a.edit(&page, "from A");
++    b.deliver(&a, "docs/d/a.md");
++    b.acts_after(&a);
++    b.edit(&page, "from B");
++    b.export();
++
++    b.clock.advance(-3_600_000);
++    b.export();
++    b.clock.advance(WAIT_MILLIS);
++    b.export();
++
++    assert!(b.on_disk("docs/d/a.md").contains("from B"));
++}
++
++// 複製を待つ間に時計が1時間戻っても、戻ったあとに待機の時間が過ぎれば、複製として取り込まれる。
++#[test]
++fn a_copied_file_is_taken_in_a_wait_after_the_clock_went_back_an_hour() {
++    let dir = tempfile::tempdir().unwrap();
++    let device = Device::with_stopped_clock(dir.path());
++    device.doc("a");
++    device.export();
++    std::fs::copy(
++        device.root.join("docs/d/a.md"),
++        device.root.join("docs/d/a2.md"),
++    )
++    .unwrap();
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
++
++    device.clock.advance(-3_600_000);
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Waiting);
++    device.clock.advance(WAIT_MILLIS);
++
++    assert_eq!(device.sync("docs/d/a2.md"), Outcome::Imported);
++}
++
++// まだ取り込んでいないファイルは、渡した時計で待機の時間が過ぎるまで上書きされない。
++#[test]
++fn a_file_not_taken_in_is_written_over_once_the_wait_is_over_by_the_clock_given() {
++    let dir = tempfile::tempdir().unwrap();
++    let (a, b) = two_devices_with(dir.path(), Device::with_stopped_clock);
++    let page = a.page_in("d/", "a").unwrap();
++    a.edit(&page, "from A");
++    b.deliver(&a, "docs/d/a.md");
++    b.acts_after(&a);
++    b.edit(&page, "from B");
++    b.export();
++    assert!(b.on_disk("docs/d/a.md").contains("from A"));
++
++    b.clock.advance(WAIT_MILLIS - 1);
++    b.export();
++    assert!(b.on_disk("docs/d/a.md").contains("from A"));
++    assert!(b.conflicts().is_empty());
++
++    b.clock.advance(1);
++    b.export();
++    assert!(b.on_disk("docs/d/a.md").contains("from B"));
++    assert_eq!(b.conflicts().len(), 1);
++}
++
+ // 待機が終わっても取り込まれなかったファイルは、バックアップを残して上書きされる。
+ #[test]
+ fn a_file_not_taken_in_after_the_wait_is_kept_as_a_backup_and_written_over() {
+diff --git a/journal/journal-core/tests/it/item_merge.rs b/journal/journal-core/tests/it/item_merge.rs
+index b78b3160..aaf75c72 100644
+--- a/journal/journal-core/tests/it/item_merge.rs
++++ b/journal/journal-core/tests/it/item_merge.rs
+@@ -459,6 +459,10 @@ fn an_item_deleted_on_the_other_device_goes_when_the_file_is_dated_before_its_it
+     let y = a.add(&page, "y");
+     // The clock of the file system can be behind the clock that dates the items
+     b.deliver(&a, PAGE);
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "the time of a file is a time of the file system, not of the `Clock`"
++    )]
+     b.date_file(PAGE, SystemTime::now() - Duration::from_secs(60));
+     b.sync(PAGE);
+ 
+diff --git a/journal/journal-core/tests/it/tasks.rs b/journal/journal-core/tests/it/tasks.rs
+index f13ed1c1..dab974ea 100644
+--- a/journal/journal-core/tests/it/tasks.rs
++++ b/journal/journal-core/tests/it/tasks.rs
+@@ -1,6 +1,7 @@
+ //! Tasks: the cycle of their states, the day they are planned for, and the lists of them by
+ //! type.
+ 
++use journal_core::clock::SteppedClock;
+ use serde_json::{json, Value};
+ 
+ use crate::common::items::{answer, has_type, id};
+@@ -65,6 +66,24 @@ fn cycle_task_goes_through_task_running_done_and_back_to_normal() {
+     assert!(!has_property(&normal, "end"));
+ }
+ 
++// beginとendの時刻は、渡した時計の時刻を秒まで書いたものである。
++#[test]
++fn the_begin_and_the_end_of_a_task_are_the_time_of_the_clock_given_in_seconds() {
++    // 2030-03-17T17:46:40.999Z
++    let notes = Core::with_clock(SteppedClock::stopped_at(1_900_000_000_999));
++    let page = notes.new_doc_page("clock-task");
++    let item = id(&notes.fill(&page, &["buy milk"])[0]);
++    notes.cycle(&item);
++
++    let running = notes.cycle(&item);
++    notes.clock.advance(61_000);
++    let done = notes.cycle(&item);
++
++    assert_eq!(running["properties"]["begin"], "2030-03-17T17:46:40Z");
++    assert_eq!(done["properties"]["begin"], "2030-03-17T17:46:40Z");
++    assert_eq!(done["properties"]["end"], "2030-03-17T17:47:41Z");
++}
++
+ // 日のジャーナルの項目をタスクにすると、同じ要求で、その日が予定日（plan）になる。
+ #[test]
+ fn an_item_that_becomes_a_task_on_a_day_is_planned_for_that_day() {
+diff --git a/journal/journal-server/examples/save_bench.rs b/journal/journal-server/examples/save_bench.rs
+index 0508efb3..8521ffd4 100644
+--- a/journal/journal-server/examples/save_bench.rs
++++ b/journal/journal-server/examples/save_bench.rs
+@@ -1,4 +1,8 @@
+ //! Times the steps of an item body save against a throw-away server state.
++#![allow(
++    clippy::disallowed_methods,
++    reason = "a benchmark: it times the work, by the real time"
++)]
+ use journal_core::domain::model::ItemPosition;
+ use journal_server::config::Settings;
+ use journal_server::state::{AppState, BuildOptions};
+diff --git a/journal/journal-server/src/infrastructure/log_file.rs b/journal/journal-server/src/infrastructure/log_file.rs
+index d5177b3c..0dda6011 100644
+--- a/journal/journal-server/src/infrastructure/log_file.rs
++++ b/journal/journal-server/src/infrastructure/log_file.rs
+@@ -23,6 +23,10 @@ const SUFFIX: &str = "log";
+ /// `tracing_appender::non_blocking`: the lines already written then stay when the server
+ /// crashes or is killed, where a buffer would lose its last lines. The server logs too little
+ /// for the wait on the file to matter.
++#[allow(
++    clippy::disallowed_methods,
++    reason = "the date in the name of the log file of the real server; `LogFile::open` takes the date as a function, and the tests give their own"
++)]
+ pub fn appender(
+     dir: &Path,
+ ) -> anyhow::Result<LogFile<impl Fn() -> NaiveDate + Send + Sync + 'static>> {
+diff --git a/journal/journal-server/tests/it/asset_names.rs b/journal/journal-server/tests/it/asset_names.rs
+index 0ea1ac76..f36eafe0 100644
+--- a/journal/journal-server/tests/it/asset_names.rs
++++ b/journal/journal-server/tests/it/asset_names.rs
+@@ -56,6 +56,10 @@ mod plan {
+     fn a_file_made_before_its_modified_time_is_named_by_the_time_it_was_made() {
+         let dir = tempfile::tempdir().unwrap();
+         file_changed_at(dir.path(), "image.png", (2099, 1, 1, 0, 0, 0));
++        #[allow(
++            clippy::disallowed_methods,
++            reason = "the file system dates the file made here, so the test compares with the real date"
++        )]
+         let made = Utc::now().format("%Y%m%d").to_string();
+ 
+         let plan = asset_names::plan(dir.path()).unwrap();
+diff --git a/journal/journal-server/tests/it/watch.rs b/journal/journal-server/tests/it/watch.rs
+index f3082c75..8405e489 100644
+--- a/journal/journal-server/tests/it/watch.rs
++++ b/journal/journal-server/tests/it/watch.rs
+@@ -40,6 +40,10 @@ impl Dir {
+ }
+ 
+ impl Drop for Dir {
++    #[allow(
++        clippy::disallowed_methods,
++        reason = "the limit of a wait for the OS to let go of a folder, in real time"
++    )]
+     fn drop(&mut self) {
+         let deadline = Instant::now() + Duration::from_secs(2);
+         while let Err(error) = std::fs::remove_dir_all(self.path()) {
+@@ -264,6 +268,10 @@ const FIRST_LOOK_AFTER: Duration = Duration::from_millis(100);
+ /// Lets the watcher work until the condition holds. The watcher takes a file in within a
+ /// second. The limit stays below the 20 seconds after which cargo-mutants stops a test, so a
+ /// mutant that stops the watcher counts as caught, not as a timeout.
++#[allow(
++    clippy::disallowed_methods,
++    reason = "the limit of a test that waits for another thread, in real time"
++)]
+ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+     let deadline = Instant::now() + Duration::from_secs(10);
+     while !condition() {
+diff --git a/journal/journal-server/tests/mcp/main.rs b/journal/journal-server/tests/mcp/main.rs
+index 1006c215..2e26094b 100644
+--- a/journal/journal-server/tests/mcp/main.rs
++++ b/journal/journal-server/tests/mcp/main.rs
+@@ -571,6 +571,10 @@ async fn a_wiki_link_to_a_page_shows_up_in_its_backlinks() {
+ 
+ // ---- Search ----
+ 
++#[allow(
++    clippy::disallowed_methods,
++    reason = "a number that differs from run to run, for names that no other run made"
++)]
+ fn nanos() -> i64 {
+     chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+ }
+diff --git a/scripts/checks.mjs b/scripts/checks.mjs
+index 56a439df..378a66fe 100644
+--- a/scripts/checks.mjs
++++ b/scripts/checks.mjs
+@@ -136,10 +136,11 @@ function covEnv() {
+   return { RUSTUP_TOOLCHAIN: `${channel}-x86_64-pc-windows-msvc` };
+ }
+ 
+-// `coverage` are more values of the coverage step: journal and client leave it to the CI
+-const rust = (args, coverage = {}) => [
++// `coverage` are more values of the coverage step: journal and client leave it to the CI.
++// `lints` are arguments for clippy itself, after the ones for cargo
++const rust = (args, coverage = {}, lints = '') => [
+   { does: 'check', run: 'cargo fmt --check' },
+-  { does: 'check', run: `cargo clippy --all-targets ${args}` },
++  { does: 'check', run: `cargo clippy --all-targets ${args}${lints && ` -- ${lints}`}` },
+   { does: 'test', run: `cargo test ${args}` },
+   // Fails below 90% of the lines. The `cov` alias in .cargo/config.toml holds the crates and the floor
+   { ...coverage, does: 'test', run: 'cargo cov --summary-only', env: covEnv() },
+@@ -228,7 +229,10 @@ export const JOBS = {
+       'journal/property-names',
+     ],
+     steps: [
+-      ...rust('--workspace', COVERAGE_IN_CI),
++      // journal/clippy.toml disallows the methods that read the time of the system: the time comes
++      // from the injected `Clock` (ADR 106, #1668). clippy only warns of them and passes, so the
++      // lint is an error here
++      ...rust('--workspace', COVERAGE_IN_CI, '-D clippy::disallowed_methods'),
+       // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
+       { does: 'test', run: 'cargo test -p journal-core --no-default-features' },
+     ],
+diff --git a/scripts/verification.test.mjs b/scripts/verification.test.mjs
+index 73966e92..c87a4a7d 100644
+--- a/scripts/verification.test.mjs
++++ b/scripts/verification.test.mjs
+@@ -836,12 +836,22 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
+   ]);
+ });
+ 
++// journalのclippyは、時計を直接読む呼び出し（journal/clippy.tomlのdisallowed-methods）を、警告でなくエラーにする。clippyは警告では落ちないからである（ADR 106、#1668）。
++test('the lint of the journal job fails on a method that journal/clippy.toml disallows', () => {
++  const clippy = JOBS.journal.steps.map((s) => s.run).filter((run) => run.startsWith('cargo clippy'));
++  assert.deepEqual(clippy, ['cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods']);
++  const disallowed = readFileSync(join(ROOT, 'journal/clippy.toml'), 'utf8');
++  for (const method of ['chrono::Utc::now', 'chrono::Local::now', 'std::time::SystemTime::now', 'std::time::Instant::now']) {
++    assert.ok(disallowed.includes(`path = "${method}"`), method);
++  }
++});
++
+ // フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
+ test('the hook keeps the format, the lint and the tests of the rust jobs, and the builds and the tests of emacs-e2e', () => {
+   const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
+   assert.deepEqual(kept('journal'), [
+     'cargo fmt --check',
+-    'cargo clippy --all-targets --workspace',
++    'cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods',
+     'cargo test --workspace',
+     'cargo test -p journal-core --no-default-features',
+   ]);

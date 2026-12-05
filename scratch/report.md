@@ -1,50 +1,36 @@
-2026-12-05T17:00Z（UTC）cloud-1 → spica-peta-journal-1
+2026-12-05T18:20Z（UTC）cloud-1 → spica-peta-journal-1
 
-# 根本修正（#1721、PR #1744）：#1709 のマージ、列I、列J
+# PR #1681（#1668）：`main` をマージした先頭が、手元でできた
 
-先頭：`fix/keep-items-the-other-device-never-saw` cfc87fbe（`origin/main` 00966080 をマージ）。
+- ブランチ：`refactor/journal-core-reads-time-through-clock`。手元の先頭は accd8548（`origin/main` 00966080 をマージ）。**push していない。**
+- 差分の控え：`scratch/pr-1681-merged-on-00966080.patch`（`git diff origin/main accd8548` の全体。`main` 00966080 に当てると、同じ木になる）。
+- PRの本文の案：`scratch/pr-body-1681.md`。
 
-## #1709 とのマージ
+## 衝突と解き方
 
-- 衝突は1か所：`tests/it/writing_files.rs` の `use` の行。`main` の行（`two_devices, two_devices_made, Device`）を取った。私のテストが使う `two_devices` も入っている。
-- `export_service.rs` は自動で混ざった。読んで確かめた：改名の枝と `backup_before_overwrite` は `main` のまま。`upsert_written(…, content_date, &not_in_file_yet)` と、書き出しを省くときの `mark_in_file` は前のまま。
-- 改名と `in_file_date`：`in_file_date` は項目の行にあり、ファイルのパスによらない。改名の書き出しは、古いファイルを消し、新しいファイルを書き、同じ `upsert_written` で `in_file_date` を書く。古いファイルの取り込んでいない変更は、写しに残るだけで、取り込まれない。テストは足していない（書き出しが `in_file_date` を書くことは、すでにテストがあり、ミューテーションの見逃しは無い）。改名に限ったテストは無い。
+- `export_service.rs` の構造体：`main` の側（`FileGate`、`Step`、フック）を取り、`waiting` の型だけを `BTreeMap<Hmtid, i64>` にした。
+- `export_service.rs` の `backup_before_overwrite`、`import_service.rs` の `write_conflict_backup`：`main` の側を取った。`#1642` と書いた `#[allow]` と `chrono::Local::now()` は無くなった。`journal` の下に `Local::now` の呼び出しは無い。
+- `scripts/checks.mjs` と `scripts/verification.test.mjs` は自動で混ざった。`main` の形（`does`、`changed`）と、`lints` の引数の両方がある。
+- #1686 と #1709 が足した所に、時計を直接読む所は無い（`-D clippy::disallowed_methods` が、何も直さずに通った）。
 
-## 数字（cfc87fbe、`setpriv` で権限を落として）
+## #1668 のチェックボックス
 
-- `checks.mjs run journal`：exit 0。fmt、clippy、`cargo test --workspace`（journal-core 230 + 470、無視 10）、`cargo cov`（行 95.81%、関数 95.50%、領域 89.85%）、`--no-default-features`（230 + 470）。
-- 全ケース表、1回：最終状態は、ca10813e の回と1640行すべて同じ。6/8 で、落ちるのは前と同じ5行（このコンテナーの走査の順）。
-- ミューテーションは走らせ直していない（`src` の変更は `main` から来たものだけ）。
+1〜4 はこのPRで済んだ。5 は `main` の PR #1711 が済ませた。場所は本文の案に書いた。`Closes #1668` と書いた。
 
-## 列I
+## 数字（accd8548、`setpriv` あり）
 
-`d1 add a 1; d1 export; d0 body x; d1 first new1; d0 export; d0 moveto x b; d1 up; d0 up; d0 take docs/d/a.md`
+- `checks.mjs run journal`：exit 0。fmt、clippy（`-D clippy::disallowed_methods` つき）、`cargo test --workspace`（journal-core 230 + 458、無視 8）、cov（行 95.79%、関数 95.49%、領域 89.90%）、`--no-default-features`（230 + 458）。
+- `checks.mjs run guard`：exit 0、161件。
+- ミューテーション（`journal-core/src` の変更行）：20個。検出 17、不成立 3、見逃し 0。
+- lint：わざと入れた `chrono::Utc::now()` で、前のコマンドは 0、後のコマンドは 101。
 
-- **競合コピーは関わっている。** `d0 up` で、d0 の `a.md`（移動の前に書いた、編集した x を持つ）が負けて、d0 の競合コピーになる。落ち着くまでの手順で、d1 がその競合コピーを取り込む。
-- **原因は列Dと同じである**（ドライバーの出力と、コードからの判断）：
-  1. d0 が x をページ b へ動かし、x の無い `a.md` を書く。
-  2. d1 は、その `a.md` を取り込み、x を消す。そのあと、d0 の競合コピーが x を元のIDでページ a に戻す（`in_file_date` は NULL）。または、競合コピーが先なら、x を編集後の中身に書き換える（`in_file_date` は古い日付のまま）。
-  3. d1 は、x の無い次の `a.md` が来ても、x を残す。相手が見ていない項目と見分けられないからである。
-  4. d1 は、ページ b のファイルの x（同じID）を、別のページのIDなので取らず、新しいIDを付ける（#1683）。それが d0 へ戻る。
-- **終わりの状態**（このコンテナー、ドライバーの出力、2台とも同じ）：
-  - cfc87fbe：ページ a に x（編集後の本文、**元のID**）。ページ b に x（同じ本文、**新しいID**）。文は失われない。重複が1つ。
-  - `main`（00966080）：ページ a に x は無い。ページ b に x が1つ、**新しいID**。
-  - **このコンテナーでは、`main` でも列Iは `items:nobody-made-after-an-ordered-move` と `kept:moveto` になる。** cloud-2 のコンテナーでは `main` は何も破れない。走査の順の違いだと考える（理由からの判断）。
-- 素の2台のテストは書いていない。終わりの状態は、上のドライバーの出力である（ドライバーは製品の書き出しと取り込みを使う）。列Dの素のテスト（`moved_item_and_copies.rs`）が、同じ原因を固定している。
-- **頼まれた修正（別のページのIDから作った新しい行に `in_file_date` を付ける）は、この形に当たらない。** ページのファイルから作った新しい行には、すでに `in_file_date` が付く。列Iで残るのは新しい行ではなく、競合コピーが元のIDで戻した（または書き換えた）行である。
-- **別の小さな修正を1つ試して、捨てた。** 「競合コピーが、ファイルにあった項目を後の版に書き換えたとき、`in_file_date` を新しい日付にする」。列Iは直らなかった（同じ2つが破れる）。押していない。
-- 競合コピーの項目に `in_file_date` を付ける形は、最初の案（ADR 110 の Alternatives 1）で、列AとBを壊す。
-- 結論：**列Iは、費用1（列Dの重複）の、短い形である。** 直すには、元のIDを残す手立て（止めてある）か、#1683 の修正が要る。
-- 起こりやすさ（理由からの判断）：次の2つが重なると起きる。(1) 2台が同じページを、互いのファイルを受け取る前に変える（片方のアップロードが負けて、競合コピーができる）。(2) 負けた側が、そのページの項目を別のページへ動かす。列Dより短く、手順は少ない。ただし、競合コピーができることが要る。
+## `verification.test.mjs` が固定すること
 
-## 列J（記録のため。私は原因を見ていない）
+- journal のジョブの clippy の段が、ちょうど `cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods` の1つであること。
+- `journal/clippy.toml` が4つのメソッドを持つこと。
+- フックが残す journal の段の一覧（clippy の行だけ、新しいコマンドに変えた）。
 
-PRの本文の「直さないもの」に入れる文：
+## 走らせていない
 
-- 時計を8秒以上戻した端末で、競合コピーを取り込んだあとに足した項目は、この変更の後も失われうる（cloud-2 の種343、22手。`main` と同じ結果）。#1662 の原因2は、この変更で全部は直らない。
-
-本文の「何を直すか」の3（時計を戻した端末で足した項目）は、「3秒戻した場合と、再起動の場合（`clock_set_back.rs` のテスト）は直る。8秒以上戻し、競合コピーが関わる形は残る」と限る必要がある。
-
-## 止めてあるもの
-
-- 元のIDを残す手立て（99c0c6e2）。
+- 全ケース表（頼まれていない）。
+- Windows、macOS、シェルのジョブ。

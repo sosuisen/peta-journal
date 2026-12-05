@@ -1,0 +1,91 @@
+# refactor(journal-core): read the time only through the injected Clock
+
+Closes #1668
+
+Refs #1657
+
+ブランチ：`refactor/journal-core-reads-time-through-clock`。`origin/main` 00966080 をマージした先頭は accd8548 である（**まだ push していない**。`scratch/pr-1681-merged-on-00966080.patch` が、`main` 00966080 からの差分の全体である）。
+
+## 開発者の了解が要ること（検証のファイルを変える）
+
+このPRは、`scripts/checks.mjs` と `scripts/verification.test.mjs` を変える。検証を強める変更で、弱める所は無い。
+
+- journal のジョブの clippy の段のコマンド：
+  - 前：`cargo clippy --all-targets --workspace`
+  - 後：`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`
+- 理由：clippy は、`journal/clippy.toml` の `disallowed-methods` を警告として出すだけで、終了コードは 0 である。`clippy.toml` だけでは何も止まらない。
+- `checks.mjs` の `rust(args, coverage, lints)`：3つめの引数 `lints` を足した。`main` の形（各段の `does` の印、PR #1741 の `changed`）はそのままである。`lints` を渡すのは journal だけで、`client` と `atlas` のコマンドは前と同じである。
+- `verification.test.mjs` が今固定すること：
+  - 足したテスト `the lint of the journal job fails on a method that journal/clippy.toml disallows`：journal のジョブの clippy の段が、ちょうど上の「後」のコマンド1つであること。`journal/clippy.toml` が `chrono::Utc::now`、`chrono::Local::now`、`std::time::SystemTime::now`、`std::time::Instant::now` の4つを持つこと。
+  - 今あるテスト `the hook keeps the format, the lint and the tests of the rust jobs, …`：journal の clippy の段の期待するコマンド1行を、「後」に変えた。ほかは変えていない。
+- `node scripts/checks.mjs run guard`：exit 0。161件が通る。
+
+## 何を変えたか
+
+`journal-core` が今の時刻を直接読んでいた所を、外から受け取った `Clock` から読む形にした。テストが時計を決められる。ADR 106 の Confidence Level に挙げた所で、#1657 の前提である。
+
+- **`begin` と `end`**（`item_service.rs`）：`now_in_seconds()`（`chrono::Utc::now()`）をやめ、`ItemService` が受け取った `Clock` の時刻を秒まで書く。使うのは端末の時計（`CoreHost.clock`）である。行に日付を付ける時計（`Db` の `RisingClock`）は使わない。
+- **待ち**（`export_service.rs` の `overwrite_wait`、`import_service.rs` の `copy_wait`）：`Instant::now` をやめ、新しい型 `clock::Wait` で測る。
+  - 時計が待ちの始まりより前に戻ったら、`Wait::is_over` は始まりを今に動かし、数え直す。時計が1時間戻っても、待ちは1時間にならない。
+  - 時計が先へ飛ぶと、待ちは短くなる。これは直していない。
+- **lint**：`journal/clippy.toml` の `disallowed-methods` に4つのメソッドを入れた。許す所には、理由つきの `#[allow(clippy::disallowed_methods, reason = "…")]` を書いた。
+
+## `main` とのマージ（accd8548）
+
+衝突は2つのファイルである。
+
+- `export_service.rs`：
+  - 構造体の `waiting`：`main` の側（`FileGate`、`Step`、テストのフック）を取り、型だけをこのPRの `BTreeMap<Hmtid, i64>` にした（`Instant` をやめたため）。
+  - `backup_before_overwrite`：`main` の側（PR #1711、#1709。時刻は `Db::device_now_millis` から受け取り、写しのパスを返す）を取った。このPRが足していた `#[allow]` と `chrono::Local::now()` の行は無くなった。
+- `import_service.rs` の `write_conflict_backup`：`main` の側を取った。同じく `#[allow]` は無くなった。
+- `#1642 changes this function` と書いた `#[allow]` は、1つも残っていない。`chrono::Local::now` を呼ぶ所は、`journal` の下に無い。
+- PR #1686 の待ち（`read_stable`、ゲート）と PR #1709 の改名の枝：新しく時計を直接読む所は無い。`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods` が、マージ後に何も直さずに通った。`overwrite_wait` と `copy_wait` の読みは、このPRの `Wait` の形に自動で混ざり、読んで確かめた（`export_service.rs:328-332`、`import_service.rs:386-387`）。
+
+## #1668 のチェックボックス
+
+1. `item_service.rs` の `now_in_seconds()` を `Clock` から読む：**このPRで済んだ**。`journal/journal-core/src/application/item_service.rs:178`（`clock`）、`:183`（`in_seconds`）、`:1083`、`:1087`。
+2. `overwrite_wait` と `copy_wait` をテストから決められる形にする：**このPRで済んだ**。`journal/journal-core/src/clock.rs:26`（`Wait`）、`export_service.rs:328-332`、`import_service.rs:386-387`。
+3. 直接読む所を `journal-core` と `journal-server` で調べ、一覧にする：**このPRで済んだ**。下の一覧（19か所）。
+4. lint で止め、許す所は理由を書く：**このPRで済んだ**。`journal/clippy.toml`、`scripts/checks.mjs` の journal のジョブ。
+5. `.conflict` のファイル名の `chrono::Local::now()`：**`main` で、PR #1711 が済ませた**。`export_service.rs:551`（`backup_before_overwrite`）、`:562`（`keep_conflict_copy`）、`import_service.rs:603`（`device_now_millis`）、`path_mapper.rs:159`（`conflict_time`）。
+
+5つとも済んだので、`Closes #1668` と書いた。
+
+## 時計を直接読む所の一覧（`#[allow(clippy::disallowed_methods)]`、19か所）
+
+| 場所 | 読むもの | 許す理由 |
+|---|---|---|
+| `journal-core/src/clock.rs:59` `SystemClock::now_millis` | `Utc::now` | 本物の時計。システムの時刻を読む、ただ1つの所 |
+| `journal-core/src/application/extension_runtime/quickjs.rs:105` `run`、`:230` `confirm_fn` | `Instant::now` | 拡張の時間の上限は本物の時間である。終わらないスクリプトを止めるので、テストの時計では止められない |
+| `journal-core/src/infrastructure/search.rs:219` `commit` | `Instant::now` | ログの行のための計時だけ |
+| `journal-core/src/infrastructure/export/import_service.rs:364` | `Instant::now` | ログの行のための計時だけ |
+| `journal-core/src/infrastructure/export/reconcile_service.rs:127` `do_scan` | `Instant::now` | ログの行のための計時だけ |
+| `journal-server/src/infrastructure/log_file.rs:27` `appender` | `Utc::now` | 本物のサーバーのログのファイル名の日付。`LogFile::open` は日付を関数で受け取り、テストは自分の関数を渡す |
+| `hmtid/src/lib.rs:324` `Generator::generate` | `SystemTime::now` | 時計を持たない呼び手のための入口。`journal-core` は `generate_at` に `Clock` の時刻を渡す |
+| `journal-core/src/application/confirm_service.rs:160`、`quickjs.rs:648`、`:674`（単体テスト） | `Instant::now` | 呼び出しにかかる時間を、本物の時間で確かめるテスト |
+| `journal-core/tests/common/mod.rs:228`、`journal-server/tests/it/watch.rs:44`、`:272` | `Instant::now` | 別のスレッドやOSを待つテストの、本物の時間の上限 |
+| `journal-core/tests/it/item_merge.rs:463` | `SystemTime::now` | ファイルの時刻は、ファイルシステムの時刻である |
+| `journal-server/tests/it/asset_names.rs:60` | `Utc::now` | ファイルシステムが日付を付けるファイルと比べる |
+| `journal-server/tests/mcp/main.rs:575` `nanos` | `SystemTime::now` | 回ごとに違う名前を作る数 |
+| `journal-core/examples/commit_bench.rs:3`、`journal-server/examples/save_bench.rs:3` | `Instant::now` | ベンチマーク |
+
+行に書く日付に関わる所は、この中に無い。
+
+## 開発者に確かめていただきたいこと
+
+1. **`begin` と `end` を端末の時計から取ること。** `RisingClock` は端末の時計より最大10分先へ進む（ADR 105）ので、使うと `begin` から `end` までの時間が狂う。本番では振る舞いは変わらない（前もシステムの時計だった）。
+2. **待ちをシステムの時計で測ること。** `Instant`（単調な時計）をやめたので、時計が先へ飛ぶと待ちが短くなる。上書きの待ちが短くなっても、上書きの前に写しを作るので中身は失わない。複製の待ちが短くなると、名前を変えている途中のファイルを複製として取り込むことがありえる（考えた。確かめていない）。別の案は、`Clock` に単調な読みを足すことである。
+
+## 測定（accd8548、このコンテナー）
+
+- このコンテナーは root で動く。書けないフォルダーを使う `writing_files` の4つのテストは、root では `main` でも落ちるので、`setpriv --bounding-set=-dac_override,-dac_read_search` で走らせた。
+- `node scripts/checks.mjs run journal`：exit 0。`cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`、`cargo test --workspace`（journal-core：単体 230、結合 458、無視 8）、`cargo cov --summary-only`（行 95.79%、関数 95.49%、領域 89.90%）、`cargo test -p journal-core --no-default-features`（230 + 458）。
+- `node scripts/checks.mjs run guard`：exit 0、161件。
+- ミューテーション（`cargo mutants --in-place --in-diff`、`origin/main` からの `journal-core/src` の変更行）：20個。検出 17、不成立 3、見逃し 0。
+- lint が止めること：`item_service.rs` にわざと `chrono::Utc::now()` を入れた。前のコマンドは終了コード 0、後のコマンドは `error: use of a disallowed method` で 101。違反は消した。
+
+## 確かめていないこと
+
+- 時計が先へ飛んだときの、複製の待ち。
+- Windows と macOS での clippy（CI が走らせる）。
+- シェルのジョブ（journal のPRで CI が走らせる）。
