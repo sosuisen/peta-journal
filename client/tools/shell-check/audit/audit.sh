@@ -15,6 +15,7 @@
 #   client/tools/shell-check/audit/audit.sh stickies-win 3 /tmp/audit R1 R3    # some of them
 # Then <out-dir>/table.md is the table: one line per patch, the failed tests with the count of
 # the runs they failed in. <out-dir>/<patch>.txt has each run and the failure messages.
+# `<runs>` = table only writes the table again from the files in <out-dir>.
 # Delete the branches afterwards: git push origin --delete audit/<shell>/<patch>-<commit> ...
 #
 # A new shell: put its patches in audit/<shell>/ and add a case below with the name of its job
@@ -81,6 +82,7 @@ run_once() {
 }
 
 for name in "${patches[@]}"; do
+  [ "$runs" = table ] && break
   (
     branch=$(branch_of "$name")
     file="$out/$name.txt"
@@ -97,9 +99,11 @@ wait
   for name in "${patches[@]}"; do
     file="$out/$name.txt"
     done_runs=$(grep -c "^run [0-9]*: [0-9]" "$file" || true)
-    failed=$(grep -oE "^   *failed [A-Za-z0-9_]+" "$file" | awk '{print $2}' | sort | uniq -c | awk '{printf "%s%s (%s)", sep, $2, $1; sep=", "}')
-    steps=$(grep -oE "step failed: .*" "$file" | sort | uniq -c | awk '{c=$1; $1=""; printf "%s%s (%s)", sep, substr($0,2), c; sep=", "}')
-    echo "| $name | $done_runs | ${failed:-none}${steps:+; $steps} |"
+    failed=$( (grep -oE "^   *failed [A-Za-z0-9_]+" "$file" || true) | awk '{print $2}' | sort | uniq -c | awk '{printf "%s%s (%s)", sep, $2, $1; sep=", "}')
+    steps=$( (grep -oE "step failed: .*" "$file" || true) | sort | uniq -c | awk '{c=$1; $1=""; printf "%s%s (%s)", sep, substr($0,2), c; sep=", "}')
+    # A failed step with no failed test is a build or a check that failed: name it
+    if [ -n "$failed" ]; then steps=""; fi
+    echo "| $name | $done_runs | ${failed:-${steps:-none}} |"
   done
 } > "$out/table.md"
 cat "$out/table.md"
