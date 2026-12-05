@@ -156,3 +156,75 @@ fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_five_minutes_rea
     assert_eq!(b.bodies(&page), ["x", "y from A"]);
     assert_eq!(a.bodies(&page), ["x", "y from A"]);
 }
+
+/// The text of the copies of its own pages that a device kept (`.conflict-local-`).
+fn local_copies(device: &Device) -> Vec<String> {
+    (device.conflicts().iter())
+        .filter(|path| path.contains(".conflict-local-"))
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect()
+}
+
+// 上限（10分）より大きく時計を戻した端末が、相手のファイルを取り込んだあとで足した項目は、相手の次のファイルで消える。
+// 消える前のページは、conflict-localに残る。ファイルの時刻が上限より先なので、端末の時計はそれを追えず、
+// 足した項目の日付は「前回の同期」より後にならない（#1662の原因2の、上限の外）。
+#[test]
+fn the_item_that_a_device_set_back_by_a_day_added_and_the_merge_deletes_stays_in_a_local_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    set_back(&a, 86_400_000);
+    b.add(&page, "from B");
+    b.export();
+    // The file of B reaches A a moment after B wrote it
+    real_time_passes();
+    a.receive(&b, PAGE);
+
+    a.add(&page, "from A");
+    time_passes(&[&b]);
+    b.add(&page, "more from B");
+    a.receive(&b, PAGE);
+
+    assert_eq!(a.bodies(&page), ["from B", "more from B"]);
+    let copies = local_copies(&a);
+    assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
+    assert!(copies[0].contains("from A"), "{}", copies[0]);
+}
+
+// 相手が消した項目を、この端末が変えていなければ、取り込みはその項目を消し、控えを作らない。
+#[test]
+fn an_item_that_the_other_device_deleted_and_this_one_did_not_change_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    time_passes(&[&b]);
+    b.delete(&y);
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// この端末が書き出した項目を相手が消したときも、その項目はファイルにあったので、控えを作らない。
+#[test]
+fn an_item_that_this_device_wrote_out_and_the_other_one_deleted_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    b.receive(&a, PAGE);
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+
+    time_passes(&[&b]);
+    b.delete(&y);
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
