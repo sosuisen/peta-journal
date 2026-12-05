@@ -108,11 +108,12 @@ fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_f
     );
 }
 
-// 原因3：10分より大きく時計を戻して再起動した端末は、前より前の日付を付ける。その端末の編集は、相手で負ける。
-// 起動のときにDBのいちばん後の日付から始める決まり（ADR 105の決定3）は、上限（今 + 10分）より後の日付を使わない。
+// 上限（10分）より大きく時計を戻して再起動した端末の編集は、負ける。相手は、その編集の入ったファイルを`.conflict`に残す。
+// 起動のときにDBのいちばん後の日付から始める決まり（ADR 105の決定3）は、上限（今 + 10分）より後の日付を使わないので、
+// 端末は前より前の日付を付ける。#1662で、この場面は受け入れると決めた。
 #[test]
-#[ignore = "#1662: a device started again with its clock set back by more than the limit dates its edit before the item"]
-fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_a_day_reaches_the_other_device() {
+fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_a_day_loses_and_stays_in_a_backup()
+{
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_devices(dir.path());
     let page = a.page_in("d/", "a").unwrap();
@@ -126,8 +127,13 @@ fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_a_day_reaches_th
     b.receive(&a, PAGE);
     a.receive(&b, PAGE);
 
-    assert_eq!(b.bodies(&page), ["x", "y from A"]);
-    assert_eq!(a.bodies(&page), ["x", "y from A"]);
+    assert_eq!(b.bodies(&page), ["x", "y"]);
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    let backups: Vec<String> = (b.conflicts().iter())
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect();
+    assert_eq!(backups.len(), 1, "{:?}", b.conflicts());
+    assert!(backups[0].contains("y from A"), "{}", backups[0]);
 }
 
 // 上限（10分）の内で時計を戻して再起動した端末の編集は、相手に届く。DBのいちばん後の日付から始めるからである（ADR 105の決定3）。

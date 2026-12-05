@@ -46,7 +46,8 @@ pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
 }
 
 /// The latest date the database holds that is not after `limit`: of an item, a page, a
-/// deleted item, a definition or a deleted definition. The clock starts from it, so that a
+/// deleted item, a definition, a deleted definition or the last sync of a file, which may be
+/// the time of the file (#1662). The clock starts from it, so that a
 /// device does not forget the dates it took in when it starts again (ADR 105). A date past
 /// the limit is one the clock ignores, here as when it is read from a file.
 fn latest_date(conn: &Connection, limit: i64) -> rusqlite::Result<Option<i64>> {
@@ -58,6 +59,7 @@ fn latest_date(conn: &Connection, limit: i64) -> rusqlite::Result<Option<i64>> {
              UNION ALL SELECT MAX(modified) FROM property_definitions WHERE modified <= ?1
              UNION ALL SELECT MAX(deleted_date) FROM deleted_property_definitions
                  WHERE deleted_date <= ?1
+             UNION ALL SELECT MAX(last_synced) FROM file_sync_state WHERE last_synced <= ?1
          )",
         [limit],
         |r| r.get(0),
@@ -802,7 +804,7 @@ mod tests {
         );
     }
 
-    // いちばん後の日付は、項目、ページ、消した項目、定義、消した定義のどこにあっても読む。
+    // いちばん後の日付は、項目、ページ、消した項目、定義、消した定義、ファイルの「前回の同期」のどこにあっても読む。
     #[test]
     fn the_latest_date_is_read_from_every_table_that_holds_dates() {
         let page = format!(
@@ -824,7 +826,20 @@ mod tests {
             NOW + 5_000
         );
 
-        for sql in [page, deleted_item, definition, deleted_definition] {
+        let last_synced = format!(
+            "INSERT INTO file_sync_state \
+             (rel_path, page_id, content_hash, file_size, file_mtime, last_synced, synced_at) \
+             VALUES ('docs/d/a.md', 'p1', 'hash', 1, 1, {}, 1);",
+            NOW + 5_000
+        );
+
+        for sql in [
+            page,
+            deleted_item,
+            definition,
+            deleted_definition,
+            last_synced,
+        ] {
             assert_eq!(first_date_after_a_start_with(&sql), NOW + 5_001, "{sql}");
         }
     }
@@ -842,6 +857,22 @@ mod tests {
             first_date_after_a_start_with(&item_dated("i1", limit + 1)),
             NOW + 1
         );
+    }
+
+    // ファイルの「前回の同期」も、上限ちょうどからは始め、それより後は除く。
+    #[test]
+    fn a_start_takes_a_last_sync_at_the_limit_and_leaves_out_one_past_it() {
+        let limit = NOW + RISE_LIMIT_MILLIS;
+        let synced = |date: i64| {
+            format!(
+                "INSERT INTO file_sync_state \
+                 (rel_path, page_id, content_hash, file_size, file_mtime, last_synced, synced_at) \
+                 VALUES ('docs/d/a.md', 'p1', 'hash', 1, 1, {date}, 1);"
+            )
+        };
+
+        assert_eq!(first_date_after_a_start_with(&synced(limit)), limit + 1);
+        assert_eq!(first_date_after_a_start_with(&synced(limit + 1)), NOW + 1);
     }
 
     // 上限より後の日付があっても、上限の内でいちばん後の日付から始める。
