@@ -725,3 +725,54 @@ fn same_types(a: &[String], b: &[String]) -> bool {
     let sb: BTreeSet<&String> = b.iter().collect();
     sa == sb
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the merge of a file without the item marks the page as lost here, for an item
+    /// only in the DB, dated 100, that the merge deletes.
+    fn lost_here_with(synced_at: i64, latest_given: i64) -> bool {
+        let item = Item {
+            id: Hmtid::parse("2026-12-05-00-00-00-AAAAAAA").unwrap(),
+            page_id: Hmtid::parse("2026-12-05-00-00-00-BBBBBBB").unwrap(),
+            parent_item_id: None,
+            dir_path: "d/".to_string(),
+            name: "a".to_string(),
+            item_type: "doc".to_string(),
+            created_date: 100,
+            modified_date: 100,
+            idx: "a0".to_string(),
+            level: 1,
+            body: "only here".to_string(),
+            collapsed: false,
+            types: Vec::new(),
+            transclude_item_id: None,
+        };
+        let existing = [item];
+        let facts = MergeFacts {
+            by_id: &BTreeMap::new(),
+            page_modified: 100,
+            file_modified: 200,
+            mode: MergeMode::ItemByItem {
+                last_synced: 200,
+                synced_at,
+            },
+            latest_given,
+            scalars: &BTreeMap::new(),
+            lists: &BTreeMap::new(),
+        };
+        let plan = plan_merge(&[], &existing, &facts);
+        assert!(plan.entries.is_empty(), "the merge deletes the item");
+        plan.lost_here
+    }
+
+    // マージが消す、DBにだけある項目は、この端末が最後の同期より後に日付を付けたものなら、失われる変更である。
+    // 最後の同期と同じ日付の項目は、その同期で書くか取り込むかしたものなので、失われる変更ではない。
+    #[test]
+    fn an_item_the_merge_deletes_is_lost_here_only_when_this_device_dated_it_after_its_last_sync() {
+        assert!(lost_here_with(99, 100));
+        assert!(!lost_here_with(100, 100));
+        assert!(!lost_here_with(99, 99));
+    }
+}

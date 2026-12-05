@@ -43,4 +43,3 @@ mod transclusion;
 mod two_blocks;
 mod unclosed_blocks;
 mod updating_items;
-mod verify_1662_walk;
