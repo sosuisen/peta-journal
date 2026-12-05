@@ -506,10 +506,13 @@ impl World {
                 std::fs::write(&target, content).unwrap();
                 // A cloud folder brings a file later than the device wrote its own. Here it
                 // can come within the same tick of the file system, with the same size: the
-                // scan would take the file for the one it wrote. So the file is dated later
+                // scan would take the file for the one it wrote. So the file is dated later. A
+                // file written long before keeps the time of this write: dated back to just
+                // after the old one, it would look older than the change it brings
                 if let Ok(before) = time_before {
-                    let later = before + std::time::Duration::from_millis(5);
                     let file = std::fs::File::options().write(true).open(&target).unwrap();
+                    let written = file.metadata().and_then(|m| m.modified()).unwrap();
+                    let later = written.max(before + std::time::Duration::from_millis(5));
                     file.set_modified(later).unwrap();
                 }
             }
