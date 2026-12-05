@@ -52,6 +52,9 @@ pub struct Bounds {
     pub timers_at_the_end: bool,
     /// The server gets and answers the requests in the order the core sent them.
     pub arrive_in_order: bool,
+    /// The blur of the field a click leaves reaches the core apart from the click, at any
+    /// later time (stickies-win's `FinishEditingLater`).
+    pub late_blur: bool,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -108,6 +111,8 @@ pub enum Step {
     ServerAnswers { request: usize, ok: bool },
     /// The oldest timer fires.
     TimerFires,
+    /// The core gets the oldest blur of a field a click left (`Bounds::late_blur`).
+    LateBlur,
 }
 
 enum Sent {
@@ -131,6 +136,8 @@ struct Order {
 /// The stand-in shell.
 #[derive(Default)]
 struct Shell {
+    /// The blurs of the fields clicks left, not sent yet (`Bounds::late_blur`).
+    late: VecDeque<Event>,
     drawn: Option<OutlineView<RichText>>,
     field: Option<Field>,
     /// The last number the shell gave the body of each item (ADR 104 decision 1).
@@ -258,6 +265,9 @@ impl World {
         if !self.shell.outbox.is_empty() {
             steps.push(Step::CoreGets);
         }
+        if !self.shell.late.is_empty() {
+            steps.push(Step::LateBlur);
+        }
         if self.shell.drawn.as_ref() != Some(&self.view) {
             steps.push(Step::ShellDraws);
             // Fairness: a shell draws in time. Without this, a shell that never draws holds a
@@ -303,6 +313,12 @@ impl World {
                     reference.act(&act);
                 }
                 self.user(act);
+            }
+            Step::LateBlur => {
+                let event = self.shell.late.pop_front().unwrap();
+                self.trace
+                    .push(format!("core gets the late {}", short(&event)));
+                self.core(event);
             }
             Step::CoreGets => {
                 let (number, sent) = self.shell.outbox.pop_front().unwrap();
@@ -727,7 +743,14 @@ impl World {
             place: EditPlace::Markdown(len),
         });
         if let Some(left) = left.filter(|left| left != item_id) {
-            self.send(Event::EditFinished { item_id: left });
+            let blur = Event::EditFinished { item_id: left };
+            if self.bounds.late_blur {
+                self.trace
+                    .push(format!("    shell will send {}", short(&blur)));
+                self.shell.late.push_back(blur);
+            } else {
+                self.send(blur);
+            }
         }
     }
 

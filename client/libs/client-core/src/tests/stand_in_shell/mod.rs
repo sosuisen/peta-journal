@@ -23,12 +23,22 @@ const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
 const IN_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: true,
+    late_blur: false,
 };
 
 /// As `IN_ORDER`, but the requests may reach the server in any order.
 const ANY_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: false,
+    late_blur: false,
+};
+
+/// As `IN_ORDER`, but the blur of the field a click leaves may reach the core at any later
+/// time.
+const LATE_BLUR: Bounds = Bounds {
+    timers_at_the_end: true,
+    arrive_in_order: true,
+    late_blur: true,
 };
 
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
@@ -237,6 +247,25 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             "move undo y",
             two(vec![MoveDown, Undo, Letter('y')], &[], IN_ORDER),
             Some(20),
+        ),
+        // The holes the reviews of #1699 found, with the blur of a click late
+        (
+            "x click b, a, outside, late blur",
+            two(
+                vec![Letter('x'), Click("b"), Click("a"), ClickOutside],
+                &[],
+                LATE_BLUR,
+            ),
+            Some(3000),
+        ),
+        (
+            "x click b, a, move, outside, late blur",
+            two(
+                vec![Letter('x'), Click("b"), Click("a"), MoveDown, ClickOutside],
+                &[],
+                LATE_BLUR,
+            ),
+            Some(3000),
         ),
         // The shapes of the review of #1646 (中1, 中2, 中3)
         (
