@@ -849,7 +849,6 @@ fn held_after_enter(keys: &[DeferredKey]) -> Harness {
 
 // 預かり中に上の矢印と「x」を打つと、シェルが矢印を新しい項目の欄で押し、編集が上の項目へ移る。「x」はその上の項目に入り、編集は新しい項目へ戻らない（ADR 104 決定3、#1636）。
 #[test]
-#[ignore = "#1704: the keys after a played arrow go to the item of the order"]
 fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
     let mut h = held_after_enter(&[named("ArrowUp"), key("x")]);
     assert_eq!(
@@ -873,9 +872,8 @@ fn a_key_held_after_an_arrow_up_goes_to_the_item_the_arrow_moved_to() {
     assert_eq!(edited(&h), (a.clone(), a));
 }
 
-// 預かり中にShift+上の矢印と「x」を打つと、シェルがShift+矢印を新しい項目の欄で押し、項目の選択に移る。編集している項目はなくなるので、「x」はどの欄にも渡らず、コアは選択の画面から編集へ引き戻さない（ADR 104、3a「選択の画面に移ったとき」）。
+// 預かり中にShift+上の矢印と「x」を打つと、シェルがShift+矢印を新しい項目の欄で押し、項目の選択に移る。編集している項目はなくなるので、「x」はどの欄にも渡らず、コアは選択の画面から編集へ引き戻さない（ADR 104、3a「選択の画面に移ったとき」）。捨てたことは、ログに残る。
 #[test]
-#[ignore = "L6 of the review of #1646: 3a reopens the item where the hold began; to decide"]
 fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
     let mut h = held_after_enter(&[
         DeferredKey {
@@ -901,4 +899,203 @@ fn a_key_held_after_a_shift_arrow_goes_nowhere_once_the_items_are_selected() {
         replayed(&h)
     );
     assert!(!h.view().outline.key_relay_holding);
+    assert!(
+        crate::app::take_logged()
+            .iter()
+            .any(|line| line.contains("held keys went")),
+        "the log tells that the keys went"
+    );
+}
+
+// ---- One rule, scope (イ): the keys held go to the item the user is in now ----
+
+/// Items `a`, `b` and `c`, `a` edited with the cursor at 5. The field of an order takes the
+/// keyboard only at `take_focus`.
+fn three_items() -> Harness {
+    let mut h = Harness::with_items(vec![
+        item("a", 1, "hello world"),
+        item("b", 1, "body of b"),
+        item("c", 1, "body of c"),
+    ]);
+    h.model.state.add_editing_item("a");
+    h.model.state.set_focused_item("a", Some(5));
+    h.focus_takes_time = true;
+    h
+}
+
+/// The user clicks the item `to`, leaving the field of `from`.
+fn click(h: &mut Harness, from: &str, to: &str) {
+    h.send(Event::EditRequested {
+        item_id: to.into(),
+        place: crate::app::EditPlace::Markdown(1),
+    });
+    h.send(Event::EditFinished {
+        item_id: from.into(),
+    });
+}
+
+fn held(h: &mut Harness, keys: &[&str]) {
+    for k in keys {
+        let k = if k.len() == 1 { key(k) } else { named(k) };
+        h.send(Event::KeyHeld(k));
+    }
+}
+
+fn keys(list: &[&str]) -> Vec<String> {
+    list.iter().map(|k| k.to_string()).collect()
+}
+
+// 分割の答えの前に「x」を打ち、項目bをクリックして「y」を打つと、分割が成功したあと、xとyはbへの注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_split_succeeds_go_to_the_item_clicked_in_the_meantime() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x"]);
+    click(&mut h, "a", "b");
+    held(&mut h, &["y"]);
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), keys(&["x", "y"])))
+    );
+}
+
+// 分割の答えの前に項目bをクリックすると、分割が成功したあとも、編集はbに残る（範囲イ）。
+#[test]
+fn the_edit_stays_in_the_item_clicked_before_a_split_succeeds() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x"]);
+    click(&mut h, "a", "b");
+
+    h.release_held();
+    h.take_focus();
+
+    assert_eq!(h.model.state.focused_item_id(), Some("b"));
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 結合の答えの前に「x」を打ち、項目cをクリックすると、結合が成功したあと、xはcへの注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_join_succeeds_go_to_the_item_clicked_in_the_meantime() {
+    let mut h = three_items();
+    h.model.state.add_editing_item("b");
+    h.model.state.set_focused_item("b", Some(0));
+    h.hold("ApplyBatch");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    held(&mut h, &["x"]);
+    click(&mut h, "b", "c");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("c".to_string()), keys(&["x"])))
+    );
+}
+
+// 移動の答えの前に「x」を打ち、項目cをクリックすると、移動が成功したあと、xはcへの注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_move_succeeds_go_to_the_item_clicked_in_the_meantime() {
+    let mut h = three_items();
+    h.hold("MoveItems");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    held(&mut h, &["x"]);
+    click(&mut h, "a", "c");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("c".to_string()), keys(&["x"])))
+    );
+}
+
+// 分割の答えの前に「x」、左の矢印、「w」を打ってから項目bをクリックすると、分割が成功したあと、最初の注文はbへ、xと左の矢印を渡す。矢印のあとのキーは、次の注文を待つ（範囲イ）。
+#[test]
+fn keys_and_an_arrow_held_before_a_click_go_to_the_item_clicked_up_to_the_arrow() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x", "ArrowLeft", "w"]);
+    click(&mut h, "a", "b");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), keys(&["x", "ArrowLeft"])))
+    );
+}
+
+// 分割の答えの前に項目bをクリックし、さらに項目cをクリックすると、分割が成功したあと、預かったキーは、最後にクリックしたcへの注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_split_succeeds_go_to_the_item_clicked_last() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x"]);
+    click(&mut h, "a", "b");
+    held(&mut h, &["y"]);
+    click(&mut h, "b", "c");
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("c".to_string()), keys(&["x", "y"])))
+    );
+}
+
+// 分割の答えの前に項目bをクリックし、そのあとサーバーが分割を断ると、預かったキーは、預かりを始めたaでなく、bへの注文で渡る（範囲イ）。
+#[test]
+fn keys_held_before_a_refused_split_go_to_the_item_clicked_in_the_meantime() {
+    let mut h = three_items();
+    h.hold("ApplyBatch");
+    h.api.fail_next("ApplyBatch", "offline");
+    enter(&mut h, "a", 5);
+    held(&mut h, &["x"]);
+    click(&mut h, "a", "b");
+    held(&mut h, &["y"]);
+
+    h.release_held();
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("b".to_string()), keys(&["x", "y"])))
+    );
+}
+
+// 項目を選んでいる間に、預けたキーが届くと、コアはどの欄にも返さない。捨てたことは、ログに残る（ADR 104 3a「選択の画面に移ったとき」）。
+#[test]
+fn a_key_held_while_items_are_selected_goes_nowhere_and_the_log_tells_so() {
+    let mut h = held_after_enter(&[DeferredKey {
+        shift_key: true,
+        ..named("ArrowUp")
+    }]);
+    h.send(Event::ShiftSelect {
+        item_id: "inserted1".into(),
+    });
+    h.take_focus();
+    let orders = replayed(&h).len();
+    crate::app::take_logged();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert_eq!(replayed(&h).len(), orders);
+    assert!(h.model.state.editing_item_ids().is_empty());
+    assert!(
+        crate::app::take_logged()
+            .iter()
+            .any(|line| line.contains("held keys went")),
+        "the log tells that the key went"
+    );
 }

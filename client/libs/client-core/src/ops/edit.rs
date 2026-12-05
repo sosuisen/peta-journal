@@ -561,6 +561,22 @@ fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
         .map(|id| KeyTarget::new(id, None))
 }
 
+/// One rule (spike, (イ)): the item the user went to since the hold began, as by a click, when
+/// it is none of `own`: the items of the edit that moves. None when the user stayed in them.
+pub fn the_item_the_user_went_to(model: &Model, own: &[&str]) -> Option<String> {
+    edited(model, None)
+        .map(|now| now.item_id)
+        .filter(|now| !own.contains(&now.as_str()))
+}
+
+/// One rule (spike, (イ)): the edit moved, but the user went to `went` since: the keys held go
+/// there, and the edit stays there.
+pub fn keys_to_where_the_user_went(model: &mut Model, went: String) -> Cmd {
+    let keys = model.key_relay.hand_over();
+    let order = model.state.order_focus(Some(&went));
+    run(move |api| async move { api.focus_editor(Some(went), keys, order).await })
+}
+
 /// The editor where the hold started, while its item is still there.
 fn origin(model: &Model) -> Option<KeyTarget> {
     model
@@ -574,7 +590,13 @@ fn origin(model: &Model) -> Option<KeyTarget> {
 /// not done. The keys go back where the hold started, as if the user had not pressed the key
 /// that moves the edit (ADR 104, 3a).
 pub fn keys_back_where_the_hold_started(model: &mut Model) -> Cmd {
-    let target = origin(model).or_else(|| edited(model, None));
+    // One rule (spike, (イ)): when the user went to another item since, the keys go there
+    let own: Vec<String> = origin(model).map(|o| o.item_id).into_iter().collect();
+    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+    let target = match the_item_the_user_went_to(model, &own) {
+        Some(went) if !own.is_empty() => Some(KeyTarget::new(&went, None)),
+        _ => origin(model).or_else(|| edited(model, None)),
+    };
     give_back(model, target)
 }
 
