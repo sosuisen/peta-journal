@@ -470,6 +470,9 @@ fn print_the_holes_of_every_scenario() {
                     continue;
                 }
             }
+            // SIS_SEEDS: at least this many seeds for a scenario run by seeds
+            let at_least = std::env::var("SIS_SEEDS").ok().and_then(|n| n.parse().ok());
+            let seeds = seeds.map(|n| at_least.map_or(n, |m: u64| n.max(m)));
             let start = std::time::Instant::now();
             let found = match seeds {
                 None => every_order(&case, 20_000),
