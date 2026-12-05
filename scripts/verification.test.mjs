@@ -875,6 +875,33 @@ test('the lint of the journal job fails on a method that journal/clippy.toml dis
   assert.deepEqual(disallowedMethods(read('journal/clippy.toml')), CLOCK_READS);
 });
 
+// The Rust files under the `src` folders of the crates of journal
+function journalSources(dir = join(ROOT, 'journal')) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === 'target' ? [] : journalSources(path);
+    return /[/\\]src[/\\]/.test(path) && path.endsWith('.rs') ? [path] : [];
+  });
+}
+
+// An attribute for a whole crate or module (`#![allow(...)]`) that allows the lint
+const allowsForAll = (source) => /#!\[allow\([^\]]*disallowed_methods/.test(source);
+
+// journalのクレートの本体は、時計を直接読むことを、クレートやモジュールの全体では許さない。許すのは、理由を書いた1か所ずつである。
+test('no crate or module of journal allows the disallowed methods as a whole', () => {
+  const sources = journalSources();
+  assert.ok(sources.length > 50, `${sources.length} files`);
+  assert.deepEqual(sources.filter((path) => allowsForAll(readFileSync(path, 'utf8'))), []);
+});
+
+// 全体を許す属性は、何行に分けて書いても見つかる。1か所を許す属性は、当たらない。
+test('an attribute that allows the disallowed methods for a whole crate is found', () => {
+  assert.ok(allowsForAll('#![allow(clippy::disallowed_methods)]'));
+  assert.ok(allowsForAll('#![allow(\n    dead_code,\n    clippy::disallowed_methods,\n    reason = "x"\n)]'));
+  assert.ok(!allowsForAll('#[allow(clippy::disallowed_methods, reason = "x")]\nfn f() {}'));
+  assert.ok(!allowsForAll('#![allow(dead_code)]\n#[allow(clippy::disallowed_methods)]\nfn f() {}'));
+});
+
 // clippy.tomlから読むのは、disallowed-methodsの配列にある、コメントでないpathだけである。
 test('the methods a clippy.toml disallows are read from its array', () => {
   assert.deepEqual(disallowedMethods(CLIPPY_TOML), CLOCK_READS);
