@@ -2,8 +2,8 @@
 
 Refs #1685
 
-ブランチ：`test/sync-matrix-answers-and-keeps`。`origin/main` c1891869 をマージした手元の先頭は ccefee9f である（**まだ push していない**。`scratch/pr-1720-merged-on-c1891869.patch` が `main` からの差分の全体である）。
-作者のマシン（polaris）が止まっているので、cloud-1 がマージを引き継いだ。
+ブランチ：`test/sync-matrix-answers-and-keeps`。`origin/main` 72af29b5 をマージ済みで、先頭は b2ac6fa1 である。
+作者のマシン（polaris）が止まっているので、cloud-1 がマージと、下の決定の反映を引き継いだ。
 
 ## 概要
 
@@ -16,7 +16,7 @@ Refs #1685
 - 「あとの変更が残る」決まりを足した。順番のある組では、時計のずれがなくても、組の2つめの変更（Bの変更）の印が、終わりの両方の端末に残ることを確かめる（`mark_of`）。同時の組には当てない（ADR 006）。
   - 今、Bの変更が失われる組は、一覧に、理由と一緒に並べた（#1682、#1684）。一覧に載った組が決まりを守るようになったときも、テストが落ちる。
 
-## `main` とのマージ（ccefee9f）
+## `main` とのマージ
 
 衝突は `sync_matrix.rs` の4か所である。
 
@@ -28,9 +28,9 @@ Refs #1685
 - `main` の期待（`NOT_AS_TOGETHER`、`NOT_KEPT`、`MOVE_AND_TEXT`、ADR 108 を指すコメント）は、変えていない。
 - 消したり弱めたりしたテストは無い。`NOT_ALIKE` から削除の4件を外すのは、このPRの目的である（確認に答えると、2台が一致する）。
 
-## 見つかったこと：ページの削除に「消す」と答えると、もう1台の編集が、控えなしで失われる（20行）
+## 見つかったこと：ページの削除に「消す」と答えると、もう1台の編集が、控えなしで消える（20行）
 
-行列（1640行）を、このブランチと `main`（c1891869）で1回ずつ走らせた。最終状態か判定が `main` と違うのは、次の20行だけである。20行とも、`main` の決まり「失われた文は、どちらかの端末の `.conflict` のファイルにある」（ADR 105 の決定4、PR #1711）を破る。期待は直していない。
+確認に「消す」と答えるようにすると、行列（1640行）のうち20行で、`main` の決まり「失われた文は、どちらかの端末の `.conflict` のファイルにある」（ADR 105 の決定4、PR #1711）が破れた。
 
 | 組 | 行 | `main` の終わり | このブランチの終わり |
 |---|---|---|---|
@@ -38,40 +38,58 @@ Refs #1685
 | `body/delete-page same-page`、同時、先に書く、Crossed | 5行 | 同上（`NOT_ALIKE`） | 2台ともページなし。`y-E1` は、どの `.conflict` にも無い |
 | `delete-page/body same-page`、同時、先に書く、Straight | 5行 | A：ページなし、B：`a[x,y-E2,z]`（確認を待つ）（`NOT_ALIKE`） | 2台ともページなし。`y-E2` は、どの `.conflict` にも無い |
 
-理由：
+- 尋ねるのは、編集を持つ側の端末である。削除した側は、自分で消したので、尋ねない。
+- `main` では、その端末が確認を待ったまま終わるので、文は残る。「消す」と答えると、ページが消え、文はどの端末にも、どの `.conflict` にも無くなる。
 
-- `main` では、編集を持つ端末が、確認を待ったまま終わる。編集した文はその端末に残るので、「失われた文」は無い。
-- このブランチでは、テストが、その端末で「消す」と答える。ページが消え、編集した文は、どの端末にも、どの `.conflict` のファイルにも無くなる。
-- つまり、`NOT_ALIKE` から外した4件のうち、項目の編集と組になる行は、「一致しない」が「一致するが、文が控えなしで消える」に変わる。
+## 開発者の決定：答えで消したページは、控えを残さない
 
-見立て（考えた。開発者が決めること）：
+開発者は、「消す」と答えたときに控えを残さない、と決めた。これは利用者が命じた削除であり、同期が失ったデータではない。理由は2つである。
 
-- **順番ありの10行**：Bは、Aの編集を取り込んでから、ページを消した。Bの利用者は、その文を見ている。`main` の決まりは、「相手の利用者が見てから変えた、または消した項目の文は、失われたと数えない」としているが、その判定（`second_is_of_the_text_of_first`）は、項目の編集と項目の削除だけを見て、ページの削除を見ない。ページの削除を足せば、この10行は決まりを守る。ただし、これは期待を変えることなので、ここではしていない。
-- **同時の10行**：ページを消した利用者は、もう1台の編集を見ていない。編集した端末で確認に「消す」と答えると、その編集は控えなしで消える。製品では、確認に答えるのは利用者であり、「戻す」も選べる（ADR 030、ADR 031）。これを、利用者の了解のある削除として認めるか、「消す」と答えたときにページの写しを `.conflict` に残すかは、決まっていない。
-- どちらにしても、このPRは、今のままでは行列を通らない（このコンテナーで、8つのうち4つが落ちる。下）。
+1. 利用者は、ファイルの名前を見て、編集を持つ自分の端末で「消す」と答える。その意図は強い。
+2. `.conflict` のファイルは、ただの写しではなく、あとで利用者に判断を求める衝突の跡である。利用者が消すと決めたページがファイルとして残ると、利用者は戸惑う。
 
-## 測定（ccefee9f、このコンテナー）
+この決定は ADR 111（"A Page Deleted by the Answer of the User Leaves No Copy"）に書く。ADR は別のPRである。
 
-- `cargo fmt --check`：通る。`cargo clippy -p journal-core --all-targets`：警告なし。
-- 時計を直接読む所：`sync_matrix.rs` に無い。PR #1681 のブランチ（`journal/clippy.toml` を持つ。`main` c1891869 をマージ済み）に、このファイルを置いて `cargo clippy -p journal-core --all-targets -- -D clippy::disallowed_methods` を走らせ、通った。このブランチに `CLIPPY_CONF_DIR` で当てると、`hmtid/src/lib.rs:324` だけが落ちる（PR #1681 が `#[allow]` を付ける所で、このPRとは関係がない）。
-- `cargo test -p journal-core --test it`（`setpriv` で権限を落として）：470 が通る。無視 10。
-- 行列（`sync_matrix -- --ignored`、1640行）、1回：
-  - このブランチ：8つのうち4つが落ちる（`the_whole_table_part_0`、`_3`、`_4`、`_7`）。決まりを破る行は25行：上の20行と、下の5行。
-  - `main`（c1891869）：8つのうち2つが落ちる（`_3`、`_4`）。決まりを破る行は、下の5行。
-  - **このコンテナーだけで落ちる5行**（`main` と同じ。走査がファイルを取る順のため。spica では `main` は 8/8 と聞いた）：`move-to-page/body same-item` 同時 先に書く Straight 遅れ 3000・300000、`body/move-to-page same-item` 同時 先に書く Crossed 進み 0・3000・300000。メッセージは「`NOT_KEPT` にあるのに、文が失われていない」。
-  - 上の20行のほかに、最終状態が `main` と違う行は無い。
-  - 「あとの変更が残る」決まり（`LATER_NOT_KEPT`）を破る行は無い。PR #1744 と PR #1711 のあとも、一覧の10件は、そのまま当たる。
+## 決定の反映（b7fe89ac、b2ac6fa1）
+
+- 決まり「失われた文は `.conflict` にある」は、**その行で、確認への答えが消したページの文**を数えない。
+  - 例外の一覧に20件を足す形ではない。`second_is_of_the_text_of_first` も広げていない。検査の条件として書いた（`lost_and_deleted_by_answer`）。
+  - 数えないのは、答えがページを消す直前に、そのページの項目が持っていた文だけである。`answer_delete` が、消す直前の項目の文を返す。
+- 代わりに、そういう行には、次を求める：2台は同じになる、どちらにもそのページは無い、どちらにも `.conflict` のファイルは無い。あとで控えを残すようにしたり、消さなくなったりすると、テストが落ちる。
+- 狭さを確かめるテスト（`cargo test` で毎回走る）：
+  - `a_text_that_went_with_a_page_deleted_by_the_answer_is_not_a_lost_text`
+  - `a_text_gone_that_the_page_deleted_by_the_answer_did_not_hold_is_a_lost_text`：答えで消えたページに無かった文は、今までどおり失われた文になる。
+  - `a_lost_text_in_no_conflict_file_breaks_the_rule_when_no_answer_deleted_its_page`
+  - `a_page_with_an_edit_the_other_device_never_saw_goes_whole_by_the_answer_and_leaves_no_copy`：20行のうち3つの形を実際に走らせ、上の期待を確かめる。
+  - `a_page_deleted_by_the_answer_that_stays_or_leaves_a_copy_breaks_the_rule`
+- b7fe89ac は、テストだけを先に入れたコミットで、4件が落ちる（Red）。b2ac6fa1 で通る。
+
+## 測定（b2ac6fa1、cloud-1 のコンテナー）
+
+- `cargo fmt --check`：通る。
+- `cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods`：通る（`main` に入った PR #1681 の `journal/clippy.toml` で）。
+- `cargo test -p journal-core --test it`（`setpriv` で権限を落として）：481 が通る。無視 10。
+- 行列（`sync_matrix -- --ignored`、1640行）、2回：
+  - 8つのうち6つが通る。落ちるのは `the_whole_table_part_3`、`_4` で、決まりを破る行は5行。`main` と同じ5行である。
+  - **このコンテナーだけで落ちる5行**（走査がファイルを取る順のため。spica では `main` は 8/8 と聞いた）：`move-to-page/body same-item` 同時 先に書く Straight 遅れ 3000・300000、`body/move-to-page same-item` 同時 先に書く Crossed 進み 0・3000・300000。メッセージは「`NOT_KEPT` にあるのに、文が失われていない」。
+  - 新しい条件が当たる行は、ちょうど上の20行である（一時的な出力を足して数えた。その出力はコミットしていない）。20行とも、新しい期待（2台が同じ、ページ無し、`.conflict` 無し）を守る。
+  - 「あとの変更が残る」決まり（`LATER_NOT_KEPT`）を破る行は無い。
 
 ## #1685 のチェックボックス
 
-1. 行列のテストで、確認に答えてから比べる：**した**（「消す」と答える）。ただし、上の20行が見つかった。
+1. 行列のテストで、確認に答えてから比べる：**した**（「消す」と答える）。
 2. `NOT_ALIKE` から、削除の4件を外す：**した**。
 3. 削除の2件のテスト（`page_sync_not_alike.rs`）をどこに置くか：**決めていない**。
 
-3つめが残り、20行の扱いも決まっていないので、`Closes` ではなく `Refs #1685` と書いた。
+3つめが残るので、`Closes` ではなく `Refs #1685` と書いた。
 
 ## 確かめていないこと
 
-- 行列は1回だけ走らせた。揺れる行があるかは、見ていない。
-- 確認に「戻す」と答えた場合の行列。
+- 確認に「戻す」（Write selected back）と答えた場合の行列。
+- スマホのアプリ。アプリは尋ねずに消す（ADR 030、ADR 031）。**今回の決定は、これを含まない。**
+- 本物のDropboxが、編集と削除がぶつかったときに、行列のフォルダー（`bring`）と同じように、編集済みのファイルを消すか。
 - spica と CI での行列（走査の順が違う）。
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_016ibd6XR6JBuvRnTsNDcy9a
