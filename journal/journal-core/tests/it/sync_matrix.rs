@@ -346,9 +346,10 @@ fn is_not_alike(case: &Case) -> bool {
 /// - An item B moved to another page comes back to the old page with the later file of A,
 ///   and is on both pages then (#1683; ADR 110, decisions 1 and 2, for the item on two
 ///   pages). With the clock of B ahead the move stays.
-/// - A page B deleted comes back with the later file of A, which B takes in as a new page:
-///   a change of a page goes before its deletion (`docs/folder-sync-journeys.md`, journey 2,
-///   step 10).
+/// - A page B deleted comes back with the later file of A, which B takes in as a new page.
+///   The developer accepted this on 2026-12-06: B deleted the page before the edit A made
+///   of another item reached it; journey 2, step 10 (`docs/folder-sync-journeys.md`) keeps
+///   the edit; nothing is lost, and the user can delete the page again.
 const LATER_NOT_KEPT: [(&str, bool, bool); 14] = [
     ("body/tags same-page", false, true),
     ("tags/tags same-page", false, true),
