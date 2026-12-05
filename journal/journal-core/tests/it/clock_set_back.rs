@@ -184,3 +184,30 @@ fn an_edit_by_a_device_started_again_with_its_clock_set_back_by_five_minutes_rea
     assert_eq!(b.bodies(&page), ["x", "y from A"]);
     assert_eq!(a.bodies(&page), ["x", "y from A"]);
 }
+
+// 項目を足したあと、書き出す前に、ページのファイルの更新時刻だけが変わっても（中身は同じ）、足した項目は、相手の次のファイルで消えない。
+// 時計のずれはない。足した項目は、この端末の知るかぎり、ファイルにあったことがないので、相手が消したはずがない（#1721）。
+#[test]
+fn an_item_added_before_only_the_time_of_the_file_changed_stays_when_the_next_file_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    a.add(&page, "y");
+    real_time_passes();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(a.root.join(PAGE))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::now()).unwrap();
+    a.sync(PAGE);
+    time_passes(&[&b]);
+    b.add(&page, "z");
+    a.receive(&b, PAGE);
+
+    assert_eq!(a.bodies(&page), ["x", "y", "z"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
