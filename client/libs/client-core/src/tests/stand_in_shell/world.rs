@@ -36,6 +36,8 @@ pub const KEYS_TO_CLICKED: &str = "the held keys go to the item clicked";
 /// A line of a trace: the keys of an overtaken order go into the field of the newer one (a
 /// choice of the stand-in shell; what the real shells do is not known).
 pub const OVERTAKEN_KEYS: &str = "the keys of an overtaken order go into the newer field";
+/// A line of a trace: the core, which holds no keys, hands a held key back by an order (#1716).
+pub const HANDED_BACK_LATE: &str = "a key held after the hold ended comes back by an order";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -411,6 +413,11 @@ impl World {
                         // ADR 104 3a: the keys held when the user leaves go to the item edited
                         if blur && self.keys_given > given {
                             self.trace.push(format!("  {KEYS_TO_CLICKED}"));
+                        }
+                        // #1716: a key held after the hold ended comes back by an order, while
+                        // the keys typed after it went into the field at once
+                        if unheld && self.orders_given > orders {
+                            self.trace.push(format!("  {HANDED_BACK_LATE}"));
                         }
                         // A core that gives the key back at once orders a field for it
                         if unheld && self.orders_given == orders {

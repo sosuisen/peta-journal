@@ -3,8 +3,9 @@
 //! world again and follows the picks so far.
 
 use super::world::{
-    Act, Bounds, Broken, Step, World, CURSOR_BACK, DROPPED, ELSEWHERE, HELD_AGAIN, KEYS_TO_CLICKED,
-    LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK, OVERTAKEN_KEYS, REFOCUSED, STALE_ANSWER,
+    Act, Bounds, Broken, Step, World, CURSOR_BACK, DROPPED, ELSEWHERE, HANDED_BACK_LATE,
+    HELD_AGAIN, KEYS_TO_CLICKED, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK, OVERTAKEN_KEYS, REFOCUSED,
+    STALE_ANSWER,
 };
 use std::collections::BTreeMap;
 
@@ -70,6 +71,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::Letters if has(ELSEWHERE) => "#1670",
         Broken::ServerDiffers if has("server refuses") => "#1696",
         Broken::ServerDiffers if has("user: Undo") => "#1697",
+        Broken::Letters if has(HANDED_BACK_LATE) => "#1716",
         Broken::Letters | Broken::ServerDiffers if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::Letters if has(CURSOR_BACK) => "new: an order puts the cursor back",
         Broken::Letters if has(OVERTAKEN_KEYS) => "model: keys of an overtaken order",
