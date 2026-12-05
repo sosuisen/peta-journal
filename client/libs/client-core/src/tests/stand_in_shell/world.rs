@@ -67,6 +67,22 @@ pub struct Bounds {
     /// Any other row drawn differently makes the row of the field again, and the field
     /// blurs (stickies-win's `RowView.Leave`).
     pub redraw_blur: bool,
+    /// How the shell answers an order that a newer one overtook before its field took the
+    /// keyboard.
+    pub overtaken: Overtaken,
+}
+
+/// How the shell answers an order overtaken by a newer one. The newer field takes the
+/// keyboard, with the keys of both orders, oldest first.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Overtaken {
+    /// (ii) The fields take the keyboard order by order, oldest first, and each is answered.
+    #[default]
+    First,
+    /// (i) The overtaken order is never answered.
+    Never,
+    /// (iii) The overtaken order is answered after the newer one.
+    After,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -911,7 +927,27 @@ impl World {
     /// The field of the oldest order takes the keyboard. The shell puts the keys of the order
     /// into it, presses the named ones, and then answers (ADR 087, ADR 104 decisions 2, 3a).
     fn keyboard_taken(&mut self) {
-        let order = self.shell.orders.pop_front().unwrap();
+        let mut order = self.shell.orders.pop_front().unwrap();
+        let mut overtaken = Vec::new();
+        if self.bounds.overtaken != Overtaken::First {
+            // Only an order whose row is drawn can take the keyboard
+            while (self.shell.orders.front())
+                .is_some_and(|next| self.drawn_target(next.item_id.as_deref()).is_some())
+            {
+                let mut next = self.shell.orders.pop_front().unwrap();
+                let mut keys = std::mem::take(&mut order.keys);
+                keys.append(&mut next.keys);
+                next.keys = keys;
+                overtaken.push(std::mem::replace(&mut order, next).request);
+            }
+            if !overtaken.is_empty() {
+                self.trace.push(format!(
+                    "  {} overtaken orders: {:?}",
+                    overtaken.len(),
+                    self.bounds.overtaken
+                ));
+            }
+        }
         if self.shell.field.is_none() && self.outside_last {
             self.trace.push(format!("  {REFOCUSED}"));
         }
@@ -962,6 +998,14 @@ impl World {
         self.shell
             .outbox
             .push_back((number, Sent::Answer(order.request)));
+        if self.bounds.overtaken == Overtaken::After {
+            for request in overtaken {
+                self.shell.sent += 1;
+                let number = self.shell.sent;
+                self.trace.push("  shell answers an overtaken order".into());
+                self.shell.outbox.push_back((number, Sent::Answer(request)));
+            }
+        }
     }
 }
 

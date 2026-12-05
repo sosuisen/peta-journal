@@ -13,7 +13,7 @@ mod world;
 
 use driver::{by_seed, every_order, seeded, Found, Scenario};
 use world::Act::{self, *};
-use world::Bounds;
+use world::{Bounds, Overtaken};
 
 const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
 const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
@@ -28,6 +28,7 @@ const IN_ORDER: Bounds = Bounds {
     move_blur: false,
     save_last: false,
     redraw_blur: false,
+    overtaken: Overtaken::First,
 };
 
 /// A wide bound: as `IN_ORDER`, but the requests may reach the server in any order. No real
@@ -39,6 +40,7 @@ const ANY_ORDER: Bounds = Bounds {
     move_blur: false,
     save_last: false,
     redraw_blur: false,
+    overtaken: Overtaken::First,
 };
 
 /// As `IN_ORDER`, but the blur of the field a click leaves may reach the core at any later
@@ -50,6 +52,7 @@ const LATE_BLUR: Bounds = Bounds {
     move_blur: false,
     save_last: false,
     redraw_blur: false,
+    overtaken: Overtaken::First,
 };
 
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
@@ -423,22 +426,30 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
 #[test]
 #[ignore = "prints; run with --ignored --nocapture"]
 fn print_the_holes_of_every_scenario() {
-    for (name, case, seeds) in every_scenario() {
-        let start = std::time::Instant::now();
-        let found = match seeds {
-            None => every_order(&case, 20_000),
-            Some(n) => seeded(&case, 1, n),
-        };
-        let firsts: Vec<String> = (found.first.iter())
-            .map(|(cause, (at, _))| format!("{cause} at {at}"))
-            .collect();
-        println!(
-            "SCENARIO {name} | {} {} | {:?} | {}",
-            if seeds.is_some() { "seeds" } else { "orders" },
-            found.runs,
-            start.elapsed(),
-            firsts.join(", ")
-        );
-        println!("{}", found.report());
+    let modes = match std::env::var("SIS_OVERTAKEN").as_deref() {
+        Ok("all") => vec![Overtaken::First, Overtaken::Never, Overtaken::After],
+        _ => vec![Overtaken::First],
+    };
+    for mode in modes {
+        println!("MODE {mode:?}");
+        for (name, mut case, seeds) in every_scenario() {
+            case.bounds.overtaken = mode;
+            let start = std::time::Instant::now();
+            let found = match seeds {
+                None => every_order(&case, 20_000),
+                Some(n) => seeded(&case, 1, n),
+            };
+            let firsts: Vec<String> = (found.first.iter())
+                .map(|(cause, (at, _))| format!("{cause} at {at}"))
+                .collect();
+            println!(
+                "SCENARIO {name} | {} {} | {:?} | {}",
+                if seeds.is_some() { "seeds" } else { "orders" },
+                found.runs,
+                start.elapsed(),
+                firsts.join(", ")
+            );
+            println!("{}", found.report());
+        }
     }
 }
