@@ -71,7 +71,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::Letters if has(ELSEWHERE) => "#1670",
         Broken::ServerDiffers if has("server refuses") => "#1696",
         Broken::ServerDiffers if has("user: Undo") => "#1697",
-        Broken::Letters if has(HANDED_BACK_LATE) => "#1716",
+        Broken::Letters if has(HANDED_BACK_LATE) && !has(KEYS_TO_CLICKED) => "#1716",
         Broken::Letters | Broken::ServerDiffers if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::Letters if has(CURSOR_BACK) => "new: an order puts the cursor back",
         Broken::Letters if has(OVERTAKEN_KEYS) => "model: keys of an overtaken order",
