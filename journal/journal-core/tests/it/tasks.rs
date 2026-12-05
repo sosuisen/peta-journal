@@ -84,6 +84,24 @@ fn the_begin_and_the_end_of_a_task_are_the_time_of_the_clock_given_in_seconds() 
     assert_eq!(done["properties"]["end"], "2030-03-17T17:47:41Z");
 }
 
+// 端末がほかの端末の後の日付を読み、行に付ける日付が端末の時計より先に進んでいても、beginは端末の時計の時刻である。
+// 行の日付の時計から取ると、beginからendまでの時間が、進んだ分だけ狂う（ADR 105）。
+#[test]
+fn the_begin_of_a_task_is_the_time_of_the_device_after_it_read_a_later_date() {
+    // 2030-03-17T17:46:40.999Z
+    let notes = Core::with_clock(SteppedClock::stopped_at(1_900_000_000_999));
+    let page = notes.new_doc_page("clock-task");
+    let item = id(&notes.fill(&page, &["buy milk"])[0]);
+    notes.cycle(&item);
+    // Five minutes ahead, in a file of another device
+    notes.core.db.sees(1_900_000_300_999);
+    assert!(notes.core.db.now_millis() > 1_900_000_300_000);
+
+    let running = notes.cycle(&item);
+
+    assert_eq!(running["properties"]["begin"], "2030-03-17T17:46:40Z");
+}
+
 // 日のジャーナルの項目をタスクにすると、同じ要求で、その日が予定日（plan）になる。
 #[test]
 fn an_item_that_becomes_a_task_on_a_day_is_planned_for_that_day() {
