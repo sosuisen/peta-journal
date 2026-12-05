@@ -442,7 +442,7 @@ final class ShellTests: XCTestCase {
         }
     }
 
-    // このシェルは、番号のない宛先には答えない。その注文の入力欄がキーボードを持っていても、画面がその注文を実行することはなく、注文は待ったままになる。コアが、どの宛先にも番号を付ける（#1700、PR #1701）。
+    // コアは、もう番号のない宛先を出さない。どの宛先にも番号を付ける（#1700、PR #1701）。このシェルは、番号のない宛先が来ても答えない。その注文の入力欄がキーボードを持っていても、画面がその注文を実行することはなく、注文は待ったままになる。
     func testAnAddressWithNoNumberIsAnsweredByNoEditor() async throws {
         let shell = try await shellWithPage()
         let first = shell.view.outline.rows[0].item.id
