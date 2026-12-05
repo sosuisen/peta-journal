@@ -104,9 +104,10 @@ fn drawn_orders(script: &str, known: &[(&str, &str)]) {
     breaks_only(&found, &format!("400 orders of {script}"), known);
 }
 
-/// The content that loses to a change made at the same time is in no backup: decision 4 of
-/// ADR 105 is not on main yet: PR #1711. When it is, some of these go from the lists.
-const NO_BACKUP: &str = "#1642, ADR 105 decision 4, PR #1711";
+/// An edit that loses after it was written to the file of its page is in no backup. A copy
+/// is kept only of what no file holds: an item changed after the last sync (decision 4 of
+/// ADR 105, #1642). The file that held the edit is written again with what won.
+const NO_BACKUP: &str = "#1642: an edit that a file held loses with no copy";
 
 // 書いた出来事は、読み戻すと同じ出来事になる。
 #[test]
@@ -211,7 +212,7 @@ fn the_orders_left_out_give_no_other_end() {
     }
 }
 
-// 2台が同じ項目を同時に、または順に編集する。時計が合っていれば、負けた本文が控えにないことだけが破れる。
+// 2台が同じ項目を同時に、または順に編集する。時計が合っていれば、ファイルに書き出したあとで負けた本文が控えにないことだけが破れる。
 #[test]
 #[ignore = "by hand: half a minute"]
 fn every_order_of_two_edits_of_one_item() {
@@ -244,15 +245,11 @@ fn every_order_of_two_edits_of_one_item_with_a_device_ahead() {
     );
 }
 
-// 片方が項目を編集し、もう片方が消す。
+// 片方が項目を編集し、もう片方が消す。どの順でも、何も破れない。負けた編集は控えに残る（ADR 105の決定4）。
 #[test]
 #[ignore = "by hand: half a minute"]
 fn every_order_of_an_edit_and_a_deletion_of_one_item() {
-    every_order(
-        &[0, 0],
-        "d0 body y; d1 delete y",
-        &[("aside:body", NO_BACKUP)],
-    );
+    every_order(&[0, 0], "d0 body y; d1 delete y", &[]);
 }
 
 // 2台が同じページのプロパティ（タグを含む）を変える。負けた値は、控えにない（受け入れた動き、ADR 108、#1682）。
