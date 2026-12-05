@@ -174,6 +174,8 @@ struct Order {
     keys: Vec<DeferredKey>,
     /// The number of the order, counted from 1.
     index: u64,
+    /// The number of the view's `focus_order` when the core gave the order.
+    number: u64,
 }
 
 /// The stand-in shell.
@@ -326,8 +328,14 @@ impl World {
                 return steps.split_off(steps.len() - 1);
             }
         }
+        // The field takes the keyboard once the view of its order is drawn: the shell puts the
+        // cursor where that view says, and then plays the keys (ADR 087)
         if let Some(order) = self.shell.orders.front() {
-            if self.drawn_target(order.item_id.as_deref()).is_some() {
+            let drawn_number = (self.shell.drawn.as_ref())
+                .and_then(|view| view.focus_order.as_ref())
+                .map_or(0, |order| order.number);
+            if self.drawn_target(order.item_id.as_deref()).is_some() && drawn_number >= order.number
+            {
                 steps.push(Step::KeyboardTaken);
             }
         }
@@ -632,6 +640,7 @@ impl World {
                             item_id,
                             keys: replay_keys,
                             index: self.orders_given,
+                            number: self.number(),
                         });
                     }
                     op => {
