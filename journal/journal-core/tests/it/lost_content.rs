@@ -196,6 +196,77 @@ fn an_item_dated_past_the_limit_by_the_other_device_leaves_no_copy_when_replaced
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }
 
+// 相手が消した項目を、この端末が変えていなければ、取り込みはその項目を消し、控えを作らない。
+#[test]
+fn an_item_that_the_other_device_deleted_and_this_one_did_not_change_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+
+    time_passes(&[&b]);
+    b.delete(&y);
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+// この端末が書き出した項目を相手が消したときも、その項目はファイルにあったので、控えを作らない。
+#[test]
+fn an_item_that_this_device_wrote_out_and_the_other_one_deleted_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    b.receive(&a, PAGE);
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+
+    time_passes(&[&b]);
+    b.delete(&y);
+    assert_eq!(a.receive(&b, PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
+/// Dates the file of the page on the device as a cloud folder that keeps the time of the
+/// writing device would.
+fn date_file(device: &Device, millis: i64) {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis as u64);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(device.root.join(PAGE))
+        .unwrap();
+    file.set_modified(time).unwrap();
+}
+
+// 上限を超えて進んだ時計の端末から取り込んだ項目は、この端末が付けた日付ではないので、相手が消して、この端末から消えても、控えはできない。
+#[test]
+fn an_item_dated_past_the_limit_by_the_other_device_leaves_no_copy_when_it_deletes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, _, _) = two_devices_with_items(dir.path());
+    let ahead = RISE_LIMIT_MILLIS + 60_000 + a_ahead_millis().max(0);
+    b.clock.advance(ahead);
+    let z = b.add(&page, "z");
+    a.deliver(&b, PAGE);
+    date_file(&a, b.clock.now_millis() + 1_000);
+    assert_eq!(a.sync(PAGE), Outcome::Imported);
+    assert_eq!(a.bodies(&page), ["x", "y", "z"]);
+
+    b.delete(&z);
+    a.deliver(&b, PAGE);
+    date_file(&a, b.clock.now_millis() + 2_000);
+    assert_eq!(a.sync(PAGE), Outcome::Imported);
+
+    assert_eq!(a.bodies(&page), ["x", "y"]);
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
+}
+
 /// The file without the dates of its items, as a server wrote it before the items had dates
 fn without_item_dates(file: &str) -> String {
     let dates = regex::Regex::new(r#" modified="[^"]*""#).unwrap();

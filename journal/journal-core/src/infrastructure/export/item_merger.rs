@@ -478,7 +478,9 @@ pub enum MergeMode {
     WholeFile,
     /// The later change of each item stays. `last_synced` is when this device last wrote or
     /// took in a file of the page: a change in the file after it was not seen here yet.
-    ItemByItem { last_synced: i64 },
+    /// `synced_at` is the date this device gave when it did so: an item it dated later is
+    /// in no file yet.
+    ItemByItem { last_synced: i64, synced_at: i64 },
     /// A version that lost to another one in the cloud folder. It says nothing about what
     /// is not in it, so it only brings its later changes and its items.
     Copy { last_synced: i64 },
@@ -562,7 +564,8 @@ struct MergePlan<'a> {
 /// it changed after the file was written, or was not written to a file yet: the other device
 /// cannot have deleted it. An item only in the file comes in, unless the user deleted it here
 /// after its last change, or an older file holds it after it moved to another page. An item
-/// here that the file replaces is lost when no file holds it yet (ADR 105).
+/// here that the file replaces, or that goes because the file does not hold it, is lost when
+/// no file holds it yet (ADR 105).
 fn plan_merge<'a>(
     file_items: &'a [FileItem<'a>],
     existing: &'a [Item],
@@ -573,10 +576,13 @@ fn plan_merge<'a>(
     let mut differs_from_file = false;
     let mut file_lost = false;
     let mut lost_here = false;
-    let (by_item, is_copy, last_synced) = match facts.mode {
-        MergeMode::WholeFile => (false, false, i64::MAX),
-        MergeMode::ItemByItem { last_synced } => (true, false, last_synced),
-        MergeMode::Copy { last_synced } => (true, true, last_synced),
+    let (by_item, is_copy, last_synced, synced_at) = match facts.mode {
+        MergeMode::WholeFile => (false, false, i64::MAX, i64::MAX),
+        MergeMode::ItemByItem {
+            last_synced,
+            synced_at,
+        } => (true, false, last_synced, synced_at),
+        MergeMode::Copy { last_synced } => (true, true, last_synced, i64::MAX),
     };
     let page_modified = facts.page_modified;
 
@@ -628,6 +634,10 @@ fn plan_merge<'a>(
         {
             differs_from_file = true;
             kept.push(old);
+        } else if by_item && !in_file {
+            // The item goes as one the other device deleted. This device dated it after it
+            // last wrote or took in a file of the page, so no file holds it (#1662)
+            lost_here |= old.modified_date > synced_at && old.modified_date <= facts.latest_given;
         }
     }
 

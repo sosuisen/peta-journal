@@ -406,8 +406,12 @@ impl MarkdownImportService {
         } else {
             &parsed.items
         };
+        let synced_at = states.iter().map(|s| s.synced_at).max();
         let mode = match states.iter().map(|s| s.last_synced).max() {
-            Some(last_synced) => MergeMode::ItemByItem { last_synced },
+            Some(last_synced) => MergeMode::ItemByItem {
+                last_synced,
+                synced_at: synced_at.unwrap_or(last_synced),
+            },
             _ => MergeMode::WholeFile,
         };
         let merge = self
