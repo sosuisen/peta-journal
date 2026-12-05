@@ -148,7 +148,10 @@ impl Device {
         self.sync(rel_path)
     }
 
-    /// Puts the file the other device wrote into the folder, before the device takes it in
+    /// Puts the file the other device wrote into the folder, before the device takes it in.
+    /// The file is dated when it arrives. With `JOURNAL_TEST_KEEP_FILE_TIMES` set, a run by
+    /// hand, it keeps the time the writing device gave it, as a cloud folder that keeps the
+    /// times of files does (#1662: which of the two a real cloud folder does is not known).
     pub fn deliver(&self, from: &Device, rel_path: &str) {
         from.export();
         let content = std::fs::read(from.root.join(rel_path))
@@ -156,6 +159,18 @@ impl Device {
         let target = self.root.join(rel_path);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, content).unwrap();
+        if std::env::var_os("JOURNAL_TEST_KEEP_FILE_TIMES").is_some() {
+            let time = std::fs::metadata(from.root.join(rel_path))
+                .unwrap()
+                .modified()
+                .unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&target)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        }
     }
 
     /// The file as it is on disk now, without writing the queued pages first
