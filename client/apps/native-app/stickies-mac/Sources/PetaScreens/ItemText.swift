@@ -310,8 +310,12 @@ final class Editor: NSObject, NSTextViewDelegate {
                 if ordered != nil { shell.keyboardLost(itemId) }
                 return
             }
+            // The view the core gives may change meanwhile: an order made ready since, or a newer
+            // request for another item. What the core asked first is not carried out then (#1575)
             DispatchQueue.main.async { [self] in
-                putCursor(in: view, request: request, order: order, tries: tries - 1)
+                putCursor(
+                    in: view, request: shell.view.outline.focusRequest, order: shell.readyOrder,
+                    tries: tries - 1)
             }
             return
         }
