@@ -217,6 +217,53 @@ public sealed class OutlineScreenTests
         await Screen.Until("the items are joined", () => screen.BodiesAre("firstsecond"));
     }
 
+    // 子を畳んで開き直し、行から消えて戻った項目で、末尾の Delete でつないだ次の項目の文字は、入力欄に出る。続けて打った文字で消えない（ADR 104 の決定 1、#1607）。
+    [UITestMethod]
+    public async Task Letters_joined_by_Delete_into_an_item_that_was_folded_away_stay()
+    {
+        await using var screen = await Screen.Open(Port);
+        await screen.TwoItems();
+        // The second item, typed into before, goes under the first, and a third comes after it
+        Screen.Press(VirtualKey.Tab);
+        await Screen.Until("the second item is a child", () => screen.Rows[0].HasChildren);
+        Screen.Press(VirtualKey.Enter);
+        await Screen.Until("the cursor is in the third item", () =>
+            screen.Items().Count == 3 && screen.Focused == 2
+        );
+        await screen.Type("third");
+        await Screen.Until("the core has the third", () =>
+            screen.BodiesAre("first", "second", "third")
+        );
+        Screen.Press(VirtualKey.Up);
+        await Screen.Until("the cursor is in the second item", () => screen.Focused == 1);
+        Screen.Press(VirtualKey.Up);
+        await Screen.Until("the cursor is in the parent", () => screen.Focused == 0);
+        // The children leave the rows, and come back
+        Screen.Press(VirtualKey.Up, Held.Control);
+        await Screen.Until("only the parent is shown", () => screen.Items().Count == 1);
+        Screen.Press(VirtualKey.Down, Held.Control);
+        await Screen.Until("the children are shown again", () => screen.Items().Count == 3);
+        Screen.Press(VirtualKey.Down);
+        await Screen.Until("the cursor is in the second item", () =>
+            screen.Focused == 1 && screen.Editor.Text == "second"
+        );
+        await screen.MoveCursor(6);
+
+        Screen.Press(VirtualKey.Delete);
+
+        await Screen.Until("the items are joined", () => screen.BodiesAre("first", "secondthird"));
+        await Screen.Until(
+            "the editor shows the join",
+            () => screen.Focused == 1 && screen.Editor.Text == "secondthird",
+            () =>
+                $"the editor={(screen.Focused is { } at ? Screen.EditorOf(screen.Items()[at]).Text : "none")}"
+        );
+        await screen.Type("x");
+        await Screen.Until("the letter is in at the join", () =>
+            screen.BodiesAre("first", "secondxthird")
+        );
+    }
+
     // クリックで入った項目の末尾でDeleteを押し、すぐに打った文字は、つないだ項目のつなぎ目に入る。次の項目の文字は消えない（ADR 104、#1669 の見直し）。
     [UITestMethod]
     public async Task Letters_typed_right_after_Delete_at_the_end_of_a_clicked_item_go_in_at_the_join()
