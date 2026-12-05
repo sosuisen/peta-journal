@@ -58,6 +58,8 @@ pub struct Bounds {
     /// The blur of the field a click leaves reaches the core apart from the click, at any
     /// later time (stickies-win's `FinishEditingLater`).
     pub late_blur: bool,
+    /// A row drawn at another place is made again, and its field blurs.
+    pub move_blur: bool,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -778,6 +780,21 @@ impl World {
 
     fn draw(&mut self) {
         let view = self.view.clone();
+        // A row drawn at another place is made again: its field loses the keyboard
+        let at =
+            |view: &OutlineView<RichText>, id: &str| view.rows.iter().position(|r| r.item.id == id);
+        if let (true, Some(field), Some(drawn)) =
+            (self.bounds.move_blur, &self.shell.field, &self.shell.drawn)
+        {
+            let before = at(drawn, &field.item_id);
+            if before.is_some() && at(&view, &field.item_id) != before {
+                let item_id = field.item_id.clone();
+                self.trace
+                    .push(format!("  the row of {item_id} moves: its field blurs"));
+                self.shell.field = None;
+                self.send(Event::EditFinished { item_id });
+            }
+        }
         if let Some(pressed) = self.shell.pressing {
             if self.core_got >= pressed {
                 self.shell.pressing = None;

@@ -24,6 +24,7 @@ const IN_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: true,
     late_blur: false,
+    move_blur: false,
 };
 
 /// As `IN_ORDER`, but the requests may reach the server in any order.
@@ -31,6 +32,7 @@ const ANY_ORDER: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: false,
     late_blur: false,
+    move_blur: false,
 };
 
 /// As `IN_ORDER`, but the blur of the field a click leaves may reach the core at any later
@@ -39,6 +41,7 @@ const LATE_BLUR: Bounds = Bounds {
     timers_at_the_end: true,
     arrive_in_order: true,
     late_blur: true,
+    move_blur: false,
 };
 
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
@@ -264,6 +267,18 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
                 vec![Letter('x'), Click("b"), Click("a"), MoveDown, ClickOutside],
                 &[],
                 LATE_BLUR,
+            ),
+            Some(3000),
+        ),
+        (
+            "x click b, a, move, outside, late blur, move blur",
+            two(
+                vec![Letter('x'), Click("b"), Click("a"), MoveDown, ClickOutside],
+                &[],
+                Bounds {
+                    move_blur: true,
+                    ..LATE_BLUR
+                },
             ),
             Some(3000),
         ),
