@@ -324,15 +324,14 @@ impl ItemMerger {
         let mut any_missing_id = false;
         for pi in parsed_items {
             let mut id = parse_id(pi.id.as_deref());
-            let mut of_another_page = false;
+            let mut of_another_page = None;
             if let Some(candidate) = &id {
-                if !seen.contains(candidate)
-                    && !by_id.contains_key(candidate)
-                    && ItemRepository::find_by_id_in(tx, candidate)?.is_some()
-                {
-                    // Belongs to another page (copy-pasted between files): don't steal it
-                    id = None;
-                    of_another_page = true;
+                if !seen.contains(candidate) && !by_id.contains_key(candidate) {
+                    if let Some(there) = ItemRepository::find_by_id_in(tx, candidate)? {
+                        // Belongs to another page (copy-pasted between files): don't steal it
+                        id = None;
+                        of_another_page = Some(there.modified_date);
+                    }
                 }
             }
             let id = match id {
@@ -468,12 +467,26 @@ pub enum MergeMode {
 struct FileItem<'a> {
     parsed: &'a ParsedItem,
     id: Hmtid,
-    /// The id in the file is that of an item on another page, so this item has a new id.
-    of_another_page: bool,
+    /// The id in the file is that of an item on another page, so this item has a new id: the
+    /// date of that item, which a move to the other page sets.
+    of_another_page: Option<i64>,
     /// When the user deleted the item here, if so.
     deleted_date: Option<i64>,
     body: String,
     transclude: Option<Hmtid>,
+}
+
+/// Whether the item of the file that has the id of an item of another page is that item
+/// before it moved there, so that the file does not bring it back. By the date of the line,
+/// not of the page, when the line has one (#1683): a later edit of another item of the page
+/// does not bring the item back, and a later edit of the item itself stays. A move dates the
+/// item after every date it was read with (ADR 105), so a line copied by hand with its date
+/// is not taken for a moved item. A line without a date goes by the date of the page.
+fn moved_after(fi: &FileItem, date: i64, facts: &MergeFacts) -> bool {
+    match fi.parsed.modified {
+        Some(stamp) => date > stamp,
+        None => facts.file_modified < facts.page_modified,
+    }
 }
 
 /// Where an item that stays on the page comes from.
@@ -552,7 +565,6 @@ fn plan_merge<'a>(
         MergeMode::ItemByItem { last_synced } => (true, false, last_synced),
         MergeMode::Copy { last_synced } => (true, true, last_synced),
     };
-    let page_modified = facts.page_modified;
 
     for fi in file_items {
         let stamp = fi.parsed.modified.unwrap_or(facts.file_modified);
@@ -573,7 +585,9 @@ fn plan_merge<'a>(
             None if by_item
                 && ((is_copy && fi.body.is_empty())
                     || fi.deleted_date.is_some_and(|date| date >= stamp)
-                    || (fi.of_another_page && facts.file_modified < page_modified)) =>
+                    || fi
+                        .of_another_page
+                        .is_some_and(|date| moved_after(fi, date, facts))) =>
             {
                 differs_from_file = true;
             }

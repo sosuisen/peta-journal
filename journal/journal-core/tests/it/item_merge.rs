@@ -678,6 +678,51 @@ fn an_item_moved_to_another_page_does_not_come_back_from_an_older_file() {
     assert_eq!(b.bodies(&other), ["y"]);
 }
 
+// 移動を知らない端末があとで書いた元のページのファイルが届いても、別のページへ移した項目は元のページに戻らない。
+#[test]
+fn an_item_moved_to_another_page_does_not_come_back_from_a_later_file_that_did_not_see_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    let other = a.doc("other");
+    b.receive(&a, "docs/d/other.md");
+    a.write(&y, "y from A");
+    b.receive(&a, PAGE);
+    b.acts_after(&a);
+    b.core
+        .item_service
+        .move_items(std::slice::from_ref(&y), &other, &ItemPosition::Last, None)
+        .unwrap();
+    a.acts_after(&b);
+    a.write(&x, "x from A");
+
+    b.receive(&a, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x from A"]);
+    assert_eq!(b.bodies(&other), ["y from A"]);
+}
+
+// 別のページへ移した項目を、移動を知らない端末があとで編集したファイルが届くと、その編集は元のページに新しい項目として残る。ページのほうが新しくても、その編集は失われない。
+#[test]
+fn a_later_edit_of_a_moved_item_on_a_device_that_did_not_see_the_move_stays_on_the_old_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, page, x, y) = two_devices_with_items(dir.path());
+    let other = b.doc("other");
+    b.core
+        .item_service
+        .move_items(std::slice::from_ref(&y), &other, &ItemPosition::Last, None)
+        .unwrap();
+    a.acts_after(&b);
+    a.write(&y, "y from A");
+    a.export();
+    b.acts_after(&a);
+    b.write(&x, "x from B");
+
+    b.receive(&a, PAGE);
+
+    assert_eq!(b.bodies(&page), ["x from B", "y from A"]);
+    assert_eq!(b.bodies(&other), ["y"]);
+}
+
 // 2台が同じ隙間に足して同じidxになると、どちらのファイルが先に届いても、項目idの順に並ぶ。
 #[test]
 fn items_with_the_same_index_end_in_the_order_of_their_ids_whichever_file_comes_first() {
@@ -770,6 +815,34 @@ fn a_line_with_the_id_of_an_item_of_another_page_leaves_that_item_alone() {
     a.sync(PAGE);
 
     assert_eq!(a.bodies(&page), ["x", "y", "copied"]);
+    assert_eq!(a.bodies(&other), ["foreign"]);
+}
+
+// 別のページの項目の行を、日付ごと写した行も新しい項目になり、元の項目は元のページに残る。
+#[test]
+fn a_line_copied_with_the_id_and_the_date_of_an_item_of_another_page_is_a_new_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b, page, _, _) = two_devices_with_items(dir.path());
+    let other = a.doc("other");
+    a.add(&other, "foreign");
+    let line = a
+        .file("docs/d/other.md")
+        .lines()
+        .find(|l| l.starts_with("<!-- @ "))
+        .unwrap()
+        .to_string();
+    let mut file = a.file(PAGE);
+    file.push_str(&format!(
+        "
+{line}
+foreign
+"
+    ));
+    std::fs::write(a.root.join(PAGE), file).unwrap();
+
+    a.sync(PAGE);
+
+    assert_eq!(a.bodies(&page), ["x", "y", "foreign"]);
     assert_eq!(a.bodies(&other), ["foreign"]);
 }
 
