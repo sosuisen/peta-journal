@@ -336,6 +336,15 @@ pub fn replay(template: &Template, events: &[Event]) -> Run {
     end(play(template, events), true)
 }
 
+/// For each change of the events, in their order, the earlier changes it had seen
+pub fn seen(template: &Template, events: &[Event]) -> Vec<Vec<usize>> {
+    let world = play(template, events);
+    let made = &world.made;
+    made.iter()
+        .map(|m| m.saw.iter().copied().collect())
+        .collect()
+}
+
 fn play(template: &Template, events: &[Event]) -> World {
     let mut world = template.world();
     for event in events {

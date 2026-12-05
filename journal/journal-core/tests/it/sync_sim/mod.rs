@@ -372,6 +372,50 @@ fn an_item_not_written_yet_stays_after_the_time_of_its_file_alone_rises() {
 /// No rule
 const NOTHING: [&str; 0] = [];
 
+/// For each change of the events, the earlier changes it had seen, with devices that wait
+/// and clocks in step. The changes are numbered from 1, in the order of the events
+fn seen_by(events: &str) -> Vec<Vec<usize>> {
+    let setup = Setup {
+        waits: true,
+        ..Setup::of(&[0, 0])
+    };
+    drive::seen(&Template::new(&setup), &parse(events))
+}
+
+// 道具が断った変更（もうある項目をもう一度足す）は、変更に数えない。あとの編集は、取り込んだ項目を見たことになり、何も破れない（#1755の誤報）。
+#[test]
+fn a_change_the_tool_refused_does_not_hide_what_a_later_change_saw() {
+    // `d1 add a 1` is refused: the name new1 is taken. The edit of d1 comes after d1 took
+    // in the file with the item, so it wrote over a text it had seen
+    let events = "d0 add a 1; d0 export; d0 up; d1 down docs/d/a.md; d1 add a 1; d1 scan; \
+                  d1 body new1";
+    assert_eq!(seen_by(events), [vec![], vec![], vec![1]]);
+    assert_eq!(broken_by(events), NOTHING);
+}
+
+// 同じ項目を前にほかの編集が変えていても、届いた編集を見てからした編集は、それを見たことになり、何も破れない。
+#[test]
+fn an_edit_has_seen_the_edit_it_wrote_over_whoever_edited_the_item_before() {
+    // The first edit of d1 loses to the edit of d0 and goes to a `.conflict` file. The
+    // second edit of d1 is made on the text of d0: each edit writes a text of its own
+    let events = "d1 body w; d0 body w; d0 export; d0 up; d1 down docs/d/b.md; d1 scan; \
+                  d1 body w";
+    assert_eq!(seen_by(events), [vec![], vec![], vec![1, 2]]);
+    assert_eq!(broken_by(events), NOTHING);
+}
+
+// 2台が、互いを見ずに同じ項目を消したときは、どちらの削除も、もう片方が見たことにならない。届いた削除は、見たことになる。
+#[test]
+fn a_deletion_two_devices_made_apart_is_seen_by_neither() {
+    // A deleted item shows no mark of who deleted it: d1 holds no item y after its own
+    // deletion, whether or not that of d0 came
+    let apart = "d0 delete y; d1 delete y; d1 body x";
+    assert_eq!(seen_by(apart), [vec![], vec![], vec![2]]);
+    // With one deletion, the device that took it in has seen it
+    let arrived = "d0 delete y; d0 write; d1 down docs/d/a.md; d1 scan; d1 body x";
+    assert_eq!(seen_by(arrived), [vec![], vec![1]]);
+}
+
 /// Events that a walk found and that were made short, with the rules they break on main as
 /// it is. An example that breaks a rule names what allows it; one that names nothing breaks
 /// nothing. The rules are compared whole: an example fails when it breaks one more rule,
