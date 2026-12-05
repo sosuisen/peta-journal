@@ -894,6 +894,16 @@ test('no crate or module of journal allows the disallowed methods as a whole', (
   assert.deepEqual(sources.filter((path) => allowsForAll(readFileSync(path, 'utf8'))), []);
 });
 
+// クレートの本体を探すとき、リポジトリの上のフォルダの名前は見ない。上に`src`という名前のフォルダがあっても、`examples`のファイルは本体にならない。
+test('the sources of journal are found by their path under the repository only', () => {
+  const root = join(tempFolder('peta-sources-'), 'src', 'repo');
+  for (const file of ['journal/core/src/lib.rs', 'journal/core/examples/bench.rs']) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), '');
+  }
+  assert.deepEqual(journalSources(join(root, 'journal'), root), [join(root, 'journal/core/src/lib.rs')]);
+});
+
 // 全体を許す属性は、何行に分けて書いても見つかる。1か所を許す属性は、当たらない。
 test('an attribute that allows the disallowed methods for a whole crate is found', () => {
   assert.ok(allowsForAll('#![allow(clippy::disallowed_methods)]'));
