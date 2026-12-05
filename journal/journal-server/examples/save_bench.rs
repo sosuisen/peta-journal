@@ -1,4 +1,8 @@
 //! Times the steps of an item body save against a throw-away server state.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a benchmark: it times the work, by the real time"
+)]
 use journal_core::domain::model::ItemPosition;
 use journal_server::config::Settings;
 use journal_server::state::{AppState, BuildOptions};

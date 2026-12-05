@@ -143,6 +143,10 @@ fn an_item_added_before_only_the_time_of_the_file_changed_stays_when_the_next_fi
         .write(true)
         .open(a.root.join(PAGE))
         .unwrap();
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the time of the file system itself, which a clock of the device set back does not move"
+    )]
     file.set_modified(std::time::SystemTime::now()).unwrap();
     a.sync(PAGE);
     time_passes(&[&b]);

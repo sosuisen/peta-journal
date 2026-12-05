@@ -836,12 +836,106 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
   ]);
 });
 
+// The methods that read the time of the system, which journal/clippy.toml disallows (ADR 106, #1668)
+const CLOCK_READS = [
+  'chrono::Local::now',
+  'chrono::Utc::now',
+  'std::time::Instant::now',
+  'std::time::SystemTime::now',
+  'tokio::time::Instant::now',
+];
+
+// The paths of the `disallowed-methods` of a clippy.toml, sorted. Reads the one array as data: a
+// line that is a comment counts for nothing, and neither does a path under another key
+function disallowedMethods(toml) {
+  const lines = toml.split(/\r?\n/).filter((line) => !line.trimStart().startsWith('#'));
+  const start = lines.findIndex((line) => /^disallowed-methods\s*=\s*\[/.test(line));
+  if (start < 0) return [];
+  const paths = [];
+  for (const line of lines.slice(start)) {
+    const path = line.match(/\bpath\s*=\s*"([^"]+)"/);
+    if (path) paths.push(path[1]);
+    // The array ends at the `]` outside a table and a string
+    if (/\]\s*$/.test(line.replace(/"[^"]*"/g, '').replace(/\{[^}]*\}/g, ''))) break;
+  }
+  return paths.sort();
+}
+
+const CLIPPY_TOML = [
+  '# a comment',
+  'disallowed-methods = [',
+  ...CLOCK_READS.map((method) => `    { path = "${method}", reason = "read the Clock # not a comment" },`),
+  ']',
+].join('\n');
+
+// journalのclippyは、時計を直接読む呼び出し（journal/clippy.tomlのdisallowed-methods）を、警告でなくエラーにする。clippyは警告では落ちないからである（ADR 106、#1668）。
+test('the lint of the journal job fails on a method that journal/clippy.toml disallows', () => {
+  const clippy = JOBS.journal.steps.map((s) => s.run).filter((run) => run.startsWith('cargo clippy'));
+  assert.deepEqual(clippy, ['cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods']);
+  assert.deepEqual(disallowedMethods(read('journal/clippy.toml')), CLOCK_READS);
+});
+
+// The Rust files under the `src` folders of the crates of journal
+function journalSources(dir = join(ROOT, 'journal')) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === 'target' ? [] : journalSources(path);
+    return /[/\\]src[/\\]/.test(path) && path.endsWith('.rs') ? [path] : [];
+  });
+}
+
+// An attribute for a whole crate or module (`#![allow(...)]`) that allows the lint
+const allowsForAll = (source) => /#!\[allow\([^\]]*disallowed_methods/.test(source);
+
+// journalのクレートの本体は、時計を直接読むことを、クレートやモジュールの全体では許さない。許すのは、理由を書いた1か所ずつである。
+test('no crate or module of journal allows the disallowed methods as a whole', () => {
+  const sources = journalSources();
+  assert.ok(sources.length > 50, `${sources.length} files`);
+  assert.deepEqual(sources.filter((path) => allowsForAll(readFileSync(path, 'utf8'))), []);
+});
+
+// 全体を許す属性は、何行に分けて書いても見つかる。1か所を許す属性は、当たらない。
+test('an attribute that allows the disallowed methods for a whole crate is found', () => {
+  assert.ok(allowsForAll('#![allow(clippy::disallowed_methods)]'));
+  assert.ok(allowsForAll('#![allow(\n    dead_code,\n    clippy::disallowed_methods,\n    reason = "x"\n)]'));
+  assert.ok(!allowsForAll('#[allow(clippy::disallowed_methods, reason = "x")]\nfn f() {}'));
+  assert.ok(!allowsForAll('#![allow(dead_code)]\n#[allow(clippy::disallowed_methods)]\nfn f() {}'));
+});
+
+// clippy.tomlから読むのは、disallowed-methodsの配列にある、コメントでないpathだけである。
+test('the methods a clippy.toml disallows are read from its array', () => {
+  assert.deepEqual(disallowedMethods(CLIPPY_TOML), CLOCK_READS);
+});
+
+// コメントにした行のメソッドは、止められていない。
+test('a method on a line commented out is not disallowed', () => {
+  const toml = CLIPPY_TOML.replace('    { path = "chrono::Utc::now"', '#   { path = "chrono::Utc::now"');
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'chrono::Utc::now'));
+});
+
+// 配列の名前が違えば、何も止められていない。
+test('no method is disallowed under another key', () => {
+  assert.deepEqual(disallowedMethods(CLIPPY_TOML.replace('disallowed-methods', 'disallowed-method')), []);
+});
+
+// 行を消したメソッドは、止められていない。
+test('a method taken out of the array is not disallowed', () => {
+  const toml = CLIPPY_TOML.split('\n').filter((line) => !line.includes('std::time::Instant::now')).join('\n');
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'std::time::Instant::now'));
+});
+
+// 配列のあとの別の設定にあるpathは、止めるメソッドではない。
+test('a path after the array is not a disallowed method', () => {
+  const toml = `${CLIPPY_TOML}\ndisallowed-types = [\n    { path = "std::time::Extra" },\n]`;
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS);
+});
+
 // フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
 test('the hook keeps the format, the lint and the tests of the rust jobs, and the builds and the tests of emacs-e2e', () => {
   const kept = (job) => JOBS[job].steps.filter((s) => !s.ciOnly && !s.screen).map((s) => s.run);
   assert.deepEqual(kept('journal'), [
     'cargo fmt --check',
-    'cargo clippy --all-targets --workspace',
+    'cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods',
     'cargo test --workspace',
     'cargo test -p journal-core --no-default-features',
   ]);

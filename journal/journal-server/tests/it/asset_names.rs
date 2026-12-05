@@ -56,6 +56,10 @@ mod plan {
     fn a_file_made_before_its_modified_time_is_named_by_the_time_it_was_made() {
         let dir = tempfile::tempdir().unwrap();
         file_changed_at(dir.path(), "image.png", (2099, 1, 1, 0, 0, 0));
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the file system dates the file made here, so the test compares with the real date"
+        )]
         let made = Utc::now().format("%Y%m%d").to_string();
 
         let plan = asset_names::plan(dir.path()).unwrap();

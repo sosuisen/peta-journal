@@ -1,4 +1,8 @@
 //! Times the parts of an item save: markdown parsing, the SQLite patch and the search index commit.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a benchmark: it times the work, by the real time"
+)]
 use hmtid::Hmtid;
 use journal_core::application::markdown_parser::MarkdownParser;
 use journal_core::domain::model::Item;

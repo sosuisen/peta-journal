@@ -571,6 +571,10 @@ async fn a_wiki_link_to_a_page_shows_up_in_its_backlinks() {
 
 // ---- Search ----
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a number that differs from run to run, for names that no other run made"
+)]
 fn nanos() -> i64 {
     chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
 }
