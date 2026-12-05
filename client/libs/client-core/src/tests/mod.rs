@@ -6,6 +6,7 @@ mod blocks;
 mod changes;
 mod collapse;
 mod edit;
+mod editor_closed;
 mod focus_orders;
 mod home;
 mod key_relay;
