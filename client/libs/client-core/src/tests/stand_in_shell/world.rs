@@ -531,8 +531,10 @@ impl World {
             );
             self.broke(Broken::OrderWithoutNumber, message);
         }
-        // (h) Once all is quiet, the shell gives no more keys to the core
-        if self.holds_keys() {
+        // (h) Once all is quiet, the shell gives no more keys to the core. While the core
+        // holds, or an order waits, the shell rightly gives them: that is "still holding"
+        let quiet = !self.model.key_relay.is_holding() && self.shell.orders.is_empty();
+        if quiet && self.holds_keys() {
             self.trace.push(format!("  {SHELL_STILL_GIVING}"));
             self.broke(Broken::StillHolding, "the shell still gives keys".into());
         }
