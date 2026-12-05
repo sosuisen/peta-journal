@@ -413,6 +413,23 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             two(vec![Enter, ShiftUp, Letter('x')], &[], IN_ORDER),
             Some(300),
         ),
+        // The keys go nowhere once the items are selected; the user goes on typing after it
+        (
+            "Enter ShiftUp x, click a, y z",
+            two(
+                vec![
+                    Enter,
+                    ShiftUp,
+                    Letter('x'),
+                    Click("a"),
+                    Letter('y'),
+                    Letter('z'),
+                ],
+                &[],
+                IN_ORDER,
+            ),
+            Some(1000),
+        ),
         // Two orders before the first field takes the keyboard: the second overtakes it
         (
             "Enter Enter y",

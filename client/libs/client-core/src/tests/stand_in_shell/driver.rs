@@ -3,9 +3,9 @@
 //! world again and follows the picks so far.
 
 use super::world::{
-    Act, Bounds, Broken, Step, World, CURSOR_BACK, DROPPED, ELSEWHERE, HANDED_BACK_LATE,
-    HELD_AGAIN, KEYS_TO_CLICKED, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK, OVERTAKEN_KEYS, REFOCUSED,
-    SHELL_DROPPED, STALE_ANSWER,
+    Act, Bounds, Broken, Step, World, CLICKED_IN_HOLD, CURSOR_BACK, DROPPED, ELSEWHERE,
+    HANDED_BACK_LATE, HELD_AGAIN, KEYS_TO_CLICKED, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK,
+    OVERTAKEN_KEYS, REFOCUSED, SHELL_DROPPED, SHELL_STILL_GIVING, STALE_ANSWER,
 };
 use std::collections::BTreeMap;
 
@@ -41,6 +41,9 @@ pub struct Found {
 /// The user selected items while keys were held, and the keys pull the edit back (L6 of the
 /// review of #1706).
 pub const L6: &str = "L6: keys held over a selection pull the edit back";
+/// A click while the core holds keys: the keys typed after it go with the order of the edit
+/// that moves, not to the item clicked (review of the one rule, #1704).
+pub const CLICK_IN_HOLD: &str = "click in hold: keys after the click follow the move";
 /// A line of a trace: the user selects items.
 const SELECTED: &str = "user: ShiftUp";
 
@@ -55,6 +58,13 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
             if has(SELECTED) =>
         {
             L6
+        }
+        Broken::StillHolding if has(SHELL_STILL_GIVING) => "(h) the shell still gives keys",
+        // The keys typed after the click go with the order of the move, to the item it made
+        Broken::Letters | Broken::FocusWithoutEdit | Broken::LeftOpen
+            if has(CLICKED_IN_HOLD) && has(ELSEWHERE) && !has(KEYS_TO_CLICKED) =>
+        {
+            CLICK_IN_HOLD
         }
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) || has(REFOCUSED) => {
             "new: a late view moves the field"
