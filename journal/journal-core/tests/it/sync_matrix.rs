@@ -19,6 +19,11 @@
 //! - Ordered changes: the change of B, which B made after it took in the change of A, is kept
 //!   on both devices, with the clocks together too. The first rule cannot see a case that is
 //!   wrong with the clocks together and as wrong with them apart: this one can (#1685).
+//!   `later_kept` tells it from the state of each device: a text, a tag, a property or a
+//!   name is there; an item deleted is on no page; an item moved is first or last on its
+//!   page, or on the other page only; a definition is as B left it; a page deleted is gone.
+//!   Not checked: the deletion of a card or of the item A added, and a change B could not
+//!   make.
 //! - Every case: the text a change wrote into an item or a card that no device holds in the
 //!   end is in a `.conflict` file of one of the devices (ADR 105, decision 4). A text that
 //!   the user of the other device saw before changing or deleting its item is not lost,
@@ -332,11 +337,19 @@ fn is_not_alike(case: &Case) -> bool {
 /// too: the pair, whether each device writes first, and whether the change stays when the
 /// clock of B is ahead. In all of them a later file of A comes first (`Arrival::Crossed`).
 ///
-/// - The tags, the properties and the name of a page are taken whole from the newer page
-///   file, so a later write of another item on A takes the later tag, property or name of B
-///   away (#1682). With the clock of B ahead, the page of B is the newer one, in some of them.
-/// - Two renames leave the page under two names (#1684).
-const LATER_NOT_KEPT: [(&str, bool, bool); 10] = [
+/// - The tags and the properties of a page are taken whole from the newer page file, so a
+///   later write of another item on A takes the later tag or property of B away. ADR 108
+///   accepts this loss (#1682 is closed as accepted). With the clock of B ahead, the page of
+///   B is the newer one, in some of them.
+/// - The name of a page is taken whole from the newer page file too, and two renames leave
+///   the page under two names (#1684).
+/// - An item B moved to another page comes back to the old page with the later file of A,
+///   and is on both pages then (#1683; ADR 110, decisions 1 and 2, for the item on two
+///   pages). With the clock of B ahead the move stays.
+/// - A page B deleted comes back with the later file of A, which B takes in as a new page:
+///   a change of a page goes before its deletion (`docs/folder-sync-journeys.md`, journey 2,
+///   step 10).
+const LATER_NOT_KEPT: [(&str, bool, bool); 14] = [
     ("body/tags same-page", false, true),
     ("tags/tags same-page", false, true),
     ("prop/prop same-key", false, true),
@@ -347,6 +360,10 @@ const LATER_NOT_KEPT: [(&str, bool, bool); 10] = [
     ("body/rename same-page", true, false),
     ("rename/rename same-page", false, false),
     ("rename/rename same-page", true, false),
+    ("body/move-to-page same-item", false, true),
+    ("body/move-to-page same-item", true, true),
+    ("body/delete-page same-page", false, false),
+    ("body/delete-page same-page", true, false),
 ];
 
 fn is_later_not_kept(case: &Case) -> bool {
@@ -358,19 +375,58 @@ fn is_later_not_kept(case: &Case) -> bool {
         })
 }
 
+/// The items of page a and of page b in the state of a device (`World::state_of`), as each
+/// says
+fn items_in(state: &str) -> [Vec<&str>; 2] {
+    fn of(page: &str) -> Vec<&str> {
+        let inside = page.split_once('[').map_or("", |(_, rest)| rest);
+        let inside = inside.split_once(']').map_or("", |(items, _)| items);
+        inside.split(',').filter(|item| !item.is_empty()).collect()
+    }
+    let mut pages = state.split(" | ");
+    [
+        of(pages.next().unwrap_or_default()),
+        of(pages.next().unwrap_or_default()),
+    ]
+}
+
 /// Whether the state of a device holds the change of B. None for a change that is not
-/// checked.
+/// checked: the deletion of a card or of the item A added.
+///
+/// An item is known by its name, whatever a change wrote after it (`y`, `y-E1`). An item
+/// moved to page b must be there and not on page a: left on both, the move is undone
+/// (#1683).
 fn later_kept(change: Change, state: &str) -> Option<bool> {
-    let mark = match change {
-        Change::Body(item) => format!("{}-E2", format!("{item:?}").to_lowercase()),
-        Change::Add(Page::Atlas) => "n2".to_string(),
-        Change::Add(_) => "N2".to_string(),
-        Change::Tag(_) => "t2".to_string(),
-        Change::Property(_, key) => format!("{key}=v2"),
-        Change::Rename(_) => "a-r2".to_string(),
-        _ => return None,
+    let [on_a, on_b] = items_in(state);
+    let is = |item: Item| {
+        let name = format!("{item:?}").to_lowercase();
+        move |said: &&str| *said == name || said.starts_with(&format!("{name}-E"))
     };
-    Some(state.contains(&mark))
+    let kept = match change {
+        Change::Body(item) => state.contains(&format!("{}-E2", format!("{item:?}").to_lowercase())),
+        Change::Add(Page::Atlas) => state.contains("n2"),
+        Change::Add(_) => state.contains("N2"),
+        Change::Tag(_) => state.contains("t2"),
+        Change::Property(_, key) => state.contains(&format!("{key}=v2")),
+        Change::Rename(_) => state.contains("a-r2"),
+        Change::Delete(Item::X | Item::Y | Item::Z | Item::W) => {
+            let Change::Delete(item) = change else {
+                unreachable!()
+            };
+            !on_a.iter().chain(&on_b).any(is(item))
+        }
+        Change::Delete(_) => return None,
+        Change::MoveFirst(item) => on_a.first().is_some_and(is(item)),
+        Change::MoveLast(item) => on_a.last().is_some_and(is(item)),
+        Change::MoveToPageB(item) => on_b.iter().any(is(item)) && !on_a.iter().any(is(item)),
+        Change::Define(key, page) => {
+            state.contains(&format!("{key}:{}", if page { "page" } else { "item" }))
+        }
+        Change::Undefine(key) => state.contains(&format!("{key}:none")),
+        Change::DeletePage(Page::A) => state.starts_with("GONE["),
+        Change::DeletePage(_) => return None,
+    };
+    Some(kept)
 }
 
 /// The cases in which a text is lost and no `.conflict` file holds it: an item is edited on
@@ -796,8 +852,7 @@ fn lost_and_deleted_by_answer(
     let gone = written
         .into_iter()
         .filter(|(_, text)| ends.iter().all(|end| !end.contains(text.as_str())));
-    let (by_answer, lost): (Vec<_>, Vec<_>) =
-        gone.partition(|(_, text)| answered.iter().any(|body| body.contains(text.as_str())));
+    let (by_answer, lost): (Vec<_>, Vec<_>) = gone.partition(|(_, text)| answered.contains(text));
     let in_a_backup = |text: &str| kept.iter().any(|line| line.contains(text));
     (
         lost.into_iter()
