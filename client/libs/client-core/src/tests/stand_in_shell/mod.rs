@@ -471,6 +471,20 @@ fn print_the_holes_of_every_scenario() {
                 firsts.join(", ")
             );
             println!("{}", found.report());
+            // Every order did not end: the seeds still tell what a branch changes
+            if !found.complete {
+                let start = std::time::Instant::now();
+                let found = seeded(&case, 1, 3000);
+                let firsts: Vec<String> = (found.first.iter())
+                    .map(|(cause, (at, _))| format!("{cause} at {at}"))
+                    .collect();
+                println!(
+                    "SCENARIO {name} | seeds 3000 (orders did not end) | {:?} | {}",
+                    start.elapsed(),
+                    firsts.join(", ")
+                );
+                println!("{}", found.report());
+            }
         }
     }
 }
