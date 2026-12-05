@@ -5,7 +5,7 @@
 use super::world::{
     Act, Bounds, Broken, Step, World, CURSOR_BACK, DROPPED, ELSEWHERE, HANDED_BACK_LATE,
     HELD_AGAIN, KEYS_TO_CLICKED, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK, OVERTAKEN_KEYS, REFOCUSED,
-    STALE_ANSWER,
+    SHELL_DROPPED, STALE_ANSWER,
 };
 use std::collections::BTreeMap;
 
@@ -75,6 +75,9 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::Letters if has(HANDED_BACK_LATE) && !has(KEYS_TO_CLICKED) => "#1716",
         Broken::Letters | Broken::ServerDiffers if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::Letters if has(CURSOR_BACK) => "new: an order puts the cursor back",
+        Broken::Letters if has(SHELL_DROPPED) => {
+            "#1702: the shell drops keys of an overtaken order"
+        }
         Broken::Letters if has(OVERTAKEN_KEYS) => "model: keys of an overtaken order",
         Broken::Letters if has(KEYS_TO_CLICKED) => "3a: held keys go to the item clicked",
         Broken::Letters if has(HELD_AGAIN) => "model: a given-back key held again",

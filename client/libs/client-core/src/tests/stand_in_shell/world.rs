@@ -38,6 +38,8 @@ pub const KEYS_TO_CLICKED: &str = "the held keys go to the item clicked";
 pub const OVERTAKEN_KEYS: &str = "the keys of an overtaken order go into the newer field";
 /// A line of a trace: the core, which holds no keys, hands a held key back by an order (#1716).
 pub const HANDED_BACK_LATE: &str = "a key held after the hold ended comes back by an order";
+/// A line of a trace: the shell dropped keys of an overtaken order (#1702).
+pub const SHELL_DROPPED: &str = "the shell drops keys of an overtaken order";
 /// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
 /// before the letters typed in it.
 pub const CURSOR_BACK: &str = "the view puts the cursor back";
@@ -108,6 +110,11 @@ pub enum Overtaken {
     Never,
     /// (iii) The overtaken order is answered after the newer one.
     After,
+    /// #1702 "drop": the overtaken order is answered at once, and its keys are dropped, as
+    /// stickies-win (`FocusOrders.KeyboardTaken`) and the Swift shells after #1633 do.
+    Drop,
+    /// #1702 "letters only": as `Drop`, but its letters go to the newer field.
+    LettersOnly,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -1051,6 +1058,17 @@ impl World {
                 .is_some_and(|next| self.drawn_target(next.item_id.as_deref()).is_some())
             {
                 let mut next = self.shell.orders.pop_front().unwrap();
+                let mode = self.bounds.overtaken;
+                let before = order.keys.len();
+                if matches!(mode, Overtaken::Drop | Overtaken::LettersOnly) {
+                    let letters = mode == Overtaken::LettersOnly;
+                    order
+                        .keys
+                        .retain(|key| letters && matches!(act_of(key), Act::Letter(_)));
+                }
+                if order.keys.len() < before {
+                    self.trace.push(format!("  {SHELL_DROPPED}"));
+                }
                 if !order.keys.is_empty() {
                     self.trace.push(format!("  {OVERTAKEN_KEYS}"));
                 }
@@ -1066,6 +1084,20 @@ impl World {
                     overtaken.len(),
                     self.bounds.overtaken
                 ));
+            }
+        }
+        // The shells that drop answer the overtaken order at once, before the newer one
+        if matches!(
+            self.bounds.overtaken,
+            Overtaken::Drop | Overtaken::LettersOnly
+        ) {
+            for (request, index) in std::mem::take(&mut overtaken) {
+                self.shell.sent += 1;
+                let number = self.shell.sent;
+                self.trace.push("  shell answers an overtaken order".into());
+                self.shell
+                    .outbox
+                    .push_back((number, Sent::Answer(request, index)));
             }
         }
         if self.shell.field.is_none() && self.outside_last {
