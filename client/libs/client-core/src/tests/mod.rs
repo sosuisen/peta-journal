@@ -1,6 +1,7 @@
 //! The specs of the outline, in the order of `docs/features-web.md`.
 
 // 今日を書き始める
+mod arrow_after_typing;
 mod blank_lines;
 mod blocks;
 mod changes;

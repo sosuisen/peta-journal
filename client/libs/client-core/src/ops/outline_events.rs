@@ -1,7 +1,7 @@
 //! The handlers of the outline component, ported from `outline.ts`: starting and ending
 //! edits, moving between items, and what the keys of selection mode do.
 
-use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
+use crate::app::{done, run, Cmd, EditPlace, Model, MoveDirection, SelectionKey};
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
 use crate::ops::{action, draft, level, moves, undo_replay};
@@ -123,18 +123,17 @@ pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> 
     let from: Item = (*items[idx]).clone();
     let to_id = items[target as usize].id.clone();
     let from_id = from.id.clone();
-    let Some((edit, discard)) = take_dirty(model, &from) else {
-        return switch_editor(model, &from_id, &to_id, cursor);
+    let taken = take_dirty(model, &from);
+    let switch = switch_editor(model, &from_id, &to_id, cursor);
+    let Some((edit, discard)) = taken else {
+        return switch;
     };
-    let save = run(move |api| async move {
-        edit.save(&api).await;
-        api.send_event(Event::EditorSwitched {
-            from_id,
-            to_id,
-            cursor,
-        });
-    });
-    Command::all([discard, save])
+    // The edit moves at once and the typed text is saved behind it, as when the user clicks
+    // another item (`edit_requested`): a key typed before the save is over goes to the item
+    // the edit moved to (#1670). No handover, unlike a click: the item left is no longer
+    // edited, so its blur ends nothing, and the edit it moved to may end during the save
+    let save = run(move |api| async move { edit.save(&api).await });
+    Command::all([discard, switch, save])
 }
 
 /// Moves the edit from one item to another, with the cursor at `cursor` in the new one.
