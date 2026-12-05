@@ -17,6 +17,10 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
 
     private readonly List<Order> waiting = [];
 
+    // How many orders came with their address. The core counts its orders from 1 and gives each
+    // with one request
+    private ulong given;
+
     /// <summary>Whether the core holds the keys now (<c>keyRelayHolding</c>).</summary>
     public bool Holding { get; set; }
 
@@ -24,8 +28,20 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     /// The core ordered the cursor into the editor of the item, the first editor when it names
     /// none, with the keys it held for it.
     /// </summary>
-    public void Given(uint id, string? itemId, IReadOnlyList<DeferredKey> keys) =>
+    public void Given(uint id, string? itemId, IReadOnlyList<DeferredKey> keys)
+    {
         waiting.Add(new Order(id, itemId, keys));
+        given++;
+    }
+
+    /// <summary>
+    /// Whether the window may carry out the order of the number now: its address and its keys
+    /// are here. The number is in the view as soon as the core gives the order, and the address
+    /// comes later by the main thread. An order carried out before would take the keyboard
+    /// with no order to answer, and the core would hold the keys on (#1301). Waiting for the
+    /// address keeps one order for both: the view, the cursor, the keys, the answer (ADR 104).
+    /// </summary>
+    public bool Ready(ulong number) => number <= given;
 
     /// <summary>
     /// The user pressed a key. True when the core holds it: then it must not go to the field
@@ -47,8 +63,6 @@ public sealed class FocusOrders(Action<DeferredKey> hold, Action<uint> answer)
     public void KeyboardTaken(string itemId, Action<IReadOnlyList<DeferredKey>> insert)
     {
         var last = waiting.FindLastIndex(order => order.ItemId is null || order.ItemId == itemId);
-        if (last < 0)
-            return;
         var done = waiting.Take(last + 1).ToList();
         waiting.RemoveRange(0, last + 1);
         foreach (var order in done)
