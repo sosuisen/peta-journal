@@ -18,8 +18,9 @@ use crate::RichText;
 use crux_core::{App, Command, Request};
 use std::collections::{BTreeMap, VecDeque};
 
-/// A line of a trace: a key held by the shell reached the core when it held no keys.
-pub const DROPPED: &str = "the core holds no keys now";
+/// A line of a trace: a key held by the shell reached the core when it held no keys, and the
+/// core ordered no field for it.
+pub const DROPPED: &str = "the core drops the key: it holds no keys";
 /// A line of a trace: the shell put a letter into the field of another item than the user
 /// is in.
 pub const ELSEWHERE: &str = "the letter goes into the field of another item";
@@ -296,11 +297,14 @@ impl World {
                 match sent {
                     Sent::Event(event) => {
                         self.trace.push(format!("core gets {}", short(&event)));
-                        if matches!(event, Event::KeyHeld(_)) && !self.model.key_relay.is_holding()
-                        {
+                        let unheld = matches!(event, Event::KeyHeld(_))
+                            && !self.model.key_relay.is_holding();
+                        let orders = self.orders_given;
+                        self.core(event);
+                        // A core that gives the key back at once orders a field for it
+                        if unheld && self.orders_given == orders {
                             self.trace.push(format!("  {DROPPED}"));
                         }
-                        self.core(event);
                     }
                     Sent::Answer(mut request) => {
                         self.trace.push("core gets the answer to an order".into());

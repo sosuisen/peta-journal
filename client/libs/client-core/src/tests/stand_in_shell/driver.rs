@@ -44,6 +44,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(MOVED_AWAY) => {
             "new: a late view moves the field"
         }
+        Broken::FocusWithoutEdit | Broken::LeftOpen if has(ELSEWHERE) => "#1670",
         Broken::FocusWithoutEdit => "#1695",
         Broken::Letters if has(DROPPED) => "#1610",
         Broken::Letters if has(MOVED_AWAY) => "new: a late view moves the field",
