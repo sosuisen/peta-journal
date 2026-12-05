@@ -63,6 +63,9 @@ pub struct Bounds {
     pub move_blur: bool,
     /// The server answers a save (`UpdateItem`) only when nothing else can arrive.
     pub save_last: bool,
+    /// Any other row drawn differently makes the row of the field again, and the field
+    /// blurs (stickies-win's `RowView.Leave`).
+    pub redraw_blur: bool,
 }
 
 /// What the user does. The user types blind: each act follows the last one at once, whatever
@@ -799,11 +802,14 @@ impl World {
         // A row drawn at another place is made again: its field loses the keyboard
         let at =
             |view: &OutlineView<RichText>, id: &str| view.rows.iter().position(|r| r.item.id == id);
-        if let (true, Some(field), Some(drawn)) =
-            (self.bounds.move_blur, &self.shell.field, &self.shell.drawn)
-        {
+        let blurs = self.bounds.move_blur || self.bounds.redraw_blur;
+        if let (true, Some(field), Some(drawn)) = (blurs, &self.shell.field, &self.shell.drawn) {
             let before = at(drawn, &field.item_id);
-            let other_rows = drawn.rows.len() != view.rows.len();
+            let other_rows = drawn.rows.len() != view.rows.len()
+                || (self.bounds.redraw_blur
+                    && (drawn.rows.iter())
+                        .filter(|row| row.item.id != field.item_id)
+                        .any(|row| !view.rows.contains(row)));
             if before.is_some() && (at(&view, &field.item_id) != before || other_rows) {
                 let item_id = field.item_id.clone();
                 self.trace.push(format!(
