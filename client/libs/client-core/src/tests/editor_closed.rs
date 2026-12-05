@@ -264,3 +264,18 @@ fn an_item_clicked_again_from_a_typed_item_and_blurred_before_the_saves_return_i
     assert!(!h.model.state.is_editing("a"));
     assert!(!h.model.state.is_editing("b"));
 }
+
+// 打った項目aからbをクリックし、aの保存が返る前に入力欄の外をクリックすると、bの編集は終わる。引き継ぎが止めるのは、離れたaの外れだけである。
+#[test]
+fn the_item_clicked_ends_its_edit_when_it_blurs_before_the_save_of_the_item_left_returns() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    h.send(Event::EditFinished {
+        item_id: "b".into(),
+    });
+    assert!(!h.model.state.is_editing("b"));
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+    assert!(!h.model.state.is_editing("b"));
+}
