@@ -21,6 +21,9 @@ use std::collections::{BTreeMap, VecDeque};
 /// A line of a trace: a key held by the shell reached the core when it held no keys, and the
 /// core ordered no field for it.
 pub const DROPPED: &str = "the core drops the key: it holds no keys";
+/// A line of a trace: a new focus request for the field that has the keyboard puts its cursor
+/// before the letters typed in it.
+pub const CURSOR_BACK: &str = "the view puts the cursor back";
 /// A line of a trace, at the end: the core took keys into its hold and gave fewer back.
 pub const LET_GO: &str = "the core let held keys go";
 /// A line of a trace: the shell put a letter into the field of another item than the user
@@ -766,6 +769,10 @@ impl World {
                     });
                 }
                 if let (Some(field), Some(cursor)) = (&mut self.shell.field, request.cursor) {
+                    if same && cursor < field.cursor {
+                        let line = format!("  {CURSOR_BACK}: from {} to {cursor}", field.cursor);
+                        self.trace.push(line);
+                    }
                     field.cursor = cursor;
                 }
             }
