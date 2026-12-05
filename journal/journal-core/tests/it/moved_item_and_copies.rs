@@ -500,3 +500,54 @@ fn an_item_edited_here_is_not_taken_by_the_page_the_other_device_moved_it_to() {
     assert_eq!(bodies(&b, &pa), ["x-B"]);
     assert_eq!(bodies(&b, &pb), ["w", "x"]);
 }
+
+fn in_file_date(d: &Device, item: &Hmtid) -> Option<i64> {
+    let conn = d.core.db.conn().unwrap();
+    conn.query_row(
+        "SELECT in_file_date FROM items WHERE id = ?1",
+        [item.as_str()],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+// この端末で編集した項目を、競合コピーが戻したあと、相手がその項目を動かした先のページのファイルが来ても、項目は動かない。この端末の編集は残る。
+// 項目は「ファイルにあったことがない」ように見えるが、本文がファイルのものと違う。項目を取ると、編集が控えなしで失われる（シミュレーションの列E、F、G、H）。
+#[test]
+fn an_item_edited_here_that_a_copy_brought_back_is_not_taken_by_the_page_it_was_moved_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let pa = a.page_in("d/", "a").unwrap();
+    let pb = a.doc("b");
+    a.add(&pa, "x");
+    let w = a.add(&pb, "w");
+    a.add(&pb, "v");
+    b.receive(&a, A_MD);
+    b.receive(&a, B_MD);
+    pause();
+    a.write(&w, "w-A");
+    pause();
+    b.core
+        .item_service
+        .move_items(std::slice::from_ref(&w), &pa, &ItemPosition::Last, None)
+        .unwrap();
+    pause();
+    b.export();
+    pause();
+    a.export();
+    pause();
+    assert!(in_file_date(&a, &w).is_some());
+    // The upload of B wins: the file of A becomes a conflicted copy
+    let of_a = a.on_disk(B_MD);
+    take(&a, B_MD, &b.on_disk(B_MD));
+    assert_eq!(bodies(&a, &pb), ["v"]);
+    take(&a, COPY_OF_B_MD, &of_a);
+    assert_eq!(bodies(&a, &pb), ["v", "w-A"]);
+    assert_eq!(in_file_date(&a, &w), None);
+
+    take(&a, A_MD, &b.on_disk(A_MD));
+
+    assert_eq!(a.core.item_service.get_item_by_id(&w).unwrap().page_id, pb);
+    assert_eq!(bodies(&a, &pb), ["v", "w-A"]);
+    assert_eq!(bodies(&a, &pa), ["w", "x"]);
+}
