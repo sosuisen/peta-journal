@@ -39,7 +39,7 @@ modified: <ISO 日時>
 - メタデータ行は本文の**上**に置く。`@`の数がlevel(`@` = 1、`@@` = 2)
 - プロパティは`key="value"`。順は`idx`、`collapsed`、`transclude`、`modified`、残りはキーのアルファベット順。`idx`は常に書く。`collapsed="true"`は折りたたみ時だけ、`transclude`はトランスクルージョン時だけ
 - `modified`はアイテムの更新日時。項目ごとの Last-Writer-Wins に使う(ADR 006)。アトラスのファイルには書かない
-- frontmatter には、`id`、`created`、`modified` のあとに、ページのタグとプロパティが続く
+- frontmatter には、`id`、`created`、`modified` のあとに、ページのプロパティ（タグを含む）が続く
 - 本文が空のアイテムはメタデータ行だけになる
 
 ページ ID・アイテム ID・`idx` がファイルに入っているので、両 PC は同じ ID と同じ `idx` を持つ。

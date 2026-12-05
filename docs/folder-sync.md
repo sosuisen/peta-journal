@@ -1,5 +1,7 @@
 # Markdownフォルダの同期
 
+この文書の「Markdownフォルダ」は、[ADR 107](adr/adr-107-data-is-synchronized-through-the-working-folder.md)の「作業フォルダー」（`markdownDir`が指すフォルダ）であり、データベースとこのフォルダの同期は「ローカルフォルダー同期」、このフォルダを端末の間で共有する同期は「リモートフォルダー同期」にあたる。
+
 ジャーナルサーバーは、データベースとMarkdownフォルダを双方向に同期する。複数のPCで使うときは、このフォルダをDropboxなどで共有する。サーバーどうしは直接通信しない。
 
 具体的な流れは[folder-sync-journeys.md](folder-sync-journeys.md)、規則を決めた理由は[ADR 006](adr/adr-006-item-level-lww-for-folder-sync.md)にある。
@@ -10,6 +12,7 @@
 - **フォルダ → DB**: サーバーはフォルダを監視し、編集されたファイルをデータベースにマージする。
   - 各項目の前のコメント（`<!-- @ <id> idx="..." modified="..." -->`）で、項目を対応づける。変わっていない項目は、順序の値（`idx`）も含めてそのまま残る。
   - 両方にある項目は、項目ごとに`modified`が新しいほうを採る。そのため、2台のPCで同じページの別々の項目を編集しても、両方の編集が残る。
+  - ページのプロパティ（タグを含む）は、項目ごとではなくページに1つの日付でまとめて勝ち負けが決まる。そのため、同じページの別の項目を編集したファイルが届くと、こちらで後から変えたページのプロパティが消えることがある。これは受け入れている（[ADR 108](adr/adr-108-a-later-change-of-a-page-property-may-be-lost.md)）。
   - こちらで見ていないファイルの変更が負けたときは、そのファイルを`name.conflict-remote-<日時>.md`として残す。
 - **消えたファイルは、データベースから自動では削除されない。** ファイルが消えると、ブラウザで確認のページ（`http://localhost:8087/api/sync/pending-deletes`）が開く。
   - チェックして「Delete selected」を押したページだけが削除される。「Write selected back to the folder」で、フォルダに書き戻すこともできる。
