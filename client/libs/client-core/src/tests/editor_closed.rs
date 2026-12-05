@@ -191,3 +191,20 @@ fn an_item_clicked_again_and_blurred_before_its_save_returns_is_no_longer_edited
     assert_eq!(h.bodies(), ["a=changed in the file", "b=body of b"]);
     assert_eq!(focus_requests(&h), asked);
 }
+
+// aをクリックし直したあと、保存が返る前にaを動かすと、描き直しでaの入力欄が外れても、aの編集は続く。動かす間の外れは、引き継ぎが止める。
+#[test]
+fn an_item_clicked_again_and_moved_before_its_save_returns_stays_edited() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    click(&mut h, "a");
+    h.blurs_when_drawn = Some("a".into());
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    assert_eq!(h.items_ids(), ["b", "a"]);
+    assert!(h.model.state.is_editing("a"));
+    h.release_held();
+    assert!(h.model.state.is_editing("a"));
+}
