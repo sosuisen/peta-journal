@@ -71,6 +71,23 @@ async fn items_listed_without_a_type_are_none() {
     assert_eq!(resp["items"], json!([]));
 }
 
+// 階層が1より小さい項目の作成は、400で断られる。更新と同じ答えである（#1687）。
+#[tokio::test]
+async fn an_item_below_level_one_is_answered_with_400_as_an_update_is() {
+    let page = new_doc_page("items-level-zero").await;
+    let a = fill(&page.id, &["a"]).await.remove(0);
+
+    let (created, answer) = post(
+        "/api/items",
+        json!({ "pageId": page.id, "position": "last", "level": 0, "body": "x", "id": "" }),
+    )
+    .await;
+    let (updated, _) = put(&format!("/api/items/{}", a.id), json!({ "level": 0 })).await;
+
+    assert_eq!((created, updated), (400, 400), "{answer}");
+    assert_eq!(answer["error"], "level must be 1 or more: 0");
+}
+
 // ---- Items: the clients told of a change ----
 
 const CLIENT_A: &str = "0a0a0a0a-0000-4000-8000-00000000000a";
