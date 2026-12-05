@@ -14,7 +14,7 @@ use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::infrastructure::export::reconcile_service::{Gone, ScanSummary};
 use parking_lot::Mutex;
 
-use crate::common::devices::Device;
+use crate::common::devices::{two_devices, two_devices_made, Device};
 use crate::common::pages::by_the_client;
 
 const PAGE: &str = "docs/d/a.md";
@@ -425,6 +425,27 @@ fn a_device_that_stopped_right_after_the_first_file_was_written_keeps_the_items_
     assert!(a.holds(PAGE, "added meanwhile"));
 }
 
+// ファイルを書いた直後に止まった端末は、次の走査で自分のファイルを取り込み、その項目がファイルにあると覚える（`in_file_date`、ADR 110）。
+// 覚えないと、相手がそのファイルを受け取って消した項目が、この端末にいつまでも残る。
+#[test]
+fn an_item_of_a_file_written_right_before_the_device_stopped_goes_when_the_other_device_deletes_it()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.add(&page, "x");
+    let y = a.add(&page, "y");
+
+    let a = a.stopped_while_writing(&page, Step::AfterWrite);
+    a.scan();
+    b.receive(&a, PAGE);
+    b.acts_after(&a);
+    b.delete(&y);
+    a.receive(&b, PAGE);
+
+    assert_eq!(a.bodies(&page), ["x"]);
+}
+
 // 書き直した直後に止まった端末が、次の走査で自分のファイルを取り込んでも、書いたあとにここで消した項目は戻らない（ADR 006）。
 #[test]
 fn an_item_deleted_here_after_the_write_does_not_come_back_from_the_file() {
@@ -764,4 +785,71 @@ fn a_missing_file_whose_page_cannot_be_written_stays_missing_since_it_went() {
 
     assert!(written.is_err());
     assert_eq!(a.core.file_sync_state.find_by_path(PAGE).unwrap(), before);
+}
+
+// ---- The old file of a renamed page ----
+
+// 名前を変えたページの古いファイルに、ほかの端末の変更が届いていて、まだ取り込んでいなければ、書き出しは、古いファイルを消す前に、その控えを残す。取り込みを待たないのは、古いファイルを取り込むと、ページがその名前へ戻り、改名が取り消されるためである（#1707）。
+#[test]
+fn the_old_file_of_a_renamed_page_with_a_change_not_taken_in_is_kept_as_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    b.add(&page, "from b");
+    a.deliver(&b, PAGE);
+    a.rename_to_b(&page);
+
+    a.export();
+
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.root.join("docs/d/b.md").exists());
+    let kept: Vec<_> = a
+        .conflicts()
+        .into_iter()
+        .filter(|c| std::fs::read_to_string(c).is_ok_and(|f| f.contains("from b")))
+        .collect();
+    assert_eq!(kept.len(), 1, "{:?}", a.conflicts());
+}
+
+// 名前を変えたページの古いファイルの控えは、古いファイルの名前で作る。新しいパスにも取り込んでいないファイルがあり、待たずに書き出す端末で、2 つの控えが同じ秒にできても、どちらも残る（#1709 の見直し L1）。
+#[test]
+fn the_backup_of_the_old_file_of_a_renamed_page_is_named_after_the_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_made(dir.path(), Device::not_waiting, Device::new);
+    let page = a.page_in("d/", "a").unwrap();
+    b.add(&page, "from b");
+    a.deliver(&b, PAGE);
+    a.rename_to_b(&page);
+    std::fs::write(a.root.join("docs/d/b.md"), "- stranger\n").unwrap();
+
+    a.export();
+
+    let kept = |text: &str| {
+        a.conflicts()
+            .into_iter()
+            .filter(|c| std::fs::read_to_string(c).is_ok_and(|f| f.contains(text)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept("from b").len(), 1, "{:?}", a.conflicts());
+    assert_eq!(kept("stranger").len(), 1, "{:?}", a.conflicts());
+    assert!(
+        kept("from b")[0].contains("/a.conflict-remote-"),
+        "{:?}",
+        a.conflicts()
+    );
+}
+
+// 名前を変えたページの古いファイルが、記録のとおりなら、書き出しは控えを作らずに消す。
+#[test]
+fn the_old_file_of_a_renamed_page_as_it_was_written_goes_without_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    a.rename_to_b(&page);
+
+    a.export();
+
+    assert!(!a.root.join(PAGE).exists());
+    assert!(a.root.join("docs/d/b.md").exists());
+    assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }

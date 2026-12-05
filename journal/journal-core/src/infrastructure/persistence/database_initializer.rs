@@ -35,6 +35,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     index_item_dates,
     raise_levels_below_one,
     add_item_date_to_deleted_items,
+    add_in_file_dates,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -169,6 +170,26 @@ fn add_item_date_to_deleted_items(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch("ALTER TABLE deleted_items ADD COLUMN item_modified_date INTEGER;")?;
     }
     Ok(())
+}
+
+/// Version 12: the date each item had when the file of its page last held it, as this
+/// device knows (#1721, ADR 110). A device knew this only from dates before: an item not
+/// changed after the last sync of its page counted as written to the file. The rows start
+/// with that, so that the first file after the update is taken in as it was before. The
+/// column may be there already: a database put back to an older version keeps its tables.
+fn add_in_file_dates(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'in_file_date'")?
+        .exists([])?;
+    if has_column {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE items ADD COLUMN in_file_date INTEGER;
+         UPDATE items SET in_file_date = modified_date
+         WHERE modified_date <= (SELECT MAX(last_synced) FROM file_sync_state
+                                 WHERE file_sync_state.page_id = items.page_id);",
+    )
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<usize> {
@@ -774,6 +795,40 @@ mod tests {
         );
     }
 
+    // 版11のデータベースを開くと、前回の同期より後に変えていない項目は、ファイルにあったものとして始まる。
+    // 後に変えた項目は、ファイルにあったことのないものとして始まる。前の版が日付から推し量っていたとおりである。
+    #[test]
+    fn a_database_at_version_11_starts_with_the_items_not_changed_after_the_last_sync_as_held_by_the_file(
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        add_page_with_file(&conn, "p1", "", "a");
+        conn.execute(
+            "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
+             VALUES ('item-new', 'p1', 9, 9, 'a1', 'new')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE file_sync_state SET last_synced = 7", [])
+            .unwrap();
+        set_version(&conn, 11);
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            count(&conn, "SELECT in_file_date FROM items WHERE id = 'item-p1'"),
+            2
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM items WHERE id = 'item-new' AND in_file_date IS NULL"
+            ),
+            1
+        );
+    }
+
     fn columns_of_deleted_items(conn: &Connection) -> Vec<String> {
         let mut stmt = conn
             .prepare("SELECT name FROM pragma_table_info('deleted_items')")
@@ -1032,12 +1087,14 @@ mod tests {
         .unwrap();
     }
 
-    /// Puts a database of the latest version back to an older one, of 1 to 10. The column of
-    /// version 11 goes. The index of version 9 goes for a version below 9. The value
+    /// Puts a database of the latest version back to an older one, of 1 to 11. The column of
+    /// version 12 goes. The column of version 11 goes for a version below 11. The index of version 9 goes for a version below 9. The value
     /// columns of the properties before version 6 come back. The column of version 5 comes
     /// back for a version below 5, as its migration drops it. The column of version 4 goes
     /// for a version below 4, as its migration cannot add a column that is there.
     fn set_version(conn: &Connection, version: i64) {
+        conn.execute_batch("ALTER TABLE items DROP COLUMN in_file_date")
+            .unwrap();
         if (2..11).contains(&version) {
             // Below version 2 the table itself is not there
             conn.execute_batch("ALTER TABLE deleted_items DROP COLUMN item_modified_date")
