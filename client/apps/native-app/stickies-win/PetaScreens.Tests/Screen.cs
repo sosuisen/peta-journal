@@ -733,7 +733,6 @@ internal sealed class Screen : IAsyncDisposable
         return [.. VisualTreeHelper.FindElementsInHostCoordinates(place, (UIElement)top)];
     }
 
-    /// <summary>What is at the place on the screen, for a wait that fails.</summary>
     /// <summary>
     /// Whether the element can hear the mouse now: it is in the tree, shown, enabled and hit,
     /// what has the pointer captured, and which window is in front and has the mouse captured.
@@ -755,6 +754,7 @@ internal sealed class Screen : IAsyncDisposable
             + $"in front={Kind(GetForegroundWindow())} captured by={Kind(GetCapture())}";
     }
 
+    /// <summary>What is at the place on the screen, for a wait that fails.</summary>
     private static string AtPlace(
         FrameworkElement element,
         StickyWindow sticky,

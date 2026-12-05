@@ -618,6 +618,44 @@ public sealed class OutlineScreenTests
         Assert.IsTrue(closed);
     }
 
+    // クリックの GotFocus が、Shift+上矢印で始めた選択のあとに届いても、選択は続く（#1688）。
+    [UITestMethod]
+    public async Task A_selection_made_before_the_late_GotFocus_of_a_click_stays()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var id = screen.Rows[1].Item.Id;
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // What a click and a quick Shift+Up do, in one turn of the UI thread. WinUI sends the
+        // GotFocus of Focus() only in a later turn: here it comes after the selection began,
+        // as it did now and then in the CI
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        screen.Window.GotCursor(id);
+        var state = new EditorState
+        {
+            Text = "second",
+            SelectionStart = 6,
+            SelectionEnd = 6,
+            OnFirstLine = true,
+            OnLastLine = true,
+        };
+        Assert.IsTrue(
+            screen.Shell.Pressed(
+                new KeyPress.InEditor(id, Input.ChordOf(VirtualKey.Up, Held.Shift)!, state)
+            )
+        );
+        Assert.IsFalse(gotFocus, "the GotFocus came before the selection");
+        Assert.IsTrue(screen.SelectedAre("second"), "the selection did not begin");
+        await Screen.Until("the GotFocus of the click came", () => gotFocus);
+        await Screen.Settled();
+        Assert.IsTrue(
+            screen.SelectedAre("second"),
+            $"selected=[{string.Join(", ", screen.Selected())}]"
+        );
+    }
+
     // ほかの項目に映されている項目を消すときは、先に確かめる。OKで消える。
     [UITestMethod]
     public async Task Deleting_an_item_that_another_item_transcludes_asks_first_and_OK_deletes_it()
