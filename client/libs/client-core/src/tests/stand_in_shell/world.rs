@@ -866,6 +866,13 @@ impl World {
         let field = self.shell.field.as_ref().unwrap();
         let item_id = field.item_id.clone();
         let cursor = field.cursor;
+        // The model has Backspace only at the start, as the reference has: elsewhere it would
+        // delete a letter, which neither knows
+        if *act == Act::BackspaceAtStart && cursor != 0 {
+            self.trace
+                .push("  Backspace is not at the start: the model does nothing".into());
+            return;
+        }
         let event = match act {
             Act::Enter => Event::EnterPressed {
                 item_id,
