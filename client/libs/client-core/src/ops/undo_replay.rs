@@ -296,12 +296,12 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
     let keys = model.key_relay.hand_over();
     // The editor of a row that is put in another place loses its focus
     if moves {
-        begin_handover(model);
+        begin_handover(model, true);
     }
     run(move |api| async move {
         api.focus_editor(Some(id), keys).await;
         if moves {
-            api.send_event(Event::HandoverEnded);
+            api.send_event(Event::HandoverEnded { redraws: true });
         }
     })
 }

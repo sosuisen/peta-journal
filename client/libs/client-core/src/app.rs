@@ -530,8 +530,11 @@ pub enum Event {
         root_id: String,
         source: Box<Item>,
     },
-    /// A handler that kept the blur of an editor from ending an edit is done.
-    HandoverEnded,
+    /// A handler that kept the blur of an editor from ending an edit is done. `redraws` when
+    /// the handler drew the focused item again (`ops::edit::begin_handover`).
+    HandoverEnded {
+        redraws: bool,
+    },
     /// The item left with an arrow key is saved: the edit moves on to the next item.
     EditorSwitched {
         from_id: String,
@@ -1116,10 +1119,10 @@ pub struct EditState {
     /// Handlers that save the edited item and choose the next edited item themselves;
     /// while above zero the blur of the editor is ignored.
     pub edit_handovers: u32,
-    /// The number of the last focus request when the last handover began. The blur of an
-    /// item focused after it ends its edit even during the handover: it is the blur of an
-    /// edit the handover does not hand over.
-    pub handover_since: u64,
+    /// The handovers among them that draw the focused item again, as a move does: its editor
+    /// blurs meanwhile. The other handovers leave an item, and keep only the blur of an item
+    /// that is not focused from ending an edit.
+    pub redraw_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
     /// The new ids of the typed items that a page read again had lost, by their old ids
@@ -1643,7 +1646,10 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             made,
             after,
         } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
-        HandoverEnded => ops::edit::end_handover(model),
+        HandoverEnded { redraws } => {
+            ops::edit::end_handover(model, redraws);
+            done()
+        }
         EditorSwitched {
             from_id,
             to_id,

@@ -363,9 +363,9 @@ impl DirtyEdit {
 
 /// Ends the edit of an item when its editor loses focus: saves typed text, or a body
 /// with a block that is still open, and switches the item to view mode. Does nothing when
-/// another handler already ended the edit, or while a handover runs, unless the item was
-/// focused again after the handover began: the blur is then of an edit begun since, which
-/// the handover does not hand over.
+/// another handler already ended the edit, or while a handover runs, unless the item is the
+/// focused one and no handover draws it again: the blur is then of the edit the user is in,
+/// which no handover hands over.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
     // No field takes the keyboard for the item of the order now. Without this, the keys held
     // after the order would come with an order of their own, which no field answers (#1219)
@@ -383,11 +383,8 @@ pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    if model.edits.edit_handovers > 0
-        && !model
-            .state
-            .focused_after(item_id, model.edits.handover_since)
-    {
+    let focused = model.state.focused_item_id() == Some(item_id);
+    if model.edits.edit_handovers > 0 && (!focused || model.edits.redraw_handovers > 0) {
         return done();
     }
     let Some(item) = model.cloned_item(item_id) else {
@@ -420,10 +417,10 @@ pub fn leave(model: &mut Model, item_id: &str) -> Cmd {
         }
         return Command::all([close_wiki, end_clean_edit(model, item)]);
     };
-    begin_handover(model);
+    begin_handover(model, false);
     let save = run(move |api| async move {
         edit.save(&api).await;
-        api.send_event(Event::HandoverEnded);
+        api.send_event(Event::HandoverEnded { redraws: false });
     });
     Command::all([close_wiki, discard, save])
 }
@@ -478,16 +475,21 @@ pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
 
 /// Keeps the blur of an editor from ending an edit while a handler that saves the item and
 /// decides which item is edited next is running. The handler sends
-/// [`Event::HandoverEnded`] when it is done. An item focused after this keeps its blur.
-pub fn begin_handover(model: &mut Model) {
+/// [`Event::HandoverEnded`] when it is done. `redraws` when the handler draws the focused
+/// item again, as a move does: the blur of the focused item is kept too.
+pub fn begin_handover(model: &mut Model, redraws: bool) {
     model.edits.edit_handovers += 1;
-    model.edits.handover_since = model.state.focus_seq();
+    if redraws {
+        model.edits.redraw_handovers += 1;
+    }
 }
 
 /// A handover ended: the blur of an editor ends an edit again, once no other one runs.
-pub fn end_handover(model: &mut Model) -> Cmd {
+pub fn end_handover(model: &mut Model, redraws: bool) {
     model.edits.edit_handovers = model.edits.edit_handovers.saturating_sub(1);
-    done()
+    if redraws {
+        model.edits.redraw_handovers = model.edits.redraw_handovers.saturating_sub(1);
+    }
 }
 
 /// The field of an ordered editor took the keyboard. The keys held since the order go to the
