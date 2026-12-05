@@ -262,3 +262,138 @@ fn b_adds_first() {
     eprintln!("RESULT b_adds_first: A={on_a} B={on_b}");
     assert!(on_a && on_b, "the added item is on both devices");
 }
+
+/// What B did before A sent its file, in the walks that the simulation found on the first
+/// spike of #1721
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BFirst {
+    /// A: `d1 first x; d1 export; d0 add a 2; d1 up; d1 body x; d1 export; d0 export; d0 up;
+    /// d0 take docs/d/a.md; d1 up; d0 down docs/d/a.md; d0 scan`
+    EditsY,
+    /// B: `d1 delete y; d1 export; d1 up; d0 add a 2; d0 export; d1 tag a; d0 up; d1 export;
+    /// d0 take docs/d/a.md; d1 up; d0 down docs/d/a.md; d0 scan`
+    DeletesY,
+}
+
+/// A adds an item and writes its file, but the upload loses: B never sees that file. A takes
+/// in the first file of B alone, then the second file of B and its own conflicted copy come
+/// in the order given. Returns whether the added item is on A right after, and on A and on
+/// B once the two have settled.
+fn run_unseen_export(first: BFirst, copy_first: bool) -> (bool, bool, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices(dir.path());
+    let page = a.page_in("d/", "a").unwrap();
+    let items = &a.core.item_service;
+    let x = items
+        .create_item(&page, &ItemPosition::Last, 1, "x")
+        .unwrap()
+        .id;
+    let y = items
+        .create_item(&page, &ItemPosition::Last, 1, "y")
+        .unwrap()
+        .id;
+    b.receive(&a, PAGE);
+    pause();
+
+    // B changes the page, writes and sends first
+    if first == BFirst::DeletesY {
+        b.core.item_service.delete_item(&y).unwrap();
+    } else {
+        b.core
+            .item_service
+            .update_item(&y, Some("y-B1"), None, None)
+            .unwrap();
+    }
+    pause();
+    b.export();
+    let first_of_b = dir.path().join("first-of-b.md");
+    std::fs::copy(b.root.join(PAGE), &first_of_b).unwrap();
+    let first_time = std::fs::metadata(b.root.join(PAGE))
+        .unwrap()
+        .modified()
+        .unwrap();
+    pause();
+    // A adds an item
+    let added = "added-on-A";
+    items
+        .create_item(&page, &ItemPosition::Last, 1, added)
+        .unwrap();
+    pause();
+    // B changes the page again and writes; this file is sent later
+    b.core
+        .item_service
+        .update_item(&x, Some("x-B2"), None, None)
+        .unwrap();
+    pause();
+    b.export();
+    pause();
+    // A writes its file. Its upload loses to the first file of B: the file of A becomes the
+    // conflicted copy, and the first file of B takes its place
+    a.export();
+    state("A after its own export", &a, added);
+    std::fs::rename(a.root.join(PAGE), a.root.join(COPY1)).unwrap();
+    std::fs::copy(&first_of_b, a.root.join(PAGE)).unwrap();
+    let f = std::fs::File::options()
+        .write(true)
+        .open(a.root.join(PAGE))
+        .unwrap();
+    f.set_modified(first_time).unwrap();
+    pause();
+    // A takes in the first file of B alone
+    a.sync(PAGE);
+    state("A after the first file of B", &a, added);
+    pause();
+    // The second file of B comes; A takes it in and its own copy, in the order given
+    bring(&b.root, &a.root, PAGE, PAGE, true);
+    if copy_first {
+        a.sync(COPY1);
+        state("A after its copy", &a, added);
+        a.sync(PAGE);
+    } else {
+        a.sync(PAGE);
+        state("A after the second file of B", &a, added);
+        a.sync(COPY1);
+    }
+    state("A at the end", &a, added);
+    let on_a_at_once = has(&a, added);
+    pause();
+    a.export();
+    b.receive(&a, PAGE);
+    a.receive(&b, PAGE);
+    eprintln!(
+        "{first:?} copy_first={copy_first}: at once on A={on_a_at_once}, settled A={} B={}; \
+         A conflicts {:?}",
+        has(&a, added),
+        has(&b, added),
+        a.conflicts()
+    );
+    (on_a_at_once, has(&a, added), has(&b, added))
+}
+
+// この端末が書いたファイルが、相手に届かずに競合コピーになっても、足した項目は残る（#1721の試作で見つかった後戻り、列A）。
+#[test]
+fn an_item_whose_file_never_reached_the_other_device_stays_when_the_copy_comes_first() {
+    assert_eq!(run_unseen_export(BFirst::EditsY, true), (true, true, true));
+}
+
+#[test]
+fn an_item_whose_file_never_reached_the_other_device_stays_when_the_copy_comes_last() {
+    assert_eq!(run_unseen_export(BFirst::EditsY, false), (true, true, true));
+}
+
+// 同じ。相手の最初の変更が、別の項目の削除である（列B）。
+#[test]
+fn an_item_whose_file_never_reached_the_other_device_stays_after_a_deletion_there_copy_first() {
+    assert_eq!(
+        run_unseen_export(BFirst::DeletesY, true),
+        (true, true, true)
+    );
+}
+
+#[test]
+fn an_item_whose_file_never_reached_the_other_device_stays_after_a_deletion_there_copy_last() {
+    assert_eq!(
+        run_unseen_export(BFirst::DeletesY, false),
+        (true, true, true)
+    );
+}
