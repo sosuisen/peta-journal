@@ -63,7 +63,7 @@ ADR 104とADR 087のとおりに動きます。
 
 ```sh
 cd client
-cargo test -p client-core --lib stand_in_shell                 # 普段の9件。約2秒（polaris、debug）
+cargo test -p client-core --lib stand_in_shell                 # 普段の10件。約2秒（polaris、debug）
 cargo test -p client-core --lib stand_in_shell -- --ignored --nocapture
 # 長い3件と、筋書きごとの穴を出す1件
 ```
