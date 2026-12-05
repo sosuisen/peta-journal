@@ -303,7 +303,23 @@ impl MarkdownExportService {
         // check of the file on disk, as it may wait for the database
         self.file_sync_state.mark_writing(&rel_path, page_id)?;
         for old in stale {
-            delete_quietly(&root.join(&old.rel_path));
+            let old_path = root.join(&old.rel_path);
+            // A change in the old file that was not taken in is kept, as a file written over is
+            // (ADR 105, decision 4), and not waited for: the import would read the old file as
+            // the page moved back there, and undo the rename (#1707)
+            if self.has_changes_not_taken_in(&old_path, &old.rel_path, &markdown)? {
+                // Named after the old file, as a file taken in is (ADR 105, decision 4)
+                let old_name = path_mapper::from_rel_path(&old.rel_path)
+                    .map_or_else(|| page.name.clone(), |location| location.name);
+                let now = self.file_sync_state.db().device_now_millis();
+                let backup = backup_before_overwrite(&old_path, &old_name, now)?;
+                tracing::warn!(
+                    "{} was not taken in; kept it as {} and deleted it, as its page was renamed",
+                    old_path.display(),
+                    backup.display()
+                );
+            }
+            delete_quietly(&old_path);
             self.reach(Step::OldFileGone);
             self.file_sync_state.delete_by_path(&old.rel_path)?;
         }
@@ -321,7 +337,12 @@ impl MarkdownExportService {
                 return Ok(());
             }
             let now = self.file_sync_state.db().device_now_millis();
-            backup_before_overwrite(&file_path, &page.name, now)?;
+            let backup = backup_before_overwrite(&file_path, &page.name, now)?;
+            tracing::warn!(
+                "{} was not taken in; kept it as {} and wrote the page over it",
+                file_path.display(),
+                backup.display()
+            );
         }
         self.waiting.lock().remove(page_id);
 
@@ -523,17 +544,12 @@ pub fn format_instant(millis: i64) -> String {
     }
 }
 
-/// Keeps the file that is to be written over as a conflict backup next to it, named with
-/// the time given. The file is not written over when this fails.
-fn backup_before_overwrite(file: &Path, name: &str, millis: i64) -> std::io::Result<()> {
+/// Copies `file`, not taken in, beside it as a conflict backup named from `name` and the time
+/// given, and returns where. What is done with the file then is the caller's to tell; it is
+/// not written over or deleted when this fails.
+fn backup_before_overwrite(file: &Path, name: &str, millis: i64) -> std::io::Result<PathBuf> {
     let content = std::fs::read(file)?;
-    let backup = keep_conflict_copy(file, name, ConflictSide::Remote, millis, &content)?;
-    tracing::warn!(
-        "{} was not taken in; kept it as {} and wrote the page over it",
-        file.display(),
-        backup.display()
-    );
-    Ok(())
+    keep_conflict_copy(file, name, ConflictSide::Remote, millis, &content)
 }
 
 /// Writes a conflict backup next to the file of a page: the content of the side that loses,
