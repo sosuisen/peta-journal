@@ -13,7 +13,7 @@ use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::infrastructure::export::reconcile_service::{Gone, ScanSummary};
 use parking_lot::Mutex;
 
-use crate::common::devices::{two_devices, Device};
+use crate::common::devices::{two_devices, two_devices_made, Device};
 use crate::common::pages::by_the_client;
 
 const PAGE: &str = "docs/d/a.md";
@@ -719,6 +719,34 @@ fn the_old_file_of_a_renamed_page_with_a_change_not_taken_in_is_kept_as_a_backup
         .filter(|c| std::fs::read_to_string(c).is_ok_and(|f| f.contains("from b")))
         .collect();
     assert_eq!(kept.len(), 1, "{:?}", a.conflicts());
+}
+
+// 名前を変えたページの古いファイルの控えは、古いファイルの名前で作る。新しいパスにも取り込んでいないファイルがあり、待たずに書き出す端末で、2 つの控えが同じ秒にできても、どちらも残る（#1709 の見直し L1）。
+#[test]
+fn the_backup_of_the_old_file_of_a_renamed_page_is_named_after_the_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_made(dir.path(), Device::not_waiting, Device::new);
+    let page = a.page_in("d/", "a").unwrap();
+    b.add(&page, "from b");
+    a.deliver(&b, PAGE);
+    a.rename_to_b(&page);
+    std::fs::write(a.root.join("docs/d/b.md"), "- stranger\n").unwrap();
+
+    a.export();
+
+    let kept = |text: &str| {
+        a.conflicts()
+            .into_iter()
+            .filter(|c| std::fs::read_to_string(c).is_ok_and(|f| f.contains(text)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept("from b").len(), 1, "{:?}", a.conflicts());
+    assert_eq!(kept("stranger").len(), 1, "{:?}", a.conflicts());
+    assert!(
+        kept("from b")[0].contains("/a.conflict-remote-"),
+        "{:?}",
+        a.conflicts()
+    );
 }
 
 // 名前を変えたページの古いファイルが、記録のとおりなら、書き出しは控えを作らずに消す。
