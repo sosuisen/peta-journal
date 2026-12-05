@@ -38,7 +38,6 @@ import com.sosuisha.petajournal.R
 import com.sosuisha.petajournal.shell.Shell
 import com.sosuisha.petajournal.types.Row as OutlineRow
 import com.sosuisha.petajournal.types.SelectionKey
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -258,14 +257,7 @@ private fun Pad(
                         size.height.toFloat(),
                     ) ?: return@awaitEachGesture
                 down.consume()
-                val held = scope.launch {
-                    act(arrow)
-                    delay(HOLD_MS)
-                    while (true) {
-                        act(arrow)
-                        delay(REPEAT_MS)
-                    }
-                }
+                val held = scope.launch { hold(arrow) { act(it) } }
                 waitForUpOrCancellation()
                 held.cancel()
             }
@@ -291,9 +283,3 @@ private fun Pad(
         )
     }
 }
-
-/** How long a touch is held before an arrow of a pad repeats. */
-private const val HOLD_MS = 400L
-
-/** How often an arrow of a pad repeats while the touch is held. */
-private const val REPEAT_MS = 100L

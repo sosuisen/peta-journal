@@ -16,7 +16,7 @@ const PAGE: &str = "docs/d/a.md";
 
 impl Device {
     /// Adds an item at the end of the page, as a new line in the app
-    fn add(&self, page_id: &Hmtid, body: &str) -> Hmtid {
+    pub(crate) fn add(&self, page_id: &Hmtid, body: &str) -> Hmtid {
         self.core
             .item_service
             .create_item(page_id, &ItemPosition::Last, 1, body)
@@ -24,14 +24,14 @@ impl Device {
             .id
     }
 
-    fn write(&self, item_id: &Hmtid, body: &str) {
+    pub(crate) fn write(&self, item_id: &Hmtid, body: &str) {
         self.core
             .item_service
             .update_item(item_id, Some(body), None, None)
             .unwrap();
     }
 
-    fn delete(&self, item_id: &Hmtid) {
+    pub(crate) fn delete(&self, item_id: &Hmtid) {
         self.core.item_service.delete_item(item_id).unwrap();
     }
 
@@ -59,7 +59,7 @@ impl Device {
             .collect()
     }
 
-    fn bodies(&self, page_id: &Hmtid) -> Vec<String> {
+    pub(crate) fn bodies(&self, page_id: &Hmtid) -> Vec<String> {
         self.core
             .page_service
             .get_page_items(page_id)
@@ -103,7 +103,7 @@ fn page_date_of(file: &str) -> Option<String> {
 }
 
 /// The file with the date as the `modified` value of its page and of every item
-fn dated(file: &str, millis: i64) -> String {
+pub(crate) fn dated(file: &str, millis: i64) -> String {
     let date = format_instant(millis);
     let file = Regex::new(r"(?m)^modified: .*$")
         .unwrap()
@@ -216,6 +216,8 @@ fn a_file_whose_edit_loses_is_kept_as_a_backup() {
     assert_eq!(b.bodies(&page), ["x from B", "y"]);
     let backups = b.conflicts();
     assert_eq!(backups.len(), 1);
+    // A copy of the file that arrived says so in its name
+    assert!(backups[0].contains("a.conflict-remote-"), "{backups:?}");
     assert!(std::fs::read_to_string(&backups[0])
         .unwrap()
         .contains("x from A"));

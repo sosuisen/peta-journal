@@ -109,8 +109,14 @@ impl DefinitionsFileService {
     }
 
     /// Puts another version together with the definitions of this device, key by key, and
-    /// gives the DB the result.
+    /// gives the DB the result. The clock is shown the dates of the other version first, so
+    /// that a definition this device changes afterwards is the newer (ADR 105).
     fn put_together(&self, theirs: &Definitions) -> Result<Definitions, AppError> {
+        for definition in theirs.values() {
+            let (Definition::Defined { modified: date, .. }
+            | Definition::Deleted { deleted: date }) = definition;
+            self.properties.sees(*date);
+        }
         let ours = self.properties.find_synced_definitions()?;
         let merged = merge(&ours, theirs);
         for (key, definition) in &merged {

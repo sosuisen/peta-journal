@@ -103,7 +103,8 @@ impl AskedAt {
 
 /// What follows a page read again, when a change made here overtook the reading: the user has
 /// gone on, so the edit and the cursor stay where that change left them. The keys that waited
-/// for the next editor go to the editor that has the focus now.
+/// for the next editor go to the editor that has the focus now, in the order of the operation
+/// that read the page, with its number in the view as every order has (ADR 087).
 pub fn leave_the_edit(model: &mut Model) -> Cmd {
     let keys = model.key_relay.hand_over();
     if keys.is_empty() {
@@ -112,6 +113,7 @@ pub fn leave_the_edit(model: &mut Model) -> Cmd {
         return done();
     }
     let focused = model.state.focused_item_id().map(str::to_string);
+    model.state.order_focus(focused.as_deref());
     run(move |api| async move { api.focus_editor(focused, keys).await })
 }
 
