@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PetaBorder
 import PetaScreens
 import PetaTypes
@@ -326,20 +327,31 @@ final class OutlineScreenTests: XCTestCase {
 
     // 上矢印は、前の項目へ、同じ位置のまま移る。
     func testUpGoesToTheItemBeforeAtTheSamePlace() async throws {
+        // The view of the core at each change, for a failure of this test (#1575)
+        let timeline = Timeline(
+            shell: shell, window: window, editors: { [unowned self] in editors() },
+            focused: { [unowned self] in focused })
         let editor = editors()[0]
         type("firstsecond", into: editor)
+        timeline.note("typed into the first editor")
         editor.setSelectedRange(NSRange(location: 5, length: 0))
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        try await waitUntil("the cursor is in the new item") {
-            self.editors().count == 2 && self.focused === self.editors()[1]
-        }
+        timeline.note("Enter")
+        try await waitUntil(
+            "the cursor is in the new item", { self.editors().count == 2 && self.focused === self.editors()[1] },
+            more: timeline.told)
         let second = editors()[1]
         second.setSelectedRange(NSRange(location: 3, length: 0))
+        timeline.note("the cursor at 3 in the second editor")
 
         second.doCommand(by: #selector(NSResponder.moveUp(_:)))
+        timeline.note("Up")
 
-        try await waitUntil("the cursor is in the first item", { self.focused === self.editors()[0] }, more: moved)
+        try await waitUntil(
+            "the cursor is in the first item", { self.focused === self.editors()[0] },
+            more: { timeline.told() + "\n" + self.moved() })
         XCTAssertEqual(focused?.selectedRange(), NSRange(location: 3, length: 0))
+        if ProcessInfo.processInfo.environment["PETA_TIMELINE"] != nil { print(timeline.told()) }
     }
 
     /// What the test of an arrow across items saw: it failed now and then in the CI (#1575).
@@ -1293,4 +1305,113 @@ final class OutlineScreenTests: XCTestCase {
         XCTAssertFalse(shell.view.outline.selectionMode)
     }
 
+}
+
+/// The view of the core, each time it changed, and the steps of a test, with the milliseconds since
+/// the test began. A test that fails tells it, to show which change came, and which never came.
+@MainActor
+private final class Timeline {
+    private let began = Date()
+    private var lines: [String] = []
+    private var watching: AnyCancellable?
+    private var hearing: AnyCancellable?
+    private var responding: NSKeyValueObservation?
+    private let shell: Shell
+    /// The order that the screen carries out, as the last line told it.
+    private var ready = "none"
+    private let editors: () -> [NSTextView]
+    private let focused: () -> NSTextView?
+
+    init(
+        shell: Shell, window: NSWindow, editors: @escaping () -> [NSTextView], focused: @escaping () -> NSTextView?
+    ) {
+        self.shell = shell
+        self.editors = editors
+        self.focused = focused
+        watching = shell.$view.sink { [weak self] view in self?.saw(view.outline) }
+        // The order is ready for the screen once the shell has the request of the core for it,
+        // which is no change of the view: read after any change of the shell
+        hearing = shell.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { self?.sawReady() }
+        }
+        // Who gave an editor the cursor: the frames of the code that did it
+        responding = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+            let frames = Thread.callStackSymbols.dropFirst(2).compactMap(Timeline.frame).prefix(12)
+            MainActor.assumeIsolated {
+                self?.lines.append("\(self?.at ?? "") first responder changed by: \(frames.joined(separator: " < "))")
+            }
+        }
+    }
+
+    /// The name of the function of a frame of the stack, for the code of the screen, SwiftUI and
+    /// AppKit only.
+    nonisolated private static func frame(_ symbol: String) -> String? {
+        let parts = symbol.split(separator: " ", omittingEmptySubsequences: true)
+        guard parts.count > 3 else { return nil }
+        let module = parts[1]
+        guard
+            ["PetaScreens", "PetaBorder", "SwiftUI", "AppKit", "PetaBorderTests", "PetaShared"].contains(where: {
+                module.hasPrefix($0)
+            })
+        else { return nil }
+        let name = parts[3...].joined(separator: " ")
+        let readable = (try? demangled(String(parts[3]))) ?? name
+        return "\(module):\(readable.prefix(90))"
+    }
+
+    nonisolated private static func demangled(_ name: String) throws -> String {
+        typealias Demangle =
+            @convention(c) (
+                UnsafePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<Int>?, UInt32
+            ) -> UnsafeMutablePointer<CChar>?
+        guard let handle = dlopen(nil, RTLD_NOW), let symbol = dlsym(handle, "swift_demangle") else { return name }
+        let demangle = unsafeBitCast(symbol, to: Demangle.self)
+        guard let result = name.withCString({ demangle($0, strlen($0), nil, nil, 0) }) else { return name }
+        defer { free(result) }
+        return String(cString: result)
+    }
+
+    private func sawReady() {
+        let now = Timeline.told(shell.readyOrder)
+        guard now != ready else { return }
+        ready = now
+        lines.append("\(at) ready order \(now); \(responder)")
+    }
+
+    private static func told(_ order: FocusOrder?) -> String {
+        order.map { "#\($0.number) \($0.itemId.map { String($0.suffix(4)) } ?? "first")" } ?? "none"
+    }
+
+    /// A step of the test.
+    func note(_ step: String) {
+        lines.append("\(at) \(step); \(responder)")
+    }
+
+    /// The lines, one for each step and change.
+    func told() -> String {
+        "timeline:\n" + lines.joined(separator: "\n") + "\n\(at) now; \(responder)"
+    }
+
+    private func saw(_ outline: OutlineView) {
+        let rows = outline.rows.map { "\($0.item.id.suffix(4))\($0.isEditing ? "*" : "") \($0.item.body)" }
+        let request = outline.focusRequest.map {
+            "#\($0.seq) \($0.itemId.suffix(4)) at \($0.cursor.map(String.init) ?? "-")"
+        }
+        let order = outline.focusOrder.map { Timeline.told($0) }
+        lines.append(
+            "\(at) view: rows \(rows), focused \(outline.focusedItemId.map { String($0.suffix(4)) } ?? "none"), "
+                + "request \(request ?? "none"), order \(order ?? "none"), holding \(outline.keyRelayHolding); "
+                + responder)
+    }
+
+    private var at: String { String(format: "%6.0f ms", Date().timeIntervalSince(began) * 1000) }
+
+    /// Which editor has the cursor, of how many, as the window has them now: before the screen
+    /// draws a change of the view that comes with this line.
+    private var responder: String {
+        let editors = editors()
+        let index = editors.firstIndex { $0 === focused() }.map(String.init) ?? "none"
+        let place = focused().map { "at \($0.selectedRange().location)" } ?? ""
+        return "cursor in editor \(index) \(place) of \(editors.count) \(editors.map(\.string))"
+    }
 }
