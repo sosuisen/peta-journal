@@ -1,0 +1,370 @@
+## add/add same-page | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## add/add same-page | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## add/body other-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## add/body other-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## add/body other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## add/body other-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## add/body the-new-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## add/body the-new-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## add/delete the-new-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## add/delete the-new-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas add/add | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## atlas add/add | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/body other-card | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## atlas body/body other-card | concurrent | 2 rows
+    bk0 2->1
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## atlas body/body other-card | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/body other-card | concurrent | 3 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## atlas body/body other-card | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## atlas body/body other-card | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/body same-card | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## atlas body/body same-card | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/body same-card | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## atlas body/body same-card | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/delete same-card | concurrent | 3 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas body/delete same-card | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## atlas body/delete same-card | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## atlas delete/body same-card | concurrent | 2 rows
+    bk0 2->1
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/add other-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/add other-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## body/add other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/add other-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/body other-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/body other-item | concurrent | 2 rows
+    bk0 2->1
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/body other-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/body other-item | concurrent | 3 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## body/body other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/body other-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/body same-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/body same-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/body same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/body same-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/delete other-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/delete other-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## body/delete other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/delete other-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/delete same-item | concurrent | 3 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/delete same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/delete same-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/move same-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/move same-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/move same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/move same-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/move-to-page same-item | concurrent | 2 rows
+    A: a[x,y-E1,y-E1,z] tags[] props[] | b[w,y] tags[] => a[x,y-E1,z] tags[] props[] | b[w,y] tags[]
+    B same as A
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/move-to-page same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/move-to-page same-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## body/tags same-page | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## body/tags same-page | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## body/tags same-page | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/tags same-page | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## delete/body other-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## delete/body other-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## delete/body other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## delete/body other-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## delete/body same-item | concurrent | 2 rows
+    bk0 2->1
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## delete/delete same-item | concurrent | 5 rows
+    copies_left 1->0
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## delete/move same-item | concurrent | 2 rows
+    bk0 2->1
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## move-to-page/body same-item | concurrent | 3 rows
+    A: a[x,y-E2,y-E2,z] tags[] props[] | b[w,y] tags[] => a[x,y-E2,z] tags[] props[] | b[w,y] tags[]
+    B same as A
+    alike True->True
+    cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## move-to-page/body same-item | ordered | 10 rows
+    A: a[x,z-EU] tags[] props[] | b[w,y] tags[] => a[x,z-EU] tags[] props[] | b[w,y-E2] tags[]
+    B same as A
+    refused yes->no
+    alike True->True
+    cases: ahead/Crossed/0/0; ahead/Crossed/0/1; ahead/Crossed/3000/0; ahead/Crossed/3000/1; ahead/Crossed/300000/0; ahead/Crossed/300000/1; behind/Crossed/3000/0; behind/Crossed/3000/1; behind/Crossed/300000/0; behind/Crossed/300000/1
+## move-to-page/body same-item | ordered | 10 rows
+    A: a[x,z] tags[] props[] | b[w,y] tags[] => a[x,z] tags[] props[] | b[w,y-E2] tags[]
+    B same as A
+    refused yes->no
+    alike True->True
+    cases: ahead/Straight/0/0; ahead/Straight/0/1; ahead/Straight/3000/0; ahead/Straight/3000/1; ahead/Straight/300000/0; ahead/Straight/300000/1; behind/Straight/3000/0; behind/Straight/3000/1; behind/Straight/300000/0; behind/Straight/300000/1
+## move/body same-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
+## move/body same-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## move/body same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## move/body same-item | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## move/delete same-item | concurrent | 3 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## move/delete same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## move/delete same-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## move/move other-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## move/move other-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## move/move same-item | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## move/move same-item | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## prop/prop other-key | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## prop/prop other-key | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## prop/prop same-key | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## prop/prop same-key | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## rename/body same-page | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## rename/body same-page | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## tags/body same-page | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## tags/body same-page | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## tags/body same-page | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## tags/body same-page | ordered | 2 rows
+    bk1 2->1
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
+## tags/tags same-page | ordered | 3 rows
+    bk0 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; behind/Crossed/3000/1; behind/Crossed/300000/1
+## tags/tags same-page | ordered | 2 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/3000/1; ahead/Crossed/300000/1
