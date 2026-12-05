@@ -262,8 +262,66 @@ internal sealed class Screen : IAsyncDisposable
         return $"front={GetForegroundWindow() == Handle(Window)} focus={focused?.GetType().Name} "
             + $"cursor={Focused?.ToString(CultureInfo.InvariantCulture) ?? "none"} views={Items().Count} "
             + $"rows=[{string.Join(" | ", rows)}] selecting={Shell.View.Outline.SelectionMode} "
-            + $"focus moves=[{string.Join(" > ", moves.TakeLast(12))}]";
+            + $"focus moves=[{string.Join(" > ", moves.TakeLast(12))}] "
+            + Orders();
     }
+
+    /// <summary>
+    /// What the core asked of the editors: whether it holds keys, its last order to put the
+    /// cursor in an editor, and its last request of a cursor (ADR 104).
+    /// </summary>
+    private string Orders()
+    {
+        var outline = Shell.View.Outline;
+        var order = outline.FocusOrder;
+        var request = outline.FocusRequest;
+        return $"holding={outline.KeyRelayHolding} "
+            + $"order={order?.Number.ToString(CultureInfo.InvariantCulture) ?? "none"}:{order?.ItemId} "
+            + $"request={request?.Seq.ToString(CultureInfo.InvariantCulture) ?? "none"}:{request?.ItemId}@{request?.Cursor} "
+            + Waiting();
+    }
+
+    /// <summary>
+    /// What the shell has not done yet of the orders of the core (#1301): the orders that wait
+    /// for the keyboard, with their keys, and the last order and request that the window carried
+    /// out. Read from private fields: the app has no reason to show them.
+    /// </summary>
+    private string Waiting()
+    {
+        var orders = Private(Shell, "orders");
+        var waiting = orders is null
+            ? null
+            : Private(orders, "waiting") as System.Collections.IList;
+        var shown = waiting is null
+            ? "?"
+            : string.Join(
+                ", ",
+                waiting
+                    .Cast<object>()
+                    .Select(order =>
+                        $"{Property(order, "Id")}:{Property(order, "ItemId")}[{string.Join(" ", ((Property(order, "Keys") as IEnumerable<DeferredKey>) ?? []).Select(key => key.Key))}]"
+                    )
+            );
+        return $"waiting=[{shown}] addresses={(orders is null ? "?" : Private(orders, "given"))} "
+            + $"window carried out order={Private(Window, "cursorOrder")} request={Private(Window, "cursorRequest")} "
+            + $"takes cursor={Private(Window, "takesCursor")} cursor waits={Private(Window, "cursorWaits")}";
+    }
+
+    // A field or a property that is not there any more shows as "?": the report must not throw
+    // in place of the failure it tells of, nor show nothing as if the value were empty
+    private static object? Private(object owner, string name) =>
+        owner
+            .GetType()
+            .GetField(
+                name,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
+            )
+            is { } field
+            ? field.GetValue(owner)
+            : "?";
+
+    private static object? Property(object owner, string name) =>
+        owner.GetType().GetProperty(name) is { } property ? property.GetValue(owner) : "?";
 
     /// <summary>Brings the first sticky to the front, where the keys of Windows go.</summary>
     public void ToFront() => BringToFront(Handle(Window));
@@ -893,10 +951,26 @@ internal sealed class Screen : IAsyncDisposable
     public async Task Type(string text)
     {
         var editor = Editor;
-        UserInput.Type(text);
-        await Until($"the editor shows {text}", () =>
-            editor.Text.Contains(text, StringComparison.Ordinal)
-        );
+        // What the editor showed on the way, for the report when the text does not come
+        // (#1301): letters that never came, or letters that came and were written over
+        List<string> shown = [];
+        void Changed(object sender, TextChangedEventArgs e) => shown.Add(editor.Text);
+        editor.TextChanged += Changed;
+        try
+        {
+            UserInput.Type(text);
+            await Until(
+                $"the editor shows {text}",
+                () => editor.Text.Contains(text, StringComparison.Ordinal),
+                () =>
+                    $"the editor showed=[{string.Join(" > ", shown.TakeLast(20))}] "
+                    + $"its item in the core={(Focused is { } at && at < Rows.Count ? Rows[at].Item.Body : "none")}"
+            );
+        }
+        finally
+        {
+            editor.TextChanged -= Changed;
+        }
     }
 
     /// <summary>
