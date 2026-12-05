@@ -28,6 +28,7 @@ mod group_delete;
 mod item_merge;
 mod journals;
 mod markdown_conversions;
+mod moved_item_and_copies;
 mod moving_items;
 mod new_database;
 mod page_properties;
