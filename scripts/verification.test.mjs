@@ -1501,6 +1501,11 @@ test('on a pull request the plan job counts only the files that the pull request
   assert.ok(!/git (diff|ls-files)/.test(plan));
 });
 
+// planの段は、パイプのどのコマンドが落ちても落ちる（pipefail）。jobsのnodeが落ちても、jqが`[]`を出して、ジョブを何も言わずに飛ばすことはない。
+test('the plan step fails when any command of its pipe fails, and never picks no job in silence', () => {
+  assert.match(ciJob('plan'), /\n {8}run: \|\n {10}set -o pipefail\n/);
+});
+
 // mainへのプッシュでは、すべてのジョブを回す。betaのジョブだけは回さない（ADR 100の(3)、ADR 092）。
 test('a push to main runs every job but the beta ones', () => {
   const ci = read('.github/workflows/ci.yml');
