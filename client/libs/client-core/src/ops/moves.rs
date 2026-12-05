@@ -16,8 +16,8 @@ use crate::effects::Api;
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, Page};
 use crate::ops::blocks::{take_carried, with_new_children, Carried, Split};
-use crate::ops::edit::auto_save_again;
 use crate::ops::edit::keys_back_where_the_hold_started;
+use crate::ops::edit::{auto_save_again, begin_handover, end_handover};
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
 use crate::ops::split::host_page_of_transclusion;
 use crate::ops::undo_replay::replay_held;
@@ -74,7 +74,7 @@ pub fn start_next_move(model: &mut Model) -> Cmd {
 /// the editor from ending the edit, which it does not do any longer.
 pub fn move_done(model: &mut Model, handover: bool) -> Cmd {
     if handover {
-        model.edits.edit_handovers = model.edits.edit_handovers.saturating_sub(1);
+        end_handover(model, true);
     }
     model.move_in_progress = false;
     let next = start_next_move(model);
@@ -257,7 +257,7 @@ pub fn show_moved_in_transclusion(model: &mut Model, item_id: String, moved: Vec
         );
     }
     // Reading the page again blurs the editor of the item: the edit goes on in it
-    model.edits.edit_handovers += 1;
+    begin_handover(model, true);
     let asked_at = AskedAt::now(model);
     run(move |api| async move {
         replace_page(&api, &page_id, asked_at).await;
@@ -336,7 +336,7 @@ pub fn show_moved(
         return Command::all([move_done(model, false), reread]);
     };
     // Putting the item at its new place blurs its editor: the edit goes on in it
-    model.edits.edit_handovers += 1;
+    begin_handover(model, true);
     Command::all([focus_moved(model, item_id), reread])
 }
 

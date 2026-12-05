@@ -530,17 +530,23 @@ pub enum Event {
         root_id: String,
         source: Box<Item>,
     },
-    /// A handler that kept the blur of an editor from ending an edit is done.
-    HandoverEnded,
+    /// A handler that kept the blur of an editor from ending an edit is done. `redraws` when
+    /// the handler drew the focused item again (`ops::edit::begin_handover`).
+    HandoverEnded {
+        redraws: bool,
+    },
     /// The item left with an arrow key is saved: the edit moves on to the next item.
     EditorSwitched {
         from_id: String,
         to_id: String,
         cursor: usize,
     },
-    /// The save that ends the edit of an item is over: the item goes to view mode.
+    /// The save that ends the edit of an item is over: the item goes to view mode, unless an
+    /// edit of it began after the save did. `since` is the number of the last focus request
+    /// when the save began.
     EditorClosed {
         item_id: String,
+        since: u64,
     },
     /// The server answered the making of the typed item `lost_id` that a page read again had
     /// lost: `made` is the new item, None when the server refused it (ADR 098).
@@ -1120,6 +1126,10 @@ pub struct EditState {
     /// Handlers that save the edited item and choose the next edited item themselves;
     /// while above zero the blur of the editor is ignored.
     pub edit_handovers: u32,
+    /// The handovers among them that draw the focused item again, as a move does: its editor
+    /// blurs meanwhile. The other handovers leave an item, and keep only the blur of an item
+    /// that is not focused from ending an edit.
+    pub redraw_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
     /// The new ids of the typed items that a page read again had lost, by their old ids
@@ -1648,14 +1658,22 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             made,
             after,
         } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
-        HandoverEnded => ops::edit::end_handover(model),
+        HandoverEnded { redraws } => {
+            ops::edit::end_handover(model, redraws);
+            done()
+        }
         EditorSwitched {
             from_id,
             to_id,
             cursor,
         } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
-        EditorClosed { item_id } => {
-            model.state.remove_editing_item(&item_id);
+        EditorClosed { item_id, since } => {
+            // A click, an arrow or an undo may have begun a new edit of the item while the save
+            // was on its way: that edit is not the one the save ends. A renamed id was read
+            // before (`renamed_ids::read_renamed`)
+            if !model.state.focused_after(&item_id, since) {
+                model.state.remove_editing_item(&item_id);
+            }
             done()
         }
         LostTypingMade { lost_id, made } => {
