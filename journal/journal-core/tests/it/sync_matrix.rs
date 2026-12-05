@@ -409,10 +409,7 @@ fn later_kept(change: Change, state: &str) -> Option<bool> {
         Change::Tag(_) => state.contains("t2"),
         Change::Property(_, key) => state.contains(&format!("{key}=v2")),
         Change::Rename(_) => state.contains("a-r2"),
-        Change::Delete(Item::X | Item::Y | Item::Z | Item::W) => {
-            let Change::Delete(item) = change else {
-                unreachable!()
-            };
+        Change::Delete(item @ (Item::X | Item::Y | Item::Z | Item::W)) => {
             !on_a.iter().chain(&on_b).any(is(item))
         }
         Change::Delete(_) => return None,
