@@ -796,7 +796,7 @@ fn lost_and_deleted_by_answer(
         .into_iter()
         .filter(|(_, text)| ends.iter().all(|end| !end.contains(text.as_str())));
     let (by_answer, lost): (Vec<_>, Vec<_>) =
-        gone.partition(|_| answered.is_empty() && !answered.is_empty());
+        gone.partition(|(_, text)| answered.iter().any(|body| body.contains(text.as_str())));
     let in_a_backup = |text: &str| kept.iter().any(|line| line.contains(text));
     (
         lost.into_iter()
@@ -1037,6 +1037,18 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
             end.lost,
             end.a,
             end.b
+        ));
+    }
+    // ADR 111, #1685: a text that went with a page the user deleted by the answer is not
+    // held against the rule above. In its place: the deletion is whole, and leaves no copy
+    if !end.deleted_by_answer.is_empty()
+        && (!alike || end.answered_pages_left > 0 || end.backups != [0, 0])
+    {
+        broken.push(format!(
+            "{case}: a text went with a page deleted by the answer of the user ({:?}), and the \
+             devices end apart, or one holds the page or a .conflict file ({} pages, {:?} \
+             files)\n  A: {}\n  B: {}",
+            end.deleted_by_answer, end.answered_pages_left, end.backups, end.a, end.b
         ));
     }
     let move_lost = !case.ordered && MOVE_AND_TEXT.contains(&case.pair);
