@@ -836,14 +836,59 @@ test('only the steps that the developer agreed to leave to the ci are for the ci
   ]);
 });
 
+// The methods that read the time of the system, which journal/clippy.toml disallows (ADR 106, #1668)
+const CLOCK_READS = [
+  'chrono::Local::now',
+  'chrono::Utc::now',
+  'std::time::Instant::now',
+  'std::time::SystemTime::now',
+];
+
+// The paths of the `disallowed-methods` of a clippy.toml, sorted
+function disallowedMethods(toml) {
+  return CLOCK_READS.filter((method) => toml.includes(`path = "${method}"`));
+}
+
+const CLIPPY_TOML = [
+  '# a comment',
+  'disallowed-methods = [',
+  ...CLOCK_READS.map((method) => `    { path = "${method}", reason = "read the Clock # not a comment" },`),
+  ']',
+].join('\n');
+
 // journalのclippyは、時計を直接読む呼び出し（journal/clippy.tomlのdisallowed-methods）を、警告でなくエラーにする。clippyは警告では落ちないからである（ADR 106、#1668）。
 test('the lint of the journal job fails on a method that journal/clippy.toml disallows', () => {
   const clippy = JOBS.journal.steps.map((s) => s.run).filter((run) => run.startsWith('cargo clippy'));
   assert.deepEqual(clippy, ['cargo clippy --all-targets --workspace -- -D clippy::disallowed_methods']);
-  const disallowed = readFileSync(join(ROOT, 'journal/clippy.toml'), 'utf8');
-  for (const method of ['chrono::Utc::now', 'chrono::Local::now', 'std::time::SystemTime::now', 'std::time::Instant::now']) {
-    assert.ok(disallowed.includes(`path = "${method}"`), method);
-  }
+  assert.deepEqual(disallowedMethods(read('journal/clippy.toml')), CLOCK_READS);
+});
+
+// clippy.tomlから読むのは、disallowed-methodsの配列にある、コメントでないpathだけである。
+test('the methods a clippy.toml disallows are read from its array', () => {
+  assert.deepEqual(disallowedMethods(CLIPPY_TOML), CLOCK_READS);
+});
+
+// コメントにした行のメソッドは、止められていない。
+test('a method on a line commented out is not disallowed', () => {
+  const toml = CLIPPY_TOML.replace('    { path = "chrono::Utc::now"', '#   { path = "chrono::Utc::now"');
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'chrono::Utc::now'));
+});
+
+// 配列の名前が違えば、何も止められていない。
+test('no method is disallowed under another key', () => {
+  assert.deepEqual(disallowedMethods(CLIPPY_TOML.replace('disallowed-methods', 'disallowed-method')), []);
+});
+
+// 行を消したメソッドは、止められていない。
+test('a method taken out of the array is not disallowed', () => {
+  const toml = CLIPPY_TOML.split('\n').filter((line) => !line.includes('std::time::Instant::now')).join('\n');
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS.filter((method) => method !== 'std::time::Instant::now'));
+});
+
+// 配列のあとの別の設定にあるpathは、止めるメソッドではない。
+test('a path after the array is not a disallowed method', () => {
+  const toml = `${CLIPPY_TOML}\ndisallowed-types = [\n    { path = "std::time::Extra" },\n]`;
+  assert.deepEqual(disallowedMethods(toml), CLOCK_READS);
 });
 
 // フックは、journalとclientで、整形、clippy、テストの段を今までどおり回す。emacs-e2eでは、ビルドとe2eのテストを回す。atlasでは、カバレッジの段も回す（#1343）。
