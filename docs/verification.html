@@ -291,6 +291,48 @@ D2は、これをゴールデンファイルのテストで確かめる。</p>
   </tbody>
 </table>
 
+<h2>race conditionの検証（ADR 106）</h2>
+<p>race conditionは、出来事の届く順や、時刻のずれによって、結果が変わることである。<br>
+2つの側が、それぞれ自分の状態を持ち、相手の今の状態を見られず、変更を遅れて、決まっていない順で知る所で起きる。<br>
+race conditionの検証は、その順とずれを、テストが操って確かめる。<br>
+TLA+のようなモデル検査器は、今は使わない（ADR 106）。<br>
+代わりに、本物のコードを、テストから動かす。<br>
+小さい大きさでは、すべての順を数え上げる。<br>
+大きい大きさでは、乱数の種から順を選び、落ちたら種を出す。</p>
+<p>race conditionが起きる所は、2つある。</p>
+<table>
+  <thead>
+    <tr><th>所</th><th>2つの側</th><th>何がずれるか</th><th>決まり</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>端末の間のrace condition</td><td>Dropboxを介して、Markdownのファイルで同期する2台以上の端末。それぞれの<code>journal-core</code>とDB</td><td>端末ごとの時計。ファイルを書き出す順と、届く順</td><td>ADR 006、ADR 105</td></tr>
+    <tr><td>シェルとコアの間のrace condition</td><td>入力欄とキーボードを持つシェルと、<code>client-core</code></td><td>利用者が打つ時期。コアの描き直しと注文（<code>FocusEditor</code>）がシェルに届く順。サーバーの答えの順</td><td>ADR 087、ADR 104</td></tr>
+  </tbody>
+</table>
+<p>模型のシェルは、テストのコードの中に書く、シェルの小さな代わりである。<br>
+ADR 104の決まりどおりに動き、本物の<code>client-core</code>を相手に、テストの中で動く。<br>
+TLA+のモデルではない。</p>
+<p>下の表の行は、それぞれ別の検証で、確かめるもの（列「確かめるもの」）か中身が違う。<br>
+1つの検証が通っても、ほかの検証が通るとは言えない。<br>
+判断の部品や模型のシェルで確かめても、本物のシェルが決まりを守っているとは言えない。</p>
+<p class="legend"><span class="swatch ok" style="margin-left:0"></span>回る<span class="swatch" style="margin-left:16px"></span>まだ実装されていない検証</p>
+<table>
+  <thead>
+    <tr><th>所</th><th>検証</th><th>確かめるもの</th><th>中身</th><th>状態</th></tr>
+  </thead>
+  <tbody>
+    <tr><td rowspan="3">端末の間のrace condition</td><td>コードの中の、2台の端末</td><td>本物の<code>journal-core</code></td><td>テストが、端末ごとの時計と、共有フォルダの写しを持つ（<code>journal/journal-core/tests/common/devices.rs</code>の<code>time_passes</code>、<code>acts_after</code>）。<br>どちらの端末が後に動くかを、テストが明示する</td><td class="ok"><code>cargo test</code>で回る（<code>tests/it</code>）<span class="note">片方の端末の時計だけをずらして回す道具は、まだ<code>main</code>にない。<br>#1642の実装のブランチで、テストとしてコミットする（2026-12-05に決めた）</span></td></tr>
+    <tr><td>すべての組み合わせ</td><td>本物の<code>journal-core</code></td><td>変更の組、順番のあるなし、どちらの時計が遅れているか、書き出しと届く順の、656通り。<br>結果の表は<code>docs/adr/adr-105-cases.md</code>にある</td><td class="missing">まだ（#1642）<span class="note">2026-12-04に、使い捨てのテストで1度測った。<br>回した仕組みは、リポジトリにない。<br>#1642の実装のブランチで、テストとしてコミットする（2026-12-05に決めた）</span></td></tr>
+    <tr><td>数え上げと、種から選ぶ順（#1657）</td><td>本物の<code>journal-core</code></td><td>小さい大きさ（2台の端末、数個の出来事）では、操作の並びと届く順を、すべて数え上げる。<br>大きい大きさ（3台の端末、長い操作の並び）では、乱数の種から作る。<br>すべての端末が同じ中身に落ち着くこと、順番のある変更が消えないことを確かめる。<br>ADR 062から引き継いだ性質（書き戻しが止まる、消した項目が戻らない、ページの照合）も確かめる</td><td class="missing">まだ（#1657）</td></tr>
+    <tr><td rowspan="4">シェルとコアの間のrace condition</td><td>コードの中の、模型のシェル</td><td>本物の<code>client-core</code></td><td>模型のシェルを相手に、キー、描き直し、注文、サーバーの答えの届く順を、数え上げるか、種から選ぶ。<br>打った文字が失われないこと、コアが預かったまま止まらないことを確かめる</td><td class="missing">まだ（#1658）<span class="note">今のハーネス（<code>client/libs/client-core/src/harness.rs</code>）は、<code>hold</code>で名前を指した1つの操作の要求を止め、古い順に答えを返す。<br>順を入れ替える仕組みは、ない</span></td></tr>
+    <tr><td>race examples（D系統）</td><td>各シェルの、判断の部品</td><td>コアが作った場面（<code>client/tools/shell-check/common/races.json</code>の<code>told</code>と<code>focus</code>）を、各シェルのテストで回す。<br>人が1つずつ書いた場面である</td><td class="ok">回る<span class="note">回すシェルは、<code>rules/&lt;シェル&gt;.toml</code>の<code>told-races</code>と<code>focus-races</code>が決める。<br>まだのシェルは<code>pending</code>。<br>ネイティブのシェルでは、画面のコードは通らないので、例が通っても、シェルが決まりを守っているとは言えない（#1644、#1645）。<br>outliner-reactは、ネイティブのシェルと違い、<code>focus</code>の例を、本物の<code>AskedOps</code>とjsdomの入力欄で回す（<code>client/apps/web-app/outliner-react/src/focusRaces.test.ts</code>）</span></td></tr>
+    <tr><td>画面のテスト</td><td>本物のシェル</td><td>本物の入力欄に打ちながら、描き直しを受ける場面を通す</td><td class="ok">回る（シェルごとのジョブ）<span class="note">場面は、シェルごとに違う。<br>届く順を、テストから決めることはできない</span></td></tr>
+    <tr><td>決まりを1つずつ破って、落ちるテストがあるかを見る点検（#1644）</td><td>各シェルのテスト</td><td>ADR 104の決まりを1つずつ、本物の画面のコードで破り、どのテストが落ちるかを見る。<br>破り方は#1644のコメントにある</td><td class="missing">まだ（#1644）<span class="note">2026-12-04と12-05に、6つのシェルで、手で1度ずつ行った。<br>stickies-macとoutliner-iosはPR #1633のブランチで、outliner-reactはPR #1638のブランチで行った。<br>outliner-emacsとoutliner-androidは<code>main</code>で、stickies-winは<code>main</code>の<code>e0cce04ec</code>から作った使い捨てのブランチで行った。<br>繰り返せる道具は、ない。<br>決まりのいくつかは、破ってもどのテストも落ちなかった</span></td></tr>
+  </tbody>
+</table>
+<p>測った結果を文書に残すときは、それを出したテストか道具も、リポジトリに入れる（ADR 106）。<br>
+文書には、その場所と、回し方を書く。</p>
+
 <h2>手元だけで回すもの</h2>
 <p>CIで回さないテストは、ミューテーションテストと、betaのモジュールのジョブ（今はない）である。</p>
 
@@ -321,7 +363,7 @@ CIが飛ばす段はない。フックだけが回す段の印（<code>hookOnly<
 フックでは、<code>outliner-react-e2e</code>に404秒（中央値）、<code>cargo cov</code>に約100秒ずつ、<code>emacs-e2e</code>の<code>node coverage.mjs</code>に約41秒かかっていた。CIは、ジョブを同時に回すので、同じ段をより速く終える。<br>
 フックに残るのは、整形の検査、clippy、単体テスト、Emacsのe2eのテスト、<code>guard</code>である。<code>atlas</code>、<code>todo</code>、<code>outliner-react</code>、<code>memoview-win</code>は、カバレッジの段も今までどおりフックが回す。<br>
 e2eの失敗と、9割の基準を割ったことには、PRを作ったあとのCIで気づく。先に確かめたいときは、<code>node scripts/checks.mjs run &lt;job&gt;</code>を手で回す。手で回すと、印のある段もすべて回る。<br>
-どの段も飛ばしたジョブについて、フックは通ったと言わない。「この機械では段を1つも回していません」と1行で知らせる。</p>
+ビルドかテストの段を1つも回さなかったジョブについて、フックは通ったと言わない。「通ったことにはなりません。ビルドとテストの段を、この機械では1つも回していません。」と1行で知らせ、回した段と、CIに任せた段を、何をする段かとともに数える（#1648）。ビルドとテストの段をもともと持たないジョブ（<code>atlas-web</code>）は、すべての段を回すと「ビルドとテストの段はありません。」と知らせる。カバレッジの集計だけの段と、ほかのモジュールの公開の段は、回しても、ジョブを通ったことにしない。</p>
 <p>フックは、印のある段のほかに、ほかのOSの段（<code>os</code>）も飛ばす。開発者のMacも使わない。<br>
 手でジョブを回すと（<code>node scripts/checks.mjs run &lt;job&gt;</code>）、macOSの段は、開発者のMacがあればそこで回る（<code>scripts/mac.mjs</code>）。CIでは、ほかのOSの段があればジョブが落ちる。</p>
 <p>フックは、検証の前に、<code>docs/plans.md</code>をギアの行だけに戻し、1行でコミットして、ブランチの上流へpushする（#1361）。</p>
