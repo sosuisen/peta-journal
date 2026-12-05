@@ -5,7 +5,7 @@
 - 本物の `JournalCore` を 2 台(3 台も可)、それぞれのフォルダで動かし、共有フォルダ(Dropbox)の模型と、出来事の順を決める駆動の道具でつなぎます。
 - 時刻は道具が決めます。端末の時計は止めた時計で、ファイルの時刻も道具が付けます。同じ出来事の列は、日付とファイルまで同じ結果になります(テストで確かめています)。
 - 小さい筋書きは**全部の順**を回し、長い筋書きは**種から選んだ順**と**種の乱歩**で回します。失敗すると、種と出来事の列を出し、そのまま再生できます。
-- この道具は、#1721 の根の直しがマージされるときの見張りになります。
+- この道具は、#1721 の根の直し(PR #1744)がマージされる前の確かめに使いました。見つけた出来事の列は、名前を付けた例として残します。
 
 ## 足したもの
 
@@ -38,7 +38,7 @@
 
 ## テストと、知られた失敗
 
-通常の `cargo test` で回るもの(7 件、**約 2.5 秒**。このコンテナ、4 コアで 2.48 秒):
+通常の `cargo test` で回るもの(8 件、**約 4.5〜4.9 秒**。このコンテナ、4 コア、3 回測った):
 
 | テスト | 中身 |
 |---|---|
@@ -46,9 +46,23 @@
 | `the_same_events_give_the_same_twice` | 同じ列は 2 回とも同じ結果(別のひな形でも) |
 | `every_order_of_an_edit_and_a_deletion_of_its_page` | 全順序(25 走)。何も破れない |
 | `eight_short_walks_break_no_rule_that_is_not_known` | 乱歩 8 本。知られていない決まりを破らない |
-| `an_item_added_is_lost_when_two_files_of_the_other_device_follow` | **知られた失敗 #1721**(9 手)。今の動きを書いた。直ると落ちる |
-| `an_item_not_written_yet_is_lost_after_the_time_of_its_file_alone_rises` | **知られた失敗 #1721**(7 手、ファイルの時刻だけが後になる)。同上 |
-| `a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device` | **受け入れた動き**(#1682、ADR 108): ページのプロパティ(タグを含む)の後の変更が元に戻る |
+| `an_item_added_stays_when_two_files_of_the_other_device_follow` | #1721 の 9 手。何も破れない(直しの前は `kept:add`) |
+| `an_item_not_written_yet_stays_after_the_time_of_its_file_alone_rises` | #1721 の 7 手(ファイルの時刻だけが後になる)。何も破れない |
+| `a_later_change_of_a_page_property_is_undone_by_a_file_of_the_other_device` | **受け入れた動き**(#1682、ADR 108) |
+| `each_example_breaks_the_rules_written_of_it_and_no_other` | 名前を付けた例 12 個(下の表)。約 3.2 秒 |
+
+### 名前を付けた例(`EXAMPLES`)
+
+乱歩が見つけて縮めた出来事の列です。例ごとに、今の main で破れる決まりを**全部**書き、破れる例には、それを許す決定か issue の名前を書きます。決まりは丸ごと比べるので、破れる決まりが 1 つ増えても、減っても、無くなっても、テストは落ちます(許した項目が、直ったあとに残ることはありません)。破れる例に名前が無いとき、破れない例に名前があるときも落ちます。
+
+| 例 | 破れる決まり | 許すもの |
+|---|---|---|
+| A、B、C(#1721 の最初の試作が壊した 3 列) | なし | – |
+| 種 343 の 13 手 | なし | – |
+| D(14 手)、I(9 手): 別のページへの移動が、もう 1 台のファイルで戻る | `items:nobody-made-after-an-ordered-move`、`kept:moveto` | ADR 110 の決定 1 と 2、#1683: 項目が二重になる。文は無くならない |
+| E、F、G、H: 編集と、同じ項目の別のページへの移動 | `items:nobody-made` | 同上 |
+| J(22 手): 端末の時計を 8 秒以上戻したあとで足した項目が、控えなしで消える | `aside:add`、`kept:add` | #1662: 残っている失敗 |
+| ファイルに書き出した編集が、conflicted copy に負ける(6 手) | `aside:body` | #1661 |
 
 `item_merge.rs`: `an_item_moved_to_another_page_keeps_its_id_when_the_file_of_its_old_page_comes_first` は通ります。`…_new_page_comes_first` は `#[ignore]` の知られた失敗です(項目が新しい id になる。#1683 と同じ枝)。
 
@@ -56,17 +70,33 @@
 
 | 一覧の印 | issue |
 |---|---|
-| `kept:add` | #1721 |
-| `aside:body`(ファイルに書き出したあとで負けた編集が、控えに無い) | #1642。PR #1711(ADR 105 決定 4)は、どのファイルにも無い中身(前の同期のあとで変えた項目)だけを控えに残す。別のページへの移動に負けた編集は #1731 |
-| `aside:add`(まだ書き出していない足した項目が、控えなしで消える) | #1721 |
+| `aside:body`(ファイルに書き出したあとで負けた編集が、控えに無い) | #1661。別のページへの移動に負けた編集は #1731 |
 | `kept:prop`、`kept:tag`、`aside:prop`、`aside:tag`、`alike:pages`、`asked:page-still-here:tag` | #1682(受け入れた動き、ADR 108) |
-| `items:nobody-made*`、`kept:moveto` | #1683 |
+| `items:nobody-made*`、`kept:moveto` | #1683、ADR 110 |
 | ページの改名・移動と編集(`pages:*`、`alike:ids` など) | #1684 |
 
-### マージの順で変わること
+乱歩(`KNOWN_TO_WALKS`)は、`kept:add` と `aside:add` を**許しません**。
 
-- **PR #1711 は入りました**(main 4043b6c0e をマージ済み)。変わったのは 1 つです: `every_order_of_an_edit_and_a_deletion_of_one_item`(編集と項目の削除、384 走)が、`aside:body` 34 走から「何も破れない」になり、一覧から外しました。2 台が同じ項目を編集する筋書きの `aside:body` は残ります(578 走のうち 8 走。いちばん短い形は、先の編集をファイルに書き出したあとで、もう 1 台の conflicted copy に負ける 6 手)。乱歩 2500 本では、`aside:body` が 237 本から 102 本(時計の出来事あり: 251 本から 106 本)に減りました。
-- **#1721 の直しが入ると**: 上の知られた失敗 2 件が落ちます。期待を「何も破れない」に書き換えます。それが、この道具の役目です。
+### この PR では許していない、main に残るもの(乱歩 2500 本で 3 つの種)
+
+既定の `SIM_SEEDS=0..200` と、通常の 8 本の乱歩には出ません。`SIM_SEEDS=0..2500` で回すと、次の 3 つの種で落ちます。どれも、根の直しの前の main でも同じでした。
+
+| 種 | 破れる決まり | 中身 |
+|---|---|---|
+| 924、1527 | `aside:add` | 足した項目を、届いたファイルを取り込む前に編集する。その中身が、どの端末にも控えにも無い。issue はまだ無い |
+| 1604 | `alike:properties`、`kept:prop` | プロパティの定義(`settings/properties.json`)が、2 台で違ったまま落ち着く(縮めて 27 手)。issue はまだ無い |
+
+### main が進んで変わったこと
+
+- **PR #1711**(負けた中身を控えに残す): 編集と項目の削除(384 走)が、`aside:body` 34 走から「何も破れない」になりました。
+- **PR #1744**(#1721 の根の直し、ADR 110): 9 手と 7 手の知られた失敗 2 件が「何も破れない」になり、テストの名前と期待を書き換えました。乱歩 2500 本の `kept:add` は 3 本から 0 本です。ページの改名・移動と編集の筋書き 2 つで、`aside:body` が出なくなり、一覧から外しました。列 D と I は、`kept:moveto` が加わりました(ADR 110 の受け入れた代わり)。
+
+## どのジョブが回すか、いくら掛かるか
+
+- 回すのは `scripts/checks.mjs` の **`journal` ジョブ**です。その `cargo test --workspace` と `cargo test -p journal-core --no-default-features` が、通常の 8 件を回します。CI では、カバレッジの段(`cargo cov`)も、もう 1 回回します。
+- 足される時間は、1 回の `cargo test` につき**約 4.5〜4.9 秒**です(`it` 全体は、このコンテナで 21〜23 秒)。フック(PR を作る前)では 2 回で約 10 秒、CI では 3 回で約 15 秒です。
+- **フックにも CI にも入れます**(通常のテストなので、何も設定しなくても入ります)。`#[ignore]` の 15 件(約 4 分)と 2500 本の乱歩(約 3.5 分ずつ)は、どちらにも入れません。手で回します。
+- **検証の設定は、何も緩めていません。** `scripts/checks.mjs`、フック、CI の定義、カバレッジの下限、clippy の設定は変えていません。変えたのは `journal/journal-core/tests/it/` の下だけです。テストを消したり、弱めたりもしていません。
 
 ## 回し方
 
@@ -109,18 +139,22 @@ SIM_EVENTS="d0 add a 2; d1 body y; d1 write; d0 write; d0 scan; d1 body x; d1 wr
 | #1682 | 全順序(7 手)と種 |
 | #1683 | 抽選した 400 順のうち 297 |
 | #1684 | 抽選した順と乱歩(2 手に縮めた) |
-| #1662 の歩行から #1721 | 乱歩で見つけ、9 手に縮めた |
+| #1662 の歩行から #1721 | 乱歩で見つけ、9 手に縮めた。直しの試作 3 つと、マージの前の枝を、同じ 2500 + 2500 本で比べた |
 | #1436 | 見つからない(書き出しが 1 手のため) |
 
-## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` 4043b6c0e をマージしたあと)
+## 確かめたこと(クラウドのコンテナ、Linux、4 コア、`origin/main` c18918691 をマージしたあと)
 
 - `cargo fmt --check`、`cargo clippy --all-targets --workspace -- -D warnings`: 通った。
-- `cargo test -p journal-core --test it sync_sim`: 7 件、2.48 秒。`-- --ignored`: 15 件が通った(232 秒)。
-- `cargo test --workspace` と `--no-default-features`: journal-core の `it` で 454 件が通り、**4 件が落ちた**。落ちたのは main の `writing_files` の 4 件(書けないフォルダを、モード 0o555 で作るテスト)で、このコンテナは root で動くので、フォルダに書けてしまう。この PR のテストではない。ほかのクレートは全部通った。
+- `cargo test -p journal-core --test it sync_sim`: 8 件が通った。`-- --ignored`: 15 件が通った(232 秒)。
+- `cargo test --workspace` と `--no-default-features`: 全部通った(journal-core の lib 230、`it` 479、26 件は ignore。journal-server 83 + 38)。このコンテナは root で動くので、`setpriv --bounding-set=-dac_override,-dac_read_search` を付けて回した。付けないと、main の `writing_files` の 4 件(書けないフォルダを作るテスト)が落ちる。
+- 乱歩 2500 本(時計の出来事なし)と 2500 本(`SIM_JUMPS=1`): 種ごとの結果は、PR #1744 の枝で回したときと全部同じ。
 
 ## 確かめていないこと
 
-- root でない利用者での `cargo test --workspace`(上の 4 件)。Windows と macOS。本物の Dropbox。3 台以上。
+- issue #1657 のチェック項目のうち、この PR がするのは、数え上げと種の道具、検査、回す数と時間です。**proptest の性質テスト(`item_merger.rs`、`page_matcher.rs`)と、ADR 062 の届く順 2 つは、していません。** そのため `Refs` にしています。
+- カバレッジの段(`cargo cov`)は、ここでは回していない(CI に任せる段)。
+- Windows と macOS。本物の Dropbox。3 台以上。ページの改名・移動・削除を含む乱歩(`SIM_PAGES=1`)。
 - 変異テスト(テストだけの PR のため)。
+- 上の「許していないもの」の 3 つの種の原因。
 
 Refs #1657
