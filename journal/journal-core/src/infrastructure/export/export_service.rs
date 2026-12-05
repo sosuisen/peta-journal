@@ -308,7 +308,11 @@ impl MarkdownExportService {
             // (ADR 105, decision 4), and not waited for: the import would read the old file as
             // the page moved back there, and undo the rename (#1707)
             if self.has_changes_not_taken_in(&old_path, &old.rel_path, &markdown)? {
-                backup_before_overwrite(&old_path, &page.name)?;
+                // Named after the old file, as a file taken in is (ADR 105, decision 4): a
+                // backup of the file at the new path may come in the same second
+                let old_name = path_mapper::from_rel_path(&old.rel_path)
+                    .map_or_else(|| page.name.clone(), |location| location.name);
+                backup_before_overwrite(&old_path, &old_name)?;
             }
             delete_quietly(&old_path);
             self.reach(Step::OldFileGone);
