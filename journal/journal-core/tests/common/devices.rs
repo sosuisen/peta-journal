@@ -237,6 +237,11 @@ impl Device {
             .id
     }
 
+    /// The name of the device, which the conflict backups it writes hold (ADR 113)
+    pub fn name(&self) -> String {
+        self.core.device_name().unwrap()
+    }
+
     /// The backups of files that lost to the database
     pub fn conflicts(&self) -> Vec<String> {
         walk(&self.root)

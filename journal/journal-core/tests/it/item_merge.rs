@@ -216,8 +216,10 @@ fn a_file_whose_edit_loses_is_kept_as_a_backup() {
     assert_eq!(b.bodies(&page), ["x from B", "y"]);
     let backups = b.conflicts();
     assert_eq!(backups.len(), 1);
-    // A copy of the file that arrived says so in its name
-    assert!(backups[0].contains("a.conflict-remote-"), "{backups:?}");
+    // A copy of the file that arrived says so in its name, with the device that kept it
+    let named = format!("a.conflict-{}-remote-", b.name());
+    assert!(backups[0].contains(&named), "{backups:?}");
+    assert_ne!(b.name(), a.name());
     assert!(std::fs::read_to_string(&backups[0])
         .unwrap()
         .contains("x from A"));

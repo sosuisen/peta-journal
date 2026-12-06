@@ -30,7 +30,7 @@
 //!   and needs no such file. This holds while the clocks are less than the limit apart:
 //!   past it, a device ignores the dates of the other, and an edit can look older than the
 //!   item it edits (ADR 105, decision 4, "the cases case ウ misses").
-//! - Every case: a device keeps a copy of its own page (`.conflict-local-`) only when a
+//! - Every case: a device keeps a copy of its own page (`.conflict-<device>-local-`) only when a
 //!   change of the case lost: a text, or the move of an item whose text the other device
 //!   changed at the same time. This holds inside the limit, like the rule before: past it, a device behind
 //!   takes in items with dates it ignores, and once its clock has passed those dates, they
@@ -936,8 +936,8 @@ fn run(case: &Case) -> End {
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
         ],
-        local_backups: count_files(&w.a, ".conflict-local-")
-            + count_files(&w.b, ".conflict-local-"),
+        local_backups: count_files(&w.a, &format!(".conflict-{}-local-", w.a.name()))
+            + count_files(&w.b, &format!(".conflict-{}-local-", w.b.name())),
         copies_left: count_files(&w.a, "conflicted copy") + count_files(&w.b, "conflicted copy"),
         refused: refused.join("; "),
         missing: [&w.a, &w.b].map(|d| d.core.file_sync_state.find_missing().map_or(0, |m| m.len())),

@@ -833,7 +833,7 @@ fn the_backup_of_the_old_file_of_a_renamed_page_is_named_after_the_old_file() {
     assert_eq!(kept("from b").len(), 1, "{:?}", a.conflicts());
     assert_eq!(kept("stranger").len(), 1, "{:?}", a.conflicts());
     assert!(
-        kept("from b")[0].contains("/a.conflict-remote-"),
+        kept("from b")[0].contains(&format!("/a.conflict-{}-remote-", a.name())),
         "{:?}",
         a.conflicts()
     );

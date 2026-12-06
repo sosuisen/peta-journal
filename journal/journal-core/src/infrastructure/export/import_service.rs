@@ -9,8 +9,10 @@
 //!   file goes, or as a copy when the old file is still there after a while.
 //! - Last writer wins by `modified`, for each item; see `ItemMerger`. When a change in the file
 //!   that was not seen here loses, the file is backed up as
-//!   `name.conflict-remote-yyyyMMdd-HHmmss.md`. When a change made here that no file holds yet
-//!   loses, the page as it was is backed up as `name.conflict-local-yyyyMMdd-HHmmss.md`.
+//!   `name.conflict-<device>-remote-yyyyMMdd-HHmmss.md`. When a change made here that no file
+//!   holds yet loses, the page as it was is backed up as
+//!   `name.conflict-<device>-local-yyyyMMdd-HHmmss.md`. `<device>` is the name of this device
+//!   (ADR 113).
 //! - The tags and the other properties of a page come from the front matter of a file newer
 //!   than the page. A device that got a page only from its file must hold them, or the file
 //!   loses them when that device writes it.
@@ -605,8 +607,11 @@ impl MarkdownImportService {
             ConflictSide::Remote => "lost to the database version; kept it",
             ConflictSide::Local => "replaced a change made here; kept the page as it was",
         };
-        let backup = keep_conflict_copy(&file, &loc.name, side, now, content.as_bytes())
-            .map_err(|e| anyhow::anyhow!("Could not write a conflict backup of {rel_path}: {e}"))?;
+        let device = self.export.device_name()?;
+        let backup = keep_conflict_copy(&file, &loc.name, &device, side, now, content.as_bytes())
+            .map_err(|e| {
+            anyhow::anyhow!("Could not write a conflict backup of {rel_path}: {e}")
+        })?;
         let name = backup.file_name().unwrap_or_default().to_string_lossy();
         tracing::warn!("{rel_path} {what} as {name}");
         Ok(())

@@ -1,6 +1,7 @@
 //! What loses in an import and goes away is kept in a `.conflict` file next to the page
-//! (ADR 105, decision 4). A copy of the page of this device is named `conflict-local`; a
-//! copy of the file that arrived is named `conflict-remote`.
+//! (ADR 105, decision 4). A copy of the page of this device is named
+//! `conflict-<device>-local`; a copy of the file that arrived is named
+//! `conflict-<device>-remote`, where `<device>` is the name of this device (ADR 113).
 
 use std::path::Path;
 
@@ -16,12 +17,12 @@ const PAGE: &str = "docs/d/a.md";
 impl Device {
     /// The copies of the page of this device, kept when the database lost to a file
     fn local_copies(&self) -> Vec<String> {
-        self.copies_named(".conflict-local-")
+        self.copies_named(&format!(".conflict-{}-local-", self.name()))
     }
 
     /// The copies of files that arrived and lost to the database
     fn remote_copies(&self) -> Vec<String> {
-        self.copies_named(".conflict-remote-")
+        self.copies_named(&format!(".conflict-{}-remote-", self.name()))
     }
 
     fn copies_named(&self, marker: &str) -> Vec<String> {
@@ -60,7 +61,10 @@ fn an_edit_not_written_yet_that_loses_to_a_file_is_kept_as_a_local_copy() {
     assert_eq!(a.bodies(&page), ["x from B", "y"]);
     let copies = a.local_copies();
     assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
-    assert!(copies[0].contains("a.conflict-local-"), "{copies:?}");
+    assert!(
+        copies[0].contains(&format!("a.conflict-{}-local-", a.name())),
+        "{copies:?}"
+    );
     assert!(text_of(&copies[0]).contains("x from A"));
     assert!(a.remote_copies().is_empty());
 }
@@ -175,7 +179,10 @@ fn an_edit_not_written_yet_that_loses_to_a_conflicted_copy_is_kept_as_a_local_co
     assert_eq!(a.bodies(&page), ["x from B", "y"]);
     let copies = a.local_copies();
     assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
-    assert!(copies[0].contains("a.conflict-local-"), "{copies:?}");
+    assert!(
+        copies[0].contains(&format!("a.conflict-{}-local-", a.name())),
+        "{copies:?}"
+    );
     assert!(text_of(&copies[0]).contains("x from A"));
 }
 
@@ -217,7 +224,10 @@ fn an_edit_of_an_item_deleted_here_is_refused_and_kept_as_a_remote_copy() {
     assert_eq!(a.bodies(&page), ["x"]);
     let copies = a.remote_copies();
     assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
-    assert!(copies[0].contains("a.conflict-remote-"), "{copies:?}");
+    assert!(
+        copies[0].contains(&format!("a.conflict-{}-remote-", a.name())),
+        "{copies:?}"
+    );
     assert!(text_of(&copies[0]).contains("y from B"));
     assert!(a.local_copies().is_empty());
     // The copy does not bring the item back: it goes on the other device too
@@ -392,8 +402,8 @@ fn the_name_of_a_copy_carries_the_time_of_the_clock_of_the_device() {
     assert_eq!(
         names.iter().collect::<std::collections::BTreeSet<_>>(),
         [
-            format!("a.conflict-local-{time}.md"),
-            format!("a.conflict-remote-{time}.md")
+            format!("a.conflict-{}-local-{time}.md", a.name()),
+            format!("a.conflict-{}-remote-{time}.md", a.name())
         ]
         .iter()
         .collect()
@@ -422,8 +432,8 @@ fn two_files_that_lose_in_the_same_second_are_both_kept() {
     assert_eq!(
         names,
         [
-            format!("a.conflict-remote-{time}-2.md"),
-            format!("a.conflict-remote-{time}.md")
+            format!("a.conflict-{}-remote-{time}-2.md", a.name()),
+            format!("a.conflict-{}-remote-{time}.md", a.name())
         ]
     );
     assert!(text_of(&copies[0]).contains("x again from B"));
@@ -449,7 +459,7 @@ fn the_copy_of_a_file_written_over_carries_the_time_of_the_clock_of_the_device()
     let copies = a.remote_copies();
     assert_eq!(copies.len(), 1, "{:?}", a.conflicts());
     let name = name_of(&copies[0]);
-    let named = |time: &str| name == format!("a.conflict-remote-{time}.md");
+    let named = |time: &str| name == format!("a.conflict-{}-remote-{time}.md", a.name());
     assert!(named(&time_before) || named(&time_after), "{name}");
     assert_eq!(text_of(&copies[0]), "not taken in");
     assert!(a.on_disk(PAGE).contains("x from A"));
@@ -470,7 +480,9 @@ fn a_file_is_not_taken_in_while_the_local_copy_cannot_be_written() {
     b.write(&x, "x from B");
     a.deliver(&b, PAGE);
     let time = conflict_time(a.clock.now_millis());
-    let copy = a.root.join(format!("docs/d/a.conflict-local-{time}.md"));
+    let copy = a
+        .root
+        .join(format!("docs/d/a.conflict-{}-local-{time}.md", a.name()));
     in_the_way(&copy);
 
     assert_eq!(a.sync(PAGE), Outcome::Error);
@@ -498,7 +510,9 @@ fn a_file_is_not_taken_in_while_the_remote_copy_cannot_be_written() {
     a.export();
     a.deliver(&b, PAGE);
     let time = conflict_time(a.clock.now_millis());
-    let copy = a.root.join(format!("docs/d/a.conflict-remote-{time}.md"));
+    let copy = a
+        .root
+        .join(format!("docs/d/a.conflict-{}-remote-{time}.md", a.name()));
     in_the_way(&copy);
 
     assert_eq!(a.sync(PAGE), Outcome::Error);
