@@ -2,7 +2,8 @@
 //! of an HMAC-SHA256 of the id the OS gives the device. The id itself never goes to a file,
 //! as a file goes to the cloud storage.
 
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 
 /// The key of the HMAC, the same on every OS. It is no secret: it only makes the hash of an
 /// id one of this app, as machine-id(5) asks of a program that uses the id.
@@ -32,20 +33,12 @@ pub fn from_time_and_chance(millis: i64, chance: u64) -> String {
     name_of(&[millis.to_be_bytes(), chance.to_be_bytes()].concat())
 }
 
-/// HMAC-SHA256 (RFC 2104) for a key no longer than a block, as the key of this app is.
+/// HMAC-SHA256 (RFC 2104)
 fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    const BLOCK: usize = 64;
-    let mut padded = [0u8; BLOCK];
-    padded[..key.len()].copy_from_slice(key);
-    let inner = Sha256::new()
-        .chain_update(padded.map(|b| b ^ 0x36))
-        .chain_update(message)
-        .finalize();
-    Sha256::new()
-        .chain_update(padded.map(|b| b ^ 0x5c))
-        .chain_update(inner)
-        .finalize()
-        .into()
+    let mut mac =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC takes a key of any length");
+    mac.update(message);
+    mac.finalize().into_bytes().into()
 }
 
 #[cfg(test)]
