@@ -541,3 +541,230 @@ impl World {
                 .any(|device| device.folder.files().any(|(_, file)| holds(&file.content)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: DeviceName = DeviceName('a');
+    const B: DeviceName = DeviceName('b');
+    const P: PageId = PageId('P');
+    const Q: PageId = PageId('Q');
+    const X: ItemId = ItemId('X');
+    const Y: ItemId = ItemId('Y');
+
+    fn sync_file(world: &World, device: DeviceName, page: PageId) -> SyncFile {
+        match &world
+            .device(device)
+            .folder
+            .get(&sync_file_name(page))
+            .unwrap()
+            .content
+        {
+            File::Sync(sync) => sync.clone(),
+            File::Page(_) => panic!("not a sync-info file"),
+        }
+    }
+
+    fn page_file(world: &World, device: DeviceName, page: PageId) -> PageFile {
+        match &world
+            .device(device)
+            .folder
+            .get(&page_file_name(page))
+            .unwrap()
+            .content
+        {
+            File::Page(page_file) => page_file.clone(),
+            File::Sync(_) => panic!("not a page file"),
+        }
+    }
+
+    // 書き出しの前の同じページの編集は、取っておいた1つの番号のドットを共有する。
+    #[test]
+    fn edits_before_an_export_share_the_reserved_dot() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.edit(A, X);
+        world.create_item(A, Q, Y);
+        let device = world.device(A);
+        assert_eq!(device.items[&X].body_dot, Dot::new(A, 1));
+        assert_eq!(device.items[&Y].body_dot, Dot::new(A, 2));
+        world.export(A, P);
+        world.edit(A, X);
+        assert_eq!(world.device(A).items[&X].body_dot, Dot::new(A, 3));
+    }
+
+    // 書き出しは、取っておいた番号をドットにし、ベクトルに入れ、1つ前の書き出しのハッシュをprev_md_hashにする。
+    #[test]
+    fn an_export_uses_the_reserved_number_and_links_the_previous_one() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        let first = sync_file(&world, A, P);
+        assert_eq!((first.dot, first.prev_md_hash), (Dot::new(A, 1), None));
+        world.edit(A, X);
+        world.export(A, P);
+        let second = sync_file(&world, A, P);
+        assert_eq!(second.dot, Dot::new(A, 2));
+        assert_eq!(second.prev_md_hash, Some(first.md_hash));
+        assert_eq!(second.version_vector, VersionVector::of(&[(A, 2)]));
+        assert_eq!(second.md_hash, page_file(&world, A, P).content.hash());
+        assert!(world.device(A).reserved.is_empty());
+    }
+
+    // 変更の無い書き出しは、新しい番号を進めてドットにする。
+    #[test]
+    fn an_export_without_a_change_takes_a_new_number() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.export(A, P);
+        assert_eq!(sync_file(&world, A, P).dot, Dot::new(A, 2));
+        assert_eq!(world.device(A).counter, 2);
+    }
+
+    // 同期情報のファイルを先に書く書き出しは、2つめのファイルを、終えるまで書かない。
+    #[test]
+    fn an_export_can_write_the_sync_file_first() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.begin_export(A, P, Order::SyncFirst);
+        let folder = &world.device(A).folder;
+        assert!(folder.get(&sync_file_name(P)).is_some());
+        assert!(folder.get(&page_file_name(P)).is_none());
+        assert!(world.finish_export(A));
+        assert!(world.device(A).folder.get(&page_file_name(P)).is_some());
+        assert!(!world.finish_export(A));
+    }
+
+    // ページをまたぐ移動は、2つのページに番号を取り、位置のドットは移した先のページの番号になる。
+    #[test]
+    fn a_move_reserves_both_pages_and_takes_the_dot_of_the_target() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        let moved = world.move_item(A, X, Q);
+        let device = world.device(A);
+        assert_eq!(device.reserved, BTreeMap::from([(P, 2), (Q, 3)]));
+        assert_eq!(
+            (device.items[&X].page, device.items[&X].position_dot),
+            (Q, Dot::new(A, 3))
+        );
+        assert_eq!(world.ghost.events[&moved].page, Q);
+    }
+
+    // 削除は、項目をDBから除き、そのページに番号を取る。
+    #[test]
+    fn a_delete_removes_the_item_and_reserves_its_page() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        let deleted = world.delete_item(A, X);
+        assert!(world.device(A).items.is_empty());
+        assert_eq!(world.device(A).reserved, BTreeMap::from([(P, 2)]));
+        assert_eq!(world.ghost.events[&deleted].kind, Kind::Delete);
+    }
+
+    // DBに無い項目への利用者の出来事は、契約違反で止まる。
+    #[test]
+    #[should_panic]
+    fn an_event_on_a_missing_item_stops() {
+        World::new(&[A]).edit(A, X);
+    }
+
+    // 利用者の出来事は、その前に端末が見ていた出来事を、ghostに記録する。
+    #[test]
+    fn a_user_event_records_what_the_device_had_seen() {
+        let mut world = World::new(&[A]);
+        let created = world.create_item(A, P, X);
+        let edited = world.edit(A, X);
+        assert_eq!(
+            world.ghost.events[&edited].seen_before,
+            BTreeSet::from([created])
+        );
+        assert_eq!(world.ghost.histories[&A], BTreeSet::from([created, edited]));
+    }
+
+    // ページのファイルの履歴は、そのページの項目の出来事だけを持つ。
+    #[test]
+    fn a_page_file_carries_the_history_of_its_own_items() {
+        let mut world = World::new(&[A]);
+        let on_p = world.create_item(A, P, X);
+        let on_q = world.create_item(A, Q, Y);
+        let gone = world.create_item(A, P, ItemId('Z'));
+        let deleted = world.delete_item(A, ItemId('Z'));
+        world.export(A, P);
+        world.export(A, Q);
+        assert_eq!(
+            page_file(&world, A, P).history,
+            BTreeSet::from([on_p, gone, deleted])
+        );
+        assert_eq!(page_file(&world, A, Q).history, BTreeSet::from([on_q]));
+    }
+
+    // 取り込みは、採った項目と、ページのファイルの履歴を、端末に入れる。
+    #[test]
+    fn an_import_brings_the_items_and_the_history() {
+        let mut world = World::new(&[A, B]);
+        let created = world.create_item(A, P, X);
+        world.export(A, P);
+        world.upload(A, &page_file_name(P));
+        world.upload(A, &sync_file_name(P));
+        world.download(B, &page_file_name(P));
+        assert_eq!(world.import(B, P), vec![Case::NoSyncFile]);
+        assert!(world.device(B).items.is_empty());
+        world.download(B, &sync_file_name(P));
+        assert_eq!(world.import(B, P), vec![Case::Matched]);
+        assert_eq!(world.device(B).items[&X].body, created);
+        assert_eq!(world.ghost.histories[&B], BTreeSet::from([created]));
+    }
+
+    // DBを失うと、名前とフォルダーのほかは初めに戻り、どのファイルにも無かった値だけが記録される。
+    #[test]
+    fn losing_the_db_keeps_the_name_and_the_folder() {
+        let mut world = World::new(&[A]);
+        let exported = world.create_item(A, P, X);
+        world.export(A, P);
+        let unexported = world.create_item(A, Q, Y);
+        world.lose_db(A);
+        let device = world.device(A);
+        assert!(
+            device.items.is_empty() && device.page_vectors.is_empty() && device.reserved.is_empty()
+        );
+        assert_eq!((device.name, device.counter), (A, 0));
+        assert!(device.folder.get(&page_file_name(P)).is_some());
+        assert_eq!(world.ghost.lost_with_db, BTreeSet::from([unexported]));
+        assert!(!world.ghost.histories.contains_key(&A));
+        assert!(!world.ghost.lost_with_db.contains(&exported));
+    }
+
+    // 2台がほぼ同時に同じページを書き出すと競合コピーができ、落ち着くと2台はそろい、負けた値は.conflictのファイルに残る。
+    #[test]
+    fn concurrent_exports_settle_through_conflicted_copies() {
+        let mut world = World::new(&[A, B]);
+        world.create_item(A, P, X);
+        world.settle(100).unwrap();
+        let first = world.edit(A, X);
+        let second = world.edit(B, X);
+        world.settle(100).unwrap();
+        assert_eq!(world.device(A).items, world.device(B).items);
+        assert_eq!(world.device(A).items[&X].body, second);
+        assert!(world.conflict_files.contains(&(X, first)));
+        assert!(
+            world
+                .server
+                .names()
+                .iter()
+                .any(|name| name.contains("conflicted copy"))
+        );
+    }
+
+    // 上限の手数で落ち着かなければ、落ち着くまで回すことは失敗を返す。
+    #[test]
+    fn settling_past_the_limit_fails() {
+        let mut world = World::new(&[A, B]);
+        world.create_item(A, P, X);
+        assert!(world.settle(1).is_err());
+        assert!(world.settle(100).is_ok());
+    }
+}
