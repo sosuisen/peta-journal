@@ -400,11 +400,20 @@ impl ItemMerger {
                     }
                 }
             }
+            // The file holds the item as a file last held it here: the other device left it
+            // alone, and what it says is what the item said before it moved
+            let text_left_behind = match &on_another_page {
+                Some(there) if there.body != body => {
+                    let last_in_file = ItemRepository::in_file_date_in(tx, &there.id)?;
+                    pi.modified.is_none() || pi.modified != last_in_file
+                }
+                _ => false,
+            };
             file_items.push(FileItem {
                 parsed: pi,
                 id,
                 of_another_page: on_another_page.is_some(),
-                differs_on_another_page: on_another_page.is_some_and(|there| there.body != body),
+                text_left_behind,
                 deletion,
                 body,
                 transclude,
@@ -517,9 +526,11 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
-    /// The item with that id on the other page says something else than this one: the file
-    /// holds a text that the item did not take with it when it moved.
-    differs_on_another_page: bool,
+    /// The item with that id on the other page says something else than this one, and the
+    /// other device may have changed this one: the file holds a text that the item did not
+    /// take with it when it moved. Once this device wrote the item to a file after the move,
+    /// it cannot tell a change of the other device from the item as it was, and keeps more.
+    text_left_behind: bool,
     /// The record of the user deleting the item here, if so.
     deletion: Option<Deletion>,
     body: String,
@@ -637,7 +648,7 @@ fn plan_merge<'a>(
                 // keeping. So is a file with a text of an item that moved to another page
                 // here without that text (#1661)
                 file_lost |= deleted_since(fi, stamp) && edited_before_deletion(fi);
-                file_lost |= fi.differs_on_another_page;
+                file_lost |= fi.text_left_behind;
                 differs_from_file = true;
             }
             _ => {
