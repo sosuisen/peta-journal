@@ -42,6 +42,7 @@ mod search;
 mod stash;
 mod sync_matrix;
 mod tasks;
+mod this_device;
 mod transclusion;
 mod two_blocks;
 mod unclosed_blocks;

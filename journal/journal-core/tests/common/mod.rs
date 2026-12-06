@@ -181,7 +181,7 @@ fn build(
     let config_dir = dir.join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
     install(&config_dir);
-    JournalCore::build(
+    let core = JournalCore::build(
         &CoreSettings {
             db_path: dir.join("data").join("journal.db"),
             index_dir: dir.join("index"),
@@ -200,7 +200,11 @@ fn build(
             clock,
         },
     )
-    .unwrap()
+    .unwrap();
+    // Each core of a test is named by an id of its own, as a shell of a phone gives one
+    // before the start: the id the OS gives this computer would name every device alike
+    core.give_device_id(&dir.to_string_lossy());
+    core
 }
 
 /// The messages a core gives its clients, kept as they were sent. Unless a client listens,

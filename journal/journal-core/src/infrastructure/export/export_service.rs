@@ -22,6 +22,7 @@ use super::export_queue_repository::{ExportQueueRepository, BATCH};
 use super::file_sync_state::{FileSyncState, FileSyncStateRepository};
 use super::path_mapper::ConflictSide;
 use super::{page_link_converter, path_mapper};
+use crate::infrastructure::persistence::ThisDevice;
 
 pub struct MarkdownExportService {
     config: Arc<ConfigService>,
@@ -30,6 +31,8 @@ pub struct MarkdownExportService {
     pages: PageRepository,
     items: ItemRepository,
     properties: PropertyRepository,
+    /// The name of this device, which the conflict backups hold (ADR 113)
+    this_device: Arc<ThisDevice>,
     /// True while a scheduler run is writing files; a run that overlaps is skipped.
     processing: AtomicBool,
     warned_dir_unavailable: AtomicBool,
@@ -100,6 +103,7 @@ impl MarkdownExportService {
         pages: PageRepository,
         items: ItemRepository,
         properties: PropertyRepository,
+        this_device: Arc<ThisDevice>,
         overwrite_wait: Wait,
     ) -> MarkdownExportService {
         MarkdownExportService {
@@ -109,6 +113,7 @@ impl MarkdownExportService {
             pages,
             items,
             properties,
+            this_device,
             processing: AtomicBool::new(false),
             warned_dir_unavailable: AtomicBool::new(false),
             overwrite_wait,
@@ -117,6 +122,32 @@ impl MarkdownExportService {
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The name of this device, which the conflict backups it writes hold (ADR 113).
+    pub fn device_name(&self) -> anyhow::Result<String> {
+        self.this_device.name()
+    }
+
+    /// Copies `file`, not taken in, beside it as a conflict backup named from `name` and the
+    /// time given, and returns where. What is done with the file then is the caller's to
+    /// tell; it is not written over or deleted when this fails.
+    fn backup_before_overwrite(
+        &self,
+        file: &Path,
+        name: &str,
+        millis: i64,
+    ) -> anyhow::Result<PathBuf> {
+        let content = std::fs::read(file)?;
+        let device = self.device_name()?;
+        Ok(keep_conflict_copy(
+            file,
+            name,
+            &device,
+            ConflictSide::Remote,
+            millis,
+            &content,
+        )?)
     }
 
     /// The gate of the files of the pages and their records.
@@ -315,7 +346,7 @@ impl MarkdownExportService {
                 let old_name = path_mapper::from_rel_path(&old.rel_path)
                     .map_or_else(|| page.name.clone(), |location| location.name);
                 let now = self.file_sync_state.db().device_now_millis();
-                let backup = backup_before_overwrite(&old_path, &old_name, now)?;
+                let backup = self.backup_before_overwrite(&old_path, &old_name, now)?;
                 tracing::warn!(
                     "{} was not taken in; kept it as {} and deleted it, as its page was renamed",
                     old_path.display(),
@@ -341,7 +372,7 @@ impl MarkdownExportService {
                 return Ok(());
             }
             let now = self.file_sync_state.db().device_now_millis();
-            let backup = backup_before_overwrite(&file_path, &page.name, now)?;
+            let backup = self.backup_before_overwrite(&file_path, &page.name, now)?;
             tracing::warn!(
                 "{} was not taken in; kept it as {} and wrote the page over it",
                 file_path.display(),
@@ -549,23 +580,16 @@ pub fn format_instant(millis: i64) -> String {
     }
 }
 
-/// Copies `file`, not taken in, beside it as a conflict backup named from `name` and the time
-/// given, and returns where. What is done with the file then is the caller's to tell; it is
-/// not written over or deleted when this fails.
-fn backup_before_overwrite(file: &Path, name: &str, millis: i64) -> std::io::Result<PathBuf> {
-    let content = std::fs::read(file)?;
-    keep_conflict_copy(file, name, ConflictSide::Remote, millis, &content)
-}
-
 /// Writes a conflict backup next to the file of a page: the content of the side that loses,
 /// under a name with that side and the time given, which is in milliseconds since 1970 and
-/// written to the second. No backup is written over. When the name is taken by another
-/// content, as with two backups within one second, a number follows the time:
-/// `name.conflict-<side>-<time>-2.md`. The same content is not kept twice under one time.
+/// written to the second, and the name of the device that writes it. No backup is written
+/// over. When the name is taken by another content, as with two backups within one second, a
+/// number follows the time: `name.conflict-<device>-<side>-<time>-2.md`. The same content is not kept twice under one time.
 /// Returns the file that holds the content.
 pub(super) fn keep_conflict_copy(
     file: &Path,
     name: &str,
+    device: &str,
     side: ConflictSide,
     millis: i64,
     content: &[u8],
@@ -577,7 +601,8 @@ pub(super) fn keep_conflict_copy(
             1 => time.clone(),
             n => format!("{time}-{n}"),
         };
-        let backup = file.with_file_name(path_mapper::conflict_file_name(name, side, &stamp));
+        let backup =
+            file.with_file_name(path_mapper::conflict_file_name(name, device, side, &stamp));
         let whole = |new: &mut std::fs::File| std::io::Write::write_all(new, content);
         match write_new(&backup, whole) {
             Ok(()) => return Ok(backup),
@@ -640,9 +665,11 @@ mod tests {
     use super::*;
 
     const AT: i64 = 1_700_000_000_123;
+    const DEVICE: &str = "3fa9c2";
 
     fn keep(page_file: &Path, side: ConflictSide, millis: i64, content: &str) -> String {
-        let backup = keep_conflict_copy(page_file, "a", side, millis, content.as_bytes()).unwrap();
+        let backup =
+            keep_conflict_copy(page_file, "a", DEVICE, side, millis, content.as_bytes()).unwrap();
         backup.file_name().unwrap().to_string_lossy().into_owned()
     }
 
@@ -655,15 +682,15 @@ mod tests {
         names
     }
 
-    // 控えは、ページのファイルの隣に、負けた側と渡した時刻の入った名前でできる。
+    // 控えは、ページのファイルの隣に、端末名と負けた側と渡した時刻の入った名前でできる。
     #[test]
-    fn a_conflict_backup_is_written_next_to_the_page_with_the_side_and_the_time_given() {
+    fn a_conflict_backup_is_written_next_to_the_page_with_the_device_the_side_and_the_time() {
         let dir = tempfile::tempdir().unwrap();
         let time = path_mapper::conflict_time(AT);
 
         let name = keep(&dir.path().join("a.md"), ConflictSide::Local, AT, "one");
 
-        assert_eq!(name, format!("a.conflict-local-{time}.md"));
+        assert_eq!(name, format!("a.conflict-3fa9c2-local-{time}.md"));
         assert_eq!(files_in(dir.path()), std::slice::from_ref(&name));
         assert_eq!(
             std::fs::read_to_string(dir.path().join(name)).unwrap(),
@@ -683,9 +710,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                format!("a.conflict-remote-{time}.md"),
-                format!("a.conflict-remote-{time}-2.md"),
-                format!("a.conflict-remote-{time}-3.md"),
+                format!("a.conflict-3fa9c2-remote-{time}.md"),
+                format!("a.conflict-3fa9c2-remote-{time}-2.md"),
+                format!("a.conflict-3fa9c2-remote-{time}-3.md"),
             ]
         );
         let kept = names.map(|n| std::fs::read_to_string(dir.path().join(n)).unwrap());
@@ -722,16 +749,22 @@ mod tests {
         let a_second_later = keep(&page_file, ConflictSide::Remote, AT + 1_000, "three");
 
         assert!(
-            of_other_side.starts_with("a.conflict-local-") && !of_other_side.ends_with("-2.md")
+            of_other_side.starts_with("a.conflict-3fa9c2-local-")
+                && !of_other_side.ends_with("-2.md")
         );
-        assert_eq!(a_second_later, format!("a.conflict-remote-{later}.md"));
+        assert_eq!(
+            a_second_later,
+            format!("a.conflict-3fa9c2-remote-{later}.md")
+        );
     }
 
     // 控えを途中までしか書けなかったときは、そのファイルを残さない。途中までの中身が、控えの名前で残らないためである。
     #[test]
     fn a_file_that_could_not_be_written_whole_does_not_stay() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.conflict-remote-20261204-101500.md");
+        let path = dir
+            .path()
+            .join("a.conflict-3fa9c2-remote-20261204-101500.md");
 
         let result = write_new(&path, |new| {
             std::io::Write::write_all(new, b"a part")?;
@@ -748,7 +781,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let page_file = dir.path().join("no-such-folder").join("a.md");
 
-        let result = keep_conflict_copy(&page_file, "a", ConflictSide::Remote, AT, b"one");
+        let result = keep_conflict_copy(&page_file, "a", DEVICE, ConflictSide::Remote, AT, b"one");
 
         assert!(result.is_err());
     }

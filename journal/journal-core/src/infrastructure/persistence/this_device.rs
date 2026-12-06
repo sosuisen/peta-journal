@@ -2,13 +2,14 @@
 //! the table `this_device` of the database. It is never made again and never synced.
 
 use std::hash::{BuildHasher, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::db::Db;
 use crate::domain::device_name;
+use crate::infrastructure::os_device_id;
 
 /// Gives the name of this device, and makes it the first time.
 pub struct ThisDevice {
@@ -17,27 +18,44 @@ pub struct ThisDevice {
     given_id: Mutex<Option<String>>,
     /// Reads the id the OS gives this device
     read_id: fn() -> Option<String>,
+    /// The name, once read or made: a sync asks for it inside a write transaction
+    name: OnceLock<String>,
 }
 
 impl ThisDevice {
+    /// This device, whose name is made from the id the OS gives it, unless a shell gives one.
+    pub fn new(db: Arc<Db>) -> ThisDevice {
+        ThisDevice::reading(db, os_device_id::read)
+    }
+
     fn reading(db: Arc<Db>, read_id: fn() -> Option<String>) -> ThisDevice {
         ThisDevice {
             db,
             given_id: Mutex::new(None),
             read_id,
+            name: OnceLock::new(),
         }
     }
 
     /// Gives the id from which the name of this device is made, for a device whose OS id the
     /// core cannot read: `identifierForVendor` on iOS, `ANDROID_ID` on Android (ADR 113). A
-    /// shell gives it before the first sync; once a name is kept, the id changes nothing.
+    /// shell gives it before the start; once a name is kept, the id changes nothing.
     pub fn give_id(&self, id: &str) {
         *self.given_id.lock() = Some(id.to_string());
     }
 
     /// The name of this device. The first time, it is made from the id of the device and
-    /// kept; from then on the kept name is given.
+    /// kept; from then on the kept name is given. Making it writes to the database, so it is
+    /// to be asked for first outside a write transaction, as `JournalCore::start_up` does.
     pub fn name(&self) -> anyhow::Result<String> {
+        if let Some(name) = self.name.get() {
+            return Ok(name.clone());
+        }
+        let name = self.kept_or_made()?;
+        Ok(self.name.get_or_init(|| name).clone())
+    }
+
+    fn kept_or_made(&self) -> anyhow::Result<String> {
         let conn = self.db.conn()?;
         if let Some(name) = kept(&conn)? {
             return Ok(name);

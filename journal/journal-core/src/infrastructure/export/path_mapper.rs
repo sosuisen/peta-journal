@@ -147,11 +147,11 @@ impl ConflictSide {
     }
 }
 
-/// Name for a conflict backup written next to the page file:
-/// `name.conflict-<side>-<timestamp>.md`.
-pub fn conflict_file_name(name: &str, side: ConflictSide, timestamp: &str) -> String {
+/// Name for a conflict backup written next to the page file by the device `device`:
+/// `name.conflict-<device>-<side>-<timestamp>.md` (ADR 113). The side is as that device sees it.
+pub fn conflict_file_name(name: &str, device: &str, side: ConflictSide, timestamp: &str) -> String {
     let side = side.as_str();
-    format!("{name}{CONFLICT_MARKER}-{side}-{timestamp}{MD_EXT}")
+    format!("{name}{CONFLICT_MARKER}-{device}-{side}-{timestamp}{MD_EXT}")
 }
 
 /// The time in the name of a conflict backup: the time given, in milliseconds since 1970, as

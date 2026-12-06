@@ -37,7 +37,9 @@ use crate::infrastructure::export::reconcile_service::{
     MarkdownReconcileService, MissingFilesPrompt,
 };
 use crate::infrastructure::persistence::database_initializer;
-use crate::infrastructure::persistence::{Db, ItemRepository, PageRepository, PropertyRepository};
+use crate::infrastructure::persistence::{
+    Db, ItemRepository, PageRepository, PropertyRepository, ThisDevice,
+};
 use crate::infrastructure::search::TantivySearchService;
 use crate::journal::{FolderWatch, Journal, JournalServices};
 
@@ -95,6 +97,8 @@ pub struct JournalCore {
     pub confirm: Arc<ConfirmService>,
     pub dtos: ItemDtoAssembler,
     pub ids: Arc<IdGenerator>,
+    /// The name of this device, which the conflict backups hold (ADR 113)
+    pub this_device: Arc<ThisDevice>,
 }
 
 impl JournalCore {
@@ -112,6 +116,7 @@ impl JournalCore {
         let properties = PropertyRepository::new(Arc::clone(&db));
         let export_queue = ExportQueueRepository::new(Arc::clone(&db));
         let file_sync_state = FileSyncStateRepository::new(Arc::clone(&db));
+        let this_device = Arc::new(ThisDevice::new(Arc::clone(&db)));
 
         let tantivy = Arc::new(TantivySearchService::open(&settings.index_dir)?);
         let search: Arc<dyn SearchIndex> = tantivy.clone();
@@ -129,6 +134,7 @@ impl JournalCore {
             pages.clone(),
             items.clone(),
             properties.clone(),
+            Arc::clone(&this_device),
             Wait::new(Arc::clone(&clock), settings.export_overwrite_wait),
         ));
         let page_service = Arc::new(PageService::new(
@@ -258,13 +264,33 @@ impl JournalCore {
             confirm,
             dtos,
             ids,
+            this_device,
         })
+    }
+
+    /// The name of this device, which the conflict backups it writes hold (ADR 113). It is
+    /// made the first time it is asked for, and kept.
+    pub fn device_name(&self) -> anyhow::Result<String> {
+        self.this_device.name()
+    }
+
+    /// Gives the id the name of this device is made from, for a shell on a phone, where the
+    /// core cannot read the id of the OS: `identifierForVendor` on iOS, `ANDROID_ID` on Android
+    /// (ADR 113). It is to be given before `start_up`, which makes the name the first time: a
+    /// name made already is kept.
+    pub fn give_device_id(&self, id: &str) {
+        self.this_device.give_id(id);
     }
 
     /// The startup steps, in the order of the Java server: the pages go to a markdown
     /// directory that is empty, the search index is rebuilt if it is empty, and the tag pages
-    /// are brought up to date.
+    /// are brought up to date. Before all, this device gets its name, the first time.
     pub fn start_up(&self) {
+        // Before any sync: a sync keeps a conflict backup inside a write transaction of the
+        // database, where the name could not be kept without waiting for that transaction
+        if let Err(e) = self.this_device.name() {
+            tracing::warn!("Could not name this device: {e:#}");
+        }
         let dir = self.config.markdown_dir();
         if !dir.trim().is_empty() {
             self.export.export_all_if_empty(&dir);
