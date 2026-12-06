@@ -96,6 +96,7 @@ impl FileGate {
 }
 
 impl MarkdownExportService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Arc<ConfigService>,
         export_queue: ExportQueueRepository,

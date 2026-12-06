@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::OptionalExtension;
 
 use super::db::Db;
 use crate::domain::device_name;
@@ -57,7 +57,10 @@ impl ThisDevice {
 
     fn kept_or_made(&self) -> anyhow::Result<String> {
         let conn = self.db.conn()?;
-        if let Some(name) = kept(&conn)? {
+        let kept = conn
+            .query_row(KEPT, [], |r| r.get::<_, String>(0))
+            .optional()?;
+        if let Some(name) = kept {
             return Ok(name);
         }
         // Another thread may keep its name first; the name kept is then the one given
@@ -65,7 +68,7 @@ impl ThisDevice {
             "INSERT OR IGNORE INTO this_device (id, device_name) VALUES (1, ?)",
             [self.make()],
         )?;
-        kept(&conn)?.ok_or_else(|| anyhow::anyhow!("The name of this device was not kept"))
+        Ok(conn.query_row(KEPT, [], |r| r.get(0))?)
     }
 
     /// A new name: of the id a shell gave, else of the id the OS gives, else of the time and
@@ -80,14 +83,8 @@ impl ThisDevice {
     }
 }
 
-fn kept(conn: &Connection) -> rusqlite::Result<Option<String>> {
-    conn.query_row(
-        "SELECT device_name FROM this_device WHERE id = 1",
-        [],
-        |r| r.get(0),
-    )
-    .optional()
-}
+/// The name kept in the database
+const KEPT: &str = "SELECT device_name FROM this_device WHERE id = 1";
 
 /// Random bits, from the keys the standard library seeds for each hash map, so that no crate
 /// of random numbers is needed for a name made once.
@@ -158,7 +155,7 @@ mod tests {
     #[test]
     fn the_name_is_made_from_the_id_a_shell_gives() {
         let dir = tempfile::TempDir::new().unwrap();
-        let device = ThisDevice::reading(database(&dir), no_id);
+        let device = ThisDevice::reading(database(&dir), an_id);
 
         device.give_id("fedcba9876543210fedcba9876543210");
 
