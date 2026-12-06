@@ -34,6 +34,7 @@ mod moved_item_and_copies;
 mod moving_items;
 mod new_database;
 mod page_properties;
+mod page_property_waits_for_the_import;
 mod pages;
 mod plain_atlas;
 mod properties;
