@@ -316,3 +316,7 @@ fn error(failure: PetaDropboxError) -> DropboxError {
 #[cfg(test)]
 #[path = "cloud_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gone_tests.rs"]
+mod gone_tests;
