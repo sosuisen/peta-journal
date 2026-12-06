@@ -202,3 +202,21 @@ fn a_page_with_a_japanese_name_is_uploaded_only_when_it_changed() {
     sync.upload().unwrap();
     assert_eq!(sync.cloud.uploaded(), strings(&["docs/旅行の計画.md"]));
 }
+
+// 競合コピーの名前のファイルは、アプリで作ったり変えたりしても、クラウドへ上がらない。このアプリのコピーも、Dropboxが英語と日本語で作るコピーも同じである。コピーは手元でコアがページに取り込んで消すもので、クラウドに上がると、ほかの端末でも取り込まれるのを待ち続ける（#1740）。
+#[test]
+fn a_file_with_the_name_of_a_conflicted_copy_is_not_uploaded() {
+    let sync = Fixture::new();
+    let dropbox_made = "docs/notes (Someone's conflicted copy 2026-12-01).md";
+    sync.download_first(&[("docs/notes.md", "- a"), (dropbox_made, "- b")]);
+    sync.write("docs/notes.md", "- a2");
+    sync.write(dropbox_made, "- b2");
+    sync.write("docs/notes (phone's conflicted copy).md", "- c");
+    sync.write("docs/notes (phone's conflicted copy 2).md", "- d");
+    sync.write(
+        "journals/2026-12-01 (Someone の競合コピー 2026-12-02).md",
+        "- e",
+    );
+    sync.upload().unwrap();
+    assert_eq!(sync.cloud.uploaded(), strings(&["docs/notes.md"]));
+}
