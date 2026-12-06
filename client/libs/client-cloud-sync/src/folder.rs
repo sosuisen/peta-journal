@@ -204,6 +204,10 @@ impl MarkdownFolder {
     /// The first half of putting a file over a page that is set aside: the page gets its
     /// conflicted copy. Nothing is done for a file that is not set aside, or is not here.
     /// It is apart for the tests, which stop between the two halves.
+    ///
+    /// Why not `#[cfg(test)]`: the tests in `tests/` and those of client-shell-embedded build
+    /// this crate without `cfg(test)`. It is hidden from the docs, as no app calls it.
+    #[doc(hidden)]
     pub fn keep_copy(&self, path: &str) -> io::Result<()> {
         let _one = self.placing.lock().unwrap();
         match find_without_case(&self.root, path) {
