@@ -173,6 +173,21 @@ fn a_second_copy_of_a_page_gets_a_number_and_the_first_stays() {
     assert_eq!(text("notes.md"), "- c");
 }
 
+// アプリの版と、届くクラウドの版が同じ内容のときは、ダウンロードもコピーもしない。同じ内容のコピーは、コアが取り込まずに待たせ、クラウドに上がってしまう。
+#[test]
+fn a_page_that_changed_here_to_what_the_cloud_now_has_leaves_no_copy() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- the same on both");
+    let theirs = sync.cloud.file("docs/notes.md", "- the same on both");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(sync.here(), strings(&["docs/notes.md"]));
+    assert_eq!(
+        fs::read_to_string(sync.root.join("docs/notes.md")).unwrap(),
+        "- the same on both"
+    );
+}
+
 // アプリで変えていないページは、今までどおりクラウドの版で置きかわり、コピーは残らない。
 #[test]
 fn a_page_that_did_not_change_here_is_replaced_and_leaves_no_copy() {
