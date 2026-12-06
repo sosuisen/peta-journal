@@ -1,44 +1,38 @@
-2026-12-05 (UTC) — #1661 の小さい修正: 1〜5 完了。悪化なし。
+2026-12-06 (UTC) — PR #1761 のレビュー指摘 2 件への対応。push 済み: 00ebbe1ca（0976bc7ac の上に 4 コミット、force なし）。本文の下書き `scratch/pr-body-1661.md` を更新。
 
-ブランチ `fix/move-and-edit-in-any-scan-order` を push: 0976bc7ac（main a2f15d0ac から 4 コミット）。PR なし。本文の下書きは `scratch/pr-body-1661.md`。
+## 指摘 1: 何も失われないのに `.conflict`
 
-## 1. 修正（24a208f50）
+- 赤テストで再現（c8639112e）: `an_item_edited_after_its_move_leaves_no_backup_when_the_other_device_edits_another_item`（両方の順）。
+- 提案の `stamp > last_synced` は試したが採らなかった: 動かした端末が動かしたあとに書き出すと `last_synced` が進み、相手の前の日付の編集が再び黙って失われる（テスト `…_also_after_the_move_was_written` が赤。マトリクスの written first の行にあたる）。
+- 採った条件（6fcd229a9）: 文が違い、かつファイルの項目の日付が、この端末の `in_file_date`（ファイルが最後にその項目を持っていたときの日付）と違うとき。書き出し前は「相手が触ったか」を正確に見分ける。
+- **残る形**: 動かした端末が、文を変えて書き出したあとは `in_file_date` が進むので見分けられない。失わないほうに倒し、何も失われなくても `.conflict` が 1 つ残る。今の形としてテストに書いた（51cd6d374）。レビュアーの手順は書き出し前なので 0 個になる。書き出しを挟むと 1 個残る。直すには、項目がページを出たときの日付を覚える必要がある（スキーマの変更、#1683 と一緒）。これでよいかは判断をお願いします。
 
-`item_merger.rs`: `read_file_items` が、別のページにある同じ id の項目を覚え、文が違えば `FileItem::differs_on_another_page` を立てる。`plan_merge` の「落とす」腕は、それが立っていれば `file_lost` を立てる。取り込みはそのファイルを `.conflict` として残す。
+## 指摘 2: 「同じ文なら `.conflict` なし」を押さえる
 
-`existing` ループ（ファイルに無い項目を落とす）: 編集した端末は自分の編集済みの項目をここで落とすが、それは自分のファイルを書いたあとだけで、そのファイルは動かした端末に届いて、上の修正で `.conflict` に残る。ここで別に失われる文は見つからなかったので、変えていない。
+- `a_move_to_another_page_alone_leaves_no_backup_when_the_other_device_edits_another_item`（c8639112e）と、書き出し済みの版 `a_move_to_another_page_that_was_written_leaves_no_backup_for_the_same_text`（00ebbe1ca）。
+- マトリクスに「何も失われない行の `.conflict` で落ちる」規則は入れていない: main では走査の順のために、そういう行が多い（走査順の修正で 215 行が減る）ので、今入れると main で落ちる。本文に書いた。
 
-## 2. テスト（fd083c93f、7 本、すべて緑）
+## 変異（`it` 全体で実行。`writing_files` の 4 本は root のための既知の失敗で、数えていない）
 
-- 損失の 2 本: 緑。終わりは `a[x,z] | b[w,y]`、文は動かした端末の `.conflict`。
-- 編集が新しい 2 本: 今の形 `a[x,y edited,z] | b[w,y]`（ADR 110 決定 1・2）を述べる。
-- 順序つき・b.md 先: 今の形（`Item not found` で断られる、#1661・#1683）を述べる。編集が通るようになると落ちる。
-- 順序つき・a.md 先: 編集が通り `b[w,y edited]`。
-- 手で行を別ページのファイルに写す: 新しい項目になり `.conflict` なし（同じ文・違う文）。既存の `a_line_with_the_id_of_an_item_of_another_page_leaves_that_item_alone` も緑のまま。
-- `#[ignore]` は使っていない。
+| 変異 | 落とすテスト |
+|---|---|
+| `file_lost` を立てない | 文が残る 3 本＋書き出したあとの今の形 |
+| 逆にする | 上＋残さないテスト 2 本＋`lost_content` 4 本＋`item_merge` 1 本 |
+| いつも立てる（:407 相当） | 「動かしただけ」「動かしてから文を変えた」 |
+| 文が違えばいつも（日付を見ない＝前の版） | 「動かしてから文を変えた」 |
+| 日付だけ（文を比べない） | 最初は生き残った → 「動かしただけで書き出し済み」を足して落ちる |
 
-## 3. マトリクス（8 部、tmpfs と ext4、main と比較）
+## マトリクス（8 部、tmpfs と ext4）
 
-- 変わった行: tmpfs 15、ext4 10。すべて「良くなった」（lost が `(印, false)` → `(印, true)`、`.conflict` が 1 つ増える、最終状態は同じ）。同じ 0、悪くなった 0。
-  - `body/move-to-page same-item` 同時: not written・Straight・ahead ×3、written・Straight・ahead ×3、written・Crossed・ahead ×3（最後の 3 行は tmpfs だけ。main の ext4 ではもともと損失なし）
-  - `move-to-page/body same-item` 同時: not written・Crossed・behind ×2、written・Crossed・behind ×2、written・Straight・behind ×2（最後の 2 行は tmpfs だけ。同上）
-- `NOT_KEPT` の 6 項目すべてが文を残すようになったので、リストと `is_not_kept` を外した（0976bc7ac）。外したあと、tmpfs も ext4 も 8 部とも通過。main の ext4 で落ちていた 5 行もこのブランチでは通る（項目が 2 つの形のままで、損失なし）。
-- 注意: この 5 行は、tmpfs と ext4 でまだ形が違う（tmpfs: 項目 1 つ＋`.conflict`、ext4: 項目 2 つ）。走査順のブランチで揃う見込み。
+- 両方とも 8 部通過。前の head 0976bc7ac との差は 0 行（両方）。
+- main との差: tmpfs 15 行、ext4 10 行、すべて「良くなった」。`.conflict` の数は変わった行だけで増える（tmpfs: 10 行で +1、5 行で 2 台に +1 ずつ。ext4: 10 行で +1）。ほかの行は main と同じ数。
 
-## 4. ウォーク（道具 9b1a483f7、種 0..2500、plain と jumps、各 2 回。2 回の差なし）
+## 検査
 
-| 規則 | plain 前→後 | jumps 前→後 |
-|---|---|---|
-| `aside:body` | 61 → 29 | 65 → 35 |
-| `aside:prop` | 185 → 183 | 211 → 208 |
-| ほか | 変化なし | 変化なし |
+fmt、clippy（workspace、`-D clippy::disallowed_methods`）、`cargo test --workspace`（`it` は 488 本）、`--no-default-features`、guard（169 本）通過。
 
-修正後だけで破れる種: なし（全規則）。道具の通常テスト 11 本は修正後の木でも緑。
+## していないこと
 
-## 5. 検査
-
-fmt、clippy（workspace、`-D clippy::disallowed_methods`）、`cargo test --workspace`（setpriv）、`--no-default-features`、`checks.mjs run guard`（169 本）すべて通過。
-
-## 次
-
-マージ後、走査順のブランチに main をマージして C を両ファイルシステムでやり直し、D へ。
+- ウォークは測り直していない（数字は 0976bc7ac のもの。本文にそう書いた）。必要なら言ってください。
+- `docs/folder-sync.md` は変えていない。
+- 本文: `Closes #1731`、`Refs #1661`。#1731 の 2 つ目のチェック（#1721 の設計に入れる）は、この PR ではしていないので外したままにした。
