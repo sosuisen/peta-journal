@@ -15,7 +15,12 @@ const LENGTH: usize = 6;
 
 /// The name of a device made from the id the OS gives it. The same id gives the same name.
 pub fn from_device_id(id: &str) -> String {
-    let hash = hmac_sha256(&KEY, id.as_bytes());
+    name_of(id.as_bytes())
+}
+
+/// The first digits of the HMAC of `what`
+fn name_of(what: &[u8]) -> String {
+    let hash = hmac_sha256(&KEY, what);
     let mut name = hex::encode(hash);
     name.truncate(LENGTH);
     name
@@ -24,8 +29,7 @@ pub fn from_device_id(id: &str) -> String {
 /// The name of a device whose id cannot be read, made from the time and random bits. It
 /// is made once and kept (ADR 113, decision 3), so another one later is no other device.
 pub fn from_time_and_chance(millis: i64, chance: u64) -> String {
-    let _ = (millis, chance);
-    String::new()
+    name_of(&[millis.to_be_bytes(), chance.to_be_bytes()].concat())
 }
 
 /// HMAC-SHA256 (RFC 2104) for a key no longer than a block, as the key of this app is.
