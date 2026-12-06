@@ -27,8 +27,15 @@ impl MarkdownFolder {
     pub const MARKDOWN: &'static str = ".md";
     /// The folder of the images of the pages, with the `/` after it.
     pub const ASSETS: &'static str = "assets/";
-    /// What names a page set aside: the words by which the core knows a conflicted copy.
+    /// What names a page set aside: the words by which the core knows a conflicted copy
+    /// (`COPY_MARKERS` in its `path_mapper.rs`).
+    ///
+    /// Why not the words of the language of the phone, as Dropbox writes them: the name is
+    /// ours, not Dropbox's, so it is the same on every phone, and the core needs to know
+    /// only this one.
     pub const COPY: &'static str = "phone's conflicted copy";
+    /// What a conflict backup of the core has in its name (ADR 105).
+    const BACKUP: &'static str = ".conflict";
     /// The definitions of the properties, which the core takes in (ADR 046).
     pub const DEFINITIONS: &'static str = "settings/properties.json";
 
@@ -72,8 +79,8 @@ impl MarkdownFolder {
     /// Sets the page at the path aside as a conflicted copy of itself, under a name as a
     /// cloud folder gives one: `notes (phone's conflicted copy).md`. The journal core takes
     /// such a file in as one more version of the page, and deletes it then. A number
-    /// follows when the name is taken. Nothing is done for a file that is no page, or is not
-    /// here.
+    /// follows when the name is taken. Nothing is done for a file that is no page, is a
+    /// conflict backup, or is not here.
     pub fn set_aside(&self, path: &str) -> io::Result<()> {
         let Some(found) = find_without_case(&self.root, path).filter(|found| found.is_file())
         else {
@@ -83,6 +90,10 @@ impl MarkdownFolder {
         let Some(stem) = name.strip_suffix(Self::MARKDOWN) else {
             return Ok(());
         };
+        // The core could take a copy of a backup in as a new page (#1734)
+        if name.to_lowercase().contains(Self::BACKUP) {
+            return Ok(());
+        }
         let copy = (1..)
             .map(|number| match number {
                 1 => format!("{stem} ({}){}", Self::COPY, Self::MARKDOWN),
