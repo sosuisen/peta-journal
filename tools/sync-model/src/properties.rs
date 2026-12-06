@@ -6,27 +6,27 @@
 
 use std::collections::BTreeSet;
 
-use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId};
+use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
 use crate::world::{DotUse, Kind, World};
 
 /// A broken property.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Violation {
-    /// 1. A body value is in no DB and no `.conflict` file, though no user event that saw it
-    /// replaced it.
+    /// Property 1: a body value is in no DB and no `.conflict` file, though no user event that
+    /// saw it replaced it.
     ValueLost { item: ItemId, value: EventId },
-    /// 2. The device holds a value older than a change it has seen, made after seeing that value.
+    /// Property 2: the device holds a value older than a change it has seen, made after seeing that value.
     RolledBack {
         device: DeviceName,
         item: ItemId,
         value: EventId,
         newer: EventId,
     },
-    /// 3. The devices hold different items, dots or vectors.
+    /// Property 3: the devices hold different items, dots or vectors.
     NotConverged,
-    /// 4. One dot names two exports, or changes of two pages.
+    /// Property 4: one dot names two exports, or changes of two pages.
     DotReused { dot: Dot },
-    /// 5. The device holds an item that a deletion it has seen removed after seeing that value.
+    /// Property 5: the device holds an item that a deletion it has seen removed after seeing that value.
     CameBack {
         device: DeviceName,
         item: ItemId,
@@ -36,8 +36,116 @@ pub enum Violation {
 
 /// Every broken property, in order. `NotConverged` means something only once the world settled.
 pub fn check(world: &World) -> Vec<Violation> {
-    let _ = world;
-    todo!()
+    let mut violations = lost_values(world);
+    violations.extend(held_against_seen_events(world));
+    if !converged(world) {
+        violations.push(Violation::NotConverged);
+    }
+    violations.extend(reused_dots(world));
+    violations.sort();
+    violations.dedup();
+    violations
+}
+
+/// Property 1.
+fn lost_values(world: &World) -> Vec<Violation> {
+    let events = &world.ghost.events;
+    let replaced = |id: EventId, item: ItemId| {
+        let replacing = |kind: Kind| matches!(kind, Kind::Edit | Kind::Delete);
+        events.values().any(|later| {
+            later.item == item && replacing(later.kind) && later.seen_before.contains(&id)
+        })
+    };
+    let held = |id: EventId, item: ItemId| {
+        let in_db = world
+            .devices
+            .values()
+            .any(|device| device.items.get(&item).is_some_and(|held| held.body == id));
+        in_db || world.conflict_files.contains(&(item, id))
+    };
+    let lost = events.iter().filter(|&(&id, event)| {
+        matches!(event.kind, Kind::Create | Kind::Edit)
+            && !world.ghost.lost_with_db.contains(&id)
+            && !replaced(id, event.item)
+            && !held(id, event.item)
+    });
+    lost.map(|(&value, event)| Violation::ValueLost {
+        item: event.item,
+        value,
+    })
+    .collect()
+}
+
+/// Properties 2 and 5: a device holds a body value that a user event it has seen replaced or
+/// deleted after seeing that value. A move writes no body, and the position is left out (ADR 115,
+/// decision 8).
+fn held_against_seen_events(world: &World) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for device in world.devices.values() {
+        let Some(history) = world.ghost.histories.get(&device.name) else {
+            continue;
+        };
+        for (&item, held) in &device.items {
+            for &id in history {
+                let event = &world.ghost.events[&id];
+                if event.item != item || id == held.body || !event.seen_before.contains(&held.body)
+                {
+                    continue;
+                }
+                let (device, value) = (device.name, held.body);
+                match event.kind {
+                    Kind::Create | Kind::Edit => violations.push(Violation::RolledBack {
+                        device,
+                        item,
+                        value,
+                        newer: id,
+                    }),
+                    Kind::Delete => violations.push(Violation::CameBack {
+                        device,
+                        item,
+                        deleted_by: id,
+                    }),
+                    Kind::Move => {}
+                }
+            }
+        }
+    }
+    violations
+}
+
+/// Property 3: every device holds the same items, dots and vectors.
+fn converged(world: &World) -> bool {
+    let empty = VersionVector::new();
+    let mut states = world.devices.values().map(|device| {
+        let vectors: Vec<_> = device
+            .page_vectors
+            .iter()
+            .filter(|(_, vector)| **vector != empty)
+            .collect();
+        (&device.items, vectors)
+    });
+    let Some(first) = states.next() else {
+        return true;
+    };
+    states.all(|state| state == first)
+}
+
+/// Property 4.
+fn reused_dots(world: &World) -> Vec<Violation> {
+    let reused = world.ghost.dot_uses.iter().filter(|(_, uses)| {
+        let exports = uses
+            .iter()
+            .filter(|used| matches!(used, DotUse::Export(_)))
+            .count();
+        let pages: BTreeSet<PageId> = uses
+            .iter()
+            .map(|&(DotUse::Event(page) | DotUse::Export(page))| page)
+            .collect();
+        exports > 1 || pages.len() > 1
+    });
+    reused
+        .map(|(&dot, _)| Violation::DotReused { dot })
+        .collect()
 }
 
 #[cfg(test)]
