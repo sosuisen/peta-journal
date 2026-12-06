@@ -1,6 +1,7 @@
 pub mod asset_name;
 pub mod bounds;
 pub mod client_id;
+pub mod device_name;
 pub mod fractional_index;
 pub mod hashtag;
 pub mod id_generator;
