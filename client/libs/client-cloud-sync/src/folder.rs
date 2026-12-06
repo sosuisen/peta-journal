@@ -34,6 +34,8 @@ impl MarkdownFolder {
     /// ours, not Dropbox's, so it is the same on every phone, and the core needs to know
     /// only this one.
     pub const COPY: &'static str = "phone's conflicted copy";
+    /// The folders of the pages, in lower case: the documents and the journals.
+    const PAGES: [&'static str; 2] = ["docs", "journals"];
     /// What a conflict backup of the core has in its name (ADR 105).
     const BACKUP: &'static str = ".conflict";
     /// The definitions of the properties, which the core takes in (ADR 046).
@@ -76,33 +78,37 @@ impl MarkdownFolder {
         }
     }
 
-    /// Sets the page at the path aside as a conflicted copy of itself, under a name as a
-    /// cloud folder gives one: `notes (phone's conflicted copy).md`. The journal core takes
-    /// such a file in as one more version of the page, and deletes it then. A number
-    /// follows when the name is taken. Nothing is done for a file that is no page, is a
-    /// conflict backup, or is not here.
-    pub fn set_aside(&self, path: &str) -> io::Result<()> {
-        let Some(found) = find_without_case(&self.root, path).filter(|found| found.is_file())
-        else {
-            return Ok(());
-        };
-        let name = found.file_name().unwrap_or_default().to_string_lossy();
-        let Some(stem) = name.strip_suffix(Self::MARKDOWN) else {
-            return Ok(());
-        };
-        // The core could take a copy of a backup in as a new page (#1734)
-        if name.to_lowercase().contains(Self::BACKUP) {
-            return Ok(());
-        }
-        let copy = (1..)
+    /// True for a file that is set aside when a download replaces it: a page, in one of
+    /// the folders of the pages. `name` is the name of the file as it is spelled here.
+    ///
+    /// A conflict backup is none: the core could take a copy of it in as a new page (#1734).
+    /// A copy is none: the core finds no page for the copy of a copy, and it would wait
+    /// forever. A Markdown file outside the folders of the pages is none: the core never
+    /// takes it in, so its copy would never go.
+    fn is_set_aside(path: &str, name: &str) -> bool {
+        let folder = parts(path).next().unwrap_or_default().to_lowercase();
+        let name = name.to_lowercase();
+        Self::PAGES.contains(&folder.as_str())
+            && name.ends_with(Self::MARKDOWN)
+            && !name.contains(Self::BACKUP)
+            && !name.contains(Self::COPY)
+    }
+
+    /// The name of the conflicted copy of a page, as a cloud folder gives one:
+    /// `notes (phone's conflicted copy).md`. The journal core takes such a file in as one
+    /// more version of the page, and deletes it then. A number follows when the name is
+    /// taken.
+    fn copy_of(page: &Path) -> PathBuf {
+        let name = page.file_name().unwrap_or_default().to_string_lossy();
+        let stem = &name[..name.len().saturating_sub(Self::MARKDOWN.len())];
+        (1..)
             .map(|number| match number {
                 1 => format!("{stem} ({}){}", Self::COPY, Self::MARKDOWN),
                 n => format!("{stem} ({} {n}){}", Self::COPY, Self::MARKDOWN),
             })
-            .map(|name| found.with_file_name(name))
+            .map(|name| page.with_file_name(name))
             .find(|copy| !copy.exists())
-            .unwrap_or_else(|| found.clone());
-        fs::rename(&found, copy)
+            .unwrap_or_else(|| page.to_path_buf())
     }
 
     /// The hash of the content of the file, as `of` makes it: each cloud has its own way.
@@ -143,17 +149,31 @@ impl MarkdownFolder {
         path: &str,
         write: impl FnOnce(&Path) -> Result<(), SyncError>,
     ) -> Result<(), SyncError> {
+        self.put_over(path, false, write)
+    }
+
+    /// Puts a file as [`MarkdownFolder::put`] does. With `aside`, a page that is at the path
+    /// is not written over: it stays as a conflicted copy of itself.
+    ///
+    /// Why not set the page aside before `write`: when the download fails, the page would
+    /// have no file, and the core deletes a page without a file at the next start (#1740).
+    pub fn put_over(
+        &self,
+        path: &str,
+        aside: bool,
+        write: impl FnOnce(&Path) -> Result<(), SyncError>,
+    ) -> Result<(), SyncError> {
         fs::create_dir_all(&self.temp)?;
         let number = self.parts.fetch_add(1, Ordering::Relaxed);
         let part = self
             .temp
             .join(format!("download-{}-{number}.part", std::process::id()));
-        let placed = write(&part).and_then(|()| self.place(&part, path));
+        let placed = write(&part).and_then(|()| self.place(&part, path, aside));
         let _ = fs::remove_file(&part);
         placed
     }
 
-    fn place(&self, part: &Path, path: &str) -> Result<(), SyncError> {
+    fn place(&self, part: &Path, path: &str, aside: bool) -> Result<(), SyncError> {
         let _one = self.placing.lock().unwrap();
         let mut folders: Vec<&str> = parts(path).collect();
         // A path without a name makes no file: the root is a folder
@@ -171,7 +191,12 @@ impl MarkdownFolder {
         }
         // The same file under another spelling, as after it was renamed in the cloud
         if let Some(old) = child(&dir, last) {
-            let _ = fs::remove_file(old);
+            let name = old.file_name().unwrap_or_default().to_string_lossy();
+            if aside && old.is_file() && Self::is_set_aside(path, &name) {
+                fs::rename(&old, Self::copy_of(&old))?;
+            } else {
+                let _ = fs::remove_file(old);
+            }
         }
         fs::rename(part, dir.join(last))?;
         Ok(())
