@@ -34,6 +34,9 @@ impl MarkdownFolder {
     /// ours, not Dropbox's, so it is the same on every phone, and the core needs to know
     /// only this one.
     pub const COPY: &'static str = "phone's conflicted copy";
+    /// The words by which the core knows a conflicted copy: those that Dropbox writes, in
+    /// English and in Japanese (`COPY_MARKERS` in the `path_mapper.rs` of the core).
+    const COPY_MARKERS: [&'static str; 2] = ["conflicted copy", "競合コピー"];
     /// The folders of the pages, in lower case: the documents and the journals.
     const PAGES: [&'static str; 2] = ["docs", "journals"];
     /// What a conflict backup of the core has in its name (ADR 105).
@@ -91,7 +94,22 @@ impl MarkdownFolder {
         Self::PAGES.contains(&folder.as_str())
             && name.ends_with(Self::MARKDOWN)
             && !name.contains(Self::BACKUP)
-            && !name.contains(Self::COPY)
+            && !Self::is_copy(&name)
+    }
+
+    /// True for the path of a conflicted copy, as the core sees it (`conflicted_copy_of` in
+    /// its `path_mapper.rs`): `<page> (<words with a marker>).md`. The copies of this app and
+    /// those that Dropbox makes are such.
+    ///
+    /// Why not call the core: this crate does not depend on journal-core, which would bring
+    /// its database and its search into a crate that only copies files. A test of
+    /// client-shell-embedded, which has both, holds the two together.
+    pub fn is_copy(path: &str) -> bool {
+        let path = crate::fold(path);
+        path.strip_suffix(Self::MARKDOWN)
+            .and_then(|base| base.strip_suffix(')'))
+            .and_then(|base| base.rsplit_once(" ("))
+            .is_some_and(|(_, note)| Self::COPY_MARKERS.iter().any(|m| note.contains(m)))
     }
 
     /// The names of the conflicted copies of a page, in the order in which they are given,

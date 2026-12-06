@@ -316,3 +316,20 @@ fn today_the_definitions_that_changed_here_are_written_over_by_the_version_of_th
         "{\"b\":2}"
     );
 }
+
+// Dropboxが作った競合コピー（英語と日本語）も、アプリで変えてまだ上げていなくても、もう一度コピーにしない。コアはこれをコピーとして扱うので、そのコピーはもとのページが見つからず、いつまでも待たされる。
+#[test]
+fn a_copy_that_dropbox_made_and_that_changed_here_gets_no_copy_of_its_own() {
+    let sync = Fixture::new();
+    let english = "docs/notes (Someone's Conflicted Copy 2026-12-01).md";
+    let japanese = "docs/notes (Someone の競合コピー 2026-12-01).md";
+    sync.download_first(&[(english, "- a"), (japanese, "- a")]);
+    sync.write(english, "- from the phone");
+    sync.write(japanese, "- from the phone");
+    let theirs = vec![
+        sync.cloud.file(english, "- b"),
+        sync.cloud.file(japanese, "- b"),
+    ];
+    sync.download_since("c1", "c2", false, theirs);
+    assert_eq!(sync.texts(), texts(&[(english, "- b"), (japanese, "- b")]));
+}
