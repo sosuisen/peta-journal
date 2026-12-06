@@ -26,8 +26,8 @@ use journal_core::infrastructure::export::export_queue_repository::ExportQueueRe
 use journal_core::infrastructure::export::reconcile_service::MissingFilesPrompt;
 use journal_core::journal::FolderWatch;
 
-/// True when a file under the folder is a page that the download set aside as a conflicted
-/// copy (`MarkdownFolder::set_aside`).
+/// True when a file under the folder is a conflicted copy that the download made of a page
+/// it put a version over (`MarkdownFolder::put_over`).
 fn holds_a_copy_set_aside(folder: &std::path::Path) -> bool {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return false;

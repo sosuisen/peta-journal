@@ -27,8 +27,8 @@ impl MarkdownFolder {
     pub const MARKDOWN: &'static str = ".md";
     /// The folder of the images of the pages, with the `/` after it.
     pub const ASSETS: &'static str = "assets/";
-    /// What names a page set aside: the words by which the core knows a conflicted copy
-    /// (`COPY_MARKERS` in its `path_mapper.rs`).
+    /// What names the copy of a page set aside. It holds "conflicted copy", by which the core
+    /// knows a conflicted copy ([`MarkdownFolder::is_copy`]).
     ///
     /// Why not the words of the language of the phone, as Dropbox writes them: the name is
     /// ours, not Dropbox's, so it is the same on every phone, and the core needs to know
