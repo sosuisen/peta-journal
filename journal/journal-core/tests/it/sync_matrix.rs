@@ -16,6 +16,14 @@
 //!   then end as they end with the clocks together, whichever clock is ahead (ADR 105,
 //!   decisions 1 to 3). This holds while the clocks are less than the limit apart.
 //! - Every case: the two devices end alike.
+//! - Ordered changes: the change of B, which B made after it took in the change of A, is kept
+//!   on both devices, with the clocks together too. The first rule cannot see a case that is
+//!   wrong with the clocks together and as wrong with them apart: this one can (#1685).
+//!   `later_kept` tells it from the state of each device: a text, a tag, a property or a
+//!   name is there; an item deleted is on no page; an item moved is first or last on its
+//!   page, or on the other page only; a definition is as B left it; a page deleted is gone.
+//!   Not checked: the deletion of a card or of the item A added, and a change B could not
+//!   make.
 //! - Every case: the text a change wrote into an item or a card that no device holds in the
 //!   end is in a `.conflict` file of one of the devices (ADR 105, decision 4). A text that
 //!   the user of the other device saw before changing or deleting its item is not lost,
@@ -32,9 +40,16 @@
 //! Changes at the same time are held to the last three rules only: one of them loses, and
 //! which one follows the clocks (ADR 105, "what is not fixed").
 //!
-//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`
-//! and `NOT_ALIKE`. A listed case that keeps the rule after all fails too, so the
-//! lists cannot go stale.
+//! A device asks the user about the file of a page that went. The test answers "delete", as
+//! the user who deleted the page would: with either answer the devices end alike (#1685).
+//! A text that goes with a page deleted by this answer is no text the sync lost: the user
+//! ordered the deletion on the device that held the text, and no copy is kept (ADR 111,
+//! #1685). Such a case must end with the devices alike, the page on neither, and no
+//! `.conflict` file.
+//!
+//! The cases that break a rule for a reason ADR 105 names are listed in `NOT_AS_TOGETHER`,
+//! `NOT_ALIKE` and `LATER_NOT_KEPT`. A listed case that keeps the rule after all
+//! fails too, so the lists cannot go stale.
 //!
 //! The whole table takes three minutes on four cores, so `cargo test` runs only 14 cases of
 //! it: the ordered changes of one item, card or definition with the second device five
@@ -299,15 +314,9 @@ fn is_not_as_together(case: &Case) -> bool {
 }
 
 /// The cases in which the two devices do not end alike, with the clocks together or apart.
-/// ADR 105 names them under "what is not fixed": a page renamed or deleted on one device
-/// while a file of the other device is on its way. A deleted page waits for the user to
-/// confirm, and no one answers in a test; after a rename the devices hold the page under two
-/// names. They are in #1661.
-const NOT_ALIKE: [(&str, bool, bool, Arrival); 10] = [
-    ("body/delete-page same-page", true, false, Arrival::Straight),
-    ("body/delete-page same-page", true, true, Arrival::Straight),
-    ("body/delete-page same-page", false, true, Arrival::Crossed),
-    ("delete-page/body same-page", false, true, Arrival::Straight),
+/// ADR 105 names them under "what is not fixed": a page renamed on one device while a file
+/// of the other device is on its way. The devices hold the page under two names (#1684).
+const NOT_ALIKE: [(&str, bool, bool, Arrival); 6] = [
     ("rename/body same-page", false, true, Arrival::Crossed),
     ("body/rename same-page", true, true, Arrival::Crossed),
     ("body/rename same-page", false, true, Arrival::Straight),
@@ -322,6 +331,100 @@ fn is_not_alike(case: &Case) -> bool {
         .any(|(pair, ordered, written_first, arrival)| {
             case.is(pair, *ordered, *written_first, *arrival)
         })
+}
+
+/// The ordered cases in which the change of B is lost on a device, with the clocks together
+/// too: the pair, whether each device writes first, and whether the change stays when the
+/// clock of B is ahead. In all of them a later file of A comes first (`Arrival::Crossed`).
+///
+/// - The tags and the properties of a page are taken whole from the newer page file, so a
+///   later write of another item on A takes the later tag or property of B away. ADR 108
+///   accepts this loss (#1682 is closed as accepted). With the clock of B ahead, the page of
+///   B is the newer one, in some of them.
+/// - The name of a page is taken whole from the newer page file too, and two renames leave
+///   the page under two names (#1684).
+/// - An item B moved to another page comes back to the old page with the later file of A,
+///   and is on both pages then (#1683; ADR 110, decisions 1 and 2, for the item on two
+///   pages). With the clock of B ahead the move stays.
+/// - A page B deleted comes back with the later file of A, which B takes in as a new page.
+///   The developer accepted this on 2026-12-06: B deleted the page before the edit A made
+///   of another item reached it; journey 2, step 10 (`docs/folder-sync-journeys.md`) keeps
+///   the edit; nothing is lost, and the user can delete the page again.
+const LATER_NOT_KEPT: [(&str, bool, bool); 14] = [
+    ("body/tags same-page", false, true),
+    ("tags/tags same-page", false, true),
+    ("prop/prop same-key", false, true),
+    ("prop/prop same-key", true, false),
+    ("prop/prop other-key", false, true),
+    ("prop/prop other-key", true, false),
+    ("body/rename same-page", false, false),
+    ("body/rename same-page", true, false),
+    ("rename/rename same-page", false, false),
+    ("rename/rename same-page", true, false),
+    ("body/move-to-page same-item", false, true),
+    ("body/move-to-page same-item", true, true),
+    ("body/delete-page same-page", false, false),
+    ("body/delete-page same-page", true, false),
+];
+
+fn is_later_not_kept(case: &Case) -> bool {
+    let b_ahead = case.skew > 0 && case.second_ahead;
+    LATER_NOT_KEPT
+        .iter()
+        .any(|(pair, written_first, kept_when_ahead)| {
+            case.is(pair, true, *written_first, Arrival::Crossed) && !(*kept_when_ahead && b_ahead)
+        })
+}
+
+/// The items of page a and of page b in the state of a device (`World::state_of`), as each
+/// says
+fn items_in(state: &str) -> [Vec<&str>; 2] {
+    fn of(page: &str) -> Vec<&str> {
+        let inside = page.split_once('[').map_or("", |(_, rest)| rest);
+        let inside = inside.split_once(']').map_or("", |(items, _)| items);
+        inside.split(',').filter(|item| !item.is_empty()).collect()
+    }
+    let mut pages = state.split(" | ");
+    [
+        of(pages.next().unwrap_or_default()),
+        of(pages.next().unwrap_or_default()),
+    ]
+}
+
+/// Whether the state of a device holds the change of B. None for a change that is not
+/// checked: the deletion of a card or of the item A added.
+///
+/// An item is known by its name, whatever a change wrote after it (`y`, `y-E1`). An item
+/// moved to page b must be there and not on page a: left on both, the move is undone
+/// (#1683).
+fn later_kept(change: Change, state: &str) -> Option<bool> {
+    let [on_a, on_b] = items_in(state);
+    let is = |item: Item| {
+        let name = format!("{item:?}").to_lowercase();
+        move |said: &&str| *said == name || said.starts_with(&format!("{name}-E"))
+    };
+    let kept = match change {
+        Change::Body(item) => state.contains(&format!("{}-E2", format!("{item:?}").to_lowercase())),
+        Change::Add(Page::Atlas) => state.contains("n2"),
+        Change::Add(_) => state.contains("N2"),
+        Change::Tag(_) => state.contains("t2"),
+        Change::Property(_, key) => state.contains(&format!("{key}=v2")),
+        Change::Rename(_) => state.contains("a-r2"),
+        Change::Delete(item @ (Item::X | Item::Y | Item::Z | Item::W)) => {
+            !on_a.iter().chain(&on_b).any(is(item))
+        }
+        Change::Delete(_) => return None,
+        Change::MoveFirst(item) => on_a.first().is_some_and(is(item)),
+        Change::MoveLast(item) => on_a.last().is_some_and(is(item)),
+        Change::MoveToPageB(item) => on_b.iter().any(is(item)) && !on_a.iter().any(is(item)),
+        Change::Define(key, page) => {
+            state.contains(&format!("{key}:{}", if page { "page" } else { "item" }))
+        }
+        Change::Undefine(key) => state.contains(&format!("{key}:none")),
+        Change::DeletePage(Page::A) => state.starts_with("GONE["),
+        Change::DeletePage(_) => return None,
+    };
+    Some(kept)
 }
 
 /// The pairs in which one device moves an item within its page and the other changes the
@@ -440,6 +543,37 @@ impl World {
     fn time_passes(&self, millis: i64) {
         self.a.clock.advance(millis);
         self.b.clock.advance(millis);
+    }
+
+    /// Answers "delete" to the question about the file of a page of the changes that went, as
+    /// the server does for the user (`pending_submit`). The files of tag pages stay asked.
+    /// Gives the pages it deleted, each with what its items said on the device right before.
+    fn answer_delete(&self) -> Vec<(Hmtid, Vec<String>)> {
+        let mut deleted = Vec::new();
+        for device in [&self.a, &self.b] {
+            let missing = device
+                .core
+                .file_sync_state
+                .find_missing()
+                .unwrap_or_default();
+            for file in missing {
+                if [&self.page_a, &self.page_b].contains(&&file.page_id) {
+                    let pages = &device.core.page_service;
+                    let items = pages.get_page_items(&file.page_id).unwrap_or_default();
+                    pages.delete_page(&file.page_id).unwrap();
+                    let bodies = items.into_iter().map(|item| item.body).collect();
+                    deleted.push((file.page_id, bodies));
+                }
+            }
+        }
+        deleted
+    }
+
+    /// Whether a device holds the page still
+    fn holds(&self, page: &Hmtid) -> bool {
+        let there =
+            |device: &Device| matches!(device.core.page_service.get_page(page), Ok(Some(_)));
+        there(&self.a) || there(&self.b)
     }
 
     fn a_to_b(&self) {
@@ -667,6 +801,36 @@ struct End {
     /// on either device holds the text. A text the user of the other device saw before
     /// changing or deleting its item is not among them.
     lost: Vec<(String, bool)>,
+    /// The marks of the changes whose text went with a page that the answer "delete" of the
+    /// user deleted, and that no device holds in the end. They are not among `lost`
+    /// (ADR 111, #1685).
+    deleted_by_answer: Vec<String>,
+    /// The pages the answer deleted that a device holds in the end all the same
+    answered_pages_left: usize,
+}
+
+/// Tells the texts the changes wrote that no device holds in the end into those the sync
+/// lost, each with whether a backup of a conflict holds it, and those that went with a page
+/// the user deleted by the answer to the question about its file: the marks of their
+/// changes. Only a text that an item of such a page held right before the answer deleted
+/// the page is of the second kind (ADR 111, #1685).
+fn lost_and_deleted_by_answer(
+    written: Vec<(String, String)>,
+    ends: [&str; 2],
+    kept: &[String],
+    answered: &[String],
+) -> (Vec<(String, bool)>, Vec<String>) {
+    let gone = written
+        .into_iter()
+        .filter(|(_, text)| ends.iter().all(|end| !end.contains(text.as_str())));
+    let (by_answer, lost): (Vec<_>, Vec<_>) = gone.partition(|(_, text)| answered.contains(text));
+    let in_a_backup = |text: &str| kept.iter().any(|line| line.contains(text));
+    (
+        lost.into_iter()
+            .map(|(mark, text)| (mark, in_a_backup(&text)))
+            .collect(),
+        by_answer.into_iter().map(|(mark, _)| mark).collect(),
+    )
 }
 
 /// The text the change writes into an item or a card, if it writes one
@@ -748,6 +912,7 @@ fn run(case: &Case) -> End {
         w.b_to_a();
     }
     w.time_passes(case.skew + 60_000);
+    let answered = w.answer_delete();
     for _ in 0..2 {
         w.a_to_b();
         w.b_to_a();
@@ -755,16 +920,18 @@ fn run(case: &Case) -> End {
     let (a, b) = (w.state_of(&w.a), w.state_of(&w.b));
     let kept = [kept_lines(&w.a), kept_lines(&w.b)].concat();
     let seen_and_replaced = case.ordered && second_is_of_the_text_of_first(case);
-    let lost = written
+    let written = written
         .into_iter()
         .filter(|(mark, _)| !(seen_and_replaced && mark == "1"))
-        .filter(|(_, text)| !a.contains(text.as_str()) && !b.contains(text.as_str()))
-        .map(|(mark, text)| (mark, kept.iter().any(|line| line.contains(text.as_str()))))
         .collect();
+    let bodies: Vec<String> = answered.iter().flat_map(|(_, b)| b.clone()).collect();
+    let (lost, deleted_by_answer) = lost_and_deleted_by_answer(written, [&a, &b], &kept, &bodies);
     End {
         a,
         b,
         lost,
+        deleted_by_answer,
+        answered_pages_left: answered.iter().filter(|(page, _)| w.holds(page)).count(),
         backups: [
             count_files(&w.a, ".conflict-"),
             count_files(&w.b, ".conflict-"),
@@ -864,6 +1031,28 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
         ));
     }
     let inside_the_limit = case.skew < RISE_LIMIT_MILLIS;
+    // A change B could not make, as of an item A deleted, has nothing to keep
+    let made = !end.refused.contains("2: ");
+    let on_both = later_kept(case.second, &end.a).zip(later_kept(case.second, &end.b));
+    if let (true, true, true, Some((on_a, on_b))) = (case.ordered, made, inside_the_limit, on_both)
+    {
+        let kept = on_a && on_b;
+        if kept == is_later_not_kept(case) {
+            broken.push(format!(
+                "{case}: the change of B ({:?}) is {}
+  A: {}
+  B: {}",
+                case.second,
+                if kept {
+                    "kept, though listed in LATER_NOT_KEPT"
+                } else {
+                    "lost"
+                },
+                end.a,
+                end.b
+            ));
+        }
+    }
     let all_kept = end.lost.iter().all(|(_, kept)| *kept);
     if inside_the_limit && !all_kept {
         broken.push(format!(
@@ -871,6 +1060,18 @@ fn broken_rules(case: &Case, end: &End, together: &End) -> Vec<String> {
             end.lost,
             end.a,
             end.b
+        ));
+    }
+    // ADR 111, #1685: a text that went with a page the user deleted by the answer is not
+    // held against the rule above. In its place: the deletion is whole, and leaves no copy
+    if !end.deleted_by_answer.is_empty()
+        && (!alike || end.answered_pages_left > 0 || end.backups != [0, 0])
+    {
+        broken.push(format!(
+            "{case}: a text went with a page deleted by the answer of the user ({:?}), and the \
+             devices end apart, or one holds the page or a .conflict file ({} pages, {:?} \
+             files)\n  A: {}\n  B: {}",
+            end.deleted_by_answer, end.answered_pages_left, end.backups, end.a, end.b
         ));
     }
     let move_lost = !case.ordered && MOVE_AND_TEXT.contains(&case.pair);
@@ -1029,4 +1230,225 @@ fn the_whole_table_part_6() {
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_7() {
     part(7);
+}
+
+/// The case of the pair, with the clocks together
+fn case_of(pair: &str, ordered: bool, written_first: bool, arrival: Arrival) -> Case {
+    let (pair, first, second) = pairs().into_iter().find(|(p, ..)| *p == pair).unwrap();
+    Case {
+        pair,
+        first,
+        second,
+        ordered,
+        written_first,
+        arrival,
+        skew: 0,
+        second_ahead: true,
+    }
+}
+
+fn texts(of: &[(&str, &str)]) -> Vec<(String, String)> {
+    of.iter()
+        .map(|(mark, text)| (mark.to_string(), text.to_string()))
+        .collect()
+}
+
+// 利用者が確認に「消す」と答えて消えたページの文は、同期が失った文に数えない（ADR 111、#1685）。
+#[test]
+fn a_text_that_went_with_a_page_deleted_by_the_answer_is_not_a_lost_text() {
+    let answered = ["y-E1".to_string(), "z".to_string()];
+
+    let (lost, by_answer) =
+        lost_and_deleted_by_answer(texts(&[("1", "y-E1")]), ["x", "x"], &[], &answered);
+
+    assert_eq!(lost, []);
+    assert_eq!(by_answer, ["1"]);
+}
+
+// 答えで消えたページにはなかった文が、どの端末にもなければ、失われた文として数える。答えでページが消えた場合でも同じ。
+#[test]
+fn a_text_gone_that_the_page_deleted_by_the_answer_did_not_hold_is_a_lost_text() {
+    let answered = ["y".to_string(), "z".to_string()];
+    let kept = ["- w-E2".to_string()];
+
+    let (lost, by_answer) = lost_and_deleted_by_answer(
+        texts(&[("1", "y-E1"), ("2", "w-E2"), ("U", "z-EU")]),
+        ["x", "x z-EU"],
+        &kept,
+        &answered,
+    );
+
+    assert_eq!(lost, [("1".to_string(), false), ("2".to_string(), true)]);
+    assert_eq!(by_answer, [] as [&str; 0]);
+}
+
+// ページを答えで消していない場合に、控えのない失われた文があれば、表の決まりは破れたままである。
+#[test]
+fn a_lost_text_in_no_conflict_file_breaks_the_rule_when_no_answer_deleted_its_page() {
+    let case = case_of("body/delete-page same-page", false, true, Arrival::Crossed);
+    let mut end = run(&case);
+    assert_eq!(broken_rules(&case, &end, &end), [] as [&str; 0]);
+
+    end.lost = vec![("1".to_string(), false)];
+    end.deleted_by_answer.clear();
+
+    let broken = broken_rules(&case, &end, &end).join("\n");
+    assert!(
+        broken.contains("a lost text is in no .conflict file"),
+        "{broken}"
+    );
+}
+
+// 見ていない編集のあるページを、利用者が確認に「消す」と答えて消すと、2台は同じになり、どちらにもページはなく、.conflict ファイルも残らない（ADR 111、#1685）。
+#[test]
+fn a_page_with_an_edit_the_other_device_never_saw_goes_whole_by_the_answer_and_leaves_no_copy() {
+    for (pair, ordered, arrival) in [
+        ("body/delete-page same-page", true, Arrival::Straight),
+        ("body/delete-page same-page", false, Arrival::Crossed),
+        ("delete-page/body same-page", false, Arrival::Straight),
+    ] {
+        let case = case_of(pair, ordered, true, arrival);
+
+        let end = run(&case);
+
+        let mark = if pair.starts_with("body") { "1" } else { "2" };
+        assert_eq!(end.deleted_by_answer, [mark], "{case}");
+        assert_eq!(end.lost, [], "{case}");
+        assert_eq!(end.a, end.b, "{case}");
+        assert!(end.a.starts_with("GONE[]"), "{case}: {}", end.a);
+        assert_eq!(end.answered_pages_left, 0, "{case}");
+        assert_eq!(end.backups, [0, 0], "{case}");
+        assert_eq!(broken_rules(&case, &end, &end), [] as [&str; 0], "{case}");
+    }
+}
+
+// 答えで消したはずのページが残る、.conflict ファイルが残る、2台が違う、のどれでも、表の決まりは破れる。
+#[test]
+fn a_page_deleted_by_the_answer_that_stays_or_leaves_a_copy_breaks_the_rule() {
+    let case = case_of("body/delete-page same-page", false, true, Arrival::Crossed);
+    let whole = run(&case);
+    let broken = |change: fn(&mut End)| {
+        let mut end = run(&case);
+        change(&mut end);
+        broken_rules(&case, &end, &whole).join("\n")
+    };
+
+    assert!(broken(|end| end.answered_pages_left = 1).contains("deleted by the answer"));
+    assert!(broken(|end| end.backups = [0, 1]).contains("deleted by the answer"));
+    assert!(broken(|end| end.b.push('x')).contains("deleted by the answer"));
+}
+
+// 答えで消えたページの文として外すのは、項目の文がまるごと同じときだけである。その文を含むだけの別の項目では外さない。
+#[test]
+fn a_text_that_is_only_a_part_of_an_item_of_the_page_deleted_by_the_answer_is_a_lost_text() {
+    let answered = ["x y-E2 and more".to_string()];
+
+    let (lost, by_answer) =
+        lost_and_deleted_by_answer(texts(&[("2", "y-E2")]), ["x", "x"], &[], &answered);
+
+    assert_eq!(lost, [("2".to_string(), false)]);
+    assert_eq!(by_answer, [] as [&str; 0]);
+}
+
+const START: &str = "a[x,y,z] tags[] props[] | b[w] tags[] | atlas[c1,c2,c3] | score_n:page \
+                     rank_n:item level_n:none";
+
+// Bが項目を別のページへ移したことは、項目が移った先のページにだけあるときに、残ったと数える。元のページにもあれば、残っていない。
+#[test]
+fn a_move_to_another_page_is_kept_when_the_item_is_on_that_page_only() {
+    let moved = Change::MoveToPageB(Item::Y);
+
+    assert_eq!(
+        later_kept(
+            moved,
+            &START
+                .replace("a[x,y,z]", "a[x,z]")
+                .replace("b[w]", "b[w,y-E1]")
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        later_kept(
+            moved,
+            &START
+                .replace("a[x,y,z]", "a[x,y-E1,z-EU]")
+                .replace("b[w]", "b[w,y-E1]")
+        ),
+        Some(false)
+    );
+    assert_eq!(later_kept(moved, START), Some(false));
+    assert_eq!(
+        later_kept(moved, &START.replace("a[x,y,z]", "a[x,z]")),
+        Some(false)
+    );
+}
+
+// Bの削除、ページの中の移動、定義の変更、ページの削除も、端末の状態から、残ったかどうかを見る。
+#[test]
+fn a_delete_a_move_in_the_page_a_definition_and_a_page_deleted_are_seen_in_the_state() {
+    let without_y = START.replace("a[x,y,z]", "a[x,z]");
+    assert_eq!(later_kept(Change::Delete(Item::Y), &without_y), Some(true));
+    assert_eq!(
+        later_kept(Change::Delete(Item::Y), &START.replace(",y,", ",y-E1,")),
+        Some(false)
+    );
+    assert_eq!(later_kept(Change::Delete(Item::New), START), None);
+    assert_eq!(later_kept(Change::Delete(Item::C1), START), None);
+
+    let first = START.replace("a[x,y,z]", "a[y-E1,x,z]");
+    let last = START.replace("a[x,y,z]", "a[x,z,y]");
+    assert_eq!(later_kept(Change::MoveFirst(Item::Y), &first), Some(true));
+    assert_eq!(later_kept(Change::MoveFirst(Item::Y), &last), Some(false));
+    assert_eq!(later_kept(Change::MoveLast(Item::Y), &last), Some(true));
+    assert_eq!(later_kept(Change::MoveLast(Item::Y), START), Some(false));
+
+    assert_eq!(
+        later_kept(
+            Change::Define("level_n", true),
+            &START.replace("level_n:none", "level_n:page")
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        later_kept(
+            Change::Define("level_n", false),
+            &START.replace("level_n:none", "level_n:page")
+        ),
+        Some(false)
+    );
+    assert_eq!(later_kept(Change::Undefine("score_n"), START), Some(false));
+    assert_eq!(later_kept(Change::Undefine("level_n"), START), Some(true));
+
+    assert_eq!(
+        later_kept(
+            Change::DeletePage(Page::A),
+            &START.replace("a[x,y,z]", "GONE[]")
+        ),
+        Some(true)
+    );
+    assert_eq!(later_kept(Change::DeletePage(Page::A), START), Some(false));
+}
+
+// Aが編集した項目を、Bが取り込んでから別のページへ移す。Aの別の書き出しが先に届くと、移動は戻り、項目は両方のページに残る（#1683）。表の決まりは、これを見つける。
+#[test]
+fn a_move_to_another_page_that_an_older_file_undoes_is_caught_as_a_later_change_not_kept() {
+    for written_first in [false, true] {
+        let case = case_of(
+            "body/move-to-page same-item",
+            true,
+            written_first,
+            Arrival::Crossed,
+        );
+
+        let end = run(&case);
+
+        assert_eq!(
+            later_kept(case.second, &end.a),
+            Some(false),
+            "{case}: {}",
+            end.a
+        );
+        assert!(is_later_not_kept(&case), "{case}");
+        assert_eq!(broken_rules(&case, &end, &end), [] as [&str; 0], "{case}");
+    }
 }
