@@ -90,29 +90,24 @@ impl Drop for FakeCloud {
 /// read is left alone, to be taken up on the next round: a file written or changed since, and a
 /// folder removed since, with all that was in it. Undoing such a change would bring back a run
 /// folder that the agent of spica had just removed, which no real cloud does (issue #1789).
+///
+/// A folder that was there at the read is never made again, and a file is written only into a
+/// folder that is there: the folder can go between a check and the write that follows it.
 fn give(folder: &Path, had: &Tree, server: &Tree) {
     let unchanged =
         |path: &str| fs::read(folder.join(path)).ok() == had.get(path).cloned().flatten();
-    // `path` or a folder above it was there at the read, and is gone now
-    let removed = |path: &str| {
-        Path::new(path).ancestors().any(|a| {
-            let a = a.to_string_lossy();
-            had.get(a.as_ref()) == Some(&None) && !folder.join(a.as_ref()).is_dir()
-        })
-    };
+    // A folder comes before what is in it, so a new folder is made before its files
     for (path, content) in server {
         let full = folder.join(path);
         match content {
-            None if !removed(path) => {
-                let _ = fs::create_dir_all(&full);
+            None if !had.contains_key(path) => {
+                let _ = fs::create_dir(&full);
             }
             Some(bytes)
                 if had.get(path) != Some(content)
                     && (!had.contains_key(path) || unchanged(path))
-                    && (!full.exists() || had.contains_key(path))
-                    && !removed(path) =>
+                    && (!full.exists() || had.contains_key(path)) =>
             {
-                let _ = fs::create_dir_all(full.parent().unwrap());
                 let _ = fs::write(&full, bytes);
             }
             _ => {}
