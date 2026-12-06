@@ -1,6 +1,546 @@
 //! `ProbeRoot`: the one place through which sync-probe reads, writes, deletes, renames, watches
 //! and lists files (ADR 114, decision 3). It only touches `peta-sync-probe/` right under the
 //! Dropbox folder, and only the folder of the current run inside it.
+//!
+//! No other function of sync-probe touches a path of the file system: the agent only hands
+//! relative paths of commands to it, and the watcher hands it what the OS reported.
+
+use crate::framing::hash;
+pub use crate::wire::{Entry, EntryKind, Mode};
+use std::fmt;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// The folder right under the Dropbox folder that the developer makes (decision 8).
+pub const PROBE_FOLDER: &str = "peta-sync-probe";
+
+#[derive(Debug)]
+pub enum ProbeError {
+    NoDropbox(String),
+    NoProbeFolder(String),
+    /// A link or a junction where a folder or a file was expected.
+    Link(String),
+    InsideDropbox(String),
+    BadPath(String),
+    /// A command that this agent does not take, such as `set_hidden` off Windows.
+    Refused(String),
+    Io(io::Error),
+}
+
+impl fmt::Display for ProbeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProbeError::NoDropbox(p) => write!(f, "no Dropbox folder at {p}"),
+            ProbeError::NoProbeFolder(p) => {
+                write!(
+                    f,
+                    "no folder {PROBE_FOLDER} right under {p}: make it by hand"
+                )
+            }
+            ProbeError::Link(p) => write!(f, "a link or a junction: {p}"),
+            ProbeError::InsideDropbox(p) => write!(f, "inside the Dropbox folder: {p}"),
+            ProbeError::BadPath(p) => write!(f, "not a path of the current run: {p}"),
+            ProbeError::Refused(why) => write!(f, "refused: {why}"),
+            ProbeError::Io(e) => write!(f, "{}", describe(e)),
+        }
+    }
+}
+
+impl From<io::Error> for ProbeError {
+    fn from(e: io::Error) -> Self {
+        ProbeError::Io(e)
+    }
+}
+
+/// The kind of an error of the file system, without a path, for the records: a path of the
+/// records must not tell where the Dropbox folder is (decision 7).
+pub fn describe(e: &io::Error) -> String {
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION of Windows
+    if cfg!(windows) && matches!(e.raw_os_error(), Some(32) | Some(33)) {
+        return "sharing_violation".to_string();
+    }
+    match e.kind() {
+        io::ErrorKind::NotFound => "not_found".to_string(),
+        kind => format!("{kind:?}"),
+    }
+}
+
+/// The id of a run: `run-` and letters, digits or hyphens. Its folder is `peta-sync-probe/<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RunId(String);
+
+impl RunId {
+    pub fn parse(text: &str) -> Result<RunId, ProbeError> {
+        let rest = text.strip_prefix("run-").unwrap_or("");
+        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(ProbeError::BadPath(text.to_string()));
+        }
+        Ok(RunId(text.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The checked `peta-sync-probe/` folder of one device.
+#[derive(Debug, Clone)]
+pub struct ProbeRoot {
+    /// `peta-sync-probe/`, with the links resolved
+    root: PathBuf,
+    /// The Dropbox folder, with the links resolved
+    dropbox: PathBuf,
+}
+
+impl ProbeRoot {
+    /// Checks the folders before the agent starts (decision 3): the Dropbox folder exists,
+    /// `peta-sync-probe/` is a folder right under it, and is neither a link nor a junction.
+    /// It never makes `peta-sync-probe/`, so that a wrong `--dropbox` writes nowhere.
+    pub fn open(dropbox: &Path) -> Result<ProbeRoot, ProbeError> {
+        let shown = dropbox.display().to_string();
+        let dropbox = fs::canonicalize(dropbox)
+            .ok()
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| ProbeError::NoDropbox(shown.clone()))?;
+        let probe = dropbox.join(PROBE_FOLDER);
+        let meta =
+            fs::symlink_metadata(&probe).map_err(|_| ProbeError::NoProbeFolder(shown.clone()))?;
+        if is_link(&meta) {
+            return Err(ProbeError::Link(probe.display().to_string()));
+        }
+        if !meta.is_dir() {
+            return Err(ProbeError::NoProbeFolder(shown));
+        }
+        let root = fs::canonicalize(&probe)?;
+        if root.parent() != Some(dropbox.as_path()) {
+            return Err(ProbeError::Link(probe.display().to_string()));
+        }
+        Ok(ProbeRoot { root, dropbox })
+    }
+
+    /// Refuses a folder for the records inside the Dropbox folder, before anything makes it.
+    pub fn ensure_outside(&self, path: &Path) -> Result<(), ProbeError> {
+        let full = resolved_as_far_as_it_exists(path)?;
+        if full.starts_with(&self.dropbox) {
+            return Err(ProbeError::InsideDropbox(path.display().to_string()));
+        }
+        Ok(())
+    }
+
+    /// The folder that the watcher watches.
+    pub fn watched(&self) -> &Path {
+        &self.root
+    }
+
+    /// The run and the path inside its folder of a path that the OS reported, or `None` when
+    /// it is not in the folder of a run.
+    pub fn locate(&self, path: &Path) -> Option<(String, String)> {
+        let rest = path.strip_prefix(&self.root).ok()?;
+        let mut parts = Vec::new();
+        for c in rest.components() {
+            match c {
+                Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+                _ => return None,
+            }
+        }
+        let run = RunId::parse(parts.first()?).ok()?;
+        if parts.len() < 2 {
+            return None;
+        }
+        Some((run.0, parts[1..].join("/")))
+    }
+
+    /// The path in the file system of a path of a command (decision 3): relative, of plain names
+    /// only, and starting with the folder of the current run.
+    pub fn resolve(&self, run: &RunId, path: &str) -> Result<PathBuf, ProbeError> {
+        let bad = || ProbeError::BadPath(path.to_string());
+        let parts: Vec<&str> = path.split('/').collect();
+        if parts.len() < 2 || parts[0] != run.as_str() {
+            return Err(bad());
+        }
+        if !parts.iter().all(|part| is_plain_name(part)) {
+            return Err(bad());
+        }
+        Ok(parts.iter().fold(self.root.clone(), |p, part| p.join(part)))
+    }
+
+    pub fn write(
+        &self,
+        run: &RunId,
+        path: &str,
+        bytes: &[u8],
+        mode: Mode,
+        mtime: Option<i64>,
+    ) -> Result<(), ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.make_folders(&target)?;
+        match mode {
+            Mode::Direct => write_file(&target, bytes, mtime),
+            Mode::Atomic => {
+                let name = target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let temporary = target.with_file_name(format!(".{name}.tmp"));
+                write_file(&temporary, bytes, mtime)?;
+                // A rename keeps the mtime, so the content and the mtime arrive in one change
+                fs::rename(&temporary, &target)?;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn read(&self, run: &RunId, path: &str) -> Result<Vec<u8>, ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.check_folders(&target)?;
+        read_file(&target)
+    }
+
+    /// The hash of the file now, or `None` when there is none.
+    pub fn hash_of(&self, run: &RunId, path: &str) -> Result<Option<String>, ProbeError> {
+        match self.read(run, path) {
+            Ok(bytes) => Ok(Some(hash(&bytes))),
+            Err(ProbeError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn delete(&self, run: &RunId, path: &str) -> Result<(), ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.check_folders(&target)?;
+        // remove_file removes a link itself, never what it points to
+        fs::remove_file(&target)?;
+        Ok(())
+    }
+
+    pub fn rename(&self, run: &RunId, from: &str, to: &str) -> Result<(), ProbeError> {
+        let from = self.resolve(run, from)?;
+        let to = self.resolve(run, to)?;
+        self.check_folders(&from)?;
+        self.make_folders(&to)?;
+        fs::rename(&from, &to)?;
+        Ok(())
+    }
+
+    pub fn set_mtime(&self, run: &RunId, path: &str, mtime: i64) -> Result<(), ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.check_folders(&target)?;
+        let file = open_no_follow(&target, OpenOptions::new().write(true))?;
+        file.set_modified(from_ns(mtime))?;
+        Ok(())
+    }
+
+    /// Gives a folder or a file the hidden attribute of Windows. Only an agent on Windows takes it.
+    pub fn set_hidden(&self, run: &RunId, path: &str) -> Result<(), ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.check_folders(&target)?;
+        if is_link(&fs::symlink_metadata(&target)?) {
+            return Err(ProbeError::Link(path.to_string()));
+        }
+        set_hidden_attribute(&target)
+    }
+
+    /// The entries of the folder of the run, in the order of their paths. A link is listed as a
+    /// link and never followed; no content is kept, only the size and the hash.
+    pub fn snapshot(&self, run: &RunId) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        list(&self.root.join(run.as_str()), "", &mut entries);
+        entries
+    }
+
+    /// The names of the run folders in `peta-sync-probe/`.
+    pub fn runs(&self) -> Vec<String> {
+        let mut runs: Vec<String> = fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| RunId::parse(name).is_ok())
+            .collect();
+        runs.sort();
+        runs
+    }
+
+    /// Removes the folder of a run. A link inside is removed itself, never followed.
+    pub fn remove_run(&self, run: &RunId) -> Result<(), ProbeError> {
+        let folder = self.root.join(run.as_str());
+        if is_link(&fs::symlink_metadata(&folder)?) {
+            return Err(ProbeError::Link(run.as_str().to_string()));
+        }
+        fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    /// Refuses when a folder between `peta-sync-probe/` and `target` is a link or a junction.
+    fn check_folders(&self, target: &Path) -> Result<(), ProbeError> {
+        for folder in self.folders_to(target) {
+            match fs::symlink_metadata(&folder) {
+                Ok(meta) if is_link(&meta) => return Err(ProbeError::Link(self.shown(&folder))),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the missing folders between `peta-sync-probe/` and `target`, refusing a link.
+    fn make_folders(&self, target: &Path) -> Result<(), ProbeError> {
+        for folder in self.folders_to(target) {
+            if let Err(e) = fs::create_dir(&folder)
+                && e.kind() != io::ErrorKind::AlreadyExists
+            {
+                return Err(e.into());
+            }
+            if is_link(&fs::symlink_metadata(&folder)?) {
+                return Err(ProbeError::Link(self.shown(&folder)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The folders from the folder of the run down to the parent of `target`.
+    fn folders_to(&self, target: &Path) -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = target
+            .ancestors()
+            .skip(1)
+            .take_while(|p| p.starts_with(&self.root) && *p != self.root)
+            .map(Path::to_path_buf)
+            .collect();
+        folders.reverse();
+        folders
+    }
+
+    fn shown(&self, path: &Path) -> String {
+        path.strip_prefix(&self.root)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+}
+
+/// A name of a path of a command: not empty, not `.` or `..`, no separator, and a `:` only on
+/// Linux, where the scene of premise 9 makes a name that Windows cannot use. Elsewhere `:` names
+/// an alternate data stream or a drive.
+fn is_plain_name(part: &str) -> bool {
+    let mut components = Path::new(part).components();
+    !part.is_empty()
+        && !part.contains(['\\', '\0'])
+        && (cfg!(target_os = "linux") || !part.contains(':'))
+        && matches!(components.next(), Some(Component::Normal(_)))
+        && components.next().is_none()
+        && part != "."
+        && part != ".."
+}
+
+/// `path` with its longest existing ancestor resolved; the rest must be plain names.
+fn resolved_as_far_as_it_exists(path: &Path) -> Result<PathBuf, ProbeError> {
+    let path = std::path::absolute(path)?;
+    let mut rest = Vec::new();
+    for ancestor in path.ancestors() {
+        if let Ok(existing) = fs::canonicalize(ancestor) {
+            return Ok(rest
+                .iter()
+                .rev()
+                .fold(existing, |p: PathBuf, name| p.join(name)));
+        }
+        match ancestor.file_name() {
+            Some(name) => rest.push(name.to_os_string()),
+            None => break,
+        }
+    }
+    Err(ProbeError::BadPath(path.display().to_string()))
+}
+
+/// Whether the entry is a symbolic link or a junction. On Windows, `is_symlink` is true for
+/// every reparse point that names another path, junctions with them. The reparse points of the
+/// files of the cloud do not name a path, and stay ordinary files and folders.
+fn is_link(meta: &Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+/// Opens the last part of the path without following a link (decision 3), so that nothing can
+/// put a link there between the check and the open.
+fn open_no_follow(path: &Path, options: &mut OpenOptions) -> Result<File, ProbeError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: opens a link itself, which the check below refuses
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options.open(path).map_err(|e| {
+        if cfg!(unix) && e.raw_os_error() == Some(libc_eloop()) {
+            ProbeError::Link(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        } else {
+            ProbeError::Io(e)
+        }
+    })?;
+    if is_link(&file.metadata()?) {
+        return Err(ProbeError::Link(
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn libc_eloop() -> i32 {
+    libc::ELOOP
+}
+
+#[cfg(not(unix))]
+fn libc_eloop() -> i32 {
+    -1
+}
+
+fn write_file(path: &Path, bytes: &[u8], mtime: Option<i64>) -> Result<(), ProbeError> {
+    let mut file = open_no_follow(
+        path,
+        OpenOptions::new().write(true).create(true).truncate(true),
+    )?;
+    file.write_all(bytes)?;
+    if let Some(mtime) = mtime {
+        file.set_modified(from_ns(mtime))?;
+    }
+    Ok(())
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, ProbeError> {
+    let mut file = open_no_follow(path, OpenOptions::new().read(true))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn set_hidden_attribute(target: &Path) -> Result<(), ProbeError> {
+    let status = std::process::Command::new("attrib")
+        .arg("+h")
+        .arg(target)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(ProbeError::Refused(format!("attrib failed: {status}")))
+    }
+}
+
+#[cfg(not(windows))]
+fn set_hidden_attribute(_target: &Path) -> Result<(), ProbeError> {
+    Err(ProbeError::Refused(
+        "set_hidden is for Windows only".to_string(),
+    ))
+}
+
+fn list(folder: &Path, prefix: &str, entries: &mut Vec<Entry>) {
+    let mut children: Vec<_> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    children.sort_by_key(|c| c.file_name());
+    for child in children {
+        let name = child.file_name().to_string_lossy().into_owned();
+        let path = format!("{prefix}{name}");
+        let Ok(meta) = fs::symlink_metadata(child.path()) else {
+            continue;
+        };
+        let hidden = is_hidden(&name, &meta);
+        if is_link(&meta) {
+            entries.push(entry(path, EntryKind::Link, hidden));
+        } else if meta.is_dir() {
+            entries.push(entry(path.clone(), EntryKind::Dir, hidden));
+            list(&child.path(), &format!("{path}/"), entries);
+        } else {
+            entries.push(file_entry(&child.path(), path, hidden));
+        }
+    }
+}
+
+fn entry(path: String, kind: EntryKind, hidden: bool) -> Entry {
+    Entry {
+        path,
+        kind,
+        size: None,
+        hash: None,
+        mtime: None,
+        hidden,
+        error: None,
+    }
+}
+
+fn file_entry(full: &Path, path: String, hidden: bool) -> Entry {
+    let mut e = entry(path, EntryKind::File, hidden);
+    match read_file(full) {
+        Ok(bytes) => {
+            e.size = Some(bytes.len() as u64);
+            e.hash = Some(hash(&bytes));
+            e.mtime = fs::symlink_metadata(full).ok().and_then(|m| mtime_of(&m));
+        }
+        Err(ProbeError::Io(err)) => e.error = Some(describe(&err)),
+        Err(err) => e.error = Some(err.to_string()),
+    }
+    e
+}
+
+/// The mtime of an entry, in nanoseconds since the Unix epoch.
+pub fn mtime_of(meta: &Metadata) -> Option<i64> {
+    meta.modified().ok().map(to_ns)
+}
+
+pub fn to_ns(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i64,
+        Err(e) => -(e.duration().as_nanos() as i64),
+    }
+}
+
+pub fn from_ns(ns: i64) -> SystemTime {
+    if ns >= 0 {
+        UNIX_EPOCH + Duration::from_nanos(ns as u64)
+    } else {
+        UNIX_EPOCH - Duration::from_nanos(ns.unsigned_abs())
+    }
+}
+
+/// Whether the entry is hidden on this device: on Windows by the hidden attribute only, as
+/// Windows does not hide a name for its leading dot; elsewhere by the leading dot, or on macOS
+/// by the hidden flag too.
+fn is_hidden(name: &str, meta: &Metadata) -> bool {
+    (!cfg!(windows) && name.starts_with('.')) || hidden_by_the_os(meta)
+}
+
+#[cfg(windows)]
+fn hidden_by_the_os(meta: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x2 != 0
+}
+
+#[cfg(target_os = "macos")]
+fn hidden_by_the_os(meta: &Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    meta.st_flags() & 0x8000 != 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn hidden_by_the_os(_meta: &Metadata) -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {
@@ -264,7 +804,8 @@ mod tests {
         assert!(entries[2].hash.is_none());
     }
 
-    // 先頭が.の名前は、隠れているとみなす。
+    // WindowsのほかのOSでは、先頭が.の名前は、隠れているとみなす。
+    #[cfg(not(windows))]
     #[test]
     fn a_name_that_starts_with_a_dot_is_hidden() {
         let dir = dropbox();
