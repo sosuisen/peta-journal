@@ -204,6 +204,67 @@ fn a_conflict_backup_that_changed_here_is_replaced_and_leaves_no_copy() {
     );
 }
 
+// ダウンロードが失敗したときは、アプリの版はもとの名前のまま残り、コピーはできない。ページのファイルがなくなると、次の起動でコアがページを消してしまう（#1740）。
+#[test]
+fn a_page_that_changed_here_keeps_its_name_when_the_download_fails() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- from the phone");
+    let theirs = sync.cloud.file("docs/notes.md", "- from the other device");
+    sync.cloud.answer(Some("c1"), vec![theirs], "c2", false);
+    sync.cloud.break_at(Some("docs/notes.md"));
+    assert!(sync.download().is_err());
+    assert_eq!(sync.here(), strings(&["docs/notes.md"]));
+    assert_eq!(
+        fs::read_to_string(sync.root.join("docs/notes.md")).unwrap(),
+        "- from the phone"
+    );
+}
+
+// コピーの名前のファイルは、まだ上げていなくても、もう一度コピーにしない。コピーのコピーは、もとのページが見つからず、コアがいつまでも待たせる。
+#[test]
+fn a_copy_that_changed_here_is_replaced_and_gets_no_copy_of_its_own() {
+    let sync = Fixture::new();
+    let copy = "docs/notes (phone's conflicted copy).md";
+    sync.download_first(&[(copy, "- a")]);
+    sync.write(copy, "- from the phone");
+    let theirs = sync.cloud.file(copy, "- from the other device");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(sync.here(), strings(&[copy]));
+}
+
+// ページのフォルダー（docs と journals）の外の Markdown は、コピーにしない。コアが取り込まないので、コピーは消えずに残ってしまう。
+#[test]
+fn a_markdown_file_outside_the_folders_of_the_pages_gets_no_copy() {
+    let sync = Fixture::new();
+    sync.download_first(&[("readme.md", "- a"), ("other/notes.md", "- a")]);
+    sync.write("readme.md", "- from the phone");
+    sync.write("other/notes.md", "- from the phone");
+    let theirs = vec![
+        sync.cloud.file("readme.md", "- b"),
+        sync.cloud.file("other/notes.md", "- b"),
+    ];
+    sync.download_since("c1", "c2", false, theirs);
+    assert_eq!(sync.here(), strings(&["other/notes.md", "readme.md"]));
+}
+
+// 日誌のページも、ドキュメントと同じくコピーになる。
+#[test]
+fn a_journal_page_that_changed_here_stays_as_a_conflicted_copy() {
+    let sync = Fixture::new();
+    sync.download_first(&[("Journals/2026-01-02.md", "- a")]);
+    sync.write("Journals/2026-01-02.md", "- from the phone");
+    let theirs = sync.cloud.file("Journals/2026-01-02.md", "- b");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(
+        sync.here(),
+        strings(&[
+            "Journals/2026-01-02 (phone's conflicted copy).md",
+            "Journals/2026-01-02.md"
+        ])
+    );
+}
+
 // アプリで変えていないページは、今までどおりクラウドの版で置きかわり、コピーは残らない。
 #[test]
 fn a_page_that_did_not_change_here_is_replaced_and_leaves_no_copy() {

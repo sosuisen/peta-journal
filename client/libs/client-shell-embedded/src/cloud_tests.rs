@@ -551,6 +551,8 @@ mod phone_overwrite {
         offline: Mutex<bool>,
         /// How many uploads were refused.
         conflicts: Mutex<u32>,
+        /// Downloads fail as with no connection while this is true.
+        no_download: Mutex<bool>,
     }
 
     impl Dropbox {
@@ -597,6 +599,9 @@ mod phone_overwrite {
             Ok(self.listing())
         }
         fn download(&self, rev: String, to: String) -> Result<(), PetaDropboxError> {
+            if *self.no_download.lock().unwrap() {
+                return Err(PetaDropboxError::Offline { why: "test".into() });
+            }
             let files = self.files.lock().unwrap();
             let (_, content) = files.values().find(|(r, _)| *r == rev).unwrap();
             fs::write(to, content).unwrap();
@@ -786,6 +791,27 @@ mod phone_overwrite {
 
     const A: &str = "/PetaJournal/docs/a.md";
 
+    /// The names of the conflicted copies and the conflict backups, in Dropbox and in the
+    /// Markdown folder of the phone.
+    fn copies_and_backups(phone: &Phone, dropbox: &Dropbox) -> Vec<String> {
+        let cloud = dropbox.files.lock().unwrap();
+        let here = fs::read_dir(phone.dir.path().join("markdown/docs")).unwrap();
+        cloud
+            .keys()
+            .cloned()
+            .chain(
+                here.flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned()),
+            )
+            .filter(|name| name.contains("conflict"))
+            .collect()
+    }
+
+    fn page_id(phone: &Phone) -> Option<String> {
+        let page = phone.core.core.page_service.find_doc("a", "").unwrap();
+        page.map(|page| page.id.to_string())
+    }
+
     /// The phone has page `a` with the items "one" and "two", and Dropbox has the file that the
     /// phone uploaded, as the PC has it too.
     fn start() -> (Phone, Arc<Dropbox>) {
@@ -895,6 +921,12 @@ mod phone_overwrite {
             dropbox.content(A).unwrap().contains("from the pc"),
             "{seen}"
         );
+        // The copy was taken in and went: it is not here, and never reached Dropbox
+        assert_eq!(
+            copies_and_backups(&phone, &dropbox),
+            Vec::<String>::new(),
+            "{seen}"
+        );
     }
 
     // (a) スマホで足した項目は、PCのPetaJournalが同じページに別の項目を足して、アップロードが断られても、消えない。
@@ -933,8 +965,15 @@ mod phone_overwrite {
             .content(A)
             .unwrap()
             .contains("one edited on the phone");
-        let elsewhere = !phone.kept_elsewhere("one edited on the phone").is_empty();
-        assert!(in_db || in_cloud || elsewhere, "{seen}");
+        let backup = phone
+            .kept_elsewhere("one edited on the phone")
+            .into_iter()
+            .any(|file| {
+                let name = file.file_name().unwrap().to_string_lossy().into_owned();
+                file.parent().unwrap().ends_with("markdown/docs")
+                    && name.starts_with("a.conflict-remote-")
+            });
+        assert!(in_db || in_cloud || backup, "{seen}");
     }
 
     // (c) 書き出したあと、アップロードの前にアプリが止まり（通信なしで表す）、その間にPCが同じページに項目を足しても、スマホで足した項目は消えない。
@@ -1006,5 +1045,68 @@ mod phone_overwrite {
             dropbox.content(A).unwrap().contains("two edited on the pc"),
             "{seen}"
         );
+    }
+
+    // ダウンロードが途中で失敗し、そのあとアプリを開き直しても、ページは消えず、ページと項目のIDは変わらない。つながると、スマホで足した項目も、PCで足した項目も残る。
+    #[test]
+    fn a_page_keeps_its_ids_when_the_download_over_an_unsent_version_fails() {
+        let (phone, dropbox) = start();
+        let page = page_id(&phone);
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.offline.lock().unwrap() = true;
+        assert_eq!(
+            phone.round(&dropbox),
+            PetaSyncState::Failed { offline: true }
+        );
+        thread::sleep(Duration::from_millis(1100));
+        pc_adds(&dropbox, Pc::App, "from the pc");
+        *dropbox.no_download.lock().unwrap() = true;
+        assert_eq!(
+            phone.round(&dropbox),
+            PetaSyncState::Failed { offline: true }
+        );
+        // As the app does when it starts
+        phone.core.sync();
+        assert_eq!(page_id(&phone), page);
+        *dropbox.no_download.lock().unwrap() = false;
+        *dropbox.offline.lock().unwrap() = false;
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert_eq!(page_id(&phone), page, "{seen}");
+        assert!(
+            phone.bodies().iter().any(|b| b == "X from the phone"),
+            "{seen}"
+        );
+        let cloud = dropbox.content(A).unwrap();
+        assert!(cloud.contains("X from the phone"), "{seen}");
+        assert!(cloud.contains("from the pc"), "{seen}");
+    }
+
+    // 今の形：PCが項目を消し、スマホが同じページに別の項目を足してまだ上げていないと、消した項目は戻る。コピーは自分の項目をすべて持ち込む（MergeMode::Copy）。足した項目を失うよりはよい、として受け入れた（#1740）。
+    #[test]
+    fn today_an_item_deleted_on_the_pc_comes_back_when_the_phone_added_another() {
+        let (phone, dropbox) = start();
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.before_upload.lock().unwrap() = Some(Box::new(|d: &Dropbox| {
+            let content = d.content(A).unwrap();
+            let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+            let at = lines.iter().position(|l| l == "two").unwrap();
+            // The item and the comment with its id above it
+            lines.drain(at - 1..=at);
+            stamp_page(&mut lines, &now());
+            d.put(A, &(lines.join("\n") + "\n"));
+        }));
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert_eq!(phone.bodies(), ["one", "two", "X from the phone"], "{seen}");
+        assert!(dropbox.content(A).unwrap().contains("\ntwo\n"), "{seen}");
     }
 }
