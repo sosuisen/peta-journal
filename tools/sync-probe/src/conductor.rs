@@ -333,22 +333,22 @@ pub fn gate(plan: &Plan, now: i64, day: Day, bytes: u64, t: &Timing) -> Gate {
             "the next run would write more than 100 MiB today".into(),
         );
     }
+    // The running since the last rest of 30 minutes, and when the last run ended
     let mut block = 0;
-    let mut last_end = i64::MIN / 2;
+    let mut last_end = None;
     for r in &today {
-        if r.started_ms.unwrap_or_default() - last_end >= t.block_rest_ms {
+        if last_end.is_some_and(|end| r.started_ms.unwrap_or_default() - end >= t.block_rest_ms) {
             block = 0;
         }
         block += length(r);
-        last_end = r.ended_ms.unwrap_or_default();
+        last_end = r.ended_ms;
     }
-    if now - last_end >= t.block_rest_ms {
-        block = 0;
+    match last_end {
+        Some(end) if now - end < t.block_rest_ms && block >= t.block_ms => {
+            Gate::RestUntil(end + t.block_rest_ms)
+        }
+        _ => Gate::Go,
     }
-    if block >= t.block_ms {
-        return Gate::RestUntil(last_end + t.block_rest_ms);
-    }
-    Gate::Go
 }
 
 /// Whether a run that took `settle_ms` to settle took more than three times the median of the
@@ -1171,7 +1171,7 @@ mod tests {
             ClockSample {
                 sent: 2000,
                 agent: 7010,
-                received: 2020,
+                received: 2021,
             },
             ClockSample {
                 sent: 3000,
@@ -1179,7 +1179,7 @@ mod tests {
                 received: 3060,
             },
         ];
-        assert_eq!(offset_of(&samples), Some((5000, 10)));
+        assert_eq!(offset_of(&samples), Some((5000, 11)));
         assert_eq!(offset_of(&[]), None);
     }
 
@@ -1267,6 +1267,14 @@ mod tests {
             moving.step(&changed, t.settle_limit_ms, &t),
             Some(SettleEnd::NotSettled)
         );
+        let from = 60 * MIN;
+        let mut later = Settling::new(from, Settle::Match, t.settle_limit_ms);
+        assert_eq!(later.step(&apart, from, &t), None);
+        assert_eq!(later.step(&apart, from + t.settle_limit_ms - 1, &t), None);
+        assert_eq!(
+            later.step(&apart, from + t.settle_limit_ms, &t),
+            Some(SettleEnd::NotDelivered)
+        );
     }
 
     fn scenes() -> Scenes {
@@ -1300,16 +1308,22 @@ mod tests {
     fn resuming_marks_a_running_run_interrupted_and_adds_it_again_at_the_end() {
         let scenes = scenes();
         let mut plan = Plan::new("S7", &[scenes.find("S7").unwrap()]);
-        plan.runs[0].status = Status::Running;
-        plan.runs[0].run = Some("run-x".into());
+        let fresh = plan.runs[0].clone();
+        let stopped = &mut plan.runs[0];
+        stopped.status = Status::Running;
+        stopped.run = Some("run-x".into());
+        stopped.roles = vec!["spica".into(), "polaris".into(), "achernar".into()];
+        stopped.started_ms = Some(MIN);
+        stopped.ended_ms = Some(2 * MIN);
+        stopped.settle_ms = Some(30_000);
+        stopped.clock_uncertain = true;
+        stopped.judgment = Some(RunJudgment::default());
+        stopped.stop = Some("stopped".into());
+        stopped.note = Some("note".into());
         plan.resume();
         assert_eq!(plan.runs[0].status, Status::Interrupted);
         assert_eq!(plan.runs.len(), 4);
-        let again = plan.runs.last().unwrap();
-        assert_eq!(
-            (again.status, again.rep, again.run.clone()),
-            (Status::Pending, 0, None)
-        );
+        assert_eq!(plan.runs.last().unwrap(), &fresh);
     }
 
     fn done(started: i64, ended: i64, bytes: u64) -> PlanRun {
@@ -1355,6 +1369,18 @@ mod tests {
             Gate::RestUntil(60 * MIN)
         );
         assert_eq!(gate(&plan, 60 * MIN, DAY, 0, &timing()), Gate::Go);
+    }
+
+    // 回のあいだに30分休んでいれば、そこから新しく30分を数える。
+    #[test]
+    fn a_rest_of_30_minutes_between_runs_starts_a_new_block() {
+        let plan = plan_of(vec![done(0, 20 * MIN, 0), done(60 * MIN, 75 * MIN, 0)]);
+        assert_eq!(gate(&plan, 75 * MIN, DAY, 0, &timing()), Gate::Go);
+        let close = plan_of(vec![done(0, 20 * MIN, 0), done(40 * MIN, 55 * MIN, 0)]);
+        assert_eq!(
+            gate(&close, 55 * MIN, DAY, 0, &timing()),
+            Gate::RestUntil(85 * MIN)
+        );
     }
 
     // 1日に回した時間が2時間に届いたら、その日は止まり、次の日から回せる。
@@ -1424,7 +1450,12 @@ mod tests {
                 r
             })
             .collect();
-        let plan = plan_of(runs);
+        let mut plan = plan_of(runs);
+        let mut yesterday = done(-60 * MIN, -59 * MIN, 0);
+        yesterday.settle_ms = Some(1_000);
+        let unsettled = done(0, MIN, 0);
+        plan.runs.insert(0, yesterday);
+        plan.runs.insert(0, unsettled);
         assert!(!too_slow(&plan, DAY, 150_000));
         assert!(too_slow(&plan, DAY, 150_001));
         assert!(!too_slow(&plan_of(vec![]), DAY, 1_000_000));
