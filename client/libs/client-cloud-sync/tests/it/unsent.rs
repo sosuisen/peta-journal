@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use crate::fake::{strings, Fixture};
+use crate::fake::{strings, texts, Fixture};
 
 // クラウドで消えたファイルでも、アプリで変えてまだ上げていないものは消えない。新しいファイルとして上がる。
 #[test]
@@ -219,6 +219,33 @@ fn a_page_that_changed_here_keeps_its_name_when_the_download_fails() {
         fs::read_to_string(sync.root.join("docs/notes.md")).unwrap(),
         "- from the phone"
     );
+}
+
+// コピーを作ったところでアプリが止まっても、ページのファイルはアプリの版のまま残る。次のダウンロードは、同じ内容のコピーをもう1つ作らない。
+#[test]
+fn a_stop_after_the_copy_leaves_the_page_and_the_next_download_makes_no_second_copy() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- from the phone");
+    sync.local.folder.keep_copy("docs/notes.md").unwrap();
+    let both = [
+        (
+            "docs/notes (phone's conflicted copy).md",
+            "- from the phone",
+        ),
+        ("docs/notes.md", "- from the phone"),
+    ];
+    assert_eq!(sync.texts(), texts(&both));
+    let theirs = sync.cloud.file("docs/notes.md", "- from the other device");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    let both = [
+        (
+            "docs/notes (phone's conflicted copy).md",
+            "- from the phone",
+        ),
+        ("docs/notes.md", "- from the other device"),
+    ];
+    assert_eq!(sync.texts(), texts(&both));
 }
 
 // コピーの名前のファイルは、まだ上げていなくても、もう一度コピーにしない。コピーのコピーは、もとのページが見つからず、コアがいつまでも待たせる。

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -94,19 +94,29 @@ impl MarkdownFolder {
             && !name.contains(Self::COPY)
     }
 
-    /// The name of the conflicted copy of a page, as a cloud folder gives one:
-    /// `notes (phone's conflicted copy).md`. The journal core takes such a file in as one
-    /// more version of the page, and deletes it then. A number follows when the name is
-    /// taken.
-    fn copy_of(page: &Path) -> PathBuf {
+    /// The names of the conflicted copies of a page, in the order in which they are given,
+    /// as a cloud folder gives them: `notes (phone's conflicted copy).md`, then with a
+    /// number. The journal core takes such a file in as one more version of the page, and
+    /// deletes it then.
+    fn names_of_copies(page: &Path) -> impl Iterator<Item = PathBuf> + '_ {
         let name = page.file_name().unwrap_or_default().to_string_lossy();
-        let stem = &name[..name.len().saturating_sub(Self::MARKDOWN.len())];
+        let stem = name[..name.len().saturating_sub(Self::MARKDOWN.len())].to_string();
         (1..)
-            .map(|number| match number {
+            .map(move |number| match number {
                 1 => format!("{stem} ({}){}", Self::COPY, Self::MARKDOWN),
                 n => format!("{stem} ({} {n}){}", Self::COPY, Self::MARKDOWN),
             })
             .map(|name| page.with_file_name(name))
+    }
+
+    /// The copies of the page that are here.
+    fn copies_of(page: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+        Self::names_of_copies(page).take_while(|copy| copy.exists())
+    }
+
+    /// The first name of a copy of the page that is free.
+    fn copy_of(page: &Path) -> PathBuf {
+        Self::names_of_copies(page)
             .find(|copy| !copy.exists())
             .unwrap_or_else(|| page.to_path_buf())
     }
@@ -153,10 +163,10 @@ impl MarkdownFolder {
     }
 
     /// Puts a file as [`MarkdownFolder::put`] does. With `aside`, a page that is at the path
-    /// is not written over: it stays as a conflicted copy of itself.
+    /// is not lost: a conflicted copy of it is made first, when the content is whole.
     ///
-    /// Why not set the page aside before `write`: when the download fails, the page would
-    /// have no file, and the core deletes a page without a file at the next start (#1740).
+    /// Why not make the copy before `write`: a download that fails would leave a copy of a
+    /// page that nothing replaced.
     pub fn put_over(
         &self,
         path: &str,
@@ -189,7 +199,24 @@ impl MarkdownFolder {
         if !page.is_file() || !Self::is_set_aside(path, &name) {
             return Ok(());
         }
-        fs::rename(page, Self::copy_of(page))
+        // After a stop between the two halves, the copy of this very version is here already
+        let content = fs::read(page)?;
+        if Self::copies_of(page).any(|copy| fs::read(copy).is_ok_and(|kept| kept == content)) {
+            return Ok(());
+        }
+        // Why not rename the page: a stop before the new version is placed would leave the
+        // page without a file, and the core deletes such a page at the next start (#1740).
+        // The copy appears whole, as a downloaded file does
+        fs::create_dir_all(&self.temp)?;
+        let number = self.parts.fetch_add(1, Ordering::Relaxed);
+        let part = self
+            .temp
+            .join(format!("copy-{}-{number}.part", std::process::id()));
+        let copied = fs::File::create(&part)
+            .and_then(|mut file| file.write_all(&content).and_then(|()| file.sync_all()))
+            .and_then(|()| fs::rename(&part, Self::copy_of(page)));
+        let _ = fs::remove_file(&part);
+        copied
     }
 
     fn place(&self, part: &Path, path: &str, aside: bool) -> Result<(), SyncError> {
@@ -213,7 +240,10 @@ impl MarkdownFolder {
             if aside {
                 self.keep(&old, path)?;
             }
-            let _ = fs::remove_file(old);
+            // Under its own spelling the page is replaced in one step: it always has a file
+            if old != dir.join(last) {
+                let _ = fs::remove_file(old);
+            }
         }
         fs::rename(part, dir.join(last))?;
         Ok(())
