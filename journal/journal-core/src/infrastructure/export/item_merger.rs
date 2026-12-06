@@ -371,15 +371,14 @@ impl ItemMerger {
         let mut any_missing_id = false;
         for pi in parsed_items {
             let mut id = parse_id(pi.id.as_deref());
-            let mut of_another_page = false;
+            let mut on_another_page = None;
             if let Some(candidate) = &id {
-                if !seen.contains(candidate)
-                    && !by_id.contains_key(candidate)
-                    && ItemRepository::find_by_id_in(tx, candidate)?.is_some()
-                {
+                if !seen.contains(candidate) && !by_id.contains_key(candidate) {
+                    on_another_page = ItemRepository::find_by_id_in(tx, candidate)?;
+                }
+                if on_another_page.is_some() {
                     // Belongs to another page (copy-pasted between files): don't steal it
                     id = None;
-                    of_another_page = true;
                 }
             }
             let id = match id {
@@ -401,10 +400,25 @@ impl ItemMerger {
                     }
                 }
             }
+            // The file holds the item at the date a file last held it here, and the item
+            // changed here since: the other device left it alone, and what it says is what
+            // the item said before. With no change here since, a file here holds what the
+            // item says, so another text at that date is of another device (two clocks
+            // behind give the same date, #1662)
+            let text_left_behind = match &on_another_page {
+                Some(there) if there.body != body => {
+                    let last_in_file = ItemRepository::in_file_date_in(tx, &there.id)?;
+                    pi.modified.is_none()
+                        || pi.modified != last_in_file
+                        || Some(there.modified_date) == last_in_file
+                }
+                _ => false,
+            };
             file_items.push(FileItem {
                 parsed: pi,
                 id,
-                of_another_page,
+                of_another_page: on_another_page.is_some(),
+                text_left_behind,
                 deletion,
                 body,
                 transclude,
@@ -517,6 +531,11 @@ struct FileItem<'a> {
     id: Hmtid,
     /// The id in the file is that of an item on another page, so this item has a new id.
     of_another_page: bool,
+    /// The item with that id on the other page says something else than this one, and the
+    /// other device may have changed this one: the file holds a text that the item did not
+    /// take with it when it moved. Once this device wrote the item to a file after the move,
+    /// it cannot tell a change of the other device from the item as it was, and keeps more.
+    text_left_behind: bool,
     /// The record of the user deleting the item here, if so.
     deletion: Option<Deletion>,
     body: String,
@@ -631,8 +650,10 @@ fn plan_merge<'a>(
                     || (fi.of_another_page && facts.file_modified < page_modified)) =>
             {
                 // The user deleted the item without seeing this edit, so the file is worth
-                // keeping
+                // keeping. So is a file with a text of an item that moved to another page
+                // here without that text (#1661)
                 file_lost |= deleted_since(fi, stamp) && edited_before_deletion(fi);
+                file_lost |= fi.text_left_behind;
                 differs_from_file = true;
             }
             _ => {

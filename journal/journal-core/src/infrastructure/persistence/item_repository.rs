@@ -387,6 +387,13 @@ impl ItemRepository {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The date the item had when a file of its page last held it, as this device knows.
+    pub fn in_file_date_in(conn: &Connection, id: &Hmtid) -> Result<Option<i64>, AppError> {
+        let mut stmt = conn.prepare_cached("SELECT in_file_date FROM items WHERE id = ?")?;
+        let date = stmt.query_row([id.as_str()], |r| r.get(0)).optional()?;
+        Ok(date.flatten())
+    }
+
     /// Remembers that the file of the page holds the item as it was at the date. A row that
     /// says so already is not written again. Returns the number of rows written.
     pub fn mark_in_file_in(conn: &Connection, id: &Hmtid, date: i64) -> Result<usize, AppError> {
