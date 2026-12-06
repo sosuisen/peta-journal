@@ -192,7 +192,7 @@ fn a_page_that_changed_here_to_what_the_cloud_now_has_leaves_no_copy() {
 #[test]
 fn a_conflict_backup_that_changed_here_is_replaced_and_leaves_no_copy() {
     let sync = Fixture::new();
-    let backup = "docs/notes.conflict-remote-20260102-030405.md";
+    let backup = "docs/notes.conflict-3fa9c2-remote-20260102-030405.md";
     sync.download_first(&[(backup, "- a")]);
     sync.write(backup, "- from the phone");
     let theirs = sync.cloud.file(backup, "- from the other device");
