@@ -262,6 +262,13 @@ export const JOBS = {
     modules: ['tools/sync-probe'],
     steps: rust(''),
   },
+  // The small model that checks the sync rules of ADR 115 before they are built (ADR 116). A crate
+  // of its own, run only by its tests
+  'sync-model': {
+    dir: 'tools/sync-model',
+    modules: ['tools/sync-model'],
+    steps: rust(''),
+  },
   // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
   // with atlas.ts by the build of the atlas job) and its scripts (atlas.js, built and committed,
   // and pixi.min.js) in its dist/ (ADR 101). outliner-react reads them there (#1487, #1504). Node copies them, the same on every OS. No file picks it: the jobs that use it bring it
