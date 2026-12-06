@@ -1,29 +1,25 @@
-2026-12-06 03:20 UTC
+2026-12-06 03:33 UTC
 
-# #1740 本体のバグ：直し方の比較と試作（cloud-1）
+# #1740 案 a' を PR 用に仕上げた（cloud-1）
 
 ## 状態
 
-- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`（main 9c013e1f から、4 コミット、先頭 80bc5c0d）。push した（ユーザーの許可あり）。PR は作っていない。
-- #1740 へのコメントの下書き：`scratch/comment-1740.md`。#1740 に投稿した（ユーザーの許可あり）。
+- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`、先頭 8f150304（main 9c013e1f から 7 コミット、client のみ）。PUSH_STATE
+- PR 本文の下書き：`scratch/pr-body-1740.md`（タイトルは 1 行目）。PR は作っていない。
 
-## コミット
+## 足したコミット
 
-1. 3cc6ac9e test(client-shell-embedded)：赤いテスト（ddbc54eb の cherry-pick、5 場面）
-2. 2f74343b fix(client-cloud-sync)：まだ上げていないページを、競合コピーとして横に置く
-3. 3bda9d00 test(client-cloud-sync)：置くもの、置かないもの、今も上書きされるもの（4 件）
-4. 80bc5c0d fix(client-shell-embedded)：置いたコピーが待ちのとき、走査をもう 1 回する
+- 721960e1 test：同じ内容ならコピーを作らない（守り 1）
+- 8d98a179 test：控えがコピーになってしまう（守り 2、赤）
+- 8f150304 fix：控えはコピーにしない（緑）。`COPY` に Why-not のコメント
 
-## 前回の報告から変わったこと
+## 伝えること
 
-前回は「走査の順の直し（`fix/scan-takes-the-page-file-before-its-copies`）がないと (a)(c) は 1 回で収まらない」と書いた。コミット 4 で、このブランチだけで 5 場面すべてが通るようになった。コアは変えていない。走査の順の直しが main に入れば、コミット 4 は要らなくなる。
+- **守り 1 は、赤にならなかった。** 同じ内容のファイルは、今あるコードでダウンロードの対象から外れる（`download.rs` の `missing`）ので、コピーは作られない。テストだけを足した。前回の報告の「残る見込み」は、誤りだった。
+- 守り 2 の代わりに失うもの：まだ上げていない控えに、同じ名前の別の内容が届くと、手元の控えは上書きされる（今までと同じ）。
 
-## 比較とすすめる案
+## チェック
 
-`scratch/comment-1740.md` に書いた。すすめるのは案 a'（Dropbox 風の競合コピー）。
-
-## 測ったこと / 考えただけのこと
-
-- 測った：main での赤（(a)(b)(c) が落ちる）、試作での 5 場面（ext4 5 回、tmpfs 1 回）、`client-shell-embedded` 62 件、`client-cloud-sync` 93 件、fmt、clippy。
-- 考えただけ：案 a と案 b の大きさと結果、同じ内容のコピーが残る件、`.conflict` のファイルが置かれる件（#1734）。
-- 動かしていない：journal 側のテスト（journal のコードは変えていない）、Android と iOS の実機。
+- 測った：client-cloud-sync 95 件、client-shell-embedded 62 件、guard 169 件、client ジョブは fmt、clippy、`cargo test --workspace`（失敗 0）、cov まで。その後の features 付きの clippy とテストは手で通した。
+- 走らせていない：`cargo deny check bans`（道具がない）、wasm の clippy、Emacs、Apple と Android のジョブ、実機。
+- shell-check S2：`Event` は変えていない。`cargo test --workspace` の中の S2 のテストは通った。
