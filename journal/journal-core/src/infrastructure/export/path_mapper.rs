@@ -232,16 +232,16 @@ mod tests {
         assert!(!is_ignored(&rel));
     }
 
-    // 写しの名前は、どちらの側の写しかを言う。
+    // 写しの名前は、写しを書いた端末の端末名と、どちらの側の写しかを言う。
     #[test]
-    fn the_name_of_a_conflict_backup_says_which_side_it_is() {
+    fn the_name_of_a_conflict_backup_says_the_device_and_the_side() {
         assert_eq!(
-            conflict_file_name("a", ConflictSide::Remote, "20260927-101500"),
-            "a.conflict-remote-20260927-101500.md"
+            conflict_file_name("a", "3fa9c2", ConflictSide::Remote, "20260927-101500"),
+            "a.conflict-3fa9c2-remote-20260927-101500.md"
         );
         assert_eq!(
-            conflict_file_name("a", ConflictSide::Local, "20260927-101500"),
-            "a.conflict-local-20260927-101500.md"
+            conflict_file_name("a", "3fa9c2", ConflictSide::Local, "20260927-101500"),
+            "a.conflict-3fa9c2-local-20260927-101500.md"
         );
     }
 
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn a_conflict_backup_of_either_side_is_ignored() {
         for side in [ConflictSide::Remote, ConflictSide::Local] {
-            let name = conflict_file_name("a", side, "20260927-101500");
+            let name = conflict_file_name("a", "3fa9c2", side, "20260927-101500");
             assert!(is_ignored(&format!("docs/{name}")), "{name}");
         }
     }
@@ -269,9 +269,16 @@ mod tests {
     // 競合ファイル、一時ファイル、Markdown以外のファイルは無視される。
     #[test]
     fn conflict_temp_and_non_markdown_files_are_ignored() {
+        assert!(is_ignored(
+            "docs/a.conflict-3fa9c2-remote-20260927-101500.md"
+        ));
+        assert!(is_ignored(
+            "docs/a.conflict-3fa9c2-local-20260927-101500-2.md"
+        ));
+        // The names before ADR 113, and before ADR 105: such files stay in the folders of the
+        // users
         assert!(is_ignored("docs/a.conflict-remote-20260927-101500.md"));
         assert!(is_ignored("docs/a.conflict-local-20260927-101500.md"));
-        // The name before ADR 105: such files stay in the folders of the users
         assert!(is_ignored("docs/a.conflict-20260927-101500.md"));
         // The place of a page that could not be written to its own file
         assert!(is_ignored("docs/a.conflict.md"));
