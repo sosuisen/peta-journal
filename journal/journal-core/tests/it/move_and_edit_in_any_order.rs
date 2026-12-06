@@ -313,3 +313,29 @@ fn a_text_changed_before_its_item_moved_is_kept_in_a_backup_also_after_the_move_
         );
     }
 }
+
+// 今の形（#1661、#1683）: 項目を動かした端末が、そのあと文を変えてファイルに書き出すと、もう1台のファイルにある元のままの項目を、もう1台の編集と見分けられない。失わないほうに倒し、何も失われていなくても.conflictを1つ残す。
+#[test]
+fn an_item_edited_and_written_after_its_move_leaves_a_backup_though_nothing_is_lost() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second, pages) = two_devices_with_two_pages(dir.path());
+        second.write(&pages.x, "x edited");
+        first.acts_after(&second);
+        first.move_to_page(&pages.y, &pages.b);
+        first.write(&pages.y, "y edited after move");
+        first.export();
+        time_passes(&[&first, &second]);
+
+        first.receive_in(order, &second);
+        settle(&first, &second, order);
+
+        let (held, _) = end(&first, &second, &pages);
+        assert_eq!(
+            held,
+            texts(&["x edited", "z"], &["w", "y edited after move"])
+        );
+        assert_eq!(first.conflicts().len(), 1, "{:?}", first.conflicts());
+        assert_eq!(second.conflicts(), Vec::<String>::new());
+    }
+}
