@@ -371,7 +371,7 @@ impl World {
             .unwrap_or_else(|| panic!("no device {device:?}"));
         let page_files = state.page_files(page);
         let sync_files = state.sync_files(page);
-        let has_copies = page_files.len() > 1 || sync_files.len() > 1;
+        let has_page_copies = page_files.len() > 1;
         let mut cases = Vec::new();
         for page_file in page_files {
             let page_vector = state.page_vectors.get(&page).cloned().unwrap_or_default();
@@ -379,7 +379,7 @@ impl World {
                 device,
                 page_file: &page_file.content,
                 sync_files: &sync_files,
-                has_copies,
+                has_page_copies,
                 items: &state.items,
                 page_vector: &page_vector,
                 reserved: state.reserved.get(&page).copied(),

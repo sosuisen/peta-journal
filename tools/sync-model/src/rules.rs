@@ -39,8 +39,9 @@ pub struct ImportInput<'a> {
     pub page_file: &'a PageContent,
     /// Every sync-info file of the page: the one of the original name and its conflicted copies.
     pub sync_files: &'a [SyncFile],
-    /// The page has a conflicted copy of its page file or of its sync-info file.
-    pub has_copies: bool,
+    /// The page has a conflicted copy of its page file. A conflicted copy of the sync-info file
+    /// shows in `sync_files`.
+    pub has_page_copies: bool,
     /// The items of the device.
     pub items: &'a BTreeMap<ItemId, DbItem>,
     /// The device's version vector of this page.
@@ -162,9 +163,10 @@ impl Merge<'_> {
     /// Case 3: an item with the hash of the sync-info file follows the table; another item was
     /// edited on the file side after the described version.
     fn unpaired(&mut self) {
-        // With a conflicted copy, the page file may be a concurrent export: the vector is empty
+        // With a conflicted copy of either file, the page file may be a concurrent export: the
+        // vector is empty
         let lone = match self.input.sync_files {
-            [sync] if !self.input.has_copies => Some(sync),
+            [sync] if !self.input.has_page_copies => Some(sync),
             _ => None,
         };
         let empty = VersionVector::new();
@@ -399,12 +401,17 @@ mod tests {
     }
 
     /// Device B imports the page file, with an export counter of 5.
-    fn run(content: &PageContent, syncs: &[SyncFile], has_copies: bool, db: &Db) -> ImportOutcome {
+    fn run(
+        content: &PageContent,
+        syncs: &[SyncFile],
+        has_page_copies: bool,
+        db: &Db,
+    ) -> ImportOutcome {
         import(&ImportInput {
             device: B,
             page_file: content,
             sync_files: syncs,
-            has_copies,
+            has_page_copies,
             items: &db.items,
             page_vector: &db.vector,
             reserved: db.reserved,
