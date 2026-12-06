@@ -66,8 +66,247 @@ pub struct ImportOutcome {
 
 /// Imports one page file (decisions 4 and 5 of ADR 115).
 pub fn import(input: &ImportInput) -> ImportOutcome {
-    let _ = input;
-    todo!()
+    let mut merge = Merge {
+        input,
+        out: ImportOutcome {
+            case: Case::Matched,
+            changes: BTreeMap::new(),
+            conflicts: Vec::new(),
+            page_vector: input.page_vector.clone(),
+            reserved: input.reserved,
+            counter: input.counter,
+        },
+    };
+    let hash = input.page_file.hash();
+    if input.sync_files.is_empty() {
+        merge.out.case = Case::NoSyncFile;
+    } else if let Some(sync) = input.sync_files.iter().find(|sync| sync.md_hash == hash) {
+        merge.matched(sync);
+    } else if input
+        .sync_files
+        .iter()
+        .any(|sync| sync.prev_md_hash == Some(hash))
+    {
+        merge.out.case = Case::Stale;
+    } else {
+        merge.out.case = Case::Unpaired;
+        merge.unpaired();
+    }
+    merge.out
+}
+
+/// The file side of one item, as the table of decision 4 reads it.
+#[derive(Clone, Copy)]
+struct FileItem {
+    body: EventId,
+    body_dot: Dot,
+    position_dot: Dot,
+    date: u32,
+}
+
+/// The rows of the table of decision 4 for an item on both sides.
+enum Verdict {
+    /// The same dot, or the device knows the file's change: keep D.
+    KeepDb,
+    /// The file side saw D's change: take F.
+    TakeFile,
+    TrueConflict,
+}
+
+// The rows are tried in the order of the table: when the file's dot is in D's vector and D's dot
+// is in F's vector at once, the row that keeps D comes first
+fn verdict(
+    file_dot: Dot,
+    db_dot: Dot,
+    file_vector: &VersionVector,
+    db_vector: &VersionVector,
+) -> Verdict {
+    if file_dot == db_dot || file_dot.is_in(db_vector) {
+        Verdict::KeepDb
+    } else if db_dot.is_in(file_vector) {
+        Verdict::TakeFile
+    } else {
+        Verdict::TrueConflict
+    }
+}
+
+struct Merge<'a> {
+    input: &'a ImportInput<'a>,
+    out: ImportOutcome,
+}
+
+impl Merge<'_> {
+    fn page(&self) -> PageId {
+        self.input.page_file.page
+    }
+
+    /// Case 1: decision 4 with the dots and the vector of the sync-info file.
+    fn matched(&mut self, sync: &SyncFile) {
+        for (&id, line) in &self.input.page_file.items {
+            // A sync-info file lists the items of the page file it describes
+            let Some(dots) = sync.items.get(&id) else {
+                continue;
+            };
+            let file = FileItem {
+                body: line.body,
+                body_dot: dots.body,
+                position_dot: dots.position,
+                date: line.date,
+            };
+            self.table(id, file, &sync.version_vector);
+        }
+        self.db_only(&sync.version_vector);
+        self.out.page_vector.merge(&sync.version_vector);
+    }
+
+    /// Case 3: an item with the hash of the sync-info file follows the table; another item was
+    /// edited on the file side after the described version.
+    fn unpaired(&mut self) {
+        // With a conflicted copy, the page file may be a concurrent export: the vector is empty
+        let lone = match self.input.sync_files {
+            [sync] if !self.input.has_copies => Some(sync),
+            _ => None,
+        };
+        let empty = VersionVector::new();
+        let file_vector = lone.map_or(&empty, |sync| &sync.version_vector);
+        for (&id, line) in &self.input.page_file.items {
+            let described = lone
+                .and_then(|sync| sync.items.get(&id))
+                .filter(|dots| dots.hash == line.hash());
+            match described {
+                Some(dots) => {
+                    let file = FileItem {
+                        body: line.body,
+                        body_dot: dots.body,
+                        position_dot: dots.position,
+                        date: line.date,
+                    };
+                    self.table(id, file, file_vector);
+                }
+                None => self.edited(id, line.body, line.date, file_vector),
+            }
+        }
+        self.db_only(file_vector);
+        self.out.page_vector.merge(file_vector);
+    }
+
+    /// The table of decision 4 for an item of the page file.
+    fn table(&mut self, id: ItemId, file: FileItem, file_vector: &VersionVector) {
+        let db_vector = self.input.page_vector;
+        let Some(&db) = self.input.items.get(&id) else {
+            // Only in the page file: add it unless the device has seen every dot of it
+            if !(file.body_dot.is_in(db_vector) && file.position_dot.is_in(db_vector)) {
+                let item = DbItem {
+                    page: self.page(),
+                    body: file.body,
+                    body_dot: file.body_dot,
+                    position_dot: file.position_dot,
+                    date: file.date,
+                };
+                self.out.changes.insert(id, Some(item));
+            }
+            return;
+        };
+        let mut item = db;
+        let file_wins = file.date > db.date;
+        match verdict(file.body_dot, db.body_dot, file_vector, db_vector) {
+            Verdict::KeepDb => {}
+            Verdict::TakeFile => (item.body, item.body_dot) = (file.body, file.body_dot),
+            Verdict::TrueConflict => {
+                self.keep_loser(id, file.body, db.body, file_wins);
+                if file_wins {
+                    (item.body, item.body_dot) = (file.body, file.body_dot);
+                }
+            }
+        }
+        // A true conflict of the position leaves no `.conflict` file (ADR 107 (d))
+        let take_position =
+            match verdict(file.position_dot, db.position_dot, file_vector, db_vector) {
+                Verdict::KeepDb => false,
+                Verdict::TakeFile => true,
+                Verdict::TrueConflict => file_wins,
+            };
+        if take_position {
+            (item.page, item.position_dot) = (self.page(), file.position_dot);
+        }
+        self.set(id, db, item, file.date);
+    }
+
+    /// Case 3, an item whose hash differs from the sync-info file: per axis, a D dot in the vector
+    /// means the change is on the file side; otherwise it is a true conflict. The axes the file
+    /// side wins get a new dot of the importing device.
+    fn edited(&mut self, id: ItemId, body: EventId, date: u32, file_vector: &VersionVector) {
+        let Some(&db) = self.input.items.get(&id) else {
+            let dot = self.own_dot();
+            let item = DbItem {
+                page: self.page(),
+                body,
+                body_dot: dot,
+                position_dot: dot,
+                date,
+            };
+            self.out.changes.insert(id, Some(item));
+            return;
+        };
+        let mut item = db;
+        let file_wins = date > db.date;
+        let body_seen = db.body_dot.is_in(file_vector);
+        if !body_seen {
+            self.keep_loser(id, body, db.body, file_wins);
+        }
+        if body_seen || file_wins {
+            (item.body, item.body_dot) = (body, self.own_dot());
+        }
+        if db.position_dot.is_in(file_vector) || file_wins {
+            (item.page, item.position_dot) = (self.page(), self.own_dot());
+        }
+        self.set(id, db, item, date);
+    }
+
+    /// The items of D on this page that the page file does not have: removed when the file side
+    /// saw every dot of them.
+    fn db_only(&mut self, file_vector: &VersionVector) {
+        let page = self.page();
+        let gone = self.input.items.iter().filter(|(id, item)| {
+            item.page == page
+                && !self.input.page_file.items.contains_key(id)
+                && item.body_dot.is_in(file_vector)
+                && item.position_dot.is_in(file_vector)
+        });
+        let gone: Vec<ItemId> = gone.map(|(&id, _)| id).collect();
+        for id in gone {
+            self.out.changes.insert(id, None);
+        }
+    }
+
+    /// A true conflict of the body keeps the losing value in a `.conflict` file, unless the
+    /// values are equal.
+    fn keep_loser(&mut self, id: ItemId, file_body: EventId, db_body: EventId, file_wins: bool) {
+        if file_body != db_body {
+            let loser = if file_wins { db_body } else { file_body };
+            self.out.conflicts.push((id, loser));
+        }
+    }
+
+    fn set(&mut self, id: ItemId, db: DbItem, mut item: DbItem, file_date: u32) {
+        if item != db {
+            item.date = db.date.max(file_date);
+            self.out.changes.insert(id, Some(item));
+        }
+    }
+
+    /// The dot of the number reserved for the page, reserving one when there is none (decision 3).
+    fn own_dot(&mut self) -> Dot {
+        let counter = match self.out.reserved {
+            Some(counter) => counter,
+            None => {
+                self.out.counter += 1;
+                self.out.reserved = Some(self.out.counter);
+                self.out.counter
+            }
+        };
+        Dot::new(self.input.device, counter)
+    }
 }
 
 #[cfg(test)]
