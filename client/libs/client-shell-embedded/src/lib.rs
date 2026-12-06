@@ -26,6 +26,23 @@ use journal_core::infrastructure::export::export_queue_repository::ExportQueueRe
 use journal_core::infrastructure::export::reconcile_service::MissingFilesPrompt;
 use journal_core::journal::FolderWatch;
 
+/// True when a file under the folder is a page that the download set aside as a conflicted
+/// copy (`MarkdownFolder::set_aside`).
+fn holds_a_copy_set_aside(folder: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return holds_a_copy_set_aside(&path);
+        }
+        let name = entry.file_name();
+        name.to_string_lossy()
+            .contains(client_cloud_sync::MarkdownFolder::COPY)
+    })
+}
+
 /// The app has no watcher, and it asks nothing about missing files: `PetaCore::sync` deletes
 /// their pages (ADR 030).
 struct Quiet;
@@ -219,7 +236,12 @@ impl PetaCore {
     /// Dropbox, and it uploads after it. Answers with the number of files taken in.
     pub fn sync(&self) -> u32 {
         let _apart = self.door.take_in.write().unwrap();
-        let summary = self.core.reconcile.scan();
+        let mut summary = self.core.reconcile.scan();
+        // A page that the download set aside waits when the scan met it before the file
+        // that took its place: the next scan takes it in (#1740)
+        if holds_a_copy_set_aside(&self.markdown) {
+            summary.imported += self.core.reconcile.scan().imported;
+        }
         self.delete_pages_of_missing_files();
         // After the scan: a file is written over only when its changes are taken in
         self.core.export.process_whole_queue();
