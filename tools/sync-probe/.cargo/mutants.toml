@@ -1,0 +1,7 @@
+# cargo-mutants, run before a PR on the changed code only. src/main.rs is skipped, as the
+# coverage in .cargo/config.toml skips it and for the same reason.
+exclude_globs = ["src/main.rs"]
+
+# A mutant that loops forever runs until the test timeout. Twice the test time of the unmutated
+# tree is still far above what the tests need.
+timeout_multiplier = 2.0
