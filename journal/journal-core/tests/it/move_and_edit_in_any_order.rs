@@ -277,6 +277,18 @@ fn a_move_to_another_page_alone_leaves_no_backup_when_the_other_device_edits_ano
     }
 }
 
+// 項目を別のページへ動かしただけの端末が、動かしたあとのページをファイルに書き出していても、もう1台のファイルにある同じ文の項目のために.conflictはできない。2つのファイルのどちらを先に取り込んでも同じである。
+#[test]
+fn a_move_to_another_page_that_was_written_leaves_no_backup_for_the_same_text() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        no_backup_when_the_other_device_left_the_moved_item_alone(
+            order,
+            |first, _| first.export(),
+            &["w", "y"],
+        );
+    }
+}
+
 // 1台が項目を別のページへ動かしてからその文を変え、もう1台は同時に別の項目の文を変えただけなら、もう1台のファイルにある項目は元の文のままで、失われるものはなく、.conflictはできない。2つのファイルのどちらを先に取り込んでも同じである。
 #[test]
 fn an_item_edited_after_its_move_leaves_no_backup_when_the_other_device_edits_another_item() {
