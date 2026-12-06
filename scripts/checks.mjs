@@ -255,6 +255,13 @@ export const JOBS = {
       { does: 'test', run: 'node --test "web/*.test.mjs"' },
     ],
   },
+  // The probe of how the cloud storage delivers files between three devices (ADR 114). A crate of
+  // its own; the developer runs it on the three devices
+  'sync-probe': {
+    dir: 'tools/sync-probe',
+    modules: ['tools/sync-probe'],
+    steps: rust(''),
+  },
   // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
   // with atlas.ts by the build of the atlas job) and its scripts (atlas.js, built and committed,
   // and pixi.min.js) in its dist/ (ADR 101). outliner-react reads them there (#1487, #1504). Node copies them, the same on every OS. No file picks it: the jobs that use it bring it

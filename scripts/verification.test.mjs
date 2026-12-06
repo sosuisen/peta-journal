@@ -31,6 +31,8 @@ const RUST = {
     'src[/\\\\]main\\.rs$|application[/\\\\]folder_chooser\\.rs$|infrastructure[/\\\\]launcher\\.rs$|infrastructure[/\\\\]pending_delete_prompt\\.rs$|[/\\\\]atlas[/\\\\]',
   client: '[/\\\\](journal|atlas)[/\\\\]|app-icon[/\\\\]src[/\\\\]main\\.rs$',
   atlas: '[/\\\\]journal[/\\\\]',
+  // main.rs only reads the arguments and starts the agent or the conductor (ADR 114)
+  'tools/sync-probe': 'src[/\\\\]main\\.rs$',
 };
 
 const VITEST = {
@@ -53,6 +55,7 @@ const COVERAGE_STEP = {
   journal: 'cargo cov --summary-only',
   client: 'cargo cov --summary-only',
   atlas: 'cargo cov --summary-only',
+  'sync-probe': 'cargo cov --summary-only',
   // The Lisp of outliner-emacs. Its Rust is measured with the client
   'emacs-e2e': 'node coverage.mjs',
   todo: 'npm run coverage',

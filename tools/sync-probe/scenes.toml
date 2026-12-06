@@ -1,0 +1,437 @@
+# The scenes of ADR 114, decision 6. Each scene maps to the events of the cloud storage in the
+# model of ADR 115. When the model gets an event, a scene is added here.
+#
+# Fields of a scene (defaults in brackets):
+# - id, title, premises: the premises that its runs judge (ADR table)
+# - record_only [false]: the runs record what they see and judge nothing
+# - modes [["atomic"]], lan_sync [[true]], reps [3]: the runs are every mode times every LAN
+#   sync setting, `reps` times each (decision 10)
+# - a ["any"]: the OS of device A, or "any" to give the role to each device in turn
+# - settle ["match"]: "match" waits until the three snapshots agree and then stay for the quiet
+#   time (decision 5); "stable" waits only for the quiet time, for the scenes whose names cannot
+#   agree across the OSes (S18 to S21)
+# - judge_on [["B", "C"]]: the devices whose mtime premise 7 classifies
+# - pair: the page file and the sync file of premise 10, under the run folder
+# - phase: the phases in order; the conductor waits until each phase has settled. A phase may
+#   ask the developer to do something by hand (`manual`, S22)
+# Fields of an action: role, op (write, set_mtime, set_hidden, delete, rename), path, to,
+# size [1000 bytes], delay_ms [0] from the start of the phase, after_delivery_ms (a delay from
+# the measured delivery time), mtime (nanoseconds since the Unix epoch), mode (instead of the
+# mode of the run).
+#
+# 2001-01-01 00:00:00 UTC is 978307200 seconds after the epoch.
+
+[[scene]]
+id = "S1"
+title = "A writes a file of 8 MiB, over two blocks of 4 MB; B and C read it while it arrives"
+premises = [1]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "big.bin", size = 8388608 }]
+
+[[scene]]
+id = "S2"
+title = "A and B write the same file 0, 100, 500 and 2000 ms apart"
+premises = [2, 3]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "f0.txt" },
+  { role = "B", op = "write", path = "f0.txt" },
+  { role = "A", op = "write", path = "f100.txt" },
+  { role = "B", op = "write", path = "f100.txt", delay_ms = 100 },
+  { role = "A", op = "write", path = "f500.txt" },
+  { role = "B", op = "write", path = "f500.txt", delay_ms = 500 },
+  { role = "A", op = "write", path = "f2000.txt" },
+  { role = "B", op = "write", path = "f2000.txt", delay_ms = 2000 },
+]
+
+[[scene]]
+id = "S3"
+title = "The three devices write the same file at once"
+premises = [2, 3]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "f.txt" },
+  { role = "B", op = "write", path = "f.txt" },
+  { role = "C", op = "write", path = "f.txt" },
+]
+
+[[scene]]
+id = "S4"
+title = "B writes the file that A wrote, a little before and a little after the measured delivery time"
+premises = [2, 3]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "before.txt" },
+  { role = "B", op = "write", path = "before.txt", after_delivery_ms = -1000 },
+  { role = "A", op = "write", path = "after.txt" },
+  { role = "B", op = "write", path = "after.txt", after_delivery_ms = 1000 },
+]
+
+[[scene]]
+id = "S5"
+title = "A writes the same file twice within 100 ms"
+premises = [1]
+modes = ["direct", "atomic"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "f.txt" },
+  { role = "A", op = "write", path = "f.txt", delay_ms = 50 },
+]
+
+[[scene]]
+id = "S6"
+title = "A writes two files, P and then Q"
+premises = [4]
+lan_sync = [true, false]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.txt" },
+  { role = "A", op = "write", path = "q.txt" },
+]
+
+[[scene]]
+id = "S7"
+title = "A deletes a file while B writes it"
+premises = [5, 2]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = "f.txt" },
+  { role = "B", op = "write", path = "f.txt" },
+]
+
+[[scene]]
+id = "S8"
+title = "A renames a file while B writes the old name"
+premises = [5, 2]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [
+  { role = "A", op = "rename", path = "f.txt", to = "g.txt" },
+  { role = "B", op = "write", path = "f.txt" },
+]
+
+[[scene]]
+id = "S9"
+title = "A and B delete the same file at about the same time"
+premises = [5]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = "f.txt" },
+  { role = "B", op = "delete", path = "f.txt" },
+]
+
+[[scene]]
+id = "S10"
+title = "The three devices delete the same file at once"
+premises = [5]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = "f.txt" },
+  { role = "B", op = "delete", path = "f.txt" },
+  { role = "C", op = "delete", path = "f.txt" },
+]
+
+[[scene]]
+id = "S11"
+title = "The time from A's write to its arrival on B and C"
+premises = [6]
+lan_sync = [true, false]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+
+[[scene]]
+id = "S12"
+title = "A writes with the mtime 2001-01-01 00:00:00.123456789"
+premises = [7]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt", mtime = 978307200123456789 }]
+
+[[scene]]
+id = "S13"
+title = "A writes with the mtime 2001-01-01 00:00:00.987654321 (truncated or rounded)"
+premises = [7]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt", mtime = 978307200987654321 }]
+
+[[scene]]
+id = "S14"
+title = "A writes with no mtime given"
+premises = [7]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+
+[[scene]]
+id = "S15"
+title = "A sets only the mtime, with the content unchanged"
+premises = [7]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [{ role = "A", op = "set_mtime", path = "f.txt", mtime = 978307200123456789 }]
+
+[[scene]]
+id = "S16"
+title = "After its write has arrived everywhere, A reads the mtime of its own file again"
+premises = [7]
+judge_on = ["A"]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt", mtime = 978307200123456789 }]
+
+[[scene]]
+id = "S17"
+title = "A overwrites a file with atomic while B and C scan it"
+premises = [8]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt", size = 1048576 }]
+
+[[scene]]
+id = "S18"
+title = "The Linux device makes a file whose name has a voiced mark (NFC)"
+premises = [9]
+a = "linux"
+settle = "stable"
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "がぎ.txt" }]
+
+[[scene]]
+id = "S19"
+title = "A renames a file, changing only upper and lower case"
+premises = [9]
+settle = "stable"
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "case.txt" }]
+[[scene.phase]]
+action = [{ role = "A", op = "rename", path = "case.txt", to = "Case.txt" }]
+
+[[scene]]
+id = "S20"
+title = "A and B make names that differ only in case at once"
+premises = [9, 2]
+settle = "stable"
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "dup.txt" },
+  { role = "B", op = "write", path = "Dup.txt" },
+]
+
+[[scene]]
+id = "S21"
+title = "The Linux device makes names that Windows cannot use (a trailing dot or space, a colon)"
+premises = [9]
+record_only = true
+a = "linux"
+settle = "stable"
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "dot." },
+  { role = "A", op = "write", path = "space " },
+  { role = "A", op = "write", path = "co:lon.txt" },
+]
+
+[[scene]]
+id = "S22"
+title = "With the network of C cut by hand, A and C write the same file; then the network comes back"
+premises = [2, 3, 5]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = "f.txt" }]
+[[scene.phase]]
+manual = { before = "端末C（{C}）のネットワークを切ってから、Enterを押してください。{lead}秒後に、端末Aと端末Cが書きます。", lead_ms = 120000, wait_after_ms = 60000, after = "端末C（{C}）のネットワークを戻してから、Enterを押してください。" }
+action = [
+  { role = "A", op = "write", path = "f.txt" },
+  { role = "C", op = "write", path = "f.txt" },
+]
+
+[[scene]]
+id = "S23"
+title = "A writes a pair: the page file, then the sync file"
+premises = [10]
+lan_sync = [true, false]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+]
+
+[[scene]]
+id = "S24"
+title = "A writes a pair in the other order: the sync file first"
+premises = [10]
+lan_sync = [true, false]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "A", op = "write", path = "p.md" },
+]
+
+[[scene]]
+id = "S25"
+title = "A writes a pair again ten times, every 100 ms"
+premises = [10]
+lan_sync = [true, false]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "A", op = "write", path = "p.md", delay_ms = 100 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 100 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 200 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 200 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 300 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 300 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 400 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 400 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 500 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 500 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 600 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 600 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 700 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 700 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 800 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 800 },
+  { role = "A", op = "write", path = "p.md", delay_ms = 900 },
+  { role = "A", op = "write", path = ".peta/sync/p.json", delay_ms = 900 },
+]
+
+[[scene]]
+id = "S26"
+title = "A and B write the pair of the same page at about the same time, both the page file first"
+premises = [10, 2]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "write", path = "p.md" },
+  { role = "B", op = "write", path = ".peta/sync/p.json" },
+]
+
+[[scene]]
+id = "S27"
+title = "A and B write the pair of the same page at about the same time, A the page file first, B the sync file first"
+premises = [10, 2]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "write", path = "p.md" },
+]
+
+[[scene]]
+id = "S28"
+title = "A deletes the page (deletes the page file and writes `deleted` in the sync file) while B writes its pair"
+premises = [5, 10, 2]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "write", path = "p.md" },
+  { role = "B", op = "write", path = ".peta/sync/p.json" },
+]
+
+[[scene]]
+id = "S29"
+title = "A renames the page (renames the page file and writes the sync file again) while B writes its pair"
+premises = [5, 10, 2]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+]
+[[scene.phase]]
+action = [
+  { role = "A", op = "rename", path = "p.md", to = "q.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "write", path = "p.md" },
+  { role = "B", op = "write", path = ".peta/sync/p.json" },
+]
+
+[[scene]]
+id = "S30"
+title = "A and B delete the same page at about the same time"
+premises = [5, 10, 2, 11]
+pair = ["p.md", ".peta/sync/p.json"]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = "p.md" },
+  { role = "A", op = "write", path = ".peta/sync/p.json" },
+  { role = "B", op = "delete", path = "p.md" },
+  { role = "B", op = "write", path = ".peta/sync/p.json" },
+]
+
+[[scene]]
+id = "S31"
+title = "A makes the folder .peta/sync/ and writes a file in it"
+premises = [11]
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = ".peta/sync/s.json" }]
+
+[[scene]]
+id = "S32"
+title = "A deletes a file in .peta/sync/, and renames another"
+premises = [11]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = ".peta/sync/s1.json" },
+  { role = "A", op = "write", path = ".peta/sync/s2.json" },
+]
+[[scene.phase]]
+action = [
+  { role = "A", op = "delete", path = ".peta/sync/s1.json" },
+  { role = "A", op = "rename", path = ".peta/sync/s2.json", to = ".peta/sync/s3.json" },
+]
+
+[[scene]]
+id = "S33"
+title = "A and B write the same file in .peta/sync/ at about the same time"
+premises = [11, 2, 3]
+[[scene.phase]]
+action = [
+  { role = "A", op = "write", path = ".peta/sync/s.json" },
+  { role = "B", op = "write", path = ".peta/sync/s.json" },
+]
+
+[[scene]]
+id = "S34"
+title = "polaris hides .peta/; then the other devices write, delete and make the folder again in .peta/sync/"
+premises = [11]
+record_only = true
+a = "windows"
+[[scene.phase]]
+action = [{ role = "A", op = "write", path = ".peta/sync/s.json" }]
+[[scene.phase]]
+action = [{ role = "A", op = "set_hidden", path = ".peta" }]
+[[scene.phase]]
+action = [
+  { role = "B", op = "write", path = ".peta/sync/t.json" },
+  { role = "C", op = "delete", path = ".peta/sync/s.json" },
+]
+[[scene.phase]]
+action = [{ role = "B", op = "delete", path = ".peta/sync/t.json" }]
+[[scene.phase]]
+action = [{ role = "C", op = "write", path = ".peta/sync/u.json" }]

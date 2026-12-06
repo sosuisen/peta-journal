@@ -1,0 +1,33 @@
+[package]
+name = "sync-probe"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Checks how the cloud storage delivers files between three devices (ADR 114). Uses no code of PetaJournal"
+publish = false
+
+# Not a member of the journal or client workspace: the probe has its own Cargo.lock, so that its
+# setup shows that it does not depend on PetaJournal (ADR 114, decision 2)
+[workspace]
+
+[dependencies]
+chrono = "0.4.45"
+notify = "9.0.0"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tiny_http = "0.12.0"
+toml = "1.2.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
