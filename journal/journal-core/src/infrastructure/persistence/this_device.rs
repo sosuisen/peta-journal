@@ -97,7 +97,7 @@ fn chance() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::SystemClock;
+    use crate::clock::{SteppedClock, SystemClock};
     use crate::domain::device_name;
     use crate::domain::id_generator::IdGenerator;
     use crate::infrastructure::persistence::database_initializer::initialize;
@@ -137,6 +137,21 @@ mod tests {
             && name
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    }
+
+    // idの無い2台の端末は、同じ時刻に端末名を作っても、乱数で違う名前になる。
+    #[test]
+    fn two_devices_without_an_id_get_other_names_at_the_same_time() {
+        let at = 1_700_000_000_000;
+        let names = [0, 1].map(|_| {
+            let dir = tempfile::TempDir::new().unwrap();
+            let clock = Arc::new(SteppedClock::stopped_at(at));
+            let db = Arc::new(Db::open(&dir.path().join("journal.db"), clock).unwrap());
+            initialize(&db, &IdGenerator::default()).unwrap();
+            ThisDevice::reading(db, no_id).name().unwrap()
+        });
+
+        assert_ne!(names[0], names[1]);
     }
 
     // 置いた端末名は、そのあとidが変わっても作り直されない。
