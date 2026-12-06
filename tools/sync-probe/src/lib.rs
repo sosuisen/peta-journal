@@ -3,4 +3,5 @@
 pub mod framing;
 pub mod mtime;
 pub mod probe_root;
+pub mod scene;
 pub mod wire;
