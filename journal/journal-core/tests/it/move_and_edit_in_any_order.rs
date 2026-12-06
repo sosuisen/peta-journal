@@ -21,6 +21,7 @@ const NEW_PAGE_FIRST: Order = [B, A];
 struct Pages {
     a: Hmtid,
     b: Hmtid,
+    x: Hmtid,
     y: Hmtid,
 }
 
@@ -28,7 +29,7 @@ struct Pages {
 fn two_devices_with_two_pages(dir: &std::path::Path) -> (Device, Device, Pages) {
     let (first, second) = two_devices(dir);
     let a = first.doc("a");
-    first.add(&a, "x");
+    let x = first.add(&a, "x");
     let y = first.add(&a, "y");
     first.add(&a, "z");
     let b = first.doc("b");
@@ -36,7 +37,7 @@ fn two_devices_with_two_pages(dir: &std::path::Path) -> (Device, Device, Pages) 
     second.receive(&first, A);
     second.receive(&first, B);
     time_passes(&[&first, &second]);
-    (first, second, Pages { a, b, y })
+    (first, second, Pages { a, b, x, y })
 }
 
 impl Device {
@@ -240,5 +241,75 @@ fn a_line_copied_by_hand_to_the_file_of_another_page_is_a_new_item_and_leaves_no
         assert_eq!(kept, [String::new(), String::new()]);
         let on_a = first.core.item_service.get_item_by_id(&pages.y).unwrap();
         assert_eq!(on_a.page_id, pages.a);
+    }
+}
+
+/// The first device moves the item to the page b, and `then` does more on it. The second
+/// device changes the text of another item of the page a at the same time, dated before the
+/// move, and never touches the item that moved. Nothing is lost, so no backup is kept.
+fn no_backup_when_the_other_device_left_the_moved_item_alone(
+    order: Order,
+    then: impl Fn(&Device, &Pages),
+    page_b: &[&str],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second, pages) = two_devices_with_two_pages(dir.path());
+    second.write(&pages.x, "x edited");
+    first.acts_after(&second);
+    first.move_to_page(&pages.y, &pages.b);
+    then(&first, &pages);
+
+    first.receive_in(order, &second);
+    settle(&first, &second, order);
+
+    let (held, kept) = end(&first, &second, &pages);
+    assert_eq!(held, texts(&["x edited", "z"], page_b));
+    assert_eq!(kept, [String::new(), String::new()]);
+    assert_eq!(first.conflicts(), Vec::<String>::new());
+    assert_eq!(second.conflicts(), Vec::<String>::new());
+}
+
+// 1台が項目を別のページへ動かしただけで、もう1台は同時に別の項目の文を変えただけなら、失われるものはなく、.conflictはできない。2つのファイルのどちらを先に取り込んでも同じである。
+#[test]
+fn a_move_to_another_page_alone_leaves_no_backup_when_the_other_device_edits_another_item() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        no_backup_when_the_other_device_left_the_moved_item_alone(order, |_, _| {}, &["w", "y"]);
+    }
+}
+
+// 1台が項目を別のページへ動かしてからその文を変え、もう1台は同時に別の項目の文を変えただけなら、もう1台のファイルにある項目は元の文のままで、失われるものはなく、.conflictはできない。2つのファイルのどちらを先に取り込んでも同じである。
+#[test]
+fn an_item_edited_after_its_move_leaves_no_backup_when_the_other_device_edits_another_item() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        no_backup_when_the_other_device_left_the_moved_item_alone(
+            order,
+            |first, pages| first.write(&pages.y, "y edited after move"),
+            &["w", "y edited after move"],
+        );
+    }
+}
+
+// 項目を動かした端末が、動かしたあとのページをファイルに書き出してから、もう1台の前の日付の編集を受け取っても、変えた文は.conflictに残る。2つのファイルのどちらを先に取り込んでも同じである。
+#[test]
+fn a_text_changed_before_its_item_moved_is_kept_in_a_backup_also_after_the_move_was_written() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second, pages) = two_devices_with_two_pages(dir.path());
+        second.write(&pages.y, "y edited");
+        first.acts_after(&second);
+        first.move_to_page(&pages.y, &pages.b);
+        first.export();
+        time_passes(&[&first, &second]);
+
+        first.receive_in(order, &second);
+        settle(&first, &second, order);
+
+        let (held, [kept_by_first, _]) = end(&first, &second, &pages);
+        assert_eq!(held, texts(&["x", "z"], &["w", "y"]));
+        assert!(
+            kept_by_first.contains("y edited"),
+            "the text is lost: {:?}",
+            first.conflicts()
+        );
     }
 }
