@@ -6,9 +6,10 @@
 //! it shows.
 
 use hmtid::Hmtid;
+use journal_core::clock::Clock;
 use journal_core::domain::model::ItemPosition;
 
-use crate::common::devices::{time_passes, two_devices, Device};
+use crate::common::devices::{time_passes, two_devices, two_devices_made, Device};
 
 const A: &str = "docs/d/a.md";
 const B: &str = "docs/d/b.md";
@@ -27,7 +28,11 @@ struct Pages {
 
 /// Two devices that both hold the page a with the items x, y and z, and the page b with w
 fn two_devices_with_two_pages(dir: &std::path::Path) -> (Device, Device, Pages) {
-    let (first, second) = two_devices(dir);
+    with_two_pages(two_devices(dir))
+}
+
+/// Gives the two devices the page a with the items x, y and z, and the page b with w
+fn with_two_pages((first, second): (Device, Device)) -> (Device, Device, Pages) {
     let a = first.doc("a");
     let x = first.add(&a, "x");
     let y = first.add(&a, "y");
@@ -357,29 +362,23 @@ fn an_item_edited_and_written_after_its_move_leaves_a_backup_though_nothing_is_l
 fn a_text_changed_at_the_same_date_as_the_edit_of_the_device_that_moved_the_item_is_kept() {
     for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
         let dir = tempfile::tempdir().unwrap();
-        let (first, second, pages) = two_devices_with_two_pages(dir.path());
-        first.set_clock_back(600_000);
-        second.set_clock_back(600_000);
+        // The clocks stand still, so each change is dated one millisecond after the last
+        // date its device gave or saw, as with a clock behind
+        let stopped = Device::with_stopped_clock;
+        let (first, second, pages) = with_two_pages(two_devices_made(dir.path(), stopped, stopped));
         let date_of = |device: &Device, item: &Hmtid| {
             let item = device.core.item_service.get_item_by_id(item).unwrap();
             item.modified_date
         };
         first.move_to_page(&pages.y, &pages.b);
         second.write(&pages.x, "x edited");
-        // Each change is dated one millisecond after the one before, so the device whose
-        // dates are behind makes changes until the next change of each gets the same date
-        loop {
-            let (of_first, of_second) = (date_of(&first, &pages.y), date_of(&second, &pages.x));
-            match of_first.cmp(&of_second) {
-                std::cmp::Ordering::Less => first.write(&pages.y, &format!("y {of_first}")),
-                std::cmp::Ordering::Greater => second.write(&pages.x, &format!("x {of_second}")),
-                std::cmp::Ordering::Equal => break,
-            }
-        }
-        second.write(&pages.x, "x edited");
+        second.clock.advance(10_000);
         second.write(&pages.y, "y other");
         second.export();
-        first.write(&pages.y, "y mover 1");
+        // The clock of the device that moved the item reaches the date the other gave
+        first
+            .clock
+            .advance(date_of(&second, &pages.y) - first.clock.now_millis());
         first.write(&pages.y, "y mover");
         first.export();
         first.add(&pages.a, "added");
