@@ -45,7 +45,7 @@ serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 
 # Files
-sha2 = "0.10"
+sha2 = "0.11.3"
 hex = "0.4"
 
 # Misc
