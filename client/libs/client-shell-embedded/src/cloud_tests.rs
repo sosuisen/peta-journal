@@ -965,13 +965,14 @@ mod phone_overwrite {
             .content(A)
             .unwrap()
             .contains("one edited on the phone");
+        let device = phone.core.core.device_name().unwrap();
         let backup = phone
             .kept_elsewhere("one edited on the phone")
             .into_iter()
             .any(|file| {
                 let name = file.file_name().unwrap().to_string_lossy().into_owned();
                 file.parent().unwrap().ends_with("markdown/docs")
-                    && name.starts_with("a.conflict-remote-")
+                    && name.starts_with(&format!("a.conflict-{device}-remote-"))
             });
         assert!(in_db || in_cloud || backup, "{seen}");
     }
@@ -1211,6 +1212,7 @@ fn the_sync_knows_a_conflicted_copy_by_the_name_as_the_core_does() {
         "docs/sub/notes (phone's conflicted copy).md",
         "docs/notes (draft).md",
         "docs/notes (phone's conflicted copy) more.md",
+        "docs/notes.conflict-3fa9c2-remote-20260102-030405.md",
         "docs/notes.conflict-remote-20260102-030405.md",
         "docs/notes(phone's conflicted copy).md",
     ] {
