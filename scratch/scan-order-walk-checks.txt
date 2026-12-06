@@ -1,0 +1,56 @@
+jumps aside:body 1126 | after: ["aside:body"] | before tmpfs: ["kept:moveto"] | before ext4: ["aside:body", "kept:moveto"] | d1 add b 1; d1 export; d1 up; d0 down docs/d/b.md; d0 take docs/d/b.md; d0 moveto x b; d0 export; d1 body new1; d1 export; d0 body new1; d0 up; d1 up; d1 scan
+jumps aside:body 1158 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 add a 1; d0 body z; d1 last z; d1 export; d0 first new1
+jumps aside:body 1570 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body y; d0 body y; d1 first z
+jumps aside:body 1847 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 clock -300000; d1 last y; d1 delete y; d0 body y
+jumps aside:body 1991 | after: ["aside:body"] | before tmpfs: [] | before ext4: [] | d0 body x; d1 body z; d0 export; d0 up; d1 export; d1 up; d0 body z; d1 scan
+jumps aside:body 2459 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body y; d0 body y; d1 first x
+jumps aside:body 537 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body y; d0 body y; d1 body x
+jumps aside:body 584 | after: ["aside:body"] | before tmpfs: [] | before ext4: [] | d0 body z; d0 export; d0 up; d1 body y; d1 export; d1 up; d0 first y; d1 scan
+jumps aside:body 952 | after: ["aside:add", "aside:body", "kept:add"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 tag a; d1 clock 8000; d0 add a 1; d1 export; d1 up; d0 export; d0 up; d1 body z; d1 export; d0 scan; d0 body z; d1 up; d0 down docs/d/a.md
+jumps aside:tag 1326 | after: ["aside:tag", "items:nobody-made-after-an-ordered-move", "kept:moveto", "kept:tag"] | before tmpfs: ["aside:tag", "items:nobody-made-after-an-ordered-move", "kept:moveto", "kept:tag"] | before ext4: ["aside:tag", "items:nobody-made-after-an-ordered-move", "kept:moveto", "kept:tag"] | d1 clock -300000; d0 moveto x b; d0 export; d0 up; d1 tag b; d1 down docs/d/b.md; d1 take docs/d/b.md
+jumps aside:tag 1368 | after: ["aside:tag", "kept:tag"] | before tmpfs: ["aside:tag", "kept:tag"] | before ext4: ["aside:tag", "kept:tag"] | d1 body z; d1 clock -300000; d0 body y; d0 export; d1 export; d0 up; d1 up; d1 tag a; d1 take docs/d/a.md
+jumps aside:tag 480 | after: ["aside:tag", "kept:tag"] | before tmpfs: ["aside:tag", "kept:tag"] | before ext4: ["aside:tag", "kept:tag"] | d1 clock -300000; d0 body x; d0 export; d0 up; d1 tag a; d1 down docs/d/a.md; d1 scan
+jumps items:nobody-made 1021 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto x b; d0 body x
+jumps items:nobody-made 1058 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 body y; d1 export; d0 moveto y b; d1 up
+jumps items:nobody-made 1209 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto y b; d0 body y
+jumps items:nobody-made 1296 | after: ["items:nobody-made"] | before tmpfs: [] | before ext4: ["items:nobody-made"] | d1 moveto y b; d0 moveto y b; d0 moveto y a
+jumps items:nobody-made 15 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 moveto y b; d0 body y; d0 export; d0 up; d1 down docs/d/b.md; d1 take docs/d/b.md
+jumps items:nobody-made 1682 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: [] | d1 moveto w a; d1 first w
+jumps items:nobody-made 1729 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto x b; d1 export; d1 up; d0 down docs/d/b.md; d0 scan; d1 delete x
+jumps items:nobody-made 183 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 first z; d1 export; d0 moveto z b; d1 up
+jumps items:nobody-made 184 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 body w; d1 moveto w a
+jumps items:nobody-made 1867 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto y b; d1 last y; d1 body x; d0 moveto x b
+jumps items:nobody-made 2075 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 moveto w a; d0 export; d0 up; d0 delete w; d1 down docs/d/a.md; d1 take docs/d/a.md
+jumps items:nobody-made 260 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 last w; d1 moveto w a
+jumps items:nobody-made 406 | after: ["items:nobody-made"] | before tmpfs: [] | before ext4: ["items:nobody-made"] | d1 body w; d0 moveto w a
+jumps items:nobody-made 639 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto z b; d0 body z
+jumps items:nobody-made 878 | after: ["items:nobody-made"] | before tmpfs: [] | before ext4: ["items:nobody-made"] | d1 body w; d0 moveto w a
+jumps kept-past-the-limit:moveto 261 | after: ["items:nobody-made-after-an-ordered-move", "kept-past-the-limit:moveto"] | before tmpfs: ["items:nobody-made-after-an-ordered-move", "kept-past-the-limit:moveto"] | before ext4: [] | d0 clock -300000; d1 clock 300000; d1 moveto w a
+plain aside:body 1158 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 add a 1; d0 body z; d1 last z; d1 export; d0 first new1
+plain aside:body 1578 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 body y; d1 last y; d1 export; d0 body x
+plain aside:body 1728 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 body x; d1 body x; d1 export; d0 body z
+plain aside:body 1866 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body w; d1 export; d0 tag b; d1 up; d0 export; d1 body w; d0 tag b; d1 export; d0 up; d0 scan; d0 export; d1 up; d1 down docs/d/b (d0's conflicted copy 2026-11-05).md; d1 take docs/d/b (d0's conflicted copy 2026-11-05).md; d0 first w; d0 up
+plain aside:body 1991 | after: ["aside:body"] | before tmpfs: [] | before ext4: [] | d0 body x; d1 body z; d0 export; d0 up; d1 export; d1 up; d0 body z; d1 scan
+plain aside:body 2035 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 body z; d0 export; d1 first y; d0 up; d1 export; d1 body z; d1 up; d0 down docs/d/a (d1's conflicted copy 2026-11-05).md; d0 take docs/d/a (d1's conflicted copy 2026-11-05).md
+plain aside:body 2459 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body y; d0 body y; d1 first x
+plain aside:body 2483 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d1 body x; d0 body x; d1 body z
+plain aside:body 416 | after: ["aside:body"] | before tmpfs: ["aside:body"] | before ext4: ["aside:body"] | d0 body y; d0 export; d1 body y; d0 body y; d0 up; d1 down docs/d/a.md; d1 take docs/d/a.md
+plain aside:body 584 | after: ["aside:body"] | before tmpfs: [] | before ext4: [] | d0 body z; d0 export; d0 up; d1 body y; d1 export; d1 up; d0 first y; d1 scan
+plain aside:body 678 | after: ["aside:body"] | before tmpfs: [] | before ext4: [] | d0 body x; d0 export; d0 up; d1 body y; d1 export; d0 first y; d1 up; d1 scan
+plain aside:tag 1179 | after: ["aside:tag"] | before tmpfs: ["aside:tag"] | before ext4: ["aside:tag"] | d1 tag b; d0 tag b; d0 export; d0 up; d1 down docs/d/b.md; d1 scan
+plain items:nobody-made 1130 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 body w; d1 moveto w a
+plain items:nobody-made 1332 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 tag a; d0 moveto y b; d1 export; d1 up; d0 body y
+plain items:nobody-made 1729 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto x b; d1 export; d1 up; d0 down docs/d/b.md; d0 scan; d1 delete x
+plain items:nobody-made 1747 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 body x; d1 moveto x b
+plain items:nobody-made 1767 | after: ["items:nobody-made"] | before tmpfs: [] | before ext4: ["items:nobody-made"] | d1 body w; d0 moveto w a
+plain items:nobody-made 183 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 first z; d1 export; d0 moveto z b; d1 up
+plain items:nobody-made 1848 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 delete w; d1 export; d1 up; d1 body y; d0 moveto y b
+plain items:nobody-made 207 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 moveto z b; d1 delete y; d0 body z
+plain items:nobody-made 2304 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 add b 1; d0 export; d0 up; d1 down docs/d/b.md; d1 scan; d0 first new1; d1 moveto new1 a
+plain items:nobody-made 2453 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 moveto z b; d1 body z
+plain items:nobody-made 277 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 moveto y b; d1 body y
+plain items:nobody-made 365 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto y b; d0 body y
+plain items:nobody-made 436 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 body z; d1 export; d1 up; d0 moveto z b
+plain items:nobody-made 589 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d1 moveto y b; d1 export; d1 up; d0 down docs/d/b.md; d0 take docs/d/b.md; d1 delete y
+plain items:nobody-made 861 | after: ["items:nobody-made"] | before tmpfs: ["items:nobody-made"] | before ext4: ["items:nobody-made"] | d0 first y; d1 moveto y b
+plain items:nobody-made 972 | after: ["items:nobody-made"] | before tmpfs: [] | before ext4: ["items:nobody-made"] | d1 body w; d0 moveto w a

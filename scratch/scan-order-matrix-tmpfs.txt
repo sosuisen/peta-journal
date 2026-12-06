@@ -207,6 +207,10 @@
     B same as A
     alike True->True
     cases: behind/Crossed/3000/1; behind/Crossed/300000/1
+## body/move-to-page same-item | concurrent | 3 rows
+    bk1 1->0
+    alike True->True
+    cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
 ## body/move-to-page same-item | ordered | 3 rows
     bk0 1->0
     alike True->True
@@ -264,6 +268,10 @@
     B same as A
     alike True->True
     cases: ahead/Straight/0/1; ahead/Straight/3000/1; ahead/Straight/300000/1
+## move-to-page/body same-item | concurrent | 2 rows
+    bk0 1->0
+    alike True->True
+    cases: behind/Straight/3000/1; behind/Straight/300000/1
 ## move-to-page/body same-item | ordered | 10 rows
     A: a[x,z-EU] tags[] props[] | b[w,y] tags[] => a[x,z-EU] tags[] props[] | b[w,y-E2] tags[]
     B same as A

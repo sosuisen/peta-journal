@@ -177,7 +177,8 @@
 ## body/move-to-page same-item | concurrent | 3 rows
     A: a[x,y-E1,z] tags[] props[] | b[w,y] tags[] => a[x,z] tags[] props[] | b[w,y] tags[]
     B same as A
-    lost []->[("1", false)]
+    bk0 0->1
+    lost []->[("1", true)]
     alike True->True
     cases: ahead/Crossed/0/1; ahead/Crossed/3000/1; ahead/Crossed/300000/1
 ## body/move-to-page same-item | ordered | 3 rows
@@ -227,7 +228,8 @@
 ## move-to-page/body same-item | concurrent | 2 rows
     A: a[x,y-E2,z] tags[] props[] | b[w,y] tags[] => a[x,z] tags[] props[] | b[w,y] tags[]
     B same as A
-    lost []->[("2", false)]
+    bk1 0->1
+    lost []->[("2", true)]
     alike True->True
     cases: behind/Straight/3000/1; behind/Straight/300000/1
 ## move-to-page/body same-item | ordered | 10 rows
