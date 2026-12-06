@@ -188,6 +188,22 @@ fn a_page_that_changed_here_to_what_the_cloud_now_has_leaves_no_copy() {
     );
 }
 
+// 控え（名前に `.conflict` があるファイル）は、まだ上げていなくても、コピーにしない。控えの競合コピーは、コアが新しいページとして取り込むおそれがある（#1734）。
+#[test]
+fn a_conflict_backup_that_changed_here_is_replaced_and_leaves_no_copy() {
+    let sync = Fixture::new();
+    let backup = "docs/notes.conflict-remote-20260102-030405.md";
+    sync.download_first(&[(backup, "- a")]);
+    sync.write(backup, "- from the phone");
+    let theirs = sync.cloud.file(backup, "- from the other device");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(sync.here(), strings(&[backup]));
+    assert_eq!(
+        fs::read_to_string(sync.root.join(backup)).unwrap(),
+        "- from the other device"
+    );
+}
+
 // アプリで変えていないページは、今までどおりクラウドの版で置きかわり、コピーは残らない。
 #[test]
 fn a_page_that_did_not_change_here_is_replaced_and_leaves_no_copy() {
