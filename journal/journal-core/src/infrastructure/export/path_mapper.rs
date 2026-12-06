@@ -329,4 +329,18 @@ mod tests {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
     }
+
+    // 文字列のSHA-256は、UTF-8のバイト列の既知のダイジェストを小文字の16進数で書いたものである。
+    // ファイルの状態に保存するハッシュなので、crateを替えても変わってはならない。
+    #[test]
+    fn sha256_of_text_is_the_known_digest_of_its_utf8_bytes() {
+        assert_eq!(
+            sha256("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256("日記"),
+            "1130700ce280eec8eec08ee99239f1525c027d5ac3f307387aebad224b756ceb"
+        );
+    }
 }
