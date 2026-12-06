@@ -36,6 +36,7 @@ const MIGRATIONS: &[fn(&Connection) -> rusqlite::Result<()>] = &[
     raise_levels_below_one,
     add_item_date_to_deleted_items,
     add_in_file_dates,
+    create_this_device,
 ];
 
 pub fn initialize(db: &Db, ids: &IdGenerator) -> anyhow::Result<()> {
@@ -189,6 +190,19 @@ fn add_in_file_dates(conn: &Connection) -> rusqlite::Result<()> {
          UPDATE items SET in_file_date = modified_date
          WHERE modified_date <= (SELECT MAX(last_synced) FROM file_sync_state
                                  WHERE file_sync_state.page_id = items.page_id);",
+    )
+}
+
+/// Version 13: the name of this device, which the conflict backups it writes hold (ADR 113).
+/// One row, made the first time the name is asked for and never made again; the name is not
+/// synced. The table may be there already: a database put back to an older version keeps
+/// its tables.
+fn create_this_device(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS this_device (
+             id          INTEGER PRIMARY KEY CHECK (id = 1),
+             device_name TEXT NOT NULL
+         );",
     )
 }
 
@@ -864,6 +878,27 @@ mod tests {
             count(&conn, "SELECT COUNT(*) FROM items WHERE id = 'item-p1'"),
             1
         );
+    }
+
+    // 端末名の表がもうあるデータベースで版だけが古いときも、移行は失敗せず、置いた端末名はそのまま残る。
+    #[test]
+    fn the_table_for_the_name_of_this_device_may_be_there_before_its_migration() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &IdGenerator::default()).unwrap();
+        conn.execute(
+            "INSERT INTO this_device (id, device_name) VALUES (1, 'aaaaaa')",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 12).unwrap();
+
+        run(&conn, &IdGenerator::default()).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), MIGRATIONS.len());
+        let name: String = conn
+            .query_row("SELECT device_name FROM this_device", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "aaaaaa");
     }
 
     // 端末名の表は1行だけである。
