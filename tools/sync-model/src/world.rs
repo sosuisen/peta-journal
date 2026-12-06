@@ -148,7 +148,7 @@ pub enum DotUse {
 pub struct Ghost {
     pub events: BTreeMap<EventId, GhostEvent>,
     /// Per device, the user events its DB holds. An import adds those of the page file it read;
-    /// an export hands the device's to the page file.
+    /// an export hands the page file those of its own items.
     pub histories: BTreeMap<DeviceName, BTreeSet<EventId>>,
     /// Body values that were only in a DB when it was lost, and in no page file: nothing could
     /// keep them, so they do not count as lost by the rules.
@@ -257,12 +257,7 @@ impl World {
     /// The device exports the page, but writes only the first of the two files. Other events may
     /// happen before [`World::finish_export`] writes the second.
     pub fn begin_export(&mut self, device: DeviceName, page: PageId, order: Order) {
-        let history = self
-            .ghost
-            .histories
-            .get(&device)
-            .cloned()
-            .unwrap_or_default();
+        let history = self.page_history(device, page);
         let state = self.device_mut(device);
         assert!(
             state.pending.is_none(),
@@ -482,6 +477,33 @@ impl World {
                 return Err(steps);
             }
         }
+    }
+
+    /// The history a page file takes from the device: the events of the items on the page, and of
+    /// the items deleted on the page. A page file holds the values of its own items only, so a device that
+    /// imports it has not seen the events of the other pages.
+    fn page_history(&self, device: DeviceName, page: PageId) -> BTreeSet<EventId> {
+        let Some(history) = self.ghost.histories.get(&device) else {
+            return BTreeSet::new();
+        };
+        let events = &self.ghost.events;
+        let on_page = self
+            .device(device)
+            .items
+            .iter()
+            .filter(|(_, item)| item.page == page)
+            .map(|(&id, _)| id);
+        let deleted_here = history.iter().map(|id| &events[id]);
+        let deleted_here =
+            deleted_here.filter(|event| event.kind == Kind::Delete && event.page == page);
+        let items: BTreeSet<ItemId> = on_page
+            .chain(deleted_here.map(|event| event.item))
+            .collect();
+        history
+            .iter()
+            .filter(|id| items.contains(&events[*id].item))
+            .copied()
+            .collect()
     }
 
     fn next_event(&mut self) -> EventId {
