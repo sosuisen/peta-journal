@@ -333,3 +333,40 @@ fn a_copy_that_dropbox_made_and_that_changed_here_gets_no_copy_of_its_own() {
     sync.download_since("c1", "c2", false, theirs);
     assert_eq!(sync.texts(), texts(&[(english, "- b"), (japanese, "- b")]));
 }
+
+// クラウドのページの名前が、手元の名前と大文字小文字だけ違うときも、アプリの版は競合コピーとして手元の名前で残り、クラウドの版がクラウドの名前で置かれる。
+#[test]
+fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_spells_it_in_another_case() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- from the phone");
+    let theirs = sync.cloud.file("docs/Notes.md", "- b");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(
+        sync.texts(),
+        texts(&[
+            ("docs/Notes.md", "- b"),
+            (
+                "docs/notes (phone's conflicted copy).md",
+                "- from the phone"
+            ),
+        ])
+    );
+}
+
+// クラウドのページの名前が、手元の名前と文字の合成の形（NFC と NFD）だけ違うときも、アプリの版は競合コピーとして残り、クラウドの版がクラウドの名前で置かれる。
+#[test]
+fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_composes_its_letters() {
+    let apart = "docs/\u{30d5}\u{3099}\u{30ed}\u{30af}\u{3099}.md";
+    let composed = "docs/\u{30d6}\u{30ed}\u{30b0}.md";
+    let copy = "docs/\u{30d5}\u{3099}\u{30ed}\u{30af}\u{3099} (phone's conflicted copy).md";
+    let sync = Fixture::new();
+    sync.download_first(&[(apart, "- a")]);
+    sync.write(apart, "- from the phone");
+    let theirs = sync.cloud.file(composed, "- b");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(
+        sync.texts(),
+        texts(&[(composed, "- b"), (copy, "- from the phone")])
+    );
+}
