@@ -1196,3 +1196,28 @@ mod phone_overwrite {
         );
     }
 }
+
+// ダウンロードとアップロードが競合コピーと見る名前は、コアが競合コピーとして取り込む名前と同じである。client-cloud-sync はコアに依存しないので、コアの判定を写して持っている。
+#[test]
+fn the_sync_knows_a_conflicted_copy_by_the_name_as_the_core_does() {
+    use journal_core::infrastructure::export::path_mapper::conflicted_copy_of;
+    for path in [
+        "docs/notes.md",
+        "docs/notes (phone's conflicted copy).md",
+        "docs/notes (phone's conflicted copy 2).md",
+        "docs/notes (Someone's Conflicted Copy 2026-12-01).md",
+        "docs/notes (Someone の競合コピー 2026-12-01).md",
+        "journals/2026-12-01 (phone's conflicted copy).md",
+        "docs/sub/notes (phone's conflicted copy).md",
+        "docs/notes (draft).md",
+        "docs/notes (phone's conflicted copy) more.md",
+        "docs/notes.conflict-remote-20260102-030405.md",
+        "docs/notes(phone's conflicted copy).md",
+    ] {
+        assert_eq!(
+            client_cloud_sync::MarkdownFolder::is_copy(path),
+            conflicted_copy_of(path).is_some(),
+            "{path}"
+        );
+    }
+}
