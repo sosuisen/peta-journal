@@ -27,6 +27,8 @@ impl MarkdownFolder {
     pub const MARKDOWN: &'static str = ".md";
     /// The folder of the images of the pages, with the `/` after it.
     pub const ASSETS: &'static str = "assets/";
+    /// What names a page set aside: the words by which the core knows a conflicted copy.
+    pub const COPY: &'static str = "phone's conflicted copy";
     /// The definitions of the properties, which the core takes in (ADR 046).
     pub const DEFINITIONS: &'static str = "settings/properties.json";
 
@@ -65,6 +67,31 @@ impl MarkdownFolder {
                 let _ = fs::remove_file(&place);
             }
         }
+    }
+
+    /// Sets the page at the path aside as a conflicted copy of itself, under a name as a
+    /// cloud folder gives one: `notes (phone's conflicted copy).md`. The journal core takes
+    /// such a file in as one more version of the page, and deletes it then. A number
+    /// follows when the name is taken. Nothing is done for a file that is no page, or is not
+    /// here.
+    pub fn set_aside(&self, path: &str) -> io::Result<()> {
+        let Some(found) = find_without_case(&self.root, path).filter(|found| found.is_file())
+        else {
+            return Ok(());
+        };
+        let name = found.file_name().unwrap_or_default().to_string_lossy();
+        let Some(stem) = name.strip_suffix(Self::MARKDOWN) else {
+            return Ok(());
+        };
+        let copy = (1..)
+            .map(|number| match number {
+                1 => format!("{stem} ({}){}", Self::COPY, Self::MARKDOWN),
+                n => format!("{stem} ({} {n}){}", Self::COPY, Self::MARKDOWN),
+            })
+            .map(|name| found.with_file_name(name))
+            .find(|copy| !copy.exists())
+            .unwrap_or_else(|| found.clone());
+        fs::rename(&found, copy)
     }
 
     /// The hash of the content of the file, as `of` makes it: each cloud has its own way.
