@@ -64,6 +64,20 @@ mod tests {
         assert_eq!(id.as_deref(), Some("0123456789abcdef0123456789abcdef"));
     }
 
+    // Linuxでは、/etc/machine-idにidがあれば、そのidを読む。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_reads_the_id_in_etc_machine_id() {
+        let in_file = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
+        let in_file = in_file.trim();
+        if in_file.is_empty() {
+            // A container may have none; the order of the files is tested above
+            return;
+        }
+
+        assert_eq!(read().as_deref(), Some(in_file));
+    }
+
     // idを持つファイルが無ければ、idは無い。
     #[test]
     fn there_is_no_id_without_a_file_that_holds_one() {
