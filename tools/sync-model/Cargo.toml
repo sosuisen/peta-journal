@@ -1,0 +1,21 @@
+[package]
+name = "sync-model"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A small model that checks the sync rules of ADR 115 before they are built (ADR 116). Uses no code of PetaJournal"
+publish = false
+
+# Not a member of the journal or client workspace: the model has its own Cargo.lock, so that its
+# setup shows that it does not depend on PetaJournal (ADR 116)
+[workspace]
+
+# No dependencies: step 1 of ADR 116 drives fixed sequences by hand. Whether a search over every
+# order (and its crate) is added is step 2, decided by the developer
+[dependencies]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

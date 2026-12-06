@@ -1,0 +1,20 @@
+# `cargo cov` measures the test coverage of sync-model with cargo-llvm-cov (ADR 116). It prints a
+# table per file; `cargo cov --html` writes a browsable report to target/llvm-cov/html/.
+# Setup, once: `rustup component add llvm-tools-preview` and
+# `cargo install cargo-llvm-cov --locked`.
+#
+# Below 90% of the lines, `cargo cov` fails, and so does the CI. The lines are counted over the
+# whole crate, not file by file.
+#
+# Why `--no-rustc-wrapper`: the other workspaces build without the wrapper of cargo-llvm-cov,
+# which left some crates without instrumentation on Windows (2026-11-25); this crate builds the
+# same way.
+#
+# No file is left out: the crate is a library that only its tests run.
+[alias]
+cov = [
+    "llvm-cov",
+    "--no-rustc-wrapper",
+    "--fail-under-lines",
+    "90",
+]
