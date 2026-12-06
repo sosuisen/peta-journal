@@ -4,7 +4,7 @@
 
 ## 状態
 
-- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`、先頭 8f150304（main 9c013e1f から 7 コミット、client のみ）。PUSH_STATE
+- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`、先頭 8f150304（main 9c013e1f から 7 コミット、client のみ）。push した（ユーザーの許可あり）。
 - PR 本文の下書き：`scratch/pr-body-1740.md`（タイトルは 1 行目）。PR は作っていない。
 
 ## 足したコミット
