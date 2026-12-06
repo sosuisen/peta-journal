@@ -491,7 +491,7 @@ impl<'a> Judge<'a> {
                     .and_then(|h| self.first_seen(&device, h))
                     .map(|e| e.t_local)
             };
-            let class = mtime::classify(set, read, seen.unwrap_or(i64::MIN / 2));
+            let class = mtime::classify(set, read, seen);
             self.out.mtime_classes.insert(device, class.to_string());
         }
     }

@@ -54,8 +54,8 @@ const ARRIVAL_BEFORE_NS: i64 = 5_000_000_000;
 const ARRIVAL_AFTER_NS: i64 = 1_000_000_000;
 
 /// The class of the mtime `read` on B of a file whose mtime A `set`. `first_seen_ms` is when
-/// the agent of B first saw that version, on the clock of B.
-pub fn classify(set: i64, read: i64, first_seen_ms: i64) -> MtimeClass {
+/// the agent of B first saw that version, on the clock of B, if it saw it.
+pub fn classify(set: i64, read: i64, first_seen_ms: Option<i64>) -> MtimeClass {
     if read == set {
         return MtimeClass::Same;
     }
@@ -70,8 +70,10 @@ pub fn classify(set: i64, read: i64, first_seen_ms: i64) -> MtimeClass {
             (false, false) => {}
         }
     }
-    let seen = first_seen_ms * 1_000_000;
-    if (seen - ARRIVAL_BEFORE_NS..=seen + ARRIVAL_AFTER_NS).contains(&read) {
+    if let Some(seen) = first_seen_ms.and_then(|ms| ms.checked_mul(1_000_000))
+        && (seen.saturating_sub(ARRIVAL_BEFORE_NS)..=seen.saturating_add(ARRIVAL_AFTER_NS))
+            .contains(&read)
+    {
         return MtimeClass::Arrival;
     }
     MtimeClass::Other
@@ -112,7 +114,7 @@ mod tests {
     // ナノ秒まで同じなら、「1. 同じ時刻」である。
     #[test]
     fn the_same_nanoseconds_are_the_same_time() {
-        assert_eq!(classify(SET, SET, SEEN_MS), MtimeClass::Same);
+        assert_eq!(classify(SET, SET, Some(SEEN_MS)), MtimeClass::Same);
     }
 
     // 100ナノ秒、マイクロ秒、ミリ秒、秒で切り捨てた値は、その単位で切り捨てた「1'」である。
@@ -120,19 +122,19 @@ mod tests {
     fn a_value_cut_to_a_unit_is_truncated_to_that_unit() {
         let set = 978_307_200_987_654_987;
         assert_eq!(
-            classify(set, 978_307_200_987_654_900, SEEN_MS),
+            classify(set, 978_307_200_987_654_900, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Ns100, How::Truncated)
         );
         assert_eq!(
-            classify(set, 978_307_200_987_654_000, SEEN_MS),
+            classify(set, 978_307_200_987_654_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Us, How::Truncated)
         );
         assert_eq!(
-            classify(set, 978_307_200_987_000_000, SEEN_MS),
+            classify(set, 978_307_200_987_000_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Ms, How::Truncated)
         );
         assert_eq!(
-            classify(set, 978_307_200_000_000_000, SEEN_MS),
+            classify(set, 978_307_200_000_000_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::S, How::Truncated)
         );
     }
@@ -142,15 +144,15 @@ mod tests {
     fn a_value_rounded_half_up_is_rounded_to_that_unit() {
         let set = 978_307_200_987_654_987;
         assert_eq!(
-            classify(set, 978_307_200_987_655_000, SEEN_MS),
+            classify(set, 978_307_200_987_655_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Ns100, How::HalfUp)
         );
         assert_eq!(
-            classify(set, 978_307_200_988_000_000, SEEN_MS),
+            classify(set, 978_307_200_988_000_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Ms, How::HalfUp)
         );
         assert_eq!(
-            classify(set, 978_307_201_000_000_000, SEEN_MS),
+            classify(set, 978_307_201_000_000_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::S, How::HalfUp)
         );
     }
@@ -159,7 +161,7 @@ mod tests {
     #[test]
     fn a_value_that_both_ways_give_is_either() {
         assert_eq!(
-            classify(SET, 978_307_200_123_000_000, SEEN_MS),
+            classify(SET, 978_307_200_123_000_000, Some(SEEN_MS)),
             MtimeClass::Rounded(Unit::Ms, How::Either)
         );
     }
@@ -169,19 +171,19 @@ mod tests {
     fn a_value_near_the_first_sight_is_the_arrival_time() {
         let seen_ns = SEEN_MS * 1_000_000;
         assert_eq!(
-            classify(SET, seen_ns - 5_000_000_000, SEEN_MS),
+            classify(SET, seen_ns - 5_000_000_000, Some(SEEN_MS)),
             MtimeClass::Arrival
         );
         assert_eq!(
-            classify(SET, seen_ns + 1_000_000_000, SEEN_MS),
+            classify(SET, seen_ns + 1_000_000_000, Some(SEEN_MS)),
             MtimeClass::Arrival
         );
         assert_eq!(
-            classify(SET, seen_ns - 5_000_000_001, SEEN_MS),
+            classify(SET, seen_ns - 5_000_000_001, Some(SEEN_MS)),
             MtimeClass::Other
         );
         assert_eq!(
-            classify(SET, seen_ns + 1_000_000_001, SEEN_MS),
+            classify(SET, seen_ns + 1_000_000_001, Some(SEEN_MS)),
             MtimeClass::Other
         );
     }
@@ -190,16 +192,23 @@ mod tests {
     #[test]
     fn the_set_time_wins_over_the_arrival_time() {
         let seen_ms = SET / 1_000_000;
-        assert_eq!(classify(SET, SET, seen_ms), MtimeClass::Same);
+        assert_eq!(classify(SET, SET, Some(seen_ms)), MtimeClass::Same);
     }
 
     // どれでもなければ、「3. Dropboxが定めた時刻の疑い」である。
     #[test]
     fn anything_else_is_other() {
         assert_eq!(
-            classify(SET, SET + 7_000_000_000, SEEN_MS),
+            classify(SET, SET + 7_000_000_000, Some(SEEN_MS)),
             MtimeClass::Other
         );
+    }
+
+    // 届いた時刻を見ていなければ、2には当てはめない。
+    #[test]
+    fn without_an_arrival_time_it_is_not_arrival() {
+        assert_eq!(classify(SET, SET + 7_000_000_000, None), MtimeClass::Other);
+        assert_eq!(classify(SET, 0, None), MtimeClass::Other);
     }
 
     // 判定は、結果の表に載せる短い言葉になる。
