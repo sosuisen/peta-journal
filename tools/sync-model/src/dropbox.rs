@@ -312,5 +312,9 @@ mod tests {
             conflicted_copy_name(".hidden", 1),
             ".hidden (conflicted copy 1)"
         );
+        assert_eq!(
+            conflicted_copy_name("dir/.hidden", 1),
+            "dir/.hidden (conflicted copy 1)"
+        );
     }
 }

@@ -715,13 +715,89 @@ mod tests {
         let on_q = world.create_item(A, Q, Y);
         let gone = world.create_item(A, P, ItemId('Z'));
         let deleted = world.delete_item(A, ItemId('Z'));
+        let left = world.create_item(A, P, ItemId('W'));
+        let moved = world.move_item(A, ItemId('W'), Q);
         world.export(A, P);
         world.export(A, Q);
         assert_eq!(
             page_file(&world, A, P).history,
             BTreeSet::from([on_p, gone, deleted])
         );
-        assert_eq!(page_file(&world, A, Q).history, BTreeSet::from([on_q]));
+        assert_eq!(
+            page_file(&world, A, Q).history,
+            BTreeSet::from([on_q, left, moved])
+        );
+    }
+
+    /// Device B holds v1 of page P and Q, and the sync-info file of v3 of P, which device A
+    /// exported twice more after changing X.
+    fn sync_file_ahead_of_the_page_file() -> World {
+        let mut world = World::new(&[A, B]);
+        world.create_item(A, P, X);
+        world.create_item(A, Q, Y);
+        world.settle(100).unwrap();
+        for _ in 0..2 {
+            world.edit(A, X);
+            world.export(A, P);
+        }
+        world.upload(A, &sync_file_name(P));
+        world.download(B, &sync_file_name(P));
+        world
+    }
+
+    fn copy_into(world: &mut World, device: DeviceName, from: &str, to: &str) {
+        let folder = &mut world.devices.get_mut(&device).unwrap().folder;
+        let content = folder.get(from).unwrap().content.clone();
+        folder.write(to, content);
+    }
+
+    // 組の無い取り込みは、ほかのページのファイルがあっても、そのページの1つの同期情報のファイルのベクトルを使う。
+    #[test]
+    fn an_unpaired_import_reads_the_vector_of_its_own_sync_file() {
+        let mut world = sync_file_ahead_of_the_page_file();
+        assert_eq!(world.import(B, P), vec![Case::Unpaired]);
+        assert_eq!(world.device(B).page_vectors[&P].get(A), 3);
+    }
+
+    // 同期情報のファイルの競合コピーがあれば、組の無い取り込みは、ベクトルを使わない。
+    #[test]
+    fn an_unpaired_import_with_a_sync_copy_reads_no_vector() {
+        let mut world = sync_file_ahead_of_the_page_file();
+        copy_into(
+            &mut world,
+            B,
+            &sync_file_name(P),
+            ".peta/sync/P (conflicted copy 1).json",
+        );
+        assert_eq!(world.import(B, P), vec![Case::Unpaired]);
+        assert_eq!(world.device(B).page_vectors[&P].get(A), 1);
+    }
+
+    // ページのファイルの競合コピーがあれば、組の無い取り込みは、ベクトルを使わない。
+    #[test]
+    fn an_unpaired_import_with_a_page_copy_reads_no_vector() {
+        let mut world = sync_file_ahead_of_the_page_file();
+        copy_into(
+            &mut world,
+            B,
+            &page_file_name(P),
+            "P (conflicted copy 1).md",
+        );
+        assert_eq!(world.import(B, P), vec![Case::Unpaired, Case::Unpaired]);
+        assert_eq!(world.device(B).page_vectors[&P].get(A), 1);
+    }
+
+    // 落ち着くまで回すことは、何かを変えた手だけを数え、上限ちょうどの手数なら成功する。
+    #[test]
+    fn settling_counts_the_steps_that_changed_something() {
+        let mut world = World::new(&[A, B]);
+        world.create_item(A, P, X);
+        // An export, two uploads, two downloads, one import
+        assert_eq!(world.settle(6), Ok(6));
+        world.edit(A, X);
+        world.begin_export(A, P, Order::PageFirst);
+        // The second file of the export, then the same five steps
+        assert_eq!(world.settle(6), Ok(6));
     }
 
     // 取り込みは、採った項目と、ページのファイルの履歴を、端末に入れる。
