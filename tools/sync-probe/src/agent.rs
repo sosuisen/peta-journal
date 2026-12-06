@@ -460,6 +460,12 @@ impl Inner {
             self.record(blank(&c, Kind::Overflow, "rescan"));
         }
         for path in &event.paths {
+            let is_dir = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+            // The folder of the run itself, when it arrives
+            if is_dir && path == &self.probe.watched().join(c.run.as_str()) {
+                self.read_inside(&c, "");
+                continue;
+            }
             let Some((run, rel)) = self.probe.locate(path) else {
                 continue;
             };
@@ -469,7 +475,21 @@ impl Inner {
             let mut notified = blank(&c, Kind::Notify, &format!("{:?}", event.kind));
             notified.path = Some(rel.clone());
             self.record(notified);
-            self.read_now(&c, &rel);
+            if is_dir {
+                self.read_inside(&c, &format!("{rel}/"));
+            } else {
+                self.read_now(&c, &rel);
+            }
+        }
+    }
+
+    /// Reads the files under a folder that has just appeared. The watcher watches a new folder
+    /// only once it has seen it, so it never tells of the files that came with it.
+    fn read_inside(&self, c: &Context, prefix: &str) {
+        for entry in self.probe.snapshot(&c.run) {
+            if entry.kind == EntryKind::File && entry.path.starts_with(prefix) {
+                self.read_now(c, &entry.path);
+            }
         }
     }
 
@@ -887,6 +907,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the watcher did not read g.txt");
+    }
+
+    // 中身を持って現れたフォルダーは、見張りが中のファイルを知らせないので、現れた時に中を読む。回のフォルダーそのものも同じである。
+    #[test]
+    fn a_folder_that_arrives_with_files_is_read_at_once() {
+        let s = setup(1_000_000);
+        begin(&s.agent, "run-1");
+        let outside = s._dropbox.path().join("ready");
+        std::fs::create_dir_all(outside.join("sub")).unwrap();
+        let bytes = framing::framed("ready", 300);
+        std::fs::write(outside.join("a.txt"), &bytes).unwrap();
+        std::fs::write(outside.join("sub").join("b.txt"), &bytes).unwrap();
+        std::fs::rename(&outside, s._dropbox.path().join(PROBE_FOLDER).join("run-1")).unwrap();
+        let full = Some(framing::hash(&bytes));
+        let read = |path: &str| {
+            s.agent
+                .events(0)
+                .iter()
+                .any(|e| e.kind == Kind::Read && e.path.as_deref() == Some(path) && e.hash == full)
+        };
+        // Sooner than the scan, which runs each second
+        for _ in 0..50 {
+            if read("a.txt") && read("sub/b.txt") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "the files of the folder were not read: {:?}",
+            s.agent.events(0)
+        );
     }
 
     // 1秒ごとの走査は、ファイルが現れたことと消えたことを記録する。
