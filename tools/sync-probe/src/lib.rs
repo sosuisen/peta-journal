@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod cli;
+pub mod conductor;
 pub mod framing;
 pub mod http;
 pub mod judge;
