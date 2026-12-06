@@ -756,7 +756,8 @@ mod tests {
     fn an_unpaired_import_reads_the_vector_of_its_own_sync_file() {
         let mut world = sync_file_ahead_of_the_page_file();
         assert_eq!(world.import(B, P), vec![Case::Unpaired]);
-        assert_eq!(world.device(B).page_vectors[&P].get(A), 3);
+        let exported = world.device(A).counter;
+        assert_eq!(world.device(B).page_vectors[&P].get(A), exported);
     }
 
     // 同期情報のファイルの競合コピーがあれば、組の無い取り込みは、ベクトルを使わない。
