@@ -198,6 +198,36 @@ impl ProbeRoot {
         read_file(&target)
     }
 
+    /// Reads one file of the run as the snapshot does, with its content: the content of a
+    /// folder or a link is `None`, and a link is not followed.
+    pub fn look(&self, run: &RunId, path: &str) -> Result<(Option<Vec<u8>>, Entry), ProbeError> {
+        let target = self.resolve(run, path)?;
+        self.check_folders(&target)?;
+        let shown = path
+            .split_once('/')
+            .map_or(path, |(_, rest)| rest)
+            .to_string();
+        let name = target
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let meta = fs::symlink_metadata(&target)?;
+        let hidden = is_hidden(&name, &meta);
+        if is_link(&meta) {
+            return Ok((None, entry(shown, EntryKind::Link, hidden)));
+        }
+        if meta.is_dir() {
+            return Ok((None, entry(shown, EntryKind::Dir, hidden)));
+        }
+        let (bytes, meta) = read_with_metadata(&target)?;
+        let mut e = entry(shown, EntryKind::File, hidden);
+        e.size = Some(bytes.len() as u64);
+        e.hash = Some(hash(&bytes));
+        e.mtime = mtime_of(&meta);
+        Ok((Some(bytes), e))
+    }
+
     /// The hash of the file now, or `None` when there is none.
     pub fn hash_of(&self, run: &RunId, path: &str) -> Result<Option<String>, ProbeError> {
         match self.read(run, path) {
@@ -421,10 +451,15 @@ fn write_file(path: &Path, bytes: &[u8], mtime: Option<i64>) -> Result<(), Probe
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, ProbeError> {
+    read_with_metadata(path).map(|(bytes, _)| bytes)
+}
+
+/// The content of a file and the metadata of the same open handle.
+fn read_with_metadata(path: &Path) -> Result<(Vec<u8>, Metadata), ProbeError> {
     let mut file = open_no_follow(path, OpenOptions::new().read(true))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    Ok((bytes, file.metadata()?))
 }
 
 #[cfg(windows)]
@@ -486,11 +521,11 @@ fn entry(path: String, kind: EntryKind, hidden: bool) -> Entry {
 
 fn file_entry(full: &Path, path: String, hidden: bool) -> Entry {
     let mut e = entry(path, EntryKind::File, hidden);
-    match read_file(full) {
-        Ok(bytes) => {
+    match read_with_metadata(full) {
+        Ok((bytes, meta)) => {
             e.size = Some(bytes.len() as u64);
             e.hash = Some(hash(&bytes));
-            e.mtime = fs::symlink_metadata(full).ok().and_then(|m| mtime_of(&m));
+            e.mtime = mtime_of(&meta);
         }
         Err(ProbeError::Io(err)) => e.error = Some(describe(&err)),
         Err(err) => e.error = Some(err.to_string()),
