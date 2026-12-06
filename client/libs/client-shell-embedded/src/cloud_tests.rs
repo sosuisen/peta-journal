@@ -1155,4 +1155,44 @@ mod phone_overwrite {
             "{seen}"
         );
     }
+
+    // コピーを作ったところでアプリが止まり、その間にPCがページを消すと、コピーはページと同じ内容のまま、取り込まれずに手元で待つ。待っているコピーは、Dropboxに上がらない。上がると、PCでも取り込まれずに待ち続ける。
+    #[test]
+    fn a_copy_that_waits_is_not_uploaded_when_the_pc_deleted_the_page() {
+        let (phone, dropbox) = start();
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.offline.lock().unwrap() = true;
+        assert_eq!(
+            phone.round(&dropbox),
+            PetaSyncState::Failed { offline: true }
+        );
+        thread::sleep(Duration::from_millis(1100));
+        pc_adds(&dropbox, Pc::App, "from the pc");
+        // The first half of the download over the page, and then the app stops
+        let folder = client_cloud_sync::MarkdownFolder::new(
+            phone.dir.path().join("markdown"),
+            phone.dir.path().join("downloads"),
+        );
+        folder.keep_copy("docs/a.md").unwrap();
+        // As the app does when it starts
+        phone.core.sync();
+        dropbox.files.lock().unwrap().remove(A);
+        *dropbox.offline.lock().unwrap() = false;
+
+        phone.round(&dropbox);
+        phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        let cloud: Vec<String> = dropbox.files.lock().unwrap().keys().cloned().collect();
+        assert!(
+            !cloud.iter().any(|name| name.contains("conflicted copy")),
+            "{cloud:?} {seen}"
+        );
+        assert_eq!(
+            copies_and_backups(&phone, &dropbox),
+            ["a (phone's conflicted copy).md"],
+            "{seen}"
+        );
+    }
 }
