@@ -1,0 +1,17 @@
+diff --git a/journal/journal-core/tests/it/sync_sim/world.rs b/journal/journal-core/tests/it/sync_sim/world.rs
+index 9e6e3133..353528cc 100644
+--- a/journal/journal-core/tests/it/sync_sim/world.rs
++++ b/journal/journal-core/tests/it/sync_sim/world.rs
+@@ -918,6 +918,12 @@ impl World {
+                 self.apply(&on(d, Act::Scan));
+                 self.apply(&on(d, Act::Answer));
+             }
++            // A scan can take in the file an export waited for: the export is tried again
++            // before the round counts as one that changed nothing
++            for d in 0..self.devs.len() {
++                self.apply(&on(d, Act::Export));
++                self.apply(&on(d, Act::Up));
++            }
+             if self.print() == before {
+                 return true;
+             }
