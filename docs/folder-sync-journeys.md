@@ -159,9 +159,9 @@ PC B の Watcher: `.dropbox.cache` 配下は無視(`.` で始まるフォルダ�
 片方にだけあるアイテム:
 
 - DB にだけあるアイテムは、前回の同期より後に変えたか、まだ書き出していなければ残す。それ以外は、相手が消したとみなして消す
-- ファイルにだけあるアイテムは足す。ただし、ユーザーがこの PC で、そのアイテムの `modified` より後に消したもの(`deleted_items` テーブル)は足さない。足さないアイテムの `modified` が、消したときのアイテムの日付(`deleted_items` の `item_modified_date`)より後なら、相手の編集なので、届いたファイルを `name.conflict-remote-yyyyMMdd-HHmmss.md` として残す(ADR 105)
+- ファイルにだけあるアイテムは足す。ただし、ユーザーがこの PC で、そのアイテムの `modified` より後に消したもの(`deleted_items` テーブル)は足さない。足さないアイテムの `modified` が、消したときのアイテムの日付(`deleted_items` の `item_modified_date`)より後なら、相手の編集なので、届いたファイルを `name.conflict-<端末名>-remote-yyyyMMdd-HHmmss.md` として残す(ADR 105、ADR 113)
 
-この PC で見ていないファイルの変更が負けたときは、ファイルを `name.conflict-remote-yyyyMMdd-HHmmss.md` として残す。この PC で変えて、まだファイルに書いていない項目がファイルに負けたときは、取り込む前のページを `name.conflict-local-yyyyMMdd-HHmmss.md` として残す(ADR 105)。アトラスは今までどおりページ単位で、DB が新しければファイルをバックアップして DB から書き直す。
+この PC で見ていないファイルの変更が負けたときは、ファイルを `name.conflict-<端末名>-remote-yyyyMMdd-HHmmss.md` として残す。この PC で変えて、まだファイルに書いていない項目がファイルに負けたときは、取り込む前のページを `name.conflict-<端末名>-local-yyyyMMdd-HHmmss.md` として残す(ADR 105)。`<端末名>` は控えを書いた端末の名前(6 文字の 16 進数)で、`local` と `remote` はその端末から見た向きである(ADR 113)。アトラスは今までどおりページ単位で、DB が新しければファイルをバックアップして DB から書き直す。
 
 ### 補足: 書き戻し(write back)は 1 往復で収束する
 
