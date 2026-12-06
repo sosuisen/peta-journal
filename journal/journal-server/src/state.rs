@@ -121,6 +121,11 @@ impl AppState {
             configuration::ensure_sub_dirs(&core.config.markdown_dir());
         }
         core.start_up();
+        // The user finds here which device a conflict backup names (ADR 113, decision 4)
+        match core.device_name() {
+            Ok(name) => tracing::info!("Device name: {name} (in the names of conflict backups)"),
+            Err(e) => tracing::warn!("Could not name this device: {e:#}"),
+        }
 
         let JournalCore {
             db,
@@ -145,6 +150,7 @@ impl AppState {
             confirm,
             dtos,
             ids,
+            this_device: _,
         } = core;
         Ok(Arc::new(AppState {
             settings,
