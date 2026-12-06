@@ -6,6 +6,7 @@ use std::path::Path;
 
 use hmtid::Hmtid;
 use journal_core::clock::{Clock, RISE_LIMIT_MILLIS};
+use journal_core::domain::model::ItemPosition;
 use journal_core::infrastructure::export::import_service::Outcome;
 use journal_core::infrastructure::export::path_mapper::conflict_time;
 
@@ -569,5 +570,70 @@ fn an_item_moved_within_its_page_that_loses_to_a_later_edit_is_kept_as_a_local_c
     assert!(
         copy.find("\ny\n").unwrap() < copy.find("\nx\n").unwrap(),
         "{copy}"
+    );
+}
+
+/// A device whose clock is an hour ahead of the system: the times the file system gives
+/// its files are earlier than all its dates, so they decide nothing
+fn an_hour_ahead(dir: &Path) -> Device {
+    Device::with_clock_ahead_by(dir, 3_600_000)
+}
+
+/// B sends its file of the page after A sent its own: the cloud keeps the file of A, and B
+/// gets it with its own file as a conflicted copy, under the name given
+fn loses_in_the_cloud(b: &Device, a: &Device, copy: &str) {
+    std::fs::write(b.root.join(copy), b.file(PAGE)).unwrap();
+    b.deliver(a, PAGE);
+}
+
+/// Every text the two devices hold, on their pages and in their `.conflict` files
+fn every_text(devices: [&Device; 2], page: &Hmtid) -> String {
+    let mut texts = String::new();
+    for device in devices {
+        texts += &device.bodies(page).join("\n");
+        for copy in device.conflicts() {
+            texts += &text_of(&copy);
+        }
+    }
+    texts
+}
+
+// 書き出した編集がクラウドで負けて競合コピーになり、そのあと相手が同じ項目を後から動かしても、編集の文は控えに残る。コピーはページのファイルの後に取り込む（#1769）。
+#[test]
+fn a_written_edit_that_lost_in_the_cloud_is_kept_when_a_later_move_of_the_other_device_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_devices_made(dir.path(), an_hour_ahead, an_hour_ahead);
+    let page = a.page_in("d/", "a").unwrap();
+    let x = a.add(&page, "x");
+    let y = a.add(&page, "y");
+    b.receive(&a, PAGE);
+    // The steps of seed 584 of the simulation, with the copies taken in after the file of
+    // the page, whatever order the folder lists them in
+    a.write(&x, "x from A");
+    a.export();
+    b.acts_after(&a);
+    b.write(&y, "y from B");
+    let first_copy = "docs/d/a (B's conflicted copy 2026-12-06).md";
+    loses_in_the_cloud(&b, &a, first_copy);
+    a.acts_after(&b);
+    a.core
+        .item_service
+        .move_items(std::slice::from_ref(&y), &page, &ItemPosition::First, None)
+        .unwrap();
+    b.acts_after(&a);
+    b.sync(PAGE);
+    b.sync(first_copy);
+    // B writes the page with both edits, and loses in the cloud again: A sent the move first
+    a.export();
+    let second_copy = "docs/d/a (B's conflicted copy 2026-12-07).md";
+    loses_in_the_cloud(&b, &a, second_copy);
+    b.sync(PAGE);
+    b.sync(second_copy);
+    a.receive(&b, PAGE);
+
+    assert!(
+        every_text([&a, &b], &page).contains("y from B"),
+        "the text is lost: {:?}",
+        [a.conflicts(), b.conflicts()]
     );
 }
