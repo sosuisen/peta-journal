@@ -173,6 +173,25 @@ impl MarkdownFolder {
         placed
     }
 
+    /// The first half of putting a file over a page that is set aside: the page gets its
+    /// conflicted copy. Nothing is done for a file that is not set aside, or is not here.
+    /// It is apart for the tests, which stop between the two halves.
+    pub fn keep_copy(&self, path: &str) -> io::Result<()> {
+        let _one = self.placing.lock().unwrap();
+        match find_without_case(&self.root, path) {
+            Some(found) => self.keep(&found, path),
+            None => Ok(()),
+        }
+    }
+
+    fn keep(&self, page: &Path, path: &str) -> io::Result<()> {
+        let name = page.file_name().unwrap_or_default().to_string_lossy();
+        if !page.is_file() || !Self::is_set_aside(path, &name) {
+            return Ok(());
+        }
+        fs::rename(page, Self::copy_of(page))
+    }
+
     fn place(&self, part: &Path, path: &str, aside: bool) -> Result<(), SyncError> {
         let _one = self.placing.lock().unwrap();
         let mut folders: Vec<&str> = parts(path).collect();
@@ -191,12 +210,10 @@ impl MarkdownFolder {
         }
         // The same file under another spelling, as after it was renamed in the cloud
         if let Some(old) = child(&dir, last) {
-            let name = old.file_name().unwrap_or_default().to_string_lossy();
-            if aside && old.is_file() && Self::is_set_aside(path, &name) {
-                fs::rename(&old, Self::copy_of(&old))?;
-            } else {
-                let _ = fs::remove_file(old);
+            if aside {
+                self.keep(&old, path)?;
             }
+            let _ = fs::remove_file(old);
         }
         fs::rename(part, dir.join(last))?;
         Ok(())

@@ -1109,4 +1109,50 @@ mod phone_overwrite {
         assert_eq!(phone.bodies(), ["one", "two", "X from the phone"], "{seen}");
         assert!(dropbox.content(A).unwrap().contains("\ntwo\n"), "{seen}");
     }
+
+    // ダウンロードは済んだが、コピーを作ってから新しい版を置くまでの間にアプリが止められても、開き直したときにページは消えず、IDは変わらない。次の同期で、スマホで足した項目もPCで足した項目も残り、コピーは残らない。
+    #[test]
+    fn a_page_keeps_its_ids_when_the_app_stops_between_the_copy_and_the_new_version() {
+        let (phone, dropbox) = start();
+        let page = page_id(&phone);
+        phone.add("X from the phone");
+        thread::sleep(Duration::from_millis(50));
+        *dropbox.offline.lock().unwrap() = true;
+        assert_eq!(
+            phone.round(&dropbox),
+            PetaSyncState::Failed { offline: true }
+        );
+        thread::sleep(Duration::from_millis(1100));
+        pc_adds(&dropbox, Pc::App, "from the pc");
+        *dropbox.offline.lock().unwrap() = false;
+        // The first half of the download over the page, and then the app stops
+        let folder = client_cloud_sync::MarkdownFolder::new(
+            phone.dir.path().join("markdown"),
+            phone.dir.path().join("downloads"),
+        );
+        folder.keep_copy("docs/a.md").unwrap();
+        // As the app does when it starts
+        phone.core.sync();
+        assert_eq!(page_id(&phone), page);
+        assert!(phone.bodies().iter().any(|b| b == "X from the phone"));
+
+        let state = phone.round(&dropbox);
+
+        let seen = report(&phone, &dropbox, "X from the phone");
+        assert_eq!(state, PetaSyncState::Idle, "{seen}");
+        assert_eq!(page_id(&phone), page, "{seen}");
+        assert_eq!(
+            phone.bodies(),
+            ["one", "two", "X from the phone", "from the pc"],
+            "{seen}"
+        );
+        let cloud = dropbox.content(A).unwrap();
+        assert!(cloud.contains("X from the phone"), "{seen}");
+        assert!(cloud.contains("from the pc"), "{seen}");
+        assert_eq!(
+            copies_and_backups(&phone, &dropbox),
+            Vec::<String>::new(),
+            "{seen}"
+        );
+    }
 }
