@@ -388,13 +388,12 @@ fn a_text_changed_at_the_same_date_as_the_edit_of_the_device_that_moved_the_item
         first.receive_in(order, &second);
         settle(&first, &second, order);
 
-        let (held, [kept_by_first, kept_by_second]) = end(&first, &second, &pages);
-        let on_a_page = held.iter().flatten().any(|body| body == "y other");
+        let (held, [kept_by_first, _]) = end(&first, &second, &pages);
+        assert_eq!(held, texts(&["x edited", "z", "added"], &["w", "y mover"]));
         assert!(
-            on_a_page || kept_by_first.contains("y other") || kept_by_second.contains("y other"),
-            "the text is lost: {held:?}, backups: {:?} {:?}",
-            first.conflicts(),
-            second.conflicts()
+            kept_by_first.contains("y other"),
+            "the text is lost: {:?}",
+            first.conflicts()
         );
     }
 }
