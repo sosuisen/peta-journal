@@ -1,3 +1,5 @@
 //! sync-probe: checks how the cloud storage delivers files between three devices (ADR 114).
 
 pub mod framing;
+pub mod probe_root;
+pub mod wire;
