@@ -4,8 +4,8 @@
 
 ## 状態
 
-- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`（main 9c013e1f から、4 コミット、先頭 80bc5c0d）。**まだ push していない**（ユーザーの許可を待つ）。PR は作っていない。
-- #1740 へのコメントの下書き：`scratch/comment-1740.md`。**まだ投稿していない**（ユーザーの許可を待つ）。
+- ブランチ `fix/phone-keeps-what-it-has-not-uploaded`（main 9c013e1f から、4 コミット、先頭 80bc5c0d）。push した（ユーザーの許可あり）。PR は作っていない。
+- #1740 へのコメントの下書き：`scratch/comment-1740.md`。#1740 に投稿した（ユーザーの許可あり）。
 
 ## コミット
 
