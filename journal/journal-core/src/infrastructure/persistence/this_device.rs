@@ -1,11 +1,14 @@
 //! The name of this device (ADR 113): made once, the first time it is asked for, and kept in
 //! the table `this_device` of the database. It is never made again and never synced.
 
+use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::db::Db;
+use crate::domain::device_name;
 
 /// Gives the name of this device, and makes it the first time.
 pub struct ThisDevice {
@@ -29,14 +32,51 @@ impl ThisDevice {
     /// core cannot read: `identifierForVendor` on iOS, `ANDROID_ID` on Android (ADR 113). A
     /// shell gives it before the first sync; once a name is kept, the id changes nothing.
     pub fn give_id(&self, id: &str) {
-        let _ = id;
+        *self.given_id.lock() = Some(id.to_string());
     }
 
     /// The name of this device. The first time, it is made from the id of the device and
     /// kept; from then on the kept name is given.
     pub fn name(&self) -> anyhow::Result<String> {
-        Ok(String::new())
+        let conn = self.db.conn()?;
+        if let Some(name) = kept(&conn)? {
+            return Ok(name);
+        }
+        // Another thread may keep its name first; the name kept is then the one given
+        conn.execute(
+            "INSERT OR IGNORE INTO this_device (id, device_name) VALUES (1, ?)",
+            [self.make()],
+        )?;
+        kept(&conn)?.ok_or_else(|| anyhow::anyhow!("The name of this device was not kept"))
     }
+
+    /// A new name: of the id a shell gave, else of the id the OS gives, else of the time and
+    /// chance. A blank id is none: every device would have the same name of it.
+    fn make(&self) -> String {
+        let usable = |id: Option<String>| id.filter(|id| !id.trim().is_empty());
+        let id = usable(self.given_id.lock().clone()).or_else(|| usable((self.read_id)()));
+        match id {
+            Some(id) => device_name::from_device_id(&id),
+            None => device_name::from_time_and_chance(self.db.device_now_millis(), chance()),
+        }
+    }
+}
+
+fn kept(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT device_name FROM this_device WHERE id = 1",
+        [],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Random bits, from the keys the standard library seeds for each hash map, so that no crate
+/// of random numbers is needed for a name made once.
+fn chance() -> u64 {
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
 }
 
 #[cfg(test)]
