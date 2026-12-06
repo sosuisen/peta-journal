@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -27,6 +27,20 @@ impl MarkdownFolder {
     pub const MARKDOWN: &'static str = ".md";
     /// The folder of the images of the pages, with the `/` after it.
     pub const ASSETS: &'static str = "assets/";
+    /// What names the copy of a page set aside. It holds "conflicted copy", by which the core
+    /// knows a conflicted copy ([`MarkdownFolder::is_copy`]).
+    ///
+    /// Why not the words of the language of the phone, as Dropbox writes them: the name is
+    /// ours, not Dropbox's, so it is the same on every phone, and the core needs to know
+    /// only this one.
+    pub const COPY: &'static str = "phone's conflicted copy";
+    /// The words by which the core knows a conflicted copy: those that Dropbox writes, in
+    /// English and in Japanese (`COPY_MARKERS` in the `path_mapper.rs` of the core).
+    const COPY_MARKERS: [&'static str; 2] = ["conflicted copy", "競合コピー"];
+    /// The folders of the pages, in lower case: the documents and the journals.
+    const PAGES: [&'static str; 2] = ["docs", "journals"];
+    /// What a conflict backup of the core has in its name (ADR 105).
+    const BACKUP: &'static str = ".conflict";
     /// The definitions of the properties, which the core takes in (ADR 046).
     pub const DEFINITIONS: &'static str = "settings/properties.json";
 
@@ -67,6 +81,64 @@ impl MarkdownFolder {
         }
     }
 
+    /// True for a file that is set aside when a download replaces it: a page, in one of
+    /// the folders of the pages. `name` is the name of the file as it is spelled here.
+    ///
+    /// A conflict backup is none: the core could take a copy of it in as a new page (#1734).
+    /// A copy is none: the core finds no page for the copy of a copy, and it would wait
+    /// forever. A Markdown file outside the folders of the pages is none: the core never
+    /// takes it in, so its copy would never go.
+    fn is_set_aside(path: &str, name: &str) -> bool {
+        let folder = parts(path).next().unwrap_or_default().to_lowercase();
+        let name = name.to_lowercase();
+        Self::PAGES.contains(&folder.as_str())
+            && name.ends_with(Self::MARKDOWN)
+            && !name.contains(Self::BACKUP)
+            && !Self::is_copy(&name)
+    }
+
+    /// True for the path of a conflicted copy, as the core sees it (`conflicted_copy_of` in
+    /// its `path_mapper.rs`): `<page> (<words with a marker>).md`. The copies of this app and
+    /// those that Dropbox makes are such.
+    ///
+    /// Why not call the core: this crate does not depend on journal-core, which would bring
+    /// its database and its search into a crate that only copies files. A test of
+    /// client-shell-embedded, which has both, holds the two together.
+    pub fn is_copy(path: &str) -> bool {
+        let path = crate::fold(path);
+        path.strip_suffix(Self::MARKDOWN)
+            .and_then(|base| base.strip_suffix(')'))
+            .and_then(|base| base.rsplit_once(" ("))
+            .is_some_and(|(_, note)| Self::COPY_MARKERS.iter().any(|m| note.contains(m)))
+    }
+
+    /// The names of the conflicted copies of a page, in the order in which they are given,
+    /// as a cloud folder gives them: `notes (phone's conflicted copy).md`, then with a
+    /// number. The journal core takes such a file in as one more version of the page, and
+    /// deletes it then.
+    fn names_of_copies(page: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+        let name = page.file_name().unwrap_or_default().to_string_lossy();
+        let stem = name[..name.len().saturating_sub(Self::MARKDOWN.len())].to_string();
+        (1..)
+            .map(move |number| match number {
+                1 => format!("{stem} ({}){}", Self::COPY, Self::MARKDOWN),
+                n => format!("{stem} ({} {n}){}", Self::COPY, Self::MARKDOWN),
+            })
+            .map(|name| page.with_file_name(name))
+    }
+
+    /// The copies of the page that are here.
+    fn copies_of(page: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+        Self::names_of_copies(page).take_while(|copy| copy.exists())
+    }
+
+    /// The first name of a copy of the page that is free.
+    fn copy_of(page: &Path) -> PathBuf {
+        Self::names_of_copies(page)
+            .find(|copy| !copy.exists())
+            .unwrap_or_else(|| page.to_path_buf())
+    }
+
     /// The hash of the content of the file, as `of` makes it: each cloud has its own way.
     /// `None` when the file is not here, or cannot be read.
     pub fn content_hash(
@@ -105,17 +177,71 @@ impl MarkdownFolder {
         path: &str,
         write: impl FnOnce(&Path) -> Result<(), SyncError>,
     ) -> Result<(), SyncError> {
+        self.put_over(path, false, write)
+    }
+
+    /// Puts a file as [`MarkdownFolder::put`] does. With `aside`, a page that is at the path
+    /// is not lost: a conflicted copy of it is made first, when the content is whole.
+    ///
+    /// Why not make the copy before `write`: a download that fails would leave a copy of a
+    /// page that nothing replaced.
+    pub fn put_over(
+        &self,
+        path: &str,
+        aside: bool,
+        write: impl FnOnce(&Path) -> Result<(), SyncError>,
+    ) -> Result<(), SyncError> {
         fs::create_dir_all(&self.temp)?;
         let number = self.parts.fetch_add(1, Ordering::Relaxed);
         let part = self
             .temp
             .join(format!("download-{}-{number}.part", std::process::id()));
-        let placed = write(&part).and_then(|()| self.place(&part, path));
+        let placed = write(&part).and_then(|()| self.place(&part, path, aside));
         let _ = fs::remove_file(&part);
         placed
     }
 
-    fn place(&self, part: &Path, path: &str) -> Result<(), SyncError> {
+    /// The first half of putting a file over a page that is set aside: the page gets its
+    /// conflicted copy. Nothing is done for a file that is not set aside, or is not here.
+    /// It is apart for the tests, which stop between the two halves.
+    ///
+    /// Why not `#[cfg(test)]`: the tests in `tests/` and those of client-shell-embedded build
+    /// this crate without `cfg(test)`. It is hidden from the docs, as no app calls it.
+    #[doc(hidden)]
+    pub fn keep_copy(&self, path: &str) -> io::Result<()> {
+        let _one = self.placing.lock().unwrap();
+        match find_without_case(&self.root, path) {
+            Some(found) => self.keep(&found, path),
+            None => Ok(()),
+        }
+    }
+
+    fn keep(&self, page: &Path, path: &str) -> io::Result<()> {
+        let name = page.file_name().unwrap_or_default().to_string_lossy();
+        if !page.is_file() || !Self::is_set_aside(path, &name) {
+            return Ok(());
+        }
+        // After a stop between the two halves, the copy of this very version is here already
+        let content = fs::read(page)?;
+        if Self::copies_of(page).any(|copy| fs::read(copy).is_ok_and(|kept| kept == content)) {
+            return Ok(());
+        }
+        // Why not rename the page: a stop before the new version is placed would leave the
+        // page without a file, and the core deletes such a page at the next start (#1740).
+        // The copy appears whole, as a downloaded file does
+        fs::create_dir_all(&self.temp)?;
+        let number = self.parts.fetch_add(1, Ordering::Relaxed);
+        let part = self
+            .temp
+            .join(format!("copy-{}-{number}.part", std::process::id()));
+        let copied = fs::File::create(&part)
+            .and_then(|mut file| file.write_all(&content).and_then(|()| file.sync_all()))
+            .and_then(|()| fs::rename(&part, Self::copy_of(page)));
+        let _ = fs::remove_file(&part);
+        copied
+    }
+
+    fn place(&self, part: &Path, path: &str, aside: bool) -> Result<(), SyncError> {
         let _one = self.placing.lock().unwrap();
         let mut folders: Vec<&str> = parts(path).collect();
         // A path without a name makes no file: the root is a folder
@@ -131,11 +257,19 @@ impl MarkdownFolder {
                 }
             };
         }
+        let new = dir.join(last);
         // The same file under another spelling, as after it was renamed in the cloud
         if let Some(old) = child(&dir, last) {
-            let _ = fs::remove_file(old);
+            if aside {
+                self.keep(&old, path)?;
+            }
+            // Under its own spelling, or one that the file system takes for it, the page is
+            // replaced in one step: it always has a file
+            if !is_same_file(&old, &new) {
+                let _ = fs::remove_file(old);
+            }
         }
-        fs::rename(part, dir.join(last))?;
+        fs::rename(part, new)?;
         Ok(())
     }
 
@@ -187,6 +321,26 @@ fn child(dir: &Path, name: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
 }
 
+/// True when the two paths name one file: the same path, or two spellings that the file
+/// system takes for one name, as the file system of iOS does with case and with letters
+/// composed or apart. The device and the inode tell it.
+///
+/// Why not on other systems: the app runs on Android and iOS only. Elsewhere, two spellings
+/// count as two files, and the old one is deleted before the new one is put.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (fs::metadata(a), fs::metadata(b)) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+    }
+    false
+}
+
 /// The place, and all that is in it when it is a folder: the files and folders in a folder
 /// come before the folder.
 fn bottom_up(place: &Path) -> Vec<PathBuf> {
@@ -198,4 +352,31 @@ fn bottom_up(place: &Path) -> Vec<PathBuf> {
     }
     found.push(place.to_path_buf());
     found
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    // 1つのファイルの2つの名前（ハードリンク）は、同じファイルと見なされる。大文字小文字や、文字の合成の形だけが違う名前を1つと見るファイルシステム（iOS）で、ページを先に消さずに、1回の名前の変更で置きかえるためである。ext4 ではその2つの名前が別のファイルになるので、ハードリンクで同じ形を作る。
+    #[test]
+    fn two_names_of_one_file_are_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("notes.md");
+        fs::write(&page, "- a").unwrap();
+        let other = dir.path().join("Notes.md");
+        fs::hard_link(&page, &other).unwrap();
+        assert!(is_same_file(&page, &other));
+    }
+
+    // 中身が同じでも、別のファイルは同じファイルと見なされない。名前の大文字小文字を区別するファイルシステム（Android）では、古い名前のファイルを消してから置く。
+    #[test]
+    fn two_files_with_the_same_content_are_not_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("notes.md");
+        let other = dir.path().join("Notes.md");
+        fs::write(&page, "- a").unwrap();
+        fs::write(&other, "- a").unwrap();
+        assert!(!is_same_file(&page, &other));
+    }
 }

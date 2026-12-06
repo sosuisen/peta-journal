@@ -1,10 +1,11 @@
 use crate::cloud::{Cloud, SyncError};
 use crate::download::count;
-use crate::Local;
+use crate::{Local, MarkdownFolder};
 
 /// Brings the pages that changed in the app to the folder in the cloud (ADR 031). It uploads
 /// the Markdown files, and the definitions of the properties, whose content is not what the
-/// cloud had when the app last heard of it. It deletes and moves nothing in the cloud.
+/// cloud had when the app last heard of it, but no conflicted copy. It deletes and moves
+/// nothing in the cloud.
 pub struct Uploader<'a> {
     cloud: &'a dyn Cloud,
     local: &'a Local,
@@ -28,6 +29,9 @@ impl<'a> Uploader<'a> {
         let changed: Vec<String> = folder
             .written()
             .into_iter()
+            // A copy is taken in and deleted here by the core. In the cloud, it would wait on
+            // every other device too (#1740)
+            .filter(|path| !MarkdownFolder::is_copy(path))
             .filter(|path| {
                 folder.content_hash(path, |file| self.cloud.content_hash(file))
                     != record.get(path).map(|known| known.content_hash)

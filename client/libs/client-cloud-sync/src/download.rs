@@ -113,10 +113,12 @@ impl<'a> Downloader<'a> {
             for _ in 0..self.threads.min(files.len()) {
                 scope.spawn(|| {
                     while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let put = self
-                            .local
-                            .folder
-                            .put(&file.path, |to| self.cloud.download(file, to));
+                        // A page here that the cloud never had is not written over: it stays
+                        // as a conflicted copy, and the core puts the two together (#1740)
+                        let aside = self.is_unsent(&file.path);
+                        let folder = &self.local.folder;
+                        let put =
+                            folder.put_over(&file.path, aside, |to| self.cloud.download(file, to));
                         match put {
                             Ok(()) => {
                                 let mut done = done.lock().unwrap();
