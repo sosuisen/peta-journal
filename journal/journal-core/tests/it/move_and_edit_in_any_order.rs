@@ -351,3 +351,51 @@ fn an_item_edited_and_written_after_its_move_leaves_a_backup_though_nothing_is_l
         assert_eq!(second.conflicts(), Vec::<String>::new());
     }
 }
+
+// 2台の時計がどちらも最後に見た日付より遅れていて（#1662）、動かした端末の編集と、もう1台の編集が同じ日付になっても、もう1台の文は失われない。動かした端末が自分の文をファイルに書き出したあとでも、違う文は.conflictに残る。2つのファイルのどちらを先に取り込んでも同じである。
+#[test]
+fn a_text_changed_at_the_same_date_as_the_edit_of_the_device_that_moved_the_item_is_kept() {
+    for order in [LEFT_PAGE_FIRST, NEW_PAGE_FIRST] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second, pages) = two_devices_with_two_pages(dir.path());
+        first.set_clock_back(600_000);
+        second.set_clock_back(600_000);
+        let date_of = |device: &Device, item: &Hmtid| {
+            let item = device.core.item_service.get_item_by_id(item).unwrap();
+            item.modified_date
+        };
+        first.move_to_page(&pages.y, &pages.b);
+        second.write(&pages.x, "x edited");
+        // Each change is dated one millisecond after the one before, so the device whose
+        // dates are behind makes changes until the next change of each gets the same date
+        loop {
+            let (of_first, of_second) = (date_of(&first, &pages.y), date_of(&second, &pages.x));
+            match of_first.cmp(&of_second) {
+                std::cmp::Ordering::Less => first.write(&pages.y, &format!("y {of_first}")),
+                std::cmp::Ordering::Greater => second.write(&pages.x, &format!("x {of_second}")),
+                std::cmp::Ordering::Equal => break,
+            }
+        }
+        second.write(&pages.x, "x edited");
+        second.write(&pages.y, "y other");
+        second.export();
+        first.write(&pages.y, "y mover 1");
+        first.write(&pages.y, "y mover");
+        first.export();
+        first.add(&pages.a, "added");
+        let (of_first, of_second) = (date_of(&first, &pages.y), date_of(&second, &pages.y));
+        assert_eq!(of_first, of_second, "the dates are apart");
+
+        first.receive_in(order, &second);
+        settle(&first, &second, order);
+
+        let (held, [kept_by_first, kept_by_second]) = end(&first, &second, &pages);
+        let on_a_page = held.iter().flatten().any(|body| body == "y other");
+        assert!(
+            on_a_page || kept_by_first.contains("y other") || kept_by_second.contains("y other"),
+            "the text is lost: {held:?}, backups: {:?} {:?}",
+            first.conflicts(),
+            second.conflicts()
+        );
+    }
+}
