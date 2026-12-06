@@ -1,17 +1,46 @@
 //! The id the OS gives this device, from which its name is made (ADR 113). A phone gives none
 //! here: its shell reads the id and gives it to the core.
+//!
+//! - Linux: `/etc/machine-id`, else `/var/lib/dbus/machine-id`, read here in the order of
+//!   ADR 113 (the crate `machine-uid` reads them the other way round).
+//! - Windows: `MachineGuid` of the key Cryptography in the registry, by `machine-uid`.
+//! - macOS: `IOPlatformUUID`, by `gethostuuid(3)` of `machine-uid`.
 
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
 /// The id the OS gives this device, or None when it cannot be read.
+#[cfg(target_os = "linux")]
+pub fn read() -> Option<String> {
+    first_id_in(&[
+        Path::new("/etc/machine-id"),
+        Path::new("/var/lib/dbus/machine-id"),
+    ])
+}
+
+/// The id the OS gives this device, or None when it cannot be read.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn read() -> Option<String> {
+    machine_uid::get()
+        .ok()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+}
+
+/// None: on a phone, the shell gives the id ([`super::persistence::ThisDevice::give_id`]).
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 pub fn read() -> Option<String> {
     None
 }
 
 /// The id in the first of the files that holds one, trimmed.
+#[cfg(any(target_os = "linux", test))]
 fn first_id_in(files: &[&Path]) -> Option<String> {
-    let _ = files;
-    None
+    files.iter().find_map(|file| {
+        let id = std::fs::read_to_string(file).ok()?;
+        let id = id.trim();
+        (!id.is_empty()).then(|| id.to_string())
+    })
 }
 
 #[cfg(test)]

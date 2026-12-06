@@ -57,6 +57,11 @@ parking_lot = "0.12"
 unicode-normalization = "0.1.26"
 uuid = "1.29.2"
 
+# The id the OS gives a computer, from which the name of the device is made (ADR 113). Linux
+# reads its file itself; a phone has its shell give the id
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+machine-uid = "0.6.0"
+
 [dev-dependencies]
 # The tests of this crate use its seams
 journal-core = { path = ".", features = ["test-hooks"] }
