@@ -400,12 +400,17 @@ impl ItemMerger {
                     }
                 }
             }
-            // The file holds the item as a file last held it here: the other device left it
-            // alone, and what it says is what the item said before it moved
+            // The file holds the item at the date a file last held it here, and the item
+            // changed here since: the other device left it alone, and what it says is what
+            // the item said before. With no change here since, a file here holds what the
+            // item says, so another text at that date is of another device (two clocks
+            // behind give the same date, #1662)
             let text_left_behind = match &on_another_page {
                 Some(there) if there.body != body => {
                     let last_in_file = ItemRepository::in_file_date_in(tx, &there.id)?;
-                    pi.modified.is_none() || pi.modified != last_in_file
+                    pi.modified.is_none()
+                        || pi.modified != last_in_file
+                        || Some(there.modified_date) == last_in_file
                 }
                 _ => false,
             };
