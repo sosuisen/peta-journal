@@ -129,3 +129,71 @@ fn a_record_that_cannot_be_read_counts_as_no_record() {
     );
     assert_eq!(sync.cloud.uploaded(), strings(&[]));
 }
+
+// アプリで変えてまだ上げていないページに、クラウドの別の版が届くと、アプリの版は上書きされず、競合コピーの名前で残る。コアがそれを、ページのもう1つの版として取り込む（#1740）。
+#[test]
+fn a_page_that_changed_here_stays_as_a_conflicted_copy_when_the_cloud_has_another_version() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- from the phone");
+    let theirs = sync.cloud.file("docs/notes.md", "- from the other device");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(
+        sync.here(),
+        strings(&["docs/notes (phone's conflicted copy).md", "docs/notes.md"])
+    );
+    let text = |name: &str| fs::read_to_string(sync.root.join("docs").join(name)).unwrap();
+    assert_eq!(text("notes.md"), "- from the other device");
+    assert_eq!(
+        text("notes (phone's conflicted copy).md"),
+        "- from the phone"
+    );
+}
+
+// その名前のコピーがまだ残っているときは、番号の付いた名前で残る。前のコピーは上書きされない。
+#[test]
+fn a_second_copy_of_a_page_gets_a_number_and_the_first_stays() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    sync.write("docs/notes.md", "- first from the phone");
+    let theirs = sync.cloud.file("docs/notes.md", "- b");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    sync.write("docs/notes.md", "- second from the phone");
+    let theirs = sync.cloud.file("docs/notes.md", "- c");
+    sync.download_since("c2", "c3", false, vec![theirs]);
+    let text = |name: &str| fs::read_to_string(sync.root.join("docs").join(name)).unwrap();
+    assert_eq!(
+        text("notes (phone's conflicted copy).md"),
+        "- first from the phone"
+    );
+    assert_eq!(
+        text("notes (phone's conflicted copy 2).md"),
+        "- second from the phone"
+    );
+    assert_eq!(text("notes.md"), "- c");
+}
+
+// アプリで変えていないページは、今までどおりクラウドの版で置きかわり、コピーは残らない。
+#[test]
+fn a_page_that_did_not_change_here_is_replaced_and_leaves_no_copy() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/notes.md", "- a")]);
+    let theirs = sync.cloud.file("docs/notes.md", "- from the other device");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(sync.here(), strings(&["docs/notes.md"]));
+}
+
+// 今の形：プロパティの定義のファイルは、アプリで変えてまだ上げていなくても、クラウドの版で上書きされる。コピーは残らない。
+#[test]
+fn today_the_definitions_that_changed_here_are_written_over_by_the_version_of_the_cloud() {
+    let sync = Fixture::new();
+    sync.download_first(&[("settings/properties.json", "{\"a\":1}")]);
+    sync.write("settings/properties.json", "{\"from\":\"the phone\"}");
+    let theirs = sync.cloud.file("settings/properties.json", "{\"b\":2}");
+    sync.download_since("c1", "c2", false, vec![theirs]);
+    assert_eq!(sync.here(), strings(&["settings/properties.json"]));
+    assert_eq!(
+        fs::read_to_string(sync.root.join("settings/properties.json")).unwrap(),
+        "{\"b\":2}"
+    );
+}
