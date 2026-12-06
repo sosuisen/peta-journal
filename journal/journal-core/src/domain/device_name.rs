@@ -21,6 +21,13 @@ pub fn from_device_id(id: &str) -> String {
     name
 }
 
+/// The name of a device whose id cannot be read, made from the time and random bits. It
+/// is made once and kept (ADR 113, decision 3), so another one later is no other device.
+pub fn from_time_and_chance(millis: i64, chance: u64) -> String {
+    let _ = (millis, chance);
+    String::new()
+}
+
 /// HMAC-SHA256 (RFC 2104) for a key no longer than a block, as the key of this app is.
 fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;
@@ -46,5 +53,34 @@ mod tests {
     fn the_name_of_a_device_is_six_hex_digits_of_the_hmac_of_its_id() {
         assert_eq!(from_device_id("0123456789abcdef0123456789abcdef"), "deab9d");
         assert_eq!(from_device_id("another-id"), "5ebaa0");
+    }
+
+    // HMAC-SHA256は、RFC 4231の例1と同じ値を返す。
+    #[test]
+    fn the_hmac_is_that_of_the_first_example_of_rfc_4231() {
+        let hash = hmac_sha256(&[0x0b; 20], b"Hi There");
+
+        assert_eq!(
+            hex::encode(hash),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    fn is_a_name(name: &str) -> bool {
+        name.len() == 6
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+
+    // idを読めない端末の端末名は、時刻と乱数から作った6文字の16進数で、乱数が違えば同じ時刻でも違う。
+    #[test]
+    fn a_device_without_an_id_is_named_by_the_time_and_chance() {
+        let one = from_time_and_chance(1_700_000_000_000, 1);
+        let other = from_time_and_chance(1_700_000_000_000, 2);
+
+        assert!(is_a_name(&one), "{one}");
+        assert!(is_a_name(&other), "{other}");
+        assert_ne!(one, other);
     }
 }
