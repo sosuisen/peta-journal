@@ -51,6 +51,10 @@ pub struct ItemDots {
     pub hash: u64,
     pub body: Dot,
     pub position: Dot,
+    /// The date of the body's dot (`DateSource::DotDate`).
+    pub body_date: u32,
+    /// The date of the position's dot (`DateSource::DotDate`).
+    pub position_date: u32,
 }
 
 /// A sync-info file (ADR 115, decision 2).

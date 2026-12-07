@@ -11,7 +11,11 @@ use crate::files::{
     File, ItemDots, ItemLine, PageContent, PageFile, SyncFile, page_file_name, sync_file_name,
 };
 use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
-use crate::rules::{self, Case, DbItem, ImportInput};
+use crate::rules::{self, Case, DateSource, DbItem, ImportInput, RuleSet};
+
+/// The device name of the dots of the ghost record for the events of another editor: they have
+/// no dot, and this name is no device of the world.
+pub const OTHER_EDITOR: DeviceName = DeviceName('~');
 
 /// The order an export writes its two files in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +37,12 @@ pub struct Device {
     /// Per page, the hash of the page file of the device's last export (`prev_md_hash`).
     pub last_export_hash: BTreeMap<PageId, u64>,
     pub folder: Folder<File>,
+    /// The fixed rules: per page, the hashes of the page-file versions the device wrote or
+    /// imported, the oldest first.
+    pub known_hashes: BTreeMap<PageId, Vec<u64>>,
+    /// The fixed rules: the pages whose last import left a page file waiting for its pair. `true`
+    /// when one of them matches no known version, so that a pair timeout ends the wait.
+    pub waiting: BTreeMap<PageId, bool>,
     /// Per page, the revisions of the page's files when the device last imported or exported it.
     seen: BTreeMap<PageId, BTreeMap<String, u64>>,
     /// The second file of an export that wrote only its first.
@@ -48,6 +58,8 @@ impl Device {
             counter: 0,
             reserved: BTreeMap::new(),
             last_export_hash: BTreeMap::new(),
+            known_hashes: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             folder: Folder::new(),
             seen: BTreeMap::new(),
             pending: None,
@@ -65,6 +77,17 @@ impl Device {
             }
         };
         Dot::new(self.name, counter)
+    }
+
+    /// Remembers the hash of a page-file version, keeping the newest `bound` of them.
+    fn remember(&mut self, page: PageId, hash: u64, bound: Option<usize>) {
+        let hashes = self.known_hashes.entry(page).or_default();
+        hashes.retain(|&known| known != hash);
+        hashes.push(hash);
+        // One hash comes in at a time, so at most one goes out
+        if bound.is_some_and(|bound| hashes.len() > bound) {
+            hashes.remove(0);
+        }
     }
 
     fn item(&self, item: ItemId) -> DbItem {
@@ -154,6 +177,9 @@ pub struct Ghost {
     /// keep them, so they do not count as lost by the rules.
     pub lost_with_db: BTreeSet<EventId>,
     pub dot_uses: BTreeMap<Dot, Vec<DotUse>>,
+    /// Every change of a body a device's DB holds, in order: `None` when the item left the DB.
+    /// Only the observation of oscillations reads it.
+    pub trace: Vec<(DeviceName, ItemId, Option<EventId>)>,
 }
 
 /// The devices and the cloud storage between them.
@@ -165,12 +191,27 @@ pub struct World {
     /// and are never removed.
     pub conflict_files: Vec<(ItemId, EventId)>,
     pub ghost: Ghost,
+    pub rules: RuleSet,
+    /// Where the date of a true conflict comes from. Independent of `rules`.
+    pub dates: DateSource,
+    /// Per device, how far its clock is ahead (or behind, when negative) of the true time, the
+    /// event id. A device not listed has the true time.
+    pub clocks: BTreeMap<DeviceName, i64>,
     events: u32,
 }
 
 impl World {
+    /// A world whose devices follow the rules of ADR 115 as written.
     pub fn new(devices: &[DeviceName]) -> Self {
+        Self::with_rules(devices, RuleSet::AsWritten)
+    }
+
+    /// A world whose devices follow the given rules.
+    pub fn with_rules(devices: &[DeviceName], rules: RuleSet) -> Self {
         Self {
+            rules,
+            dates: DateSource::ItemDate,
+            clocks: BTreeMap::new(),
             server: Server::new(),
             devices: devices
                 .iter()
@@ -180,6 +221,24 @@ impl World {
             ghost: Ghost::default(),
             events: 0,
         }
+    }
+
+    /// The world with the given source of the dates of true conflicts.
+    pub fn with_dates(mut self, dates: DateSource) -> Self {
+        self.dates = dates;
+        self
+    }
+
+    /// Sets the device's clock `offset` ahead of the true time (behind, when negative).
+    pub fn set_clock(&mut self, device: DeviceName, offset: i64) {
+        self.clocks.insert(device, offset);
+    }
+
+    /// The date the device's clock gives to the event. Never below 0.
+    fn date_on(&self, device: DeviceName, id: EventId) -> u32 {
+        let offset = self.clocks.get(&device).copied().unwrap_or(0);
+        let date = (i64::from(id.0) + offset).max(0);
+        u32::try_from(date).expect("the dates of the model are small")
     }
 
     pub fn device(&self, name: DeviceName) -> &Device {
@@ -195,6 +254,7 @@ impl World {
     /// The device creates the item on the page. Its body is the event's id.
     pub fn create_item(&mut self, device: DeviceName, page: PageId, item: ItemId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         assert!(
             !state.items.contains_key(&item),
@@ -208,7 +268,9 @@ impl World {
                 body: id,
                 body_dot: dot,
                 position_dot: dot,
-                date: id.0,
+                date,
+                body_date: date,
+                position_date: date,
             },
         );
         self.record(id, device, item, Kind::Create, page, dot)
@@ -217,10 +279,12 @@ impl World {
     /// The device writes the event's id into the item's body.
     pub fn edit(&mut self, device: DeviceName, item: ItemId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         let mut value = state.item(item);
         let dot = state.reserve(value.page);
-        (value.body, value.body_dot, value.date) = (id, dot, id.0);
+        (value.body, value.body_dot, value.date) = (id, dot, date);
+        value.body_date = date;
         state.items.insert(item, value);
         self.record(id, device, item, Kind::Edit, value.page, dot)
     }
@@ -229,11 +293,13 @@ impl World {
     /// position takes the dot of the target page, whose sync-info file lists the item.
     pub fn move_item(&mut self, device: DeviceName, item: ItemId, to: PageId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         let mut value = state.item(item);
         state.reserve(value.page);
         let dot = state.reserve(to);
-        (value.page, value.position_dot, value.date) = (to, dot, id.0);
+        (value.page, value.position_dot, value.date) = (to, dot, date);
+        value.position_date = date;
         state.items.insert(item, value);
         self.record(id, device, item, Kind::Move, to, dot)
     }
@@ -248,15 +314,96 @@ impl World {
         self.record(id, device, item, Kind::Delete, page, dot)
     }
 
-    /// The device exports the page: the page file, then the sync-info file.
-    pub fn export(&mut self, device: DeviceName, page: PageId) {
-        self.begin_export(device, page, Order::PageFirst);
+    /// Another editor (or an old version of PetaJournal) writes the event's id into the item's
+    /// body in the device's page file of the page. No DB and no sync-info file changes.
+    pub fn edit_in_page_file(&mut self, device: DeviceName, page: PageId, item: ItemId) -> EventId {
+        self.other_editor_event(device, page, item, Kind::Edit)
+    }
+
+    /// Another editor adds the item to the device's page file of the page, with the event's id as
+    /// its body.
+    pub fn add_in_page_file(&mut self, device: DeviceName, page: PageId, item: ItemId) -> EventId {
+        self.other_editor_event(device, page, item, Kind::Create)
+    }
+
+    /// Another editor changes an axis of the item that the model leaves out, such as the fold: in
+    /// the device's page file, only the date of the item's line changes.
+    pub fn touch_in_page_file(&mut self, device: DeviceName, page: PageId, item: ItemId) {
+        let id = self.next_event();
+        let date = self.date_on(device, id);
+        let mut file = self.page_file_of(device, page);
+        let line = file.content.items.get_mut(&item);
+        line.unwrap_or_else(|| panic!("the page file has no item {item:?}"))
+            .date = date;
+        let folder = &mut self.device_mut(device).folder;
+        folder.write(&page_file_name(page), File::Page(file));
+    }
+
+    fn other_editor_event(
+        &mut self,
+        device: DeviceName,
+        page: PageId,
+        item: ItemId,
+        kind: Kind,
+    ) -> EventId {
+        let id = self.next_event();
+        let mut file = self.page_file_of(device, page);
+        let seen_before = file.history.clone();
+        let line = ItemLine {
+            body: id,
+            date: self.date_on(device, id),
+        };
+        let had = file.content.items.insert(item, line).is_some();
+        assert_eq!(
+            had,
+            kind == Kind::Edit,
+            "the page file and the event disagree"
+        );
+        file.history.insert(id);
+        let folder = &mut self.device_mut(device).folder;
+        folder.write(&page_file_name(page), File::Page(file));
+        let event = GhostEvent {
+            device,
+            item,
+            kind,
+            page,
+            dot: Dot::new(OTHER_EDITOR, u64::from(id.0)),
+            seen_before,
+        };
+        self.ghost.events.insert(id, event);
+        id
+    }
+
+    fn page_file_of(&self, device: DeviceName, page: PageId) -> PageFile {
+        let file = self.device(device).folder.get(&page_file_name(page));
+        match file.map(|file| &file.content) {
+            Some(File::Page(page_file)) => page_file.clone(),
+            _ => panic!("device {device:?} has no page file of {page:?}"),
+        }
+    }
+
+    /// The device exports the page: the page file, then the sync-info file. Returns `false`, doing
+    /// nothing, when the fixed rules keep a waiting page from being exported.
+    pub fn export(&mut self, device: DeviceName, page: PageId) -> bool {
+        let started = self.begin_export(device, page, Order::PageFirst);
         self.finish_export(device);
+        started
     }
 
     /// The device exports the page, but writes only the first of the two files. Other events may
     /// happen before [`World::finish_export`] writes the second.
-    pub fn begin_export(&mut self, device: DeviceName, page: PageId, order: Order) {
+    /// Returns `false`, doing nothing, when the fixed rules keep a waiting page from being exported.
+    pub fn begin_export(&mut self, device: DeviceName, page: PageId, order: Order) -> bool {
+        let bound = match self.rules {
+            RuleSet::Fixed(fixed) => {
+                let waiting = self.device(device).waiting.contains_key(&page);
+                if waiting && !fixed.export_while_waiting {
+                    return false;
+                }
+                fixed.hash_memory
+            }
+            RuleSet::AsWritten => None,
+        };
         let history = self.page_history(device, page);
         let state = self.device_mut(device);
         assert!(
@@ -301,10 +448,13 @@ impl World {
                     hash,
                     body: item.body_dot,
                     position: item.position_dot,
+                    body_date: item.body_date,
+                    position_date: item.position_date,
                 },
             )
         });
         let md_hash = content.hash();
+        state.remember(page, md_hash, bound);
         let sync = SyncFile {
             page,
             md_hash,
@@ -329,6 +479,7 @@ impl World {
             .entry(dot)
             .or_default()
             .push(DotUse::Export(page));
+        true
     }
 
     /// Writes the second file of the device's export. Returns whether there was one.
@@ -365,6 +516,18 @@ impl World {
     /// The device imports every page file of the page in its folder, the original and the
     /// conflicted copies, in name order. Returns the case of each.
     pub fn import(&mut self, device: DeviceName, page: PageId) -> Vec<Case> {
+        self.import_page(device, page, false)
+    }
+
+    /// A pair timeout of the fixed rules: the device imports the page again, and takes each page
+    /// file that matches no known version as an edit by another editor. Under the rules as
+    /// written, it is an import.
+    pub fn pair_timeout(&mut self, device: DeviceName, page: PageId) -> Vec<Case> {
+        self.import_page(device, page, true)
+    }
+
+    fn import_page(&mut self, device: DeviceName, page: PageId, timed_out: bool) -> Vec<Case> {
+        let (rule_set, dates) = (self.rules, self.dates);
         let state = self
             .devices
             .get_mut(&device)
@@ -375,7 +538,7 @@ impl World {
         let mut cases = Vec::new();
         for page_file in page_files {
             let page_vector = state.page_vectors.get(&page).cloned().unwrap_or_default();
-            let outcome = rules::import(&ImportInput {
+            let input = ImportInput {
                 device,
                 page_file: &page_file.content,
                 sync_files: &sync_files,
@@ -384,8 +547,22 @@ impl World {
                 page_vector: &page_vector,
                 reserved: state.reserved.get(&page).copied(),
                 counter: state.counter,
-            });
+            };
+            let outcome = match rule_set {
+                RuleSet::AsWritten => rules::import_dated(&input, dates),
+                RuleSet::Fixed(fixed) => {
+                    let known = state.known_hashes.get(&page).cloned().unwrap_or_default();
+                    let outcome = rules::import_fixed(&input, &known, timed_out, dates);
+                    if matches!(outcome.case, Case::Matched | Case::OtherEditor) {
+                        state.remember(page, page_file.content.hash(), fixed.hash_memory);
+                    }
+                    outcome
+                }
+            };
             for (id, change) in outcome.changes {
+                self.ghost
+                    .trace
+                    .push((device, id, change.map(|item| item.body)));
                 match change {
                     Some(item) => state.items.insert(id, item),
                     None => state.items.remove(&id),
@@ -398,7 +575,10 @@ impl World {
                 None => state.reserved.remove(&page),
             };
             state.counter = outcome.counter;
-            if matches!(outcome.case, Case::Matched | Case::Unpaired) {
+            if matches!(
+                outcome.case,
+                Case::Matched | Case::Unpaired | Case::OtherEditor
+            ) {
                 self.ghost
                     .histories
                     .entry(device)
@@ -406,6 +586,17 @@ impl World {
                     .extend(page_file.history);
             }
             cases.push(outcome.case);
+        }
+        let waits = |case: &Case| {
+            matches!(
+                case,
+                Case::Stale | Case::NoSyncFile | Case::Known | Case::Waiting
+            )
+        };
+        if matches!(rule_set, RuleSet::Fixed(_)) && cases.iter().any(waits) {
+            state.waiting.insert(page, cases.contains(&Case::Waiting));
+        } else {
+            state.waiting.remove(&page);
         }
         let revisions = state.revisions(page);
         state.seen.insert(page, revisions);
@@ -437,7 +628,8 @@ impl World {
 
     /// Runs the sync events until nothing changes: each device finishes its export, exports the
     /// pages it changed, uploads its changed files; then each downloads what changed on the
-    /// server; then each imports the pages whose files changed. Returns the number of steps, or
+    /// server; then each imports the pages whose files changed. When nothing changed, the waits of
+    /// the fixed rules for a page file of no known version time out. Returns the number of steps, or
     /// `Err` with it when it passes `limit` before the world is quiet.
     pub fn settle(&mut self, limit: usize) -> Result<usize, usize> {
         let names: Vec<DeviceName> = self.devices.keys().copied().collect();
@@ -448,8 +640,7 @@ impl World {
                 steps += usize::from(self.finish_export(name));
                 let reserved: Vec<PageId> = self.device(name).reserved.keys().copied().collect();
                 for page in reserved {
-                    self.export(name, page);
-                    steps += 1;
+                    steps += usize::from(self.export(name, page));
                 }
                 for file in self.device(name).folder.unuploaded() {
                     self.upload(name, &file);
@@ -466,6 +657,18 @@ impl World {
                     let state = self.device(name);
                     if state.seen.get(&page) != Some(&state.revisions(page)) {
                         self.import(name, page);
+                        steps += 1;
+                    }
+                }
+            }
+            // Nothing else moves for a long time: the waits of the fixed rules time out
+            if steps == before {
+                for &name in &names {
+                    let timing_out = self.device(name).waiting.iter();
+                    let timing_out = timing_out.filter(|&(_, &unknown)| unknown);
+                    let pages: Vec<PageId> = timing_out.map(|(&page, _)| page).collect();
+                    for page in pages {
+                        self.pair_timeout(name, page);
                         steps += 1;
                     }
                 }
@@ -520,6 +723,11 @@ impl World {
         page: PageId,
         dot: Dot,
     ) -> EventId {
+        match kind {
+            Kind::Create | Kind::Edit => self.ghost.trace.push((device, item, Some(id))),
+            Kind::Delete => self.ghost.trace.push((device, item, None)),
+            Kind::Move => {}
+        }
         let history = self.ghost.histories.entry(device).or_default();
         let seen_before = history.clone();
         history.insert(id);
@@ -865,5 +1073,201 @@ mod tests {
         world.create_item(A, P, X);
         assert!(world.settle(1).is_err());
         assert!(world.settle(100).is_ok());
+    }
+
+    fn fixed(export_while_waiting: bool, hash_memory: Option<usize>) -> RuleSet {
+        RuleSet::Fixed(rules::Fixed {
+            export_while_waiting,
+            hash_memory,
+        })
+    }
+
+    /// Device B, under the given rules, holds v1 of page P and the sync-info file of v3.
+    fn fixed_sync_file_ahead(rules: RuleSet) -> World {
+        let mut world = World::with_rules(&[A, B], rules);
+        world.create_item(A, P, X);
+        world.settle(100).unwrap();
+        for _ in 0..2 {
+            world.edit(A, X);
+            world.export(A, P);
+        }
+        world.upload(A, &sync_file_name(P));
+        world.download(B, &sync_file_name(P));
+        world
+    }
+
+    // 直した決まりでは、覚えている版のページのファイルを待つ間、そのページは待ちになり、時間切れの対象ではない。
+    #[test]
+    fn a_known_page_file_waits_without_a_timeout() {
+        let mut world = fixed_sync_file_ahead(fixed(true, None));
+        assert_eq!(world.import(B, P), vec![Case::Known]);
+        assert_eq!(world.device(B).waiting, BTreeMap::from([(P, false)]));
+        assert_eq!(world.pair_timeout(B, P), vec![Case::Known]);
+    }
+
+    // 直した決まりで待ちを許さないなら、待っているページは書き出さず、許すなら書き出す。
+    #[test]
+    fn exporting_a_waiting_page_follows_the_choice() {
+        let mut world = fixed_sync_file_ahead(fixed(false, None));
+        world.import(B, P);
+        world.edit(B, X);
+        assert!(!world.export(B, P));
+        assert!(!world.begin_export(B, P, Order::SyncFirst));
+        assert!(world.device(B).reserved.contains_key(&P));
+        let mut world = fixed_sync_file_ahead(fixed(true, None));
+        world.import(B, P);
+        assert!(world.export(B, P));
+    }
+
+    // 組の時間切れは、知らない版のページのファイルを、ほかのエディターの編集として取り込み、待ちを解く。
+    #[test]
+    fn a_pair_timeout_ends_the_wait_for_an_unknown_page_file() {
+        let mut world = fixed_sync_file_ahead(fixed(true, None));
+        world.devices.get_mut(&B).unwrap().known_hashes.clear();
+        assert_eq!(world.import(B, P), vec![Case::Waiting]);
+        assert_eq!(world.device(B).waiting, BTreeMap::from([(P, true)]));
+        assert_eq!(world.pair_timeout(B, P), vec![Case::OtherEditor]);
+        assert!(world.device(B).waiting.is_empty());
+        let hash = page_file(&world, B, P).content.hash();
+        assert_eq!(world.device(B).known_hashes[&P], vec![hash]);
+    }
+
+    // 落ち着くまで回すことは、ほかに何も動かなくなったとき、知らない版の待ちを時間切れにする。
+    #[test]
+    fn settling_times_out_the_waits_for_unknown_versions() {
+        let mut world = World::with_rules(&[A, B], fixed(true, None));
+        world.create_item(A, P, X);
+        world.settle(100).unwrap();
+        let by_editor = world.edit_in_page_file(B, P, X);
+        assert_eq!(world.import(B, P), vec![Case::Waiting]);
+        // The two timeouts count as steps, and the exports after them run
+        assert_eq!(world.settle(100), Ok(17));
+        assert!(world.device(B).waiting.is_empty());
+        assert!(world.device(A).reserved.is_empty() && world.device(B).reserved.is_empty());
+        assert_eq!(world.device(A).items[&X].body, by_editor);
+    }
+
+    // 覚えるハッシュに上限があれば、新しいものから上限の数だけ残り、同じハッシュは1つにまとまる。
+    #[test]
+    fn the_remembered_hashes_keep_the_newest_up_to_the_bound() {
+        let mut device = Device::new(A);
+        for hash in [1, 2, 1, 3] {
+            device.remember(P, hash, Some(2));
+        }
+        assert_eq!(device.known_hashes[&P], vec![1, 3]);
+        device.remember(Q, 5, Some(1));
+        assert_eq!(device.known_hashes[&Q], vec![5]);
+        device.remember(Q, 6, Some(1));
+        assert_eq!(device.known_hashes[&Q], vec![6]);
+        device.remember(P, 4, None);
+        assert_eq!(device.known_hashes[&P], vec![1, 3, 4]);
+    }
+
+    // ほかのエディターの編集と追加は、端末のページのファイルだけを変え、ページのファイルの履歴を見た出来事として記録される。
+    #[test]
+    fn another_editor_changes_only_the_page_file() {
+        let mut world = World::new(&[A]);
+        let created = world.create_item(A, P, X);
+        world.export(A, P);
+        let edited = world.edit_in_page_file(A, P, X);
+        let added = world.add_in_page_file(A, P, Y);
+        let file = page_file(&world, A, P);
+        assert_eq!(file.content.items[&X].body, edited);
+        assert_eq!(file.content.items[&Y].body, added);
+        assert_eq!(file.history, BTreeSet::from([created, edited, added]));
+        assert_eq!(world.device(A).items[&X].body, created);
+        let event = &world.ghost.events[&edited];
+        assert_eq!(event.seen_before, BTreeSet::from([created]));
+        assert_eq!(event.dot.device, OTHER_EDITOR);
+        assert!(
+            world
+                .device(A)
+                .folder
+                .get(&page_file_name(P))
+                .unwrap()
+                .unuploaded
+        );
+    }
+
+    // ほかのエディターが畳みを変えると、ページのファイルでは、項目の行の日付だけが変わる。
+    #[test]
+    fn touching_an_item_changes_only_its_date() {
+        let mut world = World::new(&[A]);
+        let created = world.create_item(A, P, X);
+        world.export(A, P);
+        world.touch_in_page_file(A, P, X);
+        let line = page_file(&world, A, P).content.items[&X];
+        assert_eq!((line.body, line.date), (created, 2));
+        assert_eq!(world.ghost.events.len(), 1);
+    }
+
+    // ほかのエディターの出来事と、ページのファイルの項目が食い違えば、契約違反で止まる。
+    #[test]
+    #[should_panic]
+    fn another_editor_editing_a_missing_item_stops() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.edit_in_page_file(A, P, Y);
+    }
+
+    // ページのファイルが無い端末で、ほかのエディターが書けば、契約違反で止まる。
+    #[test]
+    #[should_panic]
+    fn another_editor_without_a_page_file_stops() {
+        World::new(&[A]).add_in_page_file(A, P, X);
+    }
+
+    // DBの本文が変わるたびに、ghostのtraceに、端末と項目と値が順に残る。
+    #[test]
+    fn the_trace_follows_the_bodies_of_the_dbs() {
+        let mut world = World::new(&[A, B]);
+        let created = world.create_item(A, P, X);
+        world.move_item(A, X, Q);
+        world.settle(100).unwrap();
+        world.delete_item(B, X);
+        assert_eq!(
+            world.ghost.trace,
+            vec![(A, X, Some(created)), (B, X, Some(created)), (B, X, None)]
+        );
+    }
+
+    // 端末の時計のずれは、その端末の出来事の日付に足され、日付は0より下にならない。
+    #[test]
+    fn a_clock_offset_moves_the_dates_of_the_device() {
+        let mut world = World::new(&[A, B]);
+        world.set_clock(A, 5);
+        world.set_clock(B, -10);
+        world.create_item(A, P, X);
+        world.create_item(B, P, Y);
+        assert_eq!(world.device(A).items[&X].date, 6);
+        assert_eq!(world.device(B).items[&Y].date, 0);
+    }
+
+    // 本文の編集は本文の軸の日付を、移動は位置の軸の日付を変え、書き出しは軸の日付を同期情報のファイルに書く。
+    #[test]
+    fn each_axis_keeps_the_date_of_its_last_edit() {
+        let mut world = World::new(&[A]).with_dates(DateSource::DotDate);
+        assert_eq!(world.dates, DateSource::DotDate);
+        world.create_item(A, P, X);
+        world.edit(A, X);
+        world.move_item(A, X, Q);
+        let item = world.device(A).items[&X];
+        assert_eq!((item.body_date, item.position_date, item.date), (2, 3, 3));
+        world.export(A, Q);
+        let dots = sync_file(&world, A, Q).items[&X];
+        assert_eq!((dots.body_date, dots.position_date), (2, 3));
+    }
+
+    // ほかのエディターの出来事も、その端末の時計で日付が付く。
+    #[test]
+    fn another_editor_uses_the_clock_of_the_device() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.set_clock(A, 10);
+        world.edit_in_page_file(A, P, X);
+        world.touch_in_page_file(A, P, X);
+        assert_eq!(page_file(&world, A, P).content.items[&X].date, 13);
     }
 }
