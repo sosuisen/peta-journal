@@ -119,18 +119,21 @@ mod body_check_tests {
         }
     }
 
+    // 閉じていない本文を送る要求は、テストを失敗させる。
     #[test]
     #[should_panic(expected = "unclosed")]
     fn a_sent_body_that_is_not_closed_fails_the_test() {
         check_sent_bodies(&update("```\ncode"));
     }
 
+    // 2つのブロックの本文を送る要求は、テストを失敗させる。
     #[test]
     #[should_panic(expected = "blocks")]
     fn a_sent_body_of_two_blocks_fails_the_test() {
         check_sent_bodies(&update("# Title\nText"));
     }
 
+    // 閉じた1つのブロックの本文を送る要求は、テストを通る。
     #[test]
     fn a_sent_body_of_one_closed_block_passes() {
         check_sent_bodies(&update("Text\n\\\nMore"));

@@ -141,7 +141,7 @@ fn backspace_joins_the_item_above_only_at_the_start_with_nothing_selected() {
     );
 }
 
-// Deleteは、末尾でだけ次の項目をつなぐ。
+// Deleteは、末尾でだけ次の項目をつなぐ。文字を選んでいるときは、つながない。
 #[test]
 fn delete_joins_the_item_below_only_at_the_end_with_nothing_selected() {
     assert_eq!(
@@ -285,7 +285,7 @@ fn a_key_the_shell_read_itself_follows_the_same_rules() {
 
 // 項目を選んでいる間は、Escapeで選択を解き、BackspaceとDeleteで消し、Tabで字下げし、Shift+↑↓で範囲を広げる。
 #[test]
-fn keys_while_items_are_selected() {
+fn keys_while_items_are_selected_end_the_selection_delete_indent_and_extend_it() {
     use SelectionKey as S;
     let on_windows = |key, held| in_selection(KeyPlatform::Windows, key, held);
     assert_eq!(on_windows(Key::Escape, ""), Some(S::Escape));

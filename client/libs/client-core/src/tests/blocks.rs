@@ -361,7 +361,7 @@ fn the_undo_of_a_delete_makes_an_item_of_two_blocks_again_as_two_items() {
     assert_eq!(requests(&h), ["ApplyBatch"]);
 }
 
-// 取り消しとやり直しで送る本文の更新も、2つ以上のブロックなら、送る前に項目に分ける。
+// やり直しで送る本文の更新も、2つ以上のブロックなら、送る前に項目に分ける。
 #[test]
 fn a_redo_splits_a_body_of_two_blocks_before_it_sends_it() {
     let mut h = Harness::with_items(vec![item("a", 1, "para"), item("c", 1, "c")]);

@@ -526,9 +526,9 @@ fn an_item_whose_last_card_goes_under_another_parent_loses_its_side_in_the_same_
     );
 }
 
-// すでにその親のすぐ下にあるカードは、動かない。子のない項目、存在しない項目、存在しないカードでは、何も送られない。
+// すでにその親のすぐ下にあるカードは、動かない。親でもカードでもないもの（項目のidで名指ししたページのカード、存在しない項目）の下へは、何も送られない。存在しないカードも同じである。
 #[test]
-fn a_card_right_under_the_parent_stays_and_no_card_goes_under_an_item_that_is_no_parent() {
+fn a_card_right_under_the_parent_stays_and_nothing_goes_under_what_names_no_parent_or_card() {
     let mut h = atlas_with_parent("0,200,0,40");
     move_under(&mut h, &["a/b/one"], "g");
     move_under(&mut h, &["a/b/three"], "i-one");

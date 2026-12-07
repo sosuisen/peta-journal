@@ -142,7 +142,7 @@ fn any_list() -> impl Strategy<Value = Vec<Line>> {
 }
 
 proptest! {
-    // IDが重ならない2つのリストなら、どの組でも、操作を順に当てると、前のリストが今のリストになる。
+    // それぞれの中でIDが重ならない2つのリストなら、どの組でも、操作を順に当てると、前のリストが今のリストになる。
     #[test]
     fn the_changes_applied_in_order_make_any_list_into_any_other(
         before in any_list(),
