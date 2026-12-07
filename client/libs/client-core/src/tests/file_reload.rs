@@ -600,6 +600,7 @@ fn the_items_of_a_page_drop_the_edit_marks_of_the_items_not_in_it() {
     let (mut h, _) = started_with_a_page();
     h.model.state.add_editing_item("item-of-the-page-left");
     h.model.state.set_items(vec![item("a", 1, "")]);
+    assert!(!h.model.state.is_editing("item-of-the-page-left"));
 
     changed_by(&mut h, &ClientId::new());
 

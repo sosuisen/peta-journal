@@ -446,4 +446,15 @@ fn nothing_is_dropped_on_no_atlas_at_no_point_or_for_no_item() {
 
     assert!(batches(&h).is_empty());
     assert_eq!(outline(&h), [shown("note", 1, None)]);
+
+    // The same page and item, but the page is no atlas: its `atlas` property is not set
+    let mut plain = showing(doc("a/b/", ATLAS_NAME));
+    plain
+        .model
+        .state
+        .set_items(vec![atlas_item("note", 1, "note", &[])]);
+    drop_on(&mut plain, "note", 0.0, 0.0);
+
+    assert!(batches(&plain).is_empty());
+    assert_eq!(outline(&plain), [shown("note", 1, None)]);
 }
