@@ -1,8 +1,8 @@
 use crate::emacs_text::EmacsText;
 use crate::protocol::RowChange;
 use crate::protocol::{
-    Bullet, DateUnit, Envelope, FreeKey, Inbound, Outbound, PropertyRow, RowView, SelectionKey,
-    SidebarHeading, SidebarView,
+    Bullet, DateUnit, Envelope, FreeKey, Inbound, Outbound, PropertyRow, RowView, SearchKind,
+    SelectionKey, SidebarHeading, SidebarView,
 };
 use crate::shell::{Host, Input, Now, Shell};
 use client_core_api::effects::{ApiError, ApiOp, ApiOutput, LocalDateTimeDto, SseEvent};
@@ -1202,9 +1202,21 @@ fn every_line_is_acknowledged() {
 #[test]
 fn events_of_a_replaced_stream_are_ignored() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
-    let stream = driver.shell.host.streams[0];
+    let old = driver.shell.host.streams[0];
+    // The connection fails, and the core connects again after a timer
     driver.shell.handle(Input::Sse {
-        stream: stream + 100,
+        stream: old,
+        event: SseEvent::Error,
+    });
+    let timers: Vec<u64> = driver.shell.host.timers.iter().map(|t| t.0).collect();
+    for id in timers {
+        driver.shell.handle(Input::TimerFired { id });
+    }
+    assert_eq!(driver.shell.host.streams.len(), 2, "a new stream");
+    let stream = driver.shell.host.streams[1];
+
+    driver.shell.handle(Input::Sse {
+        stream: old,
         event: SseEvent::Open,
     });
     assert!(!driver
@@ -1283,8 +1295,16 @@ fn search_results_are_numbered_and_open_by_their_number() {
             _ => None,
         })
         .unwrap();
+    let order: Vec<(usize, SearchKind)> = entries.iter().map(|e| (e.position, e.kind)).collect();
+    assert_eq!(
+        order,
+        [
+            (0, SearchKind::Page),
+            (1, SearchKind::Create),
+            (2, SearchKind::Item)
+        ]
+    );
     assert_eq!(entries.first().unwrap().title, "rust");
-    assert_eq!(entries.first().unwrap().position, 0);
     let last = entries.last().unwrap();
     assert_eq!(last.snippet, "rust本");
 
