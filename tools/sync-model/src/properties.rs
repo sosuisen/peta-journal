@@ -4,7 +4,7 @@
 //! [`crate::world::World::settle`], and at the steps a counterexample names. Checking them in every
 //! state of every order is step 2 of ADR 116.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
 use crate::world::{DotUse, Kind, World};
@@ -145,6 +145,38 @@ fn reused_dots(world: &World) -> Vec<Violation> {
     });
     reused
         .map(|(&dot, _)| Violation::DotReused { dot })
+        .collect()
+}
+
+/// An observation, not a property: a device's DB held a body of an item, then another, then the
+/// first again. `values` is what it held in order (`None` when the item left the DB).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Oscillation {
+    pub device: DeviceName,
+    pub item: ItemId,
+    pub values: Vec<Option<EventId>>,
+}
+
+/// Every device and item whose held body came back to an earlier one, from the ghost trace.
+pub fn oscillations(world: &World) -> Vec<Oscillation> {
+    let mut held: BTreeMap<(DeviceName, ItemId), Vec<Option<EventId>>> = BTreeMap::new();
+    for &(device, item, value) in &world.ghost.trace {
+        let values = held.entry((device, item)).or_default();
+        if values.last() != Some(&value) {
+            values.push(value);
+        }
+    }
+    let back = |values: &Vec<Option<EventId>>| {
+        let distinct: BTreeSet<&Option<EventId>> = values.iter().collect();
+        distinct.len() < values.len()
+    };
+    let found = held.into_iter().filter(|(_, values)| back(values));
+    found
+        .map(|((device, item), values)| Oscillation {
+            device,
+            item,
+            values,
+        })
         .collect()
 }
 
@@ -347,5 +379,32 @@ mod tests {
                 .iter()
                 .any(|v| matches!(v, Violation::CameBack { .. }))
         );
+    }
+
+    // 端末の持つ本文が、前に持っていた値へ戻れば、行き来として観測される。
+    #[test]
+    fn a_body_that_comes_back_is_an_oscillation() {
+        let (mut world, created) = synced();
+        let edited = world.edit(A, X);
+        world.ghost.trace.push((A, X, Some(created)));
+        world.ghost.trace.push((A, X, Some(created)));
+        assert_eq!(
+            oscillations(&world),
+            vec![Oscillation {
+                device: A,
+                item: X,
+                values: vec![Some(created), Some(edited), Some(created)]
+            }]
+        );
+    }
+
+    // 新しい値へ進むだけの本文は、行き来として観測されない。
+    #[test]
+    fn a_body_that_only_moves_on_does_not_oscillate() {
+        let (mut world, _) = synced();
+        world.edit(A, X);
+        world.settle(100).unwrap();
+        world.delete_item(B, X);
+        assert_eq!(oscillations(&world), vec![]);
     }
 }

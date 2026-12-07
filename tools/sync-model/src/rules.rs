@@ -30,6 +30,45 @@ pub enum Case {
     /// The page has no sync-info file yet. The model has no device without them (decision 7),
     /// so the sync-info file is on its way: the device waits.
     NoSyncFile,
+    /// The fixed rules, rule 1: the page file is a version the device wrote or imported before.
+    /// It is old: the device does nothing and waits for the pair.
+    Known,
+    /// The fixed rules, rule 3: the page file matches no version the device knows. The device
+    /// waits for the pair until a pair timeout.
+    Waiting,
+    /// The fixed rules, rule 3 after a pair timeout: the page file is taken as an edit by another
+    /// editor.
+    OtherEditor,
+}
+
+/// The rules the devices follow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RuleSet {
+    /// Decisions 4 and 5 of ADR 115, as written.
+    #[default]
+    AsWritten,
+    /// Case 3 of decision 5 fixed (issue #1795).
+    Fixed(Fixed),
+}
+
+/// The open choices of the fixed rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fixed {
+    /// The device may export a page while it waits for the pair of a page file of it.
+    pub export_while_waiting: bool,
+    /// How many hashes of page-file versions a device remembers per page, the newest kept;
+    /// `None` keeps them all.
+    pub hash_memory: Option<usize>,
+}
+
+impl Fixed {
+    /// The fixed rules with every hash remembered.
+    pub fn new(export_while_waiting: bool) -> Self {
+        Self {
+            export_while_waiting,
+            hash_memory: None,
+        }
+    }
 }
 
 /// The input of one import of one page file.
@@ -93,6 +132,48 @@ pub fn import(input: &ImportInput) -> ImportOutcome {
         merge.out.case = Case::Unpaired;
         merge.unpaired();
     }
+    merge.out
+}
+
+/// Imports one page file by the fixed rules (issue #1795). Cases 1 and 2 are as written; case 3
+/// becomes:
+/// 1. A page file whose hash is in `known` (the versions the device wrote or imported) is old:
+///    nothing changes, and the device waits for the pair.
+/// 2. The vector is merged in case 1 only.
+/// 3. Another page file waits; once `timed_out`, it is an edit by another editor: per axis whose
+///    value differs from the DB, the later date wins, the losing body goes to a `.conflict` file,
+///    and only the axes the file side wins get a new dot.
+pub fn import_fixed(input: &ImportInput, known: &[u64], timed_out: bool) -> ImportOutcome {
+    let hash = input.page_file.hash();
+    let unpaired = !input.sync_files.is_empty()
+        && input.sync_files.iter().all(|sync| sync.md_hash != hash)
+        && input
+            .sync_files
+            .iter()
+            .all(|sync| sync.prev_md_hash != Some(hash));
+    if !unpaired {
+        return import(input);
+    }
+    let mut merge = Merge {
+        input,
+        out: ImportOutcome {
+            case: Case::Known,
+            changes: BTreeMap::new(),
+            conflicts: Vec::new(),
+            page_vector: input.page_vector.clone(),
+            reserved: input.reserved,
+            counter: input.counter,
+        },
+    };
+    if known.contains(&hash) {
+        return merge.out;
+    }
+    if !timed_out {
+        merge.out.case = Case::Waiting;
+        return merge.out;
+    }
+    merge.out.case = Case::OtherEditor;
+    merge.other_editor();
     merge.out
 }
 
@@ -190,6 +271,39 @@ impl Merge<'_> {
         }
         self.db_only(file_vector);
         self.out.page_vector.merge(file_vector);
+    }
+
+    /// The fixed case 3 after a pair timeout: no dot and no vector of a sync-info file is read.
+    /// An item only in the page file is added. An item of D on this page that the page file does
+    /// not have stays: a deletion by another editor has no date to win with.
+    fn other_editor(&mut self) {
+        for (&id, line) in &self.input.page_file.items {
+            let Some(&db) = self.input.items.get(&id) else {
+                let dot = self.own_dot();
+                let item = DbItem {
+                    page: self.page(),
+                    body: line.body,
+                    body_dot: dot,
+                    position_dot: dot,
+                    date: line.date,
+                };
+                self.out.changes.insert(id, Some(item));
+                continue;
+            };
+            let mut item = db;
+            let file_wins = line.date > db.date;
+            if line.body != db.body {
+                self.keep_loser(id, line.body, db.body, file_wins);
+                if file_wins {
+                    (item.body, item.body_dot) = (line.body, self.own_dot());
+                }
+            }
+            // A position conflict leaves no `.conflict` file (ADR 107 (d))
+            if db.page != self.page() && file_wins {
+                (item.page, item.position_dot) = (self.page(), self.own_dot());
+            }
+            self.set(id, db, item, line.date);
+        }
     }
 
     /// The table of decision 4 for an item of the page file.
@@ -792,5 +906,135 @@ mod tests {
         );
         let outcome = run(&edited, &syncs, false, &state);
         assert_eq!(outcome.changes, BTreeMap::from([(X, None)]));
+    }
+
+    /// Device B imports the page file by the fixed rules, with an export counter of 5.
+    fn run_fixed(
+        content: &PageContent,
+        syncs: &[SyncFile],
+        db: &Db,
+        known: &[u64],
+        timed_out: bool,
+    ) -> ImportOutcome {
+        let input = ImportInput {
+            device: B,
+            page_file: content,
+            sync_files: syncs,
+            has_page_copies: false,
+            items: &db.items,
+            page_vector: &db.vector,
+            reserved: db.reserved,
+            counter: 5,
+        };
+        import_fixed(&input, known, timed_out)
+    }
+
+    /// A sync-info file that describes another version of page P, with the vector a:3.
+    fn newer_sync() -> SyncFile {
+        let described = page_file(&[(X, 9)]);
+        sync(&described, vector(&[(A, 3)]), &[(X, dot(A, 3), dot(A, 1))])
+    }
+
+    // 直した決まりでも、組が合えば、書かれたままの決まりと同じく、場合1でベクトルを合わせる。
+    #[test]
+    fn a_fixed_import_of_a_pair_is_case_1() {
+        let content = page_file(&[(X, 9)]);
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&content, &[newer_sync()], &state, &[], false);
+        assert_eq!(outcome.case, Case::Matched);
+        assert_eq!(outcome.changes[&X].unwrap().body, EventId(9));
+        assert_eq!(outcome.page_vector, vector(&[(A, 3)]));
+    }
+
+    // 直した決まりでは、端末が覚えている版のページのファイルは、古い版として何も変えない。
+    #[test]
+    fn a_fixed_import_of_a_known_version_changes_nothing() {
+        let old = page_file(&[(X, 1)]);
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&old, &[newer_sync()], &state, &[7, old.hash()], true);
+        assert_eq!(outcome.case, Case::Known);
+        assert!(outcome.changes.is_empty() && outcome.conflicts.is_empty());
+        assert_eq!(outcome.page_vector, vector(&[(A, 1)]));
+    }
+
+    // 直した決まりでは、どの版とも合わないページのファイルは、時間切れまで何も変えずに待つ。
+    #[test]
+    fn a_fixed_import_of_an_unknown_version_waits() {
+        let other = page_file(&[(X, 12)]);
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], false);
+        assert_eq!(outcome.case, Case::Waiting);
+        assert!(outcome.changes.is_empty());
+        assert_eq!((outcome.reserved, outcome.counter), (None, 5));
+    }
+
+    // 時間切れのあと、本文が違い、ページのファイルの日付が後なら、その値を新しいドットで採り、DBの値を.conflictに残し、ベクトルは合わせない。
+    #[test]
+    fn a_timed_out_later_body_wins_with_a_new_dot_and_no_merge() {
+        let other = page_file(&[(X, 12)]);
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], true);
+        assert_eq!(outcome.case, Case::OtherEditor);
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!(
+            (taken.body, taken.body_dot, taken.position_dot, taken.date),
+            (EventId(12), dot(B, 6), dot(A, 1), 12)
+        );
+        assert_eq!(outcome.conflicts, vec![(X, EventId(1))]);
+        assert_eq!(outcome.page_vector, vector(&[(A, 1)]));
+        assert_eq!((outcome.reserved, outcome.counter), (Some(6), 6));
+    }
+
+    // 時間切れのあと、DBの日付が後なら、DBの値を残し、ページのファイルの値を.conflictに残し、ドットを付けない。
+    #[test]
+    fn a_timed_out_earlier_body_loses_to_the_db() {
+        let other = page_file(&[(X, 2)]);
+        let state = db_of(&[(X, db(P, 8, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], true);
+        assert!(outcome.changes.is_empty());
+        assert_eq!(outcome.conflicts, vec![(X, EventId(2))]);
+        assert_eq!(outcome.reserved, None);
+    }
+
+    // 時間切れのあと、値の同じ項目は、日付だけが違っても、何も変えず、ドットも付けない。
+    #[test]
+    fn a_timed_out_item_with_the_same_values_stays() {
+        let mut other = page_file(&[(X, 1)]);
+        other.items.get_mut(&X).unwrap().date = 30;
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], true);
+        assert!(outcome.changes.is_empty() && outcome.conflicts.is_empty());
+        assert_eq!(outcome.reserved, None);
+    }
+
+    // 時間切れのあと、ページのファイルにだけある項目は新しいドットで足し、DBにだけある項目は残す。
+    #[test]
+    fn a_timed_out_import_adds_new_items_and_keeps_missing_ones() {
+        let other = page_file(&[(Y, 12)]);
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], true);
+        assert_eq!(
+            outcome.changes,
+            BTreeMap::from([(Y, Some(db(P, 12, dot(B, 6), dot(B, 6))))])
+        );
+    }
+
+    // 時間切れのあと、ほかのページにある項目は、ページのファイルの日付が後のときだけ、新しいドットでこのページへ移る。
+    #[test]
+    fn a_timed_out_item_on_another_page_moves_only_when_later() {
+        let other = page_file(&[(X, 12)]);
+        let state = db_of(&[(X, db(Q, 12, dot(A, 1), dot(A, 2)))], vector(&[(A, 2)]));
+        let outcome = run_fixed(&other, &[newer_sync()], &state, &[], true);
+        assert!(outcome.changes.is_empty());
+
+        let mut later = other.clone();
+        later.items.get_mut(&X).unwrap().date = 20;
+        let outcome = run_fixed(&later, &[newer_sync()], &state, &[], true);
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!(
+            (taken.page, taken.position_dot, taken.body_dot, taken.date),
+            (P, dot(B, 6), dot(A, 1), 20)
+        );
+        assert!(outcome.conflicts.is_empty());
     }
 }
