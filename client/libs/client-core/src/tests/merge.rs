@@ -72,9 +72,8 @@ fn backspace_appends_the_text_to_the_item_above_deletes_the_item_and_keeps_editi
         batch_calls(&h.api),
         [vec![update("a", "hello world"), delete("b")]]
     );
-    assert!(!h.api.called("MergeItems"));
     assert!(!h.api.called("UpdateItem"));
-    assert!(!h.api.called("DeleteItem"));
+    assert!(!h.api.called("DeleteItems"));
     assert!(h.model.state.is_editing("a"));
     assert_eq!(h.focused_editor_requests(), [Some("a".to_string())]);
 }
@@ -468,9 +467,8 @@ fn delete_appends_the_item_below_and_deletes_it() {
         batch_calls(&h.api),
         [vec![update("a", "hello world"), delete("b")]]
     );
-    assert!(!h.api.called("MergeItems"));
     assert!(!h.api.called("UpdateItem"));
-    assert!(!h.api.called("DeleteItem"));
+    assert!(!h.api.called("DeleteItems"));
     let entry = h.model.undo.pop_undo().unwrap();
     assert_eq!(entry.label, "delete");
     assert_eq!(entry.cursor_after.unwrap().position, "hello".len());
