@@ -33,6 +33,8 @@ const RUST = {
   atlas: '[/\\\\]journal[/\\\\]',
   // main.rs only reads the arguments and starts the agent or the conductor (ADR 114)
   'tools/sync-probe': 'src[/\\\\]main\\.rs$',
+  // A library that only its tests run: nothing is left out
+  'tools/sync-model': null,
 };
 
 const VITEST = {
@@ -56,6 +58,7 @@ const COVERAGE_STEP = {
   client: 'cargo cov --summary-only',
   atlas: 'cargo cov --summary-only',
   'sync-probe': 'cargo cov --summary-only',
+  'sync-model': 'cargo cov --summary-only',
   // The Lisp of outliner-emacs. Its Rust is measured with the client
   'emacs-e2e': 'node coverage.mjs',
   todo: 'npm run coverage',
@@ -241,8 +244,10 @@ test('each rust workspace fails under the floor and leaves out only the agreed f
   for (const [workspace, ignored] of Object.entries(RUST)) {
     const args = covAlias(workspace);
     assert.equal(valueAfter(args, '--fail-under-lines'), String(FLOOR), workspace);
-    assert.equal(valueAfter(args, '--ignore-filename-regex'), ignored, workspace);
-    assert.equal(args.filter((a) => a === '--ignore-filename-regex').length, 1, workspace);
+    // `null`: the workspace leaves no file out, and the alias has no regex at all
+    const regexes = ignored === null ? 0 : 1;
+    assert.equal(args.filter((a) => a === '--ignore-filename-regex').length, regexes, workspace);
+    if (ignored !== null) assert.equal(valueAfter(args, '--ignore-filename-regex'), ignored, workspace);
     // Without it, some crates were not instrumented on Windows, and the report left them out
     assert.ok(args.includes('--no-rustc-wrapper'), workspace);
   }
