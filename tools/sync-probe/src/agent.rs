@@ -94,6 +94,8 @@ struct Inner {
     state: Mutex<State>,
     queue: Mutex<(BinaryHeap<Reverse<Job>>, u64)>,
     wake: Condvar,
+    /// One scan at a time: two at once would both report what the other already reported
+    scanning: Mutex<()>,
 }
 
 pub struct Agent {
@@ -119,6 +121,7 @@ impl Agent {
             }),
             queue: Mutex::new((BinaryHeap::new(), 0)),
             wake: Condvar::new(),
+            scanning: Mutex::new(()),
         });
         let weak = Arc::downgrade(&inner);
         let mut watcher = notify::recommended_watcher(move |result| {
@@ -165,7 +168,13 @@ impl Agent {
                 Ok(json!({}))
             }
             Request::Snapshot => Ok(json!(self.snapshot())),
-            Request::Events { since } => Ok(json!(self.events(since))),
+            // The watcher misses a file written into a new folder before it watches the folder,
+            // and the scan of each second may not have come yet: the conductor judges on these
+            // records what the snapshots showed, so they must hold all the folder holds now
+            Request::Events { since } => {
+                inner.scan();
+                Ok(json!(self.events(since)))
+            }
             Request::Clock => Ok(json!(self.clock())),
             Request::RemoveRun { run } => {
                 let run = RunId::parse(&run).map_err(|e| e.to_string())?;
@@ -517,6 +526,7 @@ impl Inner {
 
     /// Records what changed in the folder of the run since the last scan.
     fn scan(&self) {
+        let _one = self.scanning.lock().unwrap();
         let Some(c) = self.context() else { return };
         let entries = self.probe.snapshot(&c.run);
         let before = std::mem::take(&mut self.state.lock().unwrap().scanned);
@@ -962,5 +972,24 @@ mod tests {
         assert!(seen("appeared"));
         std::fs::remove_file(folder.join("h.txt")).unwrap();
         assert!(seen("gone"));
+    }
+
+    // 記録を返す前に走査するので、見張りが知らせなかったファイルも、次の走査を待たずに記録に載る。
+    #[test]
+    fn the_records_sent_to_the_conductor_hold_what_the_folder_holds_now() {
+        let s = setup(1_000_000);
+        let folder = s._dropbox.path().join(PROBE_FOLDER).join("run-1");
+        std::fs::create_dir(&folder).unwrap();
+        // Before the run begins, the watcher records nothing
+        std::fs::write(folder.join("h.txt"), b"x").unwrap();
+        begin(&s.agent, "run-1");
+        let events: Vec<Event> =
+            serde_json::from_value(s.agent.handle(Request::Events { since: 0 }).unwrap()).unwrap();
+        let scanned: Vec<&str> = events
+            .iter()
+            .filter(|e| e.kind == Kind::Scan && e.detail == "appeared")
+            .filter_map(|e| e.path.as_deref())
+            .collect();
+        assert_eq!(scanned, vec!["h.txt"]);
     }
 }
