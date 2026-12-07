@@ -12,7 +12,7 @@ use crate::files::{
 };
 use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
 use crate::rules::{
-    self, Axis, Case, DateSource, DbItem, ImportInput, MoveRule, MovedFrom, RuleSet,
+    self, Axis, Case, DateSource, DbItem, ImportInput, MoveRule, MovedFrom, PairRule, RuleSet,
 };
 
 /// The device name of the dots of the ghost record for the events of another editor: they have
@@ -202,6 +202,8 @@ pub struct World {
     pub dates: DateSource,
     /// How a cross-page move gives dots (issue #1797). Independent of `rules` and `dates`.
     pub moves: MoveRule,
+    /// What an import does with more than one paired sync-info file (issue #1797).
+    pub pairs: PairRule,
     /// Per device, how far its clock is ahead (or behind, when negative) of the true time, the
     /// event id. A device not listed has the true time.
     pub clocks: BTreeMap<DeviceName, i64>,
@@ -220,6 +222,7 @@ impl World {
             rules,
             dates: DateSource::ItemDate,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
             clocks: BTreeMap::new(),
             server: Server::new(),
             devices: devices
@@ -241,6 +244,12 @@ impl World {
     /// The world with the given rule of cross-page moves.
     pub fn with_moves(mut self, moves: MoveRule) -> Self {
         self.moves = moves;
+        self
+    }
+
+    /// The world with the given rule of paired sync-info files.
+    pub fn with_pairs(mut self, pairs: PairRule) -> Self {
+        self.pairs = pairs;
         self
     }
 
@@ -566,7 +575,7 @@ impl World {
     }
 
     fn import_page(&mut self, device: DeviceName, page: PageId, timed_out: bool) -> Vec<Case> {
-        let (rule_set, dates, moves) = (self.rules, self.dates, self.moves);
+        let (rule_set, dates, moves, pairs) = (self.rules, self.dates, self.moves, self.pairs);
         let state = self
             .devices
             .get_mut(&device)
@@ -587,6 +596,7 @@ impl World {
                 reserved: state.reserved.get(&page).copied(),
                 counter: state.counter,
                 moves,
+                pairs,
             };
             let outcome = match rule_set {
                 RuleSet::AsWritten => rules::import_dated(&input, dates),

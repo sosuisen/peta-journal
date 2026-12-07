@@ -11,12 +11,14 @@ use sync_model::world::World;
 
 pub const R: PageId = PageId('R');
 
-/// The rules a world follows: case 3, the dates of true conflicts, and the cross-page move.
+/// The rules a world follows: case 3, the dates of true conflicts, the cross-page move, and the
+/// import of more than one paired sync-info file.
 #[derive(Clone, Copy, Debug)]
 pub struct Setup {
     pub rules: RuleSet,
     pub dates: DateSource,
     pub moves: MoveRule,
+    pub pairs: PairRule,
 }
 
 impl Setup {
@@ -24,6 +26,7 @@ impl Setup {
         World::with_rules(devices, self.rules)
             .with_dates(self.dates)
             .with_moves(self.moves)
+            .with_pairs(self.pairs)
     }
 }
 
