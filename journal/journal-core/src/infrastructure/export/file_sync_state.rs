@@ -165,9 +165,9 @@ impl FileSyncStateRepository {
         let last_synced = last_synced(file_mtime, content_date, now);
         conn.execute(
             &format!(
-                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', NULL) \
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL) \
                  ON CONFLICT(rel_path) DO UPDATE SET page_id=?, content_hash=?, file_size=?, file_mtime=?, \
-                 last_synced=?, synced_at=?, status='synced', missing_since=NULL"
+                 last_synced=?, synced_at=?, status=?, missing_since=NULL"
             ),
             params![
                 rel_path,
@@ -177,12 +177,14 @@ impl FileSyncStateRepository {
                 file_mtime,
                 last_synced,
                 now,
+                SYNCED,
                 page_id.as_str(),
                 content_hash,
                 file_size,
                 file_mtime,
                 last_synced,
-                now
+                now,
+                SYNCED
             ],
         )
         .with_context(|| format!("Failed to upsert file sync state: {rel_path}"))?;
@@ -199,11 +201,11 @@ impl FileSyncStateRepository {
         let conn = self.db.conn()?;
         conn.execute(
             &format!(
-                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, 'synced', NULL) \
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, ?, NULL) \
                  ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime, \
                  page_id=excluded.page_id"
             ),
-            params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now],
+            params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now, SYNCED],
         )
         .with_context(|| format!("Failed to mark {rel_path} as being written"))?;
         Ok(())
@@ -237,9 +239,9 @@ impl FileSyncStateRepository {
         let now = self.db.now_millis();
         let conn = self.db.conn()?;
         conn.execute(
-            "UPDATE file_sync_state SET status='missing', synced_at=?, \
+            "UPDATE file_sync_state SET status=?, synced_at=?, \
              missing_since=COALESCE(missing_since, ?) WHERE rel_path = ?",
-            params![now, now, rel_path],
+            params![MISSING, now, now, rel_path],
         )?;
         Ok(())
     }
@@ -279,8 +281,10 @@ impl FileSyncStateRepository {
 
     pub fn find_missing(&self) -> Result<Vec<FileSyncState>, AppError> {
         self.query(
-            &format!("SELECT {COLUMNS} FROM file_sync_state WHERE status = 'missing' ORDER BY missing_since"),
-            &[],
+            &format!(
+                "SELECT {COLUMNS} FROM file_sync_state WHERE status = ? ORDER BY missing_since"
+            ),
+            &[&MISSING],
         )
     }
 
