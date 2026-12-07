@@ -86,6 +86,7 @@ final class KeyRelayTests: XCTestCase {
     /// Every example of the part `focus` of `races.json` (the common test `focus-races`): the
     /// shell holds the keys in the core while it holds them, and answers an order only after the
     /// field of its item took the keyboard, once the keys of the order are in the field.
+    // コアの focus の例のすべてで、シェルは、コアが預かるあいだキーをコアに預け、注文には、その項目の入力欄がキーボードを取り、注文のキーを入れてから答える。
     func testEveryFocusExampleOfTheCoreHoldsTheKeysAndAnswersAfterTheKeyboard() throws {
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: examplesFile()))
         var ran: [String] = []
@@ -141,12 +142,14 @@ final class KeyRelayTests: XCTestCase {
 
     // MARK: - The keys
 
+    // コアが預かっていないときに打った文字と Backspace は、コアに預けられず、入力欄に入る。
     func testAKeyTypedWhileTheCoreDoesNotHoldGoesIntoTheField() {
         XCTAssertFalse(relay.typed("x"))
         XCTAssertFalse(relay.backspace())
         XCTAssertEqual(log, [])
     }
 
+    // コアが預かっているとき、文字は1つずつ、改行は Enter として、Backspace もコアに預けられる。
     func testTheCoreHoldsEachLetterAndALineBreakAsEnter() {
         holding = true
 
@@ -158,6 +161,7 @@ final class KeyRelayTests: XCTestCase {
 
     // MARK: - The orders
 
+    // 注文には、その項目の入力欄がキーボードを取ったときだけ答える。
     func testAnOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() {
         relay.ordered(1, item: "b", keys: [])
         XCTAssertTrue(relay.waits)
@@ -251,12 +255,14 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertEqual(log, ["insert x", "press Backspace", "insert y", "shell answer 1"])
     }
 
+    // 項目のない注文には、すぐに答える。
     func testAnOrderForNoItemIsAnsweredAtOnce() {
         relay.ordered(1, item: nil, keys: [key("x")])
 
         XCTAssertEqual(log, ["shell answer 1"])
     }
 
+    // 同じ項目への注文のキーは、答えより前に、まとめて1度だけ入れられる。
     func testTheKeysOfTheOrdersArePlayedOnceBeforeTheAnswers() {
         relay.ordered(1, item: "b", keys: [key("x")])
         relay.ordered(2, item: "b", keys: [key("y")])
@@ -267,6 +273,7 @@ final class KeyRelayTests: XCTestCase {
         XCTAssertEqual(log, ["xy", "shell answer 1", "shell answer 2"])
     }
 
+    // キーボードを失った入力欄への注文には答え、そのキーは捨てる。
     func testAnOrderForAFieldThatLostTheKeyboardIsAnsweredAndItsKeysGo() {
         relay.taken("b") { _ in }
         relay.ordered(1, item: "b", keys: [key("x")])

@@ -60,6 +60,7 @@ final class BorderValuesTests: XCTestCase {
 
     /// Every example of `Changes`, read and written back by the generated types, is the bytes it
     /// was. The examples that ran are all those of the file.
+    // Changes のすべての例は、生成された型で読んで書き戻すと、元のバイトのままである。
     func testTheShellReadsAndWritesBackEveryExampleOfTheChangesAsItWas() throws {
         let file = try examplesFile()
 
@@ -73,6 +74,7 @@ final class BorderValuesTests: XCTestCase {
 
     /// Every example of `Event`, read and written back by the generated types, is the bytes it
     /// was. The examples that ran are all those of the file.
+    // Event のすべての例は、生成された型で読んで書き戻すと、元のバイトのままである。
     func testTheShellReadsAndWritesBackEveryExampleOfTheEventsAsItWas() throws {
         let file = try examplesFile()
 
