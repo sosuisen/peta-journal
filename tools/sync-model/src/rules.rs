@@ -1249,4 +1249,26 @@ mod tests {
         let outcome = import_dated(&input, DateSource::DotDate);
         assert_eq!(outcome.changes[&X].unwrap().body_date, 12);
     }
+
+    // ドットの日付で、組の無いページのファイルの行の日付がDBの軸の日付と等しければ、Dを残す。
+    #[test]
+    fn an_unknown_value_with_an_equal_date_keeps_the_db() {
+        let other = page_file(&[(X, 12)]);
+        let mut item = db(P, 1, dot(A, 1), dot(A, 1));
+        item.body_date = 12;
+        let state = db_of(&[(X, item)], vector(&[(A, 1)]));
+        let input = ImportInput {
+            device: B,
+            page_file: &other,
+            sync_files: &[newer_sync()],
+            has_page_copies: false,
+            items: &state.items,
+            page_vector: &state.vector,
+            reserved: None,
+            counter: 5,
+        };
+        let outcome = import_fixed(&input, &[], true, DateSource::DotDate);
+        assert!(outcome.changes.is_empty());
+        assert_eq!(outcome.conflicts, vec![(X, EventId(12))]);
+    }
 }
