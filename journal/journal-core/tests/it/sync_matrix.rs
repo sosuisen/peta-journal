@@ -1172,7 +1172,7 @@ fn a_change_after_taking_in_by_a_device_behind_ends_as_with_the_clocks_together_
     ordered_and_behind(0);
 }
 
-// 同じ。組の残りの半分。
+// 時計が5分遅れた端末が、相手の変更を取り込んだあとで同じ項目・カード・定義を変えると、相手の別の書き出しが先に届いても、2台は、時計が合っているときと同じ結果になる。組の残りの半分である。
 #[test]
 fn a_change_after_taking_in_by_a_device_behind_ends_as_with_the_clocks_together_1() {
     ordered_and_behind(1);
@@ -1183,49 +1183,56 @@ fn part(of_eight: usize) {
     check(|n, _| n % 8 == of_eight, false);
 }
 
-// 全ケース表（ADR 105の付録）。時間がかかるので、手で回す。
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが0の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "the whole table takes minutes: cargo test -p journal-core --test it sync_matrix -- --ignored"]
 fn the_whole_table_part_0() {
     part(0);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが1の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_1() {
     part(1);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが2の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_2() {
     part(2);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが3の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_3() {
     part(3);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが4の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_4() {
     part(4);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが5の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_5() {
     part(5);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが6の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_6() {
     part(6);
 }
 
+// 全ケース表（ADR 105の付録）の8分の1（組の番号を8で割った余りが7の組）のどのケースも、表の決まりと例外の一覧に合う。時間がかかるので、手で回す。
 #[test]
 #[ignore = "see the_whole_table_part_0"]
 fn the_whole_table_part_7() {
