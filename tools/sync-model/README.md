@@ -19,6 +19,8 @@ Dropboxのフォルダーにも、ほかのファイルにも触れず、すべ�
 | `tests/dates.rs` | 本当の競合の日付を、項目の日付とドットの日付で比べるテスト |
 | `tests/scenarios/moves.rs` | ページをまたぐ移動の場面（反例1、その変形、#1796の場面、5つのレビューが挙げた順など）。`Setup`（決まり、日付、移動の決まり）を受け取る関数にしてある |
 | `tests/moves.rs` | 移動の場面を、場合3の決まり2つ×日付2つ×移動の決まり5つのすべてで回し、何が破れるかの表（`EXPECTED`）と照らすテスト。主な結果は、別のテストでも確かめる |
+| `tests/scenarios/pairs.rs` | 2台が同じ中身のページのファイルを書き出し、組になる同期情報のファイル（元のファイルと競合コピー）が2つになる場面 |
+| `tests/pairs.rs` | 移動の場面と組の場面を、M2、直した場合3、ドットの日付で、組の扱い3つ（`PairRule`）のすべてで回し、表（`EXPECTED`）と照らすテスト |
 
 ### 端末とその出来事
 
@@ -87,6 +89,23 @@ Dropboxのフォルダーにも、ほかのファイルにも触れず、すべ�
 
 M2の取り込みが付ける新しいドットのうち、取り込んだページの番号は`ImportOutcome::reserved`で、別のページ（項目がDBのページに残るとき）の番号は`ImportOutcome::own_page_dots`で返し、`World`がそのページに番号を取る。
 
+### 組になる同期情報のファイルが2つあるときの扱いを選ぶ
+
+2台が同じ中身のページのファイルを書き出すと、元の同期情報のファイルと競合コピーが、同じハッシュでページのファイルと組になる。
+その扱いは、`World::with_rules(..).with_pairs(pairs)`の`pairs`（`rules::PairRule`）で選ぶ。
+選ばなければ`FirstOnly`である。
+
+| `PairRule` | 扱い |
+|---|---|
+| `FirstOnly`（P0） | ファイル名の順で最初の1つだけを読む |
+| `JoinVectors`（P1） | 項目のドットは最初の1つから採り、ベクトルは組になるすべてのファイルのものを合わせる |
+| `EachAsVersion`（P2） | 組になるファイルを1つずつ版として、書き出しのドットの順に、決定4の表で取り込む。軸ごとの並行なドットは、本当の競合と同じく、日付、端末名、番号の順で決まる |
+
+模型には、ページのファイルに値が出ない軸がない（本文、ページ、項目の行の日付は、どれもページのファイルにある）。
+同じ中身のページのファイルは同じ値を持ち、組になる同期情報のファイルの違いは、ドットとベクトルだけである。
+ADR 115の決定2の軸のうち、型と参照、段と並び、畳み、項目のプロパティ、ページのパス、ページのプロパティは、模型にない。
+項目のidもページのファイルにあるので、同じ本文の項目を2台が足しても、ページのファイルの中身は同じにならない。
+
 端末の時計のずれは、`World::set_clock(device, offset)`で入れる。その端末の出来事の日付は、出来事のid（本当の時刻）に`offset`を足したものになる（0より下にはならない）。
 
 ### ghostの記録と性質
@@ -116,7 +135,7 @@ ghostの記録は、決まりとは別に、利用者の出来事ごとに「そ
 ## テスト
 
 ```sh
-cargo test        # 単体テストと、反例1〜3のテストと、場合3、日付、移動のテスト
+cargo test        # 単体テストと、反例1〜3のテストと、場合3、日付、移動、組のテスト
 cargo cov         # カバレッジ。行の9割未満で失敗する（.cargo/config.toml）
 cargo mutants --in-diff <diffのファイル>   # 変えた所のミューテーションテスト（.cargo/mutants.toml）
 ```
@@ -128,6 +147,7 @@ CIでは、`node scripts/checks.mjs run sync-model`がLinuxで回る。
 書かれたままの決まりだけで回す場面は、`tests/counterexamples.rs`に、テストを1つ足す。
 決まりを比べる場面は、`tests/scenarios/mod.rs`に`RuleSet`（と、要るなら`DateSource`）を受け取る関数を足し、`tests/case_3.rs`か`tests/dates.rs`で、決まりごとに何が破れるか（`Broken`）を確かめる。
 移動の場面は、`tests/scenarios/moves.rs`に`Setup`を受け取る関数を足して`every_move_scenario`に並べ、`tests/moves.rs`の表（`EXPECTED`）に、その行を足す。
+組の場面は、`tests/scenarios/pairs.rs`に`Setup`を受け取る関数を足して`every_pair_scenario`に並べ、`tests/pairs.rs`の表に、その行を足す。
 
 1. `World::new(&[A, B])`で端末を作り、`create_item`と`settle`で、始まりの状態をそろえる。
 2. 確かめたい手順を、`edit`、`export`、`upload`、`download`、`import`などで、1つずつ書く。ファイルがどの端末にいつ届くかは、`upload`と`download`で決める。

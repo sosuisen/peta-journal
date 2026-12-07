@@ -12,6 +12,7 @@
 #![allow(dead_code)]
 
 pub mod moves;
+pub mod pairs;
 
 use std::collections::BTreeMap;
 
@@ -19,7 +20,7 @@ use sync_model::dropbox::Upload;
 use sync_model::files::{page_file_name, sync_file_name};
 use sync_model::ids::{DeviceName, Dot, EventId, ItemId, PageId};
 use sync_model::properties::{Violation, check, oscillations};
-use sync_model::rules::{DateSource, Fixed, MoveRule, RuleSet};
+use sync_model::rules::{DateSource, Fixed, MoveRule, PairRule, RuleSet};
 use sync_model::world::World;
 
 pub const A: DeviceName = DeviceName('a');
@@ -328,6 +329,7 @@ pub fn late_sync_file_after_a_move_dated(
         rules,
         dates,
         moves: MoveRule::AsWritten,
+        pairs: PairRule::FirstOnly,
     };
     late_sync_file_after_a_move_with(setup, timeout_first)
 }

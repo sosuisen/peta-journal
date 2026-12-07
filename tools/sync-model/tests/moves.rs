@@ -9,7 +9,7 @@ use scenarios::moves::*;
 use scenarios::*;
 use sync_model::ids::{DeviceName, EventId, ItemId};
 use sync_model::rules::DateSource::{self, DotDate, ItemDate};
-use sync_model::rules::{MoveRule, RuleSet};
+use sync_model::rules::{MoveRule, PairRule, RuleSet};
 
 /// The rows of the matrix: case 3 as written and fixed, each with both dates.
 const ROWS: [(&str, RuleSet, DateSource); 4] = [
@@ -29,6 +29,7 @@ fn matrix() -> Vec<String> {
                 rules,
                 dates,
                 moves,
+                pairs: PairRule::FirstOnly,
             })
         });
         for index in 0..runs[0].len() {
@@ -149,6 +150,7 @@ fn dot_date(moves: MoveRule) -> Setup {
         rules: FIXED,
         dates: DotDate,
         moves,
+        pairs: PairRule::FirstOnly,
     }
 }
 
@@ -250,6 +252,7 @@ fn m2_by_the_item_date_never_settles_a_move_back_against_an_edit() {
         rules: FIXED,
         dates: ItemDate,
         moves: MoveRule::NewDotsOnEntry,
+        pairs: PairRule::FirstOnly,
     };
     let run = move_there_and_back(setup, true);
     assert!(broken(&run).endless);

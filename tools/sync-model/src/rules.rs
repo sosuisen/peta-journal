@@ -133,6 +133,22 @@ impl MoveRule {
     }
 }
 
+/// What an import does when more than one sync-info file of the page (the original and its
+/// conflicted copies) pairs with the page file: two devices exported the same page text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PairRule {
+    /// P0: reads only the first paired file, in the order of the file names.
+    #[default]
+    FirstOnly,
+    /// P1: takes the dots of the items from the first paired file, and joins the vectors of all
+    /// the paired files.
+    JoinVectors,
+    /// P2: takes each paired file as one version and merges it by the table of decision 4, one
+    /// after another, in the order of their export dots. Concurrent dots of an axis are decided as
+    /// any true conflict is.
+    EachAsVersion,
+}
+
 /// An axis of an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -162,6 +178,7 @@ pub struct ImportInput<'a> {
     /// The device's export counter.
     pub counter: u64,
     pub moves: MoveRule,
+    pub pairs: PairRule,
 }
 
 /// What the device does after the import.
@@ -213,10 +230,25 @@ pub fn import_dated(input: &ImportInput, dates: DateSource) -> ImportOutcome {
         out: ImportOutcome::new(Case::Matched, input),
     };
     let hash = input.page_file.hash();
+    let paired: Vec<&SyncFile> = input
+        .sync_files
+        .iter()
+        .filter(|sync| sync.md_hash == hash)
+        .collect();
     if input.sync_files.is_empty() {
         merge.out.case = Case::NoSyncFile;
-    } else if let Some(sync) = input.sync_files.iter().find(|sync| sync.md_hash == hash) {
-        merge.matched(sync);
+    } else if let [first, others @ ..] = paired.as_slice() {
+        match input.pairs {
+            PairRule::FirstOnly => merge.matched(first),
+            PairRule::JoinVectors => {
+                let mut joined = (*first).clone();
+                for other in others {
+                    joined.version_vector.merge(&other.version_vector);
+                }
+                merge.matched(&joined);
+            }
+            PairRule::EachAsVersion => return each_as_version(input, paired, dates),
+        }
     } else if input
         .sync_files
         .iter()
@@ -228,6 +260,43 @@ pub fn import_dated(input: &ImportInput, dates: DateSource) -> ImportOutcome {
         merge.unpaired();
     }
     merge.out
+}
+
+/// `PairRule::EachAsVersion`: merges the paired sync-info files one after another, each against
+/// the DB as the ones before left it.
+fn each_as_version(
+    input: &ImportInput,
+    mut paired: Vec<&SyncFile>,
+    dates: DateSource,
+) -> ImportOutcome {
+    paired.sort_by_key(|sync| sync.dot);
+    let mut items = input.items.clone();
+    let mut out = ImportOutcome::new(Case::Matched, input);
+    for sync in paired {
+        let step = ImportInput {
+            sync_files: std::slice::from_ref(sync),
+            items: &items,
+            page_vector: &out.page_vector,
+            reserved: out.reserved,
+            counter: out.counter,
+            pairs: PairRule::FirstOnly,
+            ..*input
+        };
+        let done = import_dated(&step, dates);
+        for (&id, change) in &done.changes {
+            match change {
+                Some(item) => items.insert(id, *item),
+                None => items.remove(&id),
+            };
+        }
+        out.changes.extend(done.changes);
+        out.conflicts.extend(done.conflicts);
+        out.moved_from.extend(done.moved_from);
+        out.own_page_dots.extend(done.own_page_dots);
+        (out.page_vector, out.reserved, out.counter) =
+            (done.page_vector, done.reserved, done.counter);
+    }
+    out
 }
 
 /// Imports one page file by the fixed rules (issue #1795). Cases 1 and 2 are as written; case 3
@@ -768,6 +837,7 @@ mod tests {
             reserved: db.reserved,
             counter: 5,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
         })
     }
 
@@ -1164,6 +1234,7 @@ mod tests {
             reserved: db.reserved,
             counter: 5,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
         };
         import_fixed(&input, known, timed_out, DateSource::ItemDate)
     }
@@ -1289,6 +1360,7 @@ mod tests {
             reserved: db.reserved,
             counter: 5,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
         };
         import_dated(&input, DateSource::DotDate)
     }
@@ -1387,6 +1459,7 @@ mod tests {
             reserved: None,
             counter: 5,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
         };
         let outcome = import_fixed(&input, &[], true, DateSource::DotDate);
         let taken = outcome.changes[&X].unwrap();
@@ -1414,6 +1487,7 @@ mod tests {
             reserved: None,
             counter: 5,
             moves: MoveRule::AsWritten,
+            pairs: PairRule::FirstOnly,
         };
         let outcome = import_fixed(&input, &[], true, DateSource::DotDate);
         assert!(outcome.changes.is_empty());
@@ -1446,6 +1520,7 @@ mod tests {
             reserved: None,
             counter: 5,
             moves,
+            pairs: PairRule::FirstOnly,
         };
         import_dated(&input, DateSource::DotDate)
     }
@@ -1611,5 +1686,115 @@ mod tests {
         assert_eq!(new_dots, [false, true, true, true, false]);
         let entries = rules.map(MoveRule::compares_entries);
         assert_eq!(entries, [false, false, true, true, false]);
+    }
+
+    /// Two sync-info files that both pair with the page file of page P where X is 7: A's (dots
+    /// a-3, vector a:3) and B's (dots b-4, vector b:4).
+    fn two_paired_syncs() -> (PageContent, SyncFile, SyncFile) {
+        let content = page_file(&[(X, 7)]);
+        let by_a = sync(&content, vector(&[(A, 3)]), &[(X, dot(A, 3), dot(A, 1))]);
+        let mut by_b = sync(&content, vector(&[(B, 4)]), &[(X, dot(B, 4), dot(A, 1))]);
+        by_b.dot = dot(B, 4);
+        (content, by_a, by_b)
+    }
+
+    /// Device B imports the page file with the given sync-info files under the pair rule and the
+    /// dates of the dots. B's X is 1, with the dot a-1, and its vector is a:1.
+    fn run_pairs(pairs: PairRule, content: &PageContent, syncs: &[SyncFile]) -> ImportOutcome {
+        let state = db_of(&[(X, db(P, 1, dot(A, 1), dot(A, 1)))], vector(&[(A, 1)]));
+        let input = ImportInput {
+            device: B,
+            page_file: content,
+            sync_files: syncs,
+            has_page_copies: false,
+            items: &state.items,
+            page_vector: &state.vector,
+            reserved: None,
+            counter: 5,
+            moves: MoveRule::AsWritten,
+            pairs,
+        };
+        import_dated(&input, DateSource::DotDate)
+    }
+
+    // P0では、組になる同期情報のファイルが2つあっても、最初の1つのドットとベクトルだけを読む。
+    #[test]
+    fn the_first_paired_file_alone_gives_the_dots_and_the_vector() {
+        let (content, by_a, by_b) = two_paired_syncs();
+        let outcome = run_pairs(PairRule::FirstOnly, &content, &[by_a, by_b]);
+        assert_eq!(outcome.changes[&X].unwrap().body_dot, dot(A, 3));
+        assert_eq!(outcome.page_vector, vector(&[(A, 3)]));
+    }
+
+    // P1では、項目のドットは最初の1つから採り、ベクトルは組になるすべてのファイルのものを合わせる。
+    #[test]
+    fn joined_vectors_take_the_dots_of_the_first_file() {
+        let (content, by_a, by_b) = two_paired_syncs();
+        let outcome = run_pairs(PairRule::JoinVectors, &content, &[by_a, by_b]);
+        assert_eq!(outcome.changes[&X].unwrap().body_dot, dot(A, 3));
+        assert_eq!(outcome.page_vector, vector(&[(A, 3), (B, 4)]));
+    }
+
+    // P2では、組になるファイルを1つずつ版として取り込み、同じ値の並行なドットは、ファイルの並びによらず、日付、端末名、番号の順で決まる。
+    #[test]
+    fn each_paired_file_merges_as_a_version_in_a_fixed_order() {
+        let (content, by_a, by_b) = two_paired_syncs();
+        for syncs in [[by_a.clone(), by_b.clone()], [by_b, by_a]] {
+            let outcome = run_pairs(PairRule::EachAsVersion, &content, &syncs);
+            let taken = outcome.changes[&X].unwrap();
+            assert_eq!((taken.body, taken.body_dot), (EventId(7), dot(B, 4)));
+            assert_eq!(outcome.page_vector, vector(&[(A, 3), (B, 4)]));
+            assert!(outcome.conflicts.is_empty());
+        }
+    }
+
+    // P2で、2つのファイルの取り込みがどちらも新しいドットを付けるとき、取り込み全体で取る番号は1つである。
+    #[test]
+    fn each_paired_file_shares_the_number_of_the_import() {
+        const C: DeviceName = DeviceName('c');
+        let content = page_file(&[(X, 3), (Y, 4)]);
+        let mut by_a = sync(
+            &content,
+            vector(&[(A, 4)]),
+            &[(X, dot(A, 4), dot(A, 4)), (Y, dot(A, 4), dot(A, 4))],
+        );
+        by_a.items.get_mut(&X).unwrap().position_date = 20;
+        let mut by_c = sync(
+            &content,
+            vector(&[(C, 7)]),
+            &[(X, dot(C, 7), dot(C, 7)), (Y, dot(C, 7), dot(C, 7))],
+        );
+        by_c.dot = dot(C, 7);
+        by_c.items.get_mut(&Y).unwrap().position_date = 30;
+        let held = [
+            (X, db(Q, 15, dot(A, 2), dot(A, 1))),
+            (Y, db(Q, 16, dot(A, 2), dot(A, 1))),
+        ];
+        let state = db_of(&held, vector(&[]));
+        let input = ImportInput {
+            device: B,
+            page_file: &content,
+            sync_files: &[by_c, by_a],
+            has_page_copies: false,
+            items: &state.items,
+            page_vector: &state.vector,
+            reserved: None,
+            counter: 5,
+            moves: MoveRule::NewDotsOnEntry,
+            pairs: PairRule::EachAsVersion,
+        };
+        let outcome = import_dated(&input, DateSource::DotDate);
+        let dots = [X, Y].map(|id| outcome.changes[&id].unwrap().body_dot);
+        assert_eq!(dots, [dot(B, 6), dot(B, 6)]);
+        assert_eq!((outcome.reserved, outcome.counter), (Some(6), 6));
+    }
+
+    // P2でも、組になるファイルが1つなら、P0と同じである。
+    #[test]
+    fn one_paired_file_merges_the_same_under_each_rule() {
+        let (content, by_a, _) = two_paired_syncs();
+        let first = run_pairs(PairRule::FirstOnly, &content, std::slice::from_ref(&by_a));
+        let each = run_pairs(PairRule::EachAsVersion, &content, &[by_a]);
+        assert_eq!(first, each);
     }
 }
