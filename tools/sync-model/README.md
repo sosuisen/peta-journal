@@ -140,7 +140,7 @@ cargo cov         # カバレッジ。行の9割未満で失敗する（.cargo/c
 cargo mutants --in-diff <diffのファイル>   # 変えた所のミューテーションテスト（.cargo/mutants.toml）
 ```
 
-CIでは、`node scripts/checks.mjs run sync-model`がLinuxで回る。
+ADR 116は不採用（Rejected）になった（2026-12-07）。コードは参考のためにmainに残すが、CIでもPRの前のフックでも回らない。手で回すには、このフォルダーで`cargo test`と`cargo cov`を回す。
 
 ## 場面を足す
 

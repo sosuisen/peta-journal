@@ -31,10 +31,6 @@ const RUST = {
     'src[/\\\\]main\\.rs$|application[/\\\\]folder_chooser\\.rs$|infrastructure[/\\\\]launcher\\.rs$|infrastructure[/\\\\]pending_delete_prompt\\.rs$|[/\\\\]atlas[/\\\\]',
   client: '[/\\\\](journal|atlas)[/\\\\]|app-icon[/\\\\]src[/\\\\]main\\.rs$',
   atlas: '[/\\\\]journal[/\\\\]',
-  // main.rs only reads the arguments and starts the agent or the conductor (ADR 114)
-  'tools/sync-probe': 'src[/\\\\]main\\.rs$',
-  // A library that only its tests run: nothing is left out
-  'tools/sync-model': null,
 };
 
 const VITEST = {
@@ -57,8 +53,6 @@ const COVERAGE_STEP = {
   journal: 'cargo cov --summary-only',
   client: 'cargo cov --summary-only',
   atlas: 'cargo cov --summary-only',
-  'sync-probe': 'cargo cov --summary-only',
-  'sync-model': 'cargo cov --summary-only',
   // The Lisp of outliner-emacs. Its Rust is measured with the client
   'emacs-e2e': 'node coverage.mjs',
   todo: 'npm run coverage',
@@ -732,11 +726,13 @@ test('the hook before a pull request is set', () => {
 });
 
 // Markdownのファイルも、ほかのファイルと同じにジョブを回す。テストのデータかもしれない。
-// 例外は、開発者が決めたdocs/の下だけである。
+// 例外は、開発者が決めたdocs/の下と、不採用のADR 114とADR 116の道具（tools/sync-probe、tools/sync-model）だけである。
 test('a markdown file touches the jobs of its folder, except under docs', () => {
   assert.deepEqual(jobsFor(['journal/journal-core/tests/data/page.md']).sort(), jobsFor(['journal/journal-core/src/lib.rs']).sort());
   assert.ok(jobsFor(['README.md']).includes('guard'));
   assert.deepEqual(jobsFor(['docs/plans.md', 'docs/verification.html', 'docs/adr/adr-001.md']), []);
+  // The tools of the rejected ADR 114 and ADR 116: no job checks them (the developer decided, 2026-12-07)
+  assert.deepEqual(jobsFor(['tools/sync-probe/src/main.rs', 'tools/sync-probe/README.md', 'tools/sync-model/tests/moves.rs', 'tools/sync-model/Cargo.toml']), []);
   assert.ok(jobsFor(['docs/plans.md', 'scripts/checks.mjs']).includes('guard'));
 });
 
@@ -1508,11 +1504,15 @@ test('each job names its modules and its uses, and none has touchedBy or notTouc
   }
 });
 
-// すべてのモジュールが、1つ以上のジョブのmodulesに入っている（ADR 100の(4)の1）。
+// The modules that no job checks: the tools of the rejected ADR 114 and ADR 116, kept on main only
+// to be read (the developer decided, 2026-12-07). They are run by hand
+const NO_JOB_MODULES = ['tools/sync-probe', 'tools/sync-model'];
+
+// すべてのモジュールが、1つ以上のジョブのmodulesに入っている（ADR 100の(4)の1）。例外は、不採用のADR 114とADR 116の道具だけである。
 test('every module is in the modules of a job', () => {
   const files = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
   const listed = new Set(Object.values(JOBS).flatMap((job) => job.modules ?? []));
-  const missing = modulesOf(ROOT, files).modules.filter((module) => !listed.has(module));
+  const missing = modulesOf(ROOT, files).modules.filter((module) => !listed.has(module) && !NO_JOB_MODULES.includes(module));
   assert.deepEqual(missing, []);
 });
 
