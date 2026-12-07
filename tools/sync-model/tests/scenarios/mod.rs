@@ -2,13 +2,20 @@
 //! and the case-3 sequences of the five reviews of 2026-12-07. Each runs under any rule set, so
 //! that a test can compare the rules as written with the fixed rules (issue #1795).
 //!
+//! The last scenarios compare where the date of a true conflict comes from (`DateSource`).
+//!
 //! Every scenario ends with `settle`: the events stop, and the waits of the fixed rules time out.
+
+// Each test file uses a part of the scenarios
+#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 
+use sync_model::dropbox::Upload;
 use sync_model::files::{page_file_name, sync_file_name};
 use sync_model::ids::{DeviceName, EventId, ItemId, PageId};
-use sync_model::rules::{Fixed, RuleSet};
+use sync_model::properties::{Violation, check, oscillations};
+use sync_model::rules::{DateSource, Fixed, RuleSet};
 use sync_model::world::World;
 
 pub const A: DeviceName = DeviceName('a');
@@ -52,6 +59,62 @@ pub struct Run {
 impl Run {
     pub fn value(&self, name: &str) -> EventId {
         self.values[name]
+    }
+}
+
+/// What a scenario broke, read from the properties and the observation of oscillations.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Broken {
+    /// Property 1: the body values lost.
+    pub lost: Vec<EventId>,
+    /// Property 2: the devices and items that hold a value older than a change they have seen.
+    pub rolled_back: Vec<(DeviceName, ItemId)>,
+    /// Property 3: the devices did not converge after the events stopped.
+    pub not_converged: bool,
+    /// The devices differ in the values (bodies and pages) they hold, not only in dots or
+    /// vectors.
+    pub values_differ: bool,
+    /// Property 5: the devices that hold an item deleted after they saw it.
+    pub came_back: Vec<(DeviceName, ItemId)>,
+    /// The devices and items whose held body came back to an earlier one while the events ran.
+    pub oscillating: Vec<(DeviceName, ItemId)>,
+}
+
+pub fn broken(run: &Run) -> Broken {
+    let mut broken = Broken::default();
+    for violation in check(&run.world) {
+        match violation {
+            Violation::ValueLost { value, .. } => broken.lost.push(value),
+            Violation::RolledBack { device, item, .. } => {
+                if !broken.rolled_back.contains(&(device, item)) {
+                    broken.rolled_back.push((device, item));
+                }
+            }
+            Violation::NotConverged => broken.not_converged = true,
+            Violation::CameBack { device, item, .. } => broken.came_back.push((device, item)),
+            Violation::DotReused { dot } => panic!("dot {dot:?} reused"),
+        }
+    }
+    let values = run.world.devices.values().map(|device| {
+        let held = device
+            .items
+            .iter()
+            .map(|(&id, item)| (id, item.page, item.body));
+        held.collect::<Vec<_>>()
+    });
+    let values: Vec<_> = values.collect();
+    broken.values_differ = values.windows(2).any(|pair| pair[0] != pair[1]);
+    let oscillating = oscillations(&run.world).into_iter();
+    broken.oscillating = oscillating
+        .map(|found| (found.device, found.item))
+        .collect();
+    broken
+}
+
+pub fn not_converged() -> Broken {
+    Broken {
+        not_converged: true,
+        ..Broken::default()
     }
 }
 
@@ -240,7 +303,16 @@ pub fn late_sync_file_after_a_move_against_an_unexported_edit(
     rules: RuleSet,
     timeout_first: bool,
 ) -> Run {
-    let mut world = World::with_rules(&[A, B], rules);
+    late_sync_file_after_a_move_dated(rules, DateSource::ItemDate, timeout_first)
+}
+
+/// [`late_sync_file_after_a_move_against_an_unexported_edit`] with the given dates.
+pub fn late_sync_file_after_a_move_dated(
+    rules: RuleSet,
+    dates: DateSource,
+    timeout_first: bool,
+) -> Run {
+    let mut world = World::with_rules(&[A, B], rules).with_dates(dates);
     world.create_item(A, P, Y);
     world.create_item(A, Q, X);
     world.settle(SETTLE).unwrap();
@@ -320,4 +392,51 @@ pub fn edits_in_turns_with_the_sync_file_first(rules: RuleSet) -> Run {
         world.import(to, P);
     }
     finish(world, &values)
+}
+
+/// Review 3, item 4 (and review 1, item 3; review 2, item 8; review 4, F10; review 5, item 7): A
+/// and B change the body of X at once, A first, and each exports before seeing the other. B's
+/// upload becomes conflicted copies. A then changes another axis of X: it moves X from P to Q (the
+/// model has no other axis). A imports B's copies, and B imports A's files. Then B changes
+/// another item, Z on P, so that both devices export again. With `behind`, B's clock is ten
+/// behind, so B's edit, later in true time, has the earlier date.
+pub fn concurrent_edits_then_another_axis(rules: RuleSet, dates: DateSource, behind: bool) -> Run {
+    let mut world = World::with_rules(&[A, B], rules).with_dates(dates);
+    world.create_item(A, P, X);
+    world.create_item(A, Q, Y);
+    world.create_item(A, P, Z);
+    world.settle(SETTLE).unwrap();
+    if behind {
+        world.set_clock(B, -10);
+    }
+    let by_a = world.edit(A, X);
+    export_and_upload(&mut world, A, P);
+    let by_b = world.edit(B, X);
+    world.export(B, P);
+    let copies = [page_file_name(P), sync_file_name(P)].map(|name| match world.upload(B, &name) {
+        Upload::ConflictedCopy(copy) => copy,
+        other => panic!("B's upload of {name} was {other:?}"),
+    });
+    world.move_item(A, X, Q);
+    for copy in &copies {
+        world.download(A, copy);
+    }
+    world.import(A, P);
+    download_page(&mut world, B, P);
+    world.import(B, P);
+    world.edit(B, Z);
+    finish(world, &[("by_a", by_a), ("by_b", by_b)])
+}
+
+/// A and B change the body of X at once, A first in true time. With `offset`, B's clock is that
+/// far ahead (behind, when negative): -1 gives the two edits the same date, -10 gives B's edit the
+/// earlier date.
+pub fn concurrent_edits_with_a_clock(rules: RuleSet, dates: DateSource, offset: i64) -> Run {
+    let mut world = World::with_rules(&[A, B], rules).with_dates(dates);
+    world.create_item(A, P, X);
+    world.settle(SETTLE).unwrap();
+    world.set_clock(B, offset);
+    let by_a = world.edit(A, X);
+    let by_b = world.edit(B, X);
+    finish(world, &[("by_a", by_a), ("by_b", by_b)])
 }

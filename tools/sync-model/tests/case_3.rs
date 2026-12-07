@@ -5,65 +5,8 @@
 mod scenarios;
 
 use scenarios::*;
-use sync_model::ids::{DeviceName, EventId, ItemId, PageId};
-use sync_model::properties::{Violation, check, oscillations};
+use sync_model::ids::{DeviceName, ItemId, PageId};
 use sync_model::rules::RuleSet;
-
-/// What a scenario broke, read from the properties and the observation of oscillations.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Broken {
-    /// Property 1: the body values lost.
-    lost: Vec<EventId>,
-    /// Property 2: the devices and items that hold a value older than a change they have seen.
-    rolled_back: Vec<(DeviceName, ItemId)>,
-    /// Property 3: the devices did not converge after the events stopped.
-    not_converged: bool,
-    /// The devices differ in the values (bodies and pages) they hold, not only in dots or
-    /// vectors.
-    values_differ: bool,
-    /// Property 5: the devices that hold an item deleted after they saw it.
-    came_back: Vec<(DeviceName, ItemId)>,
-    /// The devices and items whose held body came back to an earlier one while the events ran.
-    oscillating: Vec<(DeviceName, ItemId)>,
-}
-
-fn broken(run: &Run) -> Broken {
-    let mut broken = Broken::default();
-    for violation in check(&run.world) {
-        match violation {
-            Violation::ValueLost { value, .. } => broken.lost.push(value),
-            Violation::RolledBack { device, item, .. } => {
-                if !broken.rolled_back.contains(&(device, item)) {
-                    broken.rolled_back.push((device, item));
-                }
-            }
-            Violation::NotConverged => broken.not_converged = true,
-            Violation::CameBack { device, item, .. } => broken.came_back.push((device, item)),
-            Violation::DotReused { dot } => panic!("dot {dot:?} reused"),
-        }
-    }
-    let values = run.world.devices.values().map(|device| {
-        let held = device
-            .items
-            .iter()
-            .map(|(&id, item)| (id, item.page, item.body));
-        held.collect::<Vec<_>>()
-    });
-    let values: Vec<_> = values.collect();
-    broken.values_differ = values.windows(2).any(|pair| pair[0] != pair[1]);
-    let oscillating = oscillations(&run.world).into_iter();
-    broken.oscillating = oscillating
-        .map(|found| (found.device, found.item))
-        .collect();
-    broken
-}
-
-fn not_converged() -> Broken {
-    Broken {
-        not_converged: true,
-        ..Broken::default()
-    }
-}
 
 fn page_of(run: &Run, device: DeviceName, item: ItemId) -> PageId {
     run.world.device(device).items[&item].page
