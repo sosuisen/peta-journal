@@ -450,9 +450,9 @@ mod tests {
         assert!(between(Some("a0V0"), None).is_err());
     }
 
-    // 隙間に複数のインデックスが順に収まり、隙間を均等に使うので短い。
+    // 隙間に作る複数のインデックスは、隙間を均等に使うので短い。
     #[test]
-    fn many_indices_fit_in_a_gap_in_order_and_stay_short() {
+    fn many_indices_made_in_a_gap_stay_short() {
         let v = between_many(Some("a0"), Some("a1"), 40).unwrap();
         // Halving the gap each time, 40 indexes need two characters of fraction at most
         assert!(v.iter().all(|idx| idx.len() <= 4), "{v:?}");

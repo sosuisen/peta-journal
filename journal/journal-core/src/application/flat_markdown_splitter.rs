@@ -146,7 +146,8 @@ mod tests {
         let page = FlatMarkdownSplitter::default()
             .split("hello\n\nworld\n")
             .unwrap();
-        assert_eq!(page.items.len(), 2);
+        let levels: Vec<i32> = page.items.iter().map(|i| i.level).collect();
+        assert_eq!(levels, [1, 1]);
         assert!(page.items[0].id.is_none());
     }
 
