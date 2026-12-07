@@ -72,7 +72,7 @@ impl Screen {
     }
 }
 
-// 起動すると、設定の読み込みがHTTPでサーバーに届く。
+// 起動すると、最近のページの読み込みがHTTPでサーバーに届く。
 #[test]
 fn the_start_asks_the_server_over_http() {
     let screen = Screen::new();
