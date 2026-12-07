@@ -2,7 +2,11 @@
 
 ## Status
 
-Proposed
+Rejected
+
+2026-12-07に不採用とした。
+ADR 115をRejectedとし、同期について考え直すことにしたためである。
+不採用にしたあとも、このADRは、あとの検討の参考にする。
 
 ## Context
 
