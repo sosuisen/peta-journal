@@ -504,23 +504,36 @@ Nil when the server has no such page."
                                "&dirPath=" (substring title 0 name)))))
     (plist-get (plist-get found :page) :id)))
 
-(defun peta-journal-e2e--wait-page-title (title)
+(defun peta-journal-e2e--rows-of-p (page-id)
+  "Non-nil when the rows on screen are those of the page PAGE-ID.
+Not the id alone: the shell tells the id of a document page as soon as the
+server has found it, while the rows of the page before stay until its items
+come.  A row that the server has on PAGE-ID tells that they came: they come
+together (#1806)."
+  (and (equal peta-journal--page-id page-id)
+       (let ((ids (mapcar (lambda (item) (plist-get item :id))
+                          (peta-journal-e2e--saved-items))))
+         (seq-some (lambda (row) (member (plist-get row :id) ids)) peta-journal--rows))))
+
+(defun peta-journal-e2e--wait-page-title (title &optional path)
   "Wait until the document page TITLE is shown: its title, and its rows.
+PATH is the page as the server finds it, when it is not TITLE: an index page
+has the name of its folder as its title.
 Why the rows too: the core names a page as soon as the server has found it, and
-its items come after another request.  The rows of the page before stay until
-then, and keys pressed in between go into them (#1519)."
+its items come after another request, or two for an index page.  The rows of
+the page before stay until then, and keys pressed in between go into them
+\(#1519, #1806)."
   (let ((id nil))
     (peta-journal-e2e--wait-for
      (lambda ()
-       (format "the page %s (id %s), now %s (id %s) with %d rows"
+       (format "the page %s (id %s), now %s (id %s) with the rows %S"
                title id peta-journal--title peta-journal--page-id
-               (length peta-journal--rows)))
+               (mapcar (lambda (row) (plist-get row :id)) peta-journal--rows)))
      (lambda ()
        (and (equal peta-journal--title title)
             ;; Asked once the title is there: the server has the page by then
-            (setq id (or id (peta-journal-e2e--doc-id title)))
-            (equal peta-journal--page-id id)
-            (> (length peta-journal--rows) 0))))))
+            (setq id (or id (peta-journal-e2e--doc-id (or path title))))
+            (peta-journal-e2e--rows-of-p id))))))
 
 (defun peta-journal-e2e--rename (path)
   "Press C-c C-x r, replace the name it offers with PATH, and press RET."
@@ -613,6 +626,7 @@ then, and keys pressed in between go into them (#1519)."
 (ert-deftest peta-journal-e2e-renaming-an-index-page-renames-its-folder ()
   (peta-journal-e2e--with-app
     (peta-journal-e2e--open-page "古いフォルダ/index")
+    (peta-journal-e2e--wait-page-title "古いフォルダ/" "古いフォルダ/index")
     (peta-journal-e2e--wait-for "the index page"
                                 (lambda () (equal peta-journal--index-folder "古いフォルダ")))
     (peta-journal-e2e--type "索引")
@@ -632,6 +646,7 @@ then, and keys pressed in between go into them (#1519)."
 (ert-deftest peta-journal-e2e-demoting-an-index-page-makes-it-the-page-of-its-folder ()
   (peta-journal-e2e--with-app
     (peta-journal-e2e--open-page "上/降格/index")
+    (peta-journal-e2e--wait-page-title "上/降格/" "上/降格/index")
     (peta-journal-e2e--wait-for "an index page that can be demoted"
                                 (lambda () (equal peta-journal--demote-name "降格")))
     (peta-journal-e2e--type "本文")
@@ -938,16 +953,18 @@ The list of properties takes the point, so the current buffer may not be the pag
 ;; `[[`の中で`C-M-i`を押すと、打った文字に合うページの名前が入り、保存される。
 (ert-deftest peta-journal-e2e-a-wiki-link-is-completed-with-a-page-name ()
   (peta-journal-e2e--with-app
-    (peta-journal-e2e--open-page "補完の行き先")
-    (peta-journal-e2e--wait-page-title "補完の行き先")
-    (peta-journal-e2e--keys "C-c C-j")
-    (peta-journal-e2e--wait-for "today's journal"
-                                (lambda () (not (equal peta-journal--title "補完の行き先"))))
-    (peta-journal-e2e--type "see [[補完")
-    (peta-journal-e2e--keys "C-M-i")
-    (should (equal (peta-journal--body-at (point)) "see [[補完の行き先]]"))
-    (peta-journal-e2e--keys "C-x C-s")
-    (peta-journal-e2e--wait-saved '("see [[補完の行き先]]"))))
+    (let ((journal peta-journal--page-id))
+      (peta-journal-e2e--open-page "補完の行き先")
+      (peta-journal-e2e--wait-page-title "補完の行き先")
+      (peta-journal-e2e--keys "C-c C-j")
+      ;; Not the title: the shell tells it before the rows
+      (peta-journal-e2e--wait-for "the rows of today's journal"
+                                  (lambda () (peta-journal-e2e--rows-of-p journal)))
+      (peta-journal-e2e--type "see [[補完")
+      (peta-journal-e2e--keys "C-M-i")
+      (should (equal (peta-journal--body-at (point)) "see [[補完の行き先]]"))
+      (peta-journal-e2e--keys "C-x C-s")
+      (peta-journal-e2e--wait-saved '("see [[補完の行き先]]")))))
 
 ;; 次のジャーナルへ移り、前のページへ戻れる。
 (ert-deftest peta-journal-e2e-journals-can-be-walked ()
