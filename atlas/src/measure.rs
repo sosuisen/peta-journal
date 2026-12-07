@@ -1,6 +1,9 @@
 //! The width of a card as `atlas.js` draws it from its label, measured in the font of the labels.
 //! A program that hides a label from the scene, such as a static site that hides its drafts,
 //! measures the label here and gives the card that width, so the card keeps its size.
+//!
+//! Used by the site repository `sosuisen_net` (`LabelFont::from_bytes` and
+//! `LabelFont::card_width`, in its tool `fm2html`). Nothing in this repository calls it.
 
 use rustybuzz::ttf_parser::GlyphId;
 use rustybuzz::{Face, UnicodeBuffer};

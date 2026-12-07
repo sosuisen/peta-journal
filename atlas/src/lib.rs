@@ -9,6 +9,15 @@
 //! - [`marks`] draws the icons, blobs and faces as SVG (feature `marks`).
 //! - [`scene`] writes the cards and callouts as `atlas.js` reads them (feature `marks`).
 //! - [`measure`] measures the width of a card from its label in a font (feature `measure`).
+//!
+//! The site repository `sosuisen_net` (its tool `fm2html`, the binary `atlas`) depends on this
+//! crate with the features `marks` and `measure`, and is not visible from this repository. It
+//! uses `AtlasItem`, `Bounds`, `MIN_CARD_SCALE`, `bounds_of`, `card_label`, `color_of`,
+//! `link_body`, `side_of`, [`callout`], [`plain`] (`entries`, `card_link`, `CardLink`, `Kind`),
+//! [`scene`] (`Body`, `Callout`, `Card`, `CardLink`, `GroupLook`, `GroupRef`, `Opens`, `Page`,
+//! `Tone`, `Card::hide_label`) and [`measure`] (`LabelFont`). Nothing here calls the feature
+//! `measure`, `Card::hide_label` or `marks::hidden_blob_svg` outside the tests: they are not
+//! dead code (checked on 2026-12-08).
 
 pub mod callout;
 #[cfg(feature = "marks")]
