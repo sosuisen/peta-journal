@@ -10,10 +10,12 @@ Dropboxのフォルダーにも、ほかのファイルにも触れず、すべ�
 |---|---|
 | `src/dropbox.rs` | Dropboxの模型。サーバーは名前ごとに版を持つ。端末のフォルダーは、名前ごとに中身、下敷きの版、上げていない変更の印を持つ。下敷きの版がサーバーの版と同じなら上げたものが受け付けられ、違えば競合コピーの名前で置かれる。端末は、上げていない変更が無いときだけ、手元のファイルをサーバーの版で置き換える。1回の呼び出しで、ファイルは1つだけ動く |
 | `src/ids.rs`、`src/files.rs` | ドットとバージョンベクトル、ページのファイルと同期情報のファイル |
-| `src/rules.rs` | ADR 115の決定4と決定5を、1つの純粋な関数`import`にしたもの。DBもファイルも時計も読まず、ghostの記録も読まない |
+| `src/rules.rs` | ADR 115の決定4と決定5を、1つの純粋な関数`import`にしたもの。DBもファイルも時計も読まず、ghostの記録も読まない。場合3を直した決まり（#1795）は、別の関数`import_fixed`である |
 | `src/world.rs` | 端末（DBとフォルダー）、利用者の出来事、同期の出来事、ghostの記録 |
 | `src/properties.rs` | ADR 116の性質。ghostの記録と照らして確かめる |
-| `tests/counterexamples.rs` | ADR 116のContextの反例1〜3を、ADRの手順どおりに回すテスト |
+| `tests/counterexamples.rs` | ADR 116のContextの反例1〜3を、ADRの手順どおりに回すテスト。書かれたままの決まりだけで回す |
+| `tests/scenarios/mod.rs` | 場合3の場面（反例3、その変形、5つのレビューが挙げた順）。どの決まりでも回せる関数にしてある |
+| `tests/case_3.rs` | 場合3の場面を、書かれたままの決まりと直した決まりで回し、何が破れるかを確かめるテスト |
 
 ### 端末とその出来事
 
@@ -25,8 +27,33 @@ Dropboxのフォルダーにも、ほかのファイルにも触れず、すべ�
 | 書き出す（ページのファイルと同期情報のファイル。どちらの順でも書ける） | `export`、`begin_export`＋`finish_export` |
 | ファイルを1つ上げる、1つ下ろす | `upload`、`download` |
 | 取り込む | `import` |
+| 組の待ちの時間切れ（直した決まり。書かれたままの決まりでは、ただの取り込み） | `pair_timeout` |
+| ほかのエディターか前の版が、ページのファイルだけを変える（本文を変える、項目を足す、畳みなど模型の外の軸を変える） | `edit_in_page_file`、`add_in_page_file`、`touch_in_page_file` |
 | DBを失う（名前とフォルダーは残る） | `lose_db` |
-| 何も変わらなくなるまで、書き出し、上げ下ろし、取り込みを回す | `settle` |
+| 何も変わらなくなるまで、書き出し、上げ下ろし、取り込みを回す。何も動かなくなったら、知らない版の待ちを時間切れにする | `settle` |
+
+### 決まりを選ぶ
+
+端末が従う決まりは、`World::with_rules(&[A, B], rules)`の`rules`（`rules::RuleSet`）で選ぶ。
+`World::new`は、書かれたままの決まりである。
+
+| `RuleSet` | 決まり |
+|---|---|
+| `AsWritten` | ADR 115の決定4と決定5の文どおり |
+| `Fixed(Fixed { export_while_waiting, hash_memory })` | 場合3を直した決まり（#1795） |
+
+直した決まりは、次の3つである。場合1と場合2は、文どおりのままである。
+
+1. 端末は、ページごとに、自分が書いた版と取り込んだ版のページのファイルのハッシュを覚える（`Device::known_hashes`）。ページのファイルがそのどれかと同じなら、古い版なので何もせず、組を待つ（`Case::Known`）。
+2. ベクトルを合わせるのは、場合1だけである。
+3. どの版とも合わないページのファイルは、待つ（`Case::Waiting`）。`pair_timeout`で待ちが終わると、ほかのエディターの編集とみなす（`Case::OtherEditor`）。同期情報のファイルのドットもベクトルも読まない。DBと値が違う軸は、日付の後のほうが勝ち、負けた本文は`.conflict`のファイルに残り、ページのファイルの側が勝った軸だけに新しいドットが付く。
+
+開いた選び方は、`Fixed`の2つの値で選ぶ。
+
+- `export_while_waiting`：待っているページを、端末が書き出してよいか。`false`なら、`export`と`begin_export`は何もせずに`false`を返し、`settle`もそのページを書き出さない。
+- `hash_memory`：覚えるハッシュの数の上限（ページごと、新しいものから）。`None`なら上限は無い。
+
+`tests/scenarios/mod.rs`に、よく使う組み合わせを定数で置いた（`AS_WRITTEN`、`FIXED`、`FIXED_NO_EXPORT`、`FIXED_ONE_HASH`）。
 
 ### ghostの記録と性質
 
@@ -42,13 +69,17 @@ ghostの記録は、決まりとは別に、利用者の出来事ごとに「そ
 4. 1つのドットは、1つの出来事だけを指す（`DotReused`）。
 5. 見たうえで消した項目は、戻ってこない（`CameBack`）。
 
+性質とは別に、`properties::oscillations`が、行き来を観測する。
+ある端末のDBの本文が、別の値を経て、前に持っていた値へ戻ったことである（ghostの`trace`から読む）。
+編集が続く間の行き来は、性質の破れとは数えず、観測として報告する。
+
 段1では、テストが呼んだ所でだけ性質を確かめる。
 すべての順番を回して、どの状態でも確かめるのは、ADR 116の段2である。
 
 ## テスト
 
 ```sh
-cargo test        # 単体テストと、反例1〜3のテスト
+cargo test        # 単体テストと、反例1〜3のテストと、場合3のテスト
 cargo cov         # カバレッジ。行の9割未満で失敗する（.cargo/config.toml）
 cargo mutants --in-diff <diffのファイル>   # 変えた所のミューテーションテスト（.cargo/mutants.toml）
 ```
@@ -57,7 +88,8 @@ CIでは、`node scripts/checks.mjs run sync-model`がLinuxで回る。
 
 ## 場面を足す
 
-`tests/counterexamples.rs`に、テストを1つ足す。
+書かれたままの決まりだけで回す場面は、`tests/counterexamples.rs`に、テストを1つ足す。
+決まりを比べる場面は、`tests/scenarios/mod.rs`に`RuleSet`を受け取る関数を足し、`tests/case_3.rs`で、決まりごとに何が破れるか（`Broken`）を確かめる。
 
 1. `World::new(&[A, B])`で端末を作り、`create_item`と`settle`で、始まりの状態をそろえる。
 2. 確かめたい手順を、`edit`、`export`、`upload`、`download`、`import`などで、1つずつ書く。ファイルがどの端末にいつ届くかは、`upload`と`download`で決める。
