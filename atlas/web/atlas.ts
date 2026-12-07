@@ -118,12 +118,6 @@ interface CalloutData {
   readonly groups?: readonly GroupRef[];
 }
 
-// A point of the canvas a new card or callout is made at
-interface WorldPoint {
-  readonly x: number;
-  readonly y: number;
-}
-
 // What a press may land on: a part of a view, which carries the marks of what it is part of
 interface Hit extends PIXI.Container {
   cardData?: CardData;
