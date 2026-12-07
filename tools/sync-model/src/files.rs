@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::ids::{Dot, EventId, ItemId, PageId, VersionVector};
+use crate::rules::MovedFrom;
 
 /// The line of one item in a page file: its body and its date (the `modified` of the metadata
 /// line), which the rules compare in a true conflict.
@@ -66,6 +67,9 @@ pub struct SyncFile {
     pub dot: Dot,
     pub version_vector: VersionVector,
     pub items: BTreeMap<ItemId, ItemDots>,
+    /// `MoveRule::SourceVector`: per item moved to this page, the page it left and the mover's
+    /// vector of that page. Empty under the other rules.
+    pub moved_from: BTreeMap<ItemId, MovedFrom>,
 }
 
 /// A file of the work folder.
@@ -139,6 +143,7 @@ mod tests {
             dot: Dot::new(DeviceName('a'), 1),
             version_vector: VersionVector::new(),
             items: BTreeMap::new(),
+            moved_from: BTreeMap::new(),
         });
         assert_eq!((page.page(), sync.page()), (PageId('P'), PageId('Q')));
     }

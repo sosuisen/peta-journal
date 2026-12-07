@@ -88,6 +88,61 @@ impl Fixed {
     }
 }
 
+/// How a cross-page move gives dots, and how an import compares an item that the DB holds on
+/// another page (issue #1797). The counter is one per device, but the vector is one per page: a dot
+/// is numbered for the page it was made on, and says nothing when compared with the vector of
+/// another page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MoveRule {
+    /// ADR 115 as written: a move gives the position a dot of the target page; the other axes keep
+    /// their dots, numbered for the page the item left.
+    #[default]
+    AsWritten,
+    /// M1: a move gives every axis the dot of the target page. Each axis keeps its date (the date
+    /// of the edit that made its value); the position takes the date of the move.
+    NewDots,
+    /// M2: M1, and an import compares an item that the DB holds on another page apart from the
+    /// table: the DB's dots are numbered for that page, so the file's vector says nothing of them.
+    /// The position goes first: unless the DB knows the file's position dot, the dates decide. If
+    /// the DB's position wins, the item stays as it is; the export of its page carries it. If the
+    /// file's position wins, each other axis whose value differs is a true conflict, and an axis
+    /// the DB keeps gets a new dot of the importing device on this page, so that the page's next
+    /// export carries it.
+    NewDotsOnEntry,
+    /// M3: M2, and the mover writes, per moved item, the page the item left and the mover's vector
+    /// of that page into the target page's sync-info file. An import of an item the DB still holds
+    /// on that page compares the DB's dots with that vector before the dates.
+    SourceVector,
+    /// M4: as written, and every export raises the page's vector by every dot listed on the page
+    /// ("the vector holds every dot of the page").
+    VectorHoldsDots,
+}
+
+impl MoveRule {
+    /// A move gives every axis a new dot of the target page.
+    pub fn new_dots(self) -> bool {
+        matches!(
+            self,
+            MoveRule::NewDots | MoveRule::NewDotsOnEntry | MoveRule::SourceVector
+        )
+    }
+
+    /// An import compares an item on another page in the DB apart from the table.
+    pub fn compares_entries(self) -> bool {
+        matches!(self, MoveRule::NewDotsOnEntry | MoveRule::SourceVector)
+    }
+}
+
+/// An axis of an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Body,
+    Position,
+}
+
+/// The page a moved item left, and the mover's vector of that page (`MoveRule::SourceVector`).
+pub type MovedFrom = (PageId, VersionVector);
+
 /// The input of one import of one page file.
 #[derive(Clone, Copy, Debug)]
 pub struct ImportInput<'a> {
@@ -106,6 +161,7 @@ pub struct ImportInput<'a> {
     pub reserved: Option<u64>,
     /// The device's export counter.
     pub counter: u64,
+    pub moves: MoveRule,
 }
 
 /// What the device does after the import.
@@ -119,6 +175,29 @@ pub struct ImportOutcome {
     pub page_vector: VersionVector,
     pub reserved: Option<u64>,
     pub counter: u64,
+    /// `MoveRule::SourceVector`: the items whose position the device takes from the file, with the
+    /// file's record of the page they left (`None` when it has none).
+    pub moved_from: BTreeMap<ItemId, Option<MovedFrom>>,
+    /// M2 and M3: the axes of items that stay on another page than the file's and take a new dot
+    /// of the device on that page (reserved by the device, not by this import), so that the next
+    /// export of that page carries them: a position kept against the file's by the dates, and a
+    /// body taken from the file.
+    pub own_page_dots: Vec<(ItemId, Axis)>,
+}
+
+impl ImportOutcome {
+    fn new(case: Case, input: &ImportInput) -> Self {
+        Self {
+            case,
+            changes: BTreeMap::new(),
+            conflicts: Vec::new(),
+            page_vector: input.page_vector.clone(),
+            reserved: input.reserved,
+            counter: input.counter,
+            moved_from: BTreeMap::new(),
+            own_page_dots: Vec::new(),
+        }
+    }
 }
 
 /// Imports one page file (decisions 4 and 5 of ADR 115), with the date of the item.
@@ -131,14 +210,7 @@ pub fn import_dated(input: &ImportInput, dates: DateSource) -> ImportOutcome {
     let mut merge = Merge {
         input,
         dates,
-        out: ImportOutcome {
-            case: Case::Matched,
-            changes: BTreeMap::new(),
-            conflicts: Vec::new(),
-            page_vector: input.page_vector.clone(),
-            reserved: input.reserved,
-            counter: input.counter,
-        },
+        out: ImportOutcome::new(Case::Matched, input),
     };
     let hash = input.page_file.hash();
     if input.sync_files.is_empty() {
@@ -185,14 +257,7 @@ pub fn import_fixed(
     let mut merge = Merge {
         input,
         dates,
-        out: ImportOutcome {
-            case: Case::Known,
-            changes: BTreeMap::new(),
-            conflicts: Vec::new(),
-            page_vector: input.page_vector.clone(),
-            reserved: input.reserved,
-            counter: input.counter,
-        },
+        out: ImportOutcome::new(Case::Known, input),
     };
     if known.contains(&hash) {
         return merge.out;
@@ -208,13 +273,15 @@ pub fn import_fixed(
 
 /// The file side of one item, as the table of decision 4 reads it.
 #[derive(Clone, Copy)]
-struct FileItem {
+struct FileItem<'a> {
     body: EventId,
     body_dot: Dot,
     position_dot: Dot,
     date: u32,
     body_date: u32,
     position_date: u32,
+    /// The page the item left and the mover's vector of it (`MoveRule::SourceVector`).
+    from: Option<&'a MovedFrom>,
 }
 
 /// The rows of the table of decision 4 for an item on both sides.
@@ -259,6 +326,14 @@ struct Side {
     item_date: u32,
 }
 
+fn side(dot: Dot, dot_date: u32, item_date: u32) -> Side {
+    Side {
+        dot,
+        dot_date,
+        item_date,
+    }
+}
+
 impl Merge<'_> {
     fn page(&self) -> PageId {
         self.input.page_file.page
@@ -278,6 +353,7 @@ impl Merge<'_> {
                 date: line.date,
                 body_date: dots.body_date,
                 position_date: dots.position_date,
+                from: sync.moved_from.get(&id),
             };
             self.table(id, file, &sync.version_vector);
         }
@@ -309,6 +385,7 @@ impl Merge<'_> {
                         date: line.date,
                         body_date: dots.body_date,
                         position_date: dots.position_date,
+                        from: lone.and_then(|sync| sync.moved_from.get(&id)),
                     };
                     self.table(id, file, file_vector);
                 }
@@ -399,23 +476,22 @@ impl Merge<'_> {
                     position_date: file.position_date,
                 };
                 self.out.changes.insert(id, Some(item));
+                if self.input.moves == MoveRule::SourceVector {
+                    self.out.moved_from.insert(id, file.from.cloned());
+                }
             }
             return;
         };
+        if self.input.moves.compares_entries() && db.page != self.page() {
+            self.entry(id, db, file);
+            return;
+        }
         let mut item = db;
-        let side = |dot, dot_date, item_date| Side {
-            dot,
-            dot_date,
-            item_date,
-        };
         let take_body = match verdict(file.body_dot, db.body_dot, file_vector, db_vector) {
             Verdict::KeepDb => false,
             Verdict::TakeFile => true,
             Verdict::TrueConflict => {
-                let file_wins = self.file_wins(
-                    side(file.body_dot, file.body_date, file.date),
-                    side(db.body_dot, db.body_date, db.date),
-                );
+                let file_wins = self.body_wins(file, db);
                 self.keep_loser(id, file.body, db.body, file_wins);
                 file_wins
             }
@@ -429,16 +505,82 @@ impl Merge<'_> {
             match verdict(file.position_dot, db.position_dot, file_vector, db_vector) {
                 Verdict::KeepDb => false,
                 Verdict::TakeFile => true,
-                Verdict::TrueConflict => self.file_wins(
-                    side(file.position_dot, file.position_date, file.date),
-                    side(db.position_dot, db.position_date, db.date),
-                ),
+                Verdict::TrueConflict => self.position_wins(file, db),
             };
         if take_position {
-            (item.page, item.position_dot) = (self.page(), file.position_dot);
-            item.position_date = file.position_date;
+            self.take_position(id, &mut item, file);
         }
         self.set(id, db, item, file.date);
+    }
+
+    /// `MoveRule::NewDotsOnEntry` and `SourceVector`: the DB holds the item on another page, so its
+    /// dots were numbered for that page. The file's dots were numbered for this page (M1), so the
+    /// DB's vector of this page still tells whether the device knows them.
+    fn entry(&mut self, id: ItemId, db: DbItem, file: FileItem) {
+        let db_vector = self.input.page_vector;
+        let known = |file_dot: Dot, db_dot: Dot| file_dot == db_dot || file_dot.is_in(db_vector);
+        // M3: the mover saw the DB's dot if its vector of the DB's page includes it
+        let source = file.from.filter(|(page, _)| *page == db.page);
+        let seen = |db_dot: Dot| source.is_some_and(|(_, vector)| db_dot.is_in(vector));
+        // When the device saw the file's position, it moved the item after it
+        let enters = !known(file.position_dot, db.position_dot)
+            && (seen(db.position_dot) || self.position_wins(file, db));
+        if !enters && !known(file.position_dot, db.position_dot) {
+            // The merged vector says that the device saw the file's position: without a new dot,
+            // the next import of the DB's page would take the item as moved away
+            self.out.own_page_dots.push((id, Axis::Position));
+        }
+        let mut item = db;
+        if enters {
+            self.take_position(id, &mut item, file);
+        }
+        let take_body = if known(file.body_dot, db.body_dot) || (!enters && file.body == db.body) {
+            false
+        } else if seen(db.body_dot) || file.body == db.body {
+            true
+        } else {
+            let file_wins = self.body_wins(file, db);
+            self.keep_loser(id, file.body, db.body, file_wins);
+            file_wins
+        };
+        if take_body {
+            (item.body, item.body_dot) = (file.body, file.body_dot);
+            item.body_date = file.body_date;
+            if !enters {
+                // The file's dot was numbered for the file's page, not the item's
+                self.out.own_page_dots.push((id, Axis::Body));
+            }
+        } else if enters && file.body_dot != db.body_dot {
+            // The kept value's dot was numbered for the page the item left
+            item.body_dot = self.own_dot();
+        }
+        self.set(id, db, item, file.date);
+    }
+
+    /// Whether the file side wins a true conflict of the body.
+    fn body_wins(&self, file: FileItem, db: DbItem) -> bool {
+        self.file_wins(
+            side(file.body_dot, file.body_date, file.date),
+            side(db.body_dot, db.body_date, db.date),
+        )
+    }
+
+    /// Whether the file side wins a true conflict of the position.
+    fn position_wins(&self, file: FileItem, db: DbItem) -> bool {
+        self.file_wins(
+            side(file.position_dot, file.position_date, file.date),
+            side(db.position_dot, db.position_date, db.date),
+        )
+    }
+
+    /// Takes the file's position, and under `MoveRule::SourceVector` its record of the page the
+    /// item left.
+    fn take_position(&mut self, id: ItemId, item: &mut DbItem, file: FileItem) {
+        (item.page, item.position_dot) = (self.page(), file.position_dot);
+        item.position_date = file.position_date;
+        if self.input.moves == MoveRule::SourceVector {
+            self.out.moved_from.insert(id, file.from.cloned());
+        }
     }
 
     /// Case 3, an item whose hash differs from the sync-info file: per axis, a D dot in the vector
@@ -591,6 +733,7 @@ mod tests {
             dot: dot(A, version_vector.get(A)),
             version_vector,
             items: items.collect(),
+            moved_from: BTreeMap::new(),
         }
     }
 
@@ -624,6 +767,7 @@ mod tests {
             page_vector: &db.vector,
             reserved: db.reserved,
             counter: 5,
+            moves: MoveRule::AsWritten,
         })
     }
 
@@ -1019,6 +1163,7 @@ mod tests {
             page_vector: &db.vector,
             reserved: db.reserved,
             counter: 5,
+            moves: MoveRule::AsWritten,
         };
         import_fixed(&input, known, timed_out, DateSource::ItemDate)
     }
@@ -1143,6 +1288,7 @@ mod tests {
             page_vector: &db.vector,
             reserved: db.reserved,
             counter: 5,
+            moves: MoveRule::AsWritten,
         };
         import_dated(&input, DateSource::DotDate)
     }
@@ -1240,6 +1386,7 @@ mod tests {
             page_vector: &state.vector,
             reserved: None,
             counter: 5,
+            moves: MoveRule::AsWritten,
         };
         let outcome = import_fixed(&input, &[], true, DateSource::DotDate);
         let taken = outcome.changes[&X].unwrap();
@@ -1266,9 +1413,203 @@ mod tests {
             page_vector: &state.vector,
             reserved: None,
             counter: 5,
+            moves: MoveRule::AsWritten,
         };
         let outcome = import_fixed(&input, &[], true, DateSource::DotDate);
         assert!(outcome.changes.is_empty());
         assert_eq!(outcome.conflicts, vec![(X, EventId(12))]);
+    }
+
+    /// Device B imports page P, whose X was moved there by A at date 20 with the dot a-4 on the
+    /// position, and has the given body and its dot, under the given move rule and the dates of
+    /// the dots. B's DB holds X on page Q.
+    fn run_entry(
+        moves: MoveRule,
+        body: (u32, Dot),
+        from: Option<MovedFrom>,
+        db_item: DbItem,
+        db_vector: VersionVector,
+    ) -> ImportOutcome {
+        let content = page_file(&[(X, body.0)]);
+        let file_vector = vector(&[(A, body.1.counter.max(4))]);
+        let mut sync = sync(&content, file_vector, &[(X, body.1, dot(A, 4))]);
+        sync.items.get_mut(&X).unwrap().position_date = 20;
+        sync.moved_from.extend(from.map(|from| (X, from)));
+        let state = db_of(&[(X, db_item)], db_vector);
+        let input = ImportInput {
+            device: B,
+            page_file: &content,
+            sync_files: &[sync],
+            has_page_copies: false,
+            items: &state.items,
+            page_vector: &state.vector,
+            reserved: None,
+            counter: 5,
+            moves,
+        };
+        import_dated(&input, DateSource::DotDate)
+    }
+
+    // M2では、DBが別のページに持つ項目の位置は、日付の後のほうが勝ち、値の同じ本文はFのドットを採る。
+    #[test]
+    fn an_entering_item_takes_the_later_position_and_the_dot_of_an_equal_body() {
+        let held = db(Q, 3, dot(A, 1), dot(A, 1));
+        let outcome = run_entry(
+            MoveRule::NewDotsOnEntry,
+            (3, dot(A, 4)),
+            None,
+            held,
+            vector(&[]),
+        );
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!(
+            (taken.page, taken.position_dot, taken.body_dot),
+            (P, dot(A, 4), dot(A, 4))
+        );
+        assert!(outcome.conflicts.is_empty());
+        assert_eq!(outcome.reserved, None);
+    }
+
+    // M2では、DBが別のページに持つ項目の本文が違えば本当の競合で、DBが勝つと、Bの新しいドットが付く。
+    // DBのドットはQの番号なので、Fのベクトルa:4に含まれても、見たことにはならない。
+    #[test]
+    fn an_entering_item_keeps_a_later_body_with_a_new_dot() {
+        let held = db(Q, 15, dot(A, 2), dot(A, 1));
+        let outcome = run_entry(
+            MoveRule::NewDotsOnEntry,
+            (3, dot(A, 4)),
+            None,
+            held,
+            vector(&[]),
+        );
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!(
+            (taken.page, taken.body, taken.body_dot),
+            (P, EventId(15), dot(B, 6))
+        );
+        assert_eq!(outcome.conflicts, vec![(X, EventId(3))]);
+        assert_eq!((outcome.reserved, outcome.counter), (Some(6), 6));
+    }
+
+    // 書かれたままの決まりでは、同じ取り込みで、Qの番号のDBのドットがFのベクトルに含まれ、Fの古い本文を採る。
+    #[test]
+    fn as_written_an_entering_item_takes_the_old_body_by_a_number_of_another_page() {
+        let held = db(Q, 15, dot(A, 2), dot(A, 1));
+        let outcome = run_entry(MoveRule::AsWritten, (3, dot(A, 4)), None, held, vector(&[]));
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!((taken.page, taken.body), (P, EventId(3)));
+        assert!(outcome.conflicts.is_empty());
+    }
+
+    // M2では、DBがFの位置のドットを知っていれば、DBの別のページの位置が新しいので、項目は変わらない。
+    #[test]
+    fn an_entering_item_whose_position_dot_the_db_knows_stays() {
+        let held = db(Q, 15, dot(B, 2), dot(B, 2));
+        let outcome = run_entry(
+            MoveRule::NewDotsOnEntry,
+            (3, dot(A, 4)),
+            None,
+            held,
+            vector(&[(A, 4)]),
+        );
+        assert!(outcome.changes.is_empty());
+        assert!(outcome.conflicts.is_empty());
+        assert!(outcome.own_page_dots.is_empty());
+    }
+
+    // M2では、DBの位置の日付が後なら、項目はDBのページに残り、位置に新しいドットを付け直す。違う本文は本当の競合で、負けたFの本文は.conflictのファイルに残る。
+    // 付け直さないと、取り込みで合わせたベクトルがFの位置を見たことにし、DBのページの次の取り込みで項目が消える。
+    #[test]
+    fn an_entering_item_with_an_earlier_position_stays_on_the_db_page() {
+        let held = db(Q, 25, dot(B, 2), dot(B, 2));
+        let outcome = run_entry(
+            MoveRule::NewDotsOnEntry,
+            (3, dot(A, 4)),
+            None,
+            held,
+            vector(&[]),
+        );
+        assert!(outcome.changes.is_empty());
+        assert_eq!(outcome.conflicts, vec![(X, EventId(3))]);
+        assert_eq!(outcome.own_page_dots, vec![(X, Axis::Position)]);
+    }
+
+    // M2で、DBが移動を見たうえで別のページへ移していても、Fの本文の知らない変更は、日付で勝てば採り、DBのページで付け直す。
+    #[test]
+    fn a_stayed_item_takes_an_unknown_later_body_with_a_dot_of_its_page() {
+        let held = db(Q, 2, dot(B, 2), dot(B, 2));
+        let body = (7, dot(A, 5));
+        let outcome = run_entry(
+            MoveRule::NewDotsOnEntry,
+            body,
+            None,
+            held,
+            vector(&[(A, 4)]),
+        );
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!(
+            (taken.page, taken.body, taken.body_date),
+            (Q, EventId(7), 7)
+        );
+        assert_eq!(outcome.own_page_dots, vec![(X, Axis::Body)]);
+        assert_eq!(outcome.conflicts, vec![(X, EventId(2))]);
+        let same = run_entry(
+            MoveRule::NewDotsOnEntry,
+            (2, dot(A, 5)),
+            None,
+            held,
+            vector(&[(A, 4)]),
+        );
+        assert!(same.changes.is_empty());
+    }
+
+    // M3では、移した端末が移動元のページで見ていたDBのドットは、日付によらずFを採り、移動元の記録も採る。
+    #[test]
+    fn a_source_vector_takes_the_file_over_a_seen_later_dot() {
+        let held = db(Q, 25, dot(B, 2), dot(B, 2));
+        let from = (Q, vector(&[(B, 2)]));
+        let outcome = run_entry(
+            MoveRule::SourceVector,
+            (3, dot(A, 4)),
+            Some(from.clone()),
+            held,
+            vector(&[]),
+        );
+        let taken = outcome.changes[&X].unwrap();
+        assert_eq!((taken.page, taken.body), (P, EventId(3)));
+        assert!(outcome.conflicts.is_empty());
+        assert_eq!(outcome.moved_from, BTreeMap::from([(X, Some(from))]));
+    }
+
+    // M3でも、移動元の記録が別のページのものなら、日付で決まる。
+    #[test]
+    fn a_source_vector_of_another_page_leaves_the_dates_to_decide() {
+        let held = db(Q, 25, dot(B, 2), dot(B, 2));
+        let from = (PageId('R'), vector(&[(B, 2)]));
+        let outcome = run_entry(
+            MoveRule::SourceVector,
+            (3, dot(A, 4)),
+            Some(from),
+            held,
+            vector(&[]),
+        );
+        assert!(outcome.changes.is_empty());
+        assert_eq!(outcome.own_page_dots, vec![(X, Axis::Position)]);
+    }
+
+    // 移動の決まりの名前は、どの決まりが移動で全軸にドットを付け、どれが入ってくる項目を表の外で比べるかを答える。
+    #[test]
+    fn the_move_rules_tell_what_they_change() {
+        let rules = [
+            MoveRule::AsWritten,
+            MoveRule::NewDots,
+            MoveRule::NewDotsOnEntry,
+            MoveRule::SourceVector,
+            MoveRule::VectorHoldsDots,
+        ];
+        let new_dots = rules.map(MoveRule::new_dots);
+        assert_eq!(new_dots, [false, true, true, true, false]);
+        let entries = rules.map(MoveRule::compares_entries);
+        assert_eq!(entries, [false, false, true, true, false]);
     }
 }
