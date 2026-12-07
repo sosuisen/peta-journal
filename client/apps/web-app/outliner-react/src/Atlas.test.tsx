@@ -393,7 +393,7 @@ describe('what is done on the canvas', () => {
     );
   });
 
-  // カードの1行目のリンクを押すと、ページのリンクと同じく、押していたキーとともにコアに渡す。CtrlはCtrl、ShiftはShiftである。
+  // カードの本文のリンクを押すと、ページのリンクと同じく、押していたキーとともにコアに渡す。CtrlはCtrl、ShiftはShiftである。
   test('a click on a link in the text of a card goes to the core as a link of a page does', async () => {
     const { canvas, wasm } = await atlas('m/');
     const follow = canvas().handlers.onFollow as (

@@ -52,6 +52,7 @@ test.describe('the switch of an atlas page', () => {
     await expect(page.locator('.atlas-canvas')).toHaveCount(0);
   });
 
+  // indexのページと、index_atlasという名前のページには、切り替えのボタンがない。
   test('an index page and a page named index_atlas have no switch', async ({
     page,
     request,

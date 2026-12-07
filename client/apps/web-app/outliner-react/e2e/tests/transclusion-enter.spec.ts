@@ -66,6 +66,7 @@ test.describe('Enter inside a transclusion', () => {
     );
   }
 
+  // 子のないトランスクルージョンの途中でのEnterでは、残りが元の項目の下へ行き、このページからは出ていく。
   test('in the middle of a transclusion without children, the rest goes below the source item and leaves this page', async ({
     page,
     request,
@@ -119,6 +120,7 @@ test.describe('Enter inside a transclusion', () => {
     });
   });
 
+  // Enterの直前にトランスクルージョンへ打った文字は、残りの文と一緒に分けられる。
   test('text typed into a transclusion right before Enter is cut with the rest of its text', async ({
     page,
     request,
@@ -143,6 +145,7 @@ test.describe('Enter inside a transclusion', () => {
     ]);
   });
 
+  // 閉じたトランスクルージョンの途中でのEnterでは、残りが元の項目の子の後へ行く。
   test('in the middle of a collapsed transclusion, the rest goes after the children of the source item', async ({
     page,
     request,
@@ -167,6 +170,7 @@ test.describe('Enter inside a transclusion', () => {
     await expect(editorOf(page, host[0].id)).toHaveValue('alpha-');
   });
 
+  // 子を出しているトランスクルージョンの途中でのEnterでは、残りが最初の子として出て、編集される。
   test('in the middle of a transclusion that shows children, the rest is shown as its first child and edited', async ({
     page,
     request,
@@ -186,6 +190,7 @@ test.describe('Enter inside a transclusion', () => {
     expect(await shownBodies(page)).toEqual(['alpha-', 'gamma-beta', 'child']);
   });
 
+  // トランスクルージョンが出す最後の項目の末尾でのEnterでは、このページのトランスクルージョンの下に空の項目ができる。
   test('at the end of the last item a transclusion shows, an empty item is made below the transclusion on this page', async ({
     page,
     request,
@@ -214,6 +219,7 @@ test.describe('Enter inside a transclusion', () => {
     ]);
   });
 
+  // トランスクルージョンの先頭でのEnterでは、このページのその上に空の項目ができる。
   test('at the start of a transclusion, an empty item is made above it on this page', async ({
     page,
     request,
@@ -229,6 +235,7 @@ test.describe('Enter inside a transclusion', () => {
     await expect(editorOf(page, items[1].id)).toBeFocused();
   });
 
+  // Ctrl+Zは、新しい項目がこのページにない分割を取り消す。
   test('Ctrl+Z takes back a split whose new item is not on this page', async ({
     page,
     request,
@@ -250,6 +257,7 @@ test.describe('Enter inside a transclusion', () => {
   // The requests go one at a time, so the page that is read again after the split can be slow
   // to come. On 2026-11-18 its answer, with the page as it was before the undo, put the split
   // back on the screen while the server had it taken back.
+  // 分割の後にページを読み直している間に押したCtrl+Zは、その読み直しの答えで元に戻されない。
   test('Ctrl+Z pressed while the page is read again after the split is not undone by the answer', async ({
     page,
     request,

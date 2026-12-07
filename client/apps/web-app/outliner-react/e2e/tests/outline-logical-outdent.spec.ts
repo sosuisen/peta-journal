@@ -34,6 +34,7 @@ test.describe('logical outdent', () => {
     await server.setLogicalOutdent(false);
   });
 
+  // 論理的な字上げでは、Shift+Tabは、打った文字を載せた1つの要求で、項目を子と一緒に兄弟の下へ、1段上げて移す。
   test('Shift+Tab puts the item with its children below its siblings, one level up, in one request that carries the typed text', async ({
     page,
   }) => {
@@ -75,6 +76,7 @@ test.describe('logical outdent', () => {
     ]);
   });
 
+  // Ctrl+Zは、論理的な字上げを、位置と段の両方で取り消す。
   test('Ctrl+Z takes back a logical outdent, place and level', async ({
     page,
   }) => {

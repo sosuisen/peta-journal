@@ -41,6 +41,7 @@ test.describe('deleting a transcluded item', () => {
     await page.keyboard.press('Delete');
   }
 
+  // ほかの項目が埋め込む項目のDeleteは、まずダイアログで尋ね、フォーカスのあるCancelでのEnterは、項目と選択を残す。
   test('the dialog asks first, and Enter on its focused Cancel keeps the item and the selection', async ({
     page,
   }) => {
@@ -63,6 +64,7 @@ test.describe('deleting a transcluded item', () => {
     ]);
   });
 
+  // Escapeはダイアログを閉じ、項目と選択を残す。
   test('Escape closes the dialog and keeps the item and the selection', async ({
     page,
   }) => {
@@ -81,6 +83,7 @@ test.describe('deleting a transcluded item', () => {
     ]);
   });
 
+  // ダイアログのOKは、項目を消す。
   test('OK deletes the item', async ({ page }) => {
     await selectFirstAndDelete(page);
 
@@ -94,6 +97,7 @@ test.describe('deleting a transcluded item', () => {
     ).toEqual(['1:plain']);
   });
 
+  // どこにも埋め込まれていない項目は、ダイアログなしで消える。
   test('an item nothing transcludes is deleted without a dialog', async ({
     page,
   }) => {
@@ -133,6 +137,7 @@ test.describe('joining a transcluded item in the editor', () => {
     await openPage(page, source.title);
   });
 
+  // 埋め込まれたA2の先頭でのBackspaceはまず尋ね、CancelはA2を残し、カーソルはA2の先頭にある。
   test('Backspace at the start of A2 asks first, and Cancel keeps A2 with the cursor at its start', async ({
     page,
   }) => {
@@ -157,6 +162,7 @@ test.describe('joining a transcluded item in the editor', () => {
     ]);
   });
 
+  // A2の先頭でのBackspaceは、OKの後に、A2をA1につなぐ。
   test('Backspace at the start of A2 joins it into A1 after OK', async ({
     page,
   }) => {
@@ -175,6 +181,7 @@ test.describe('joining a transcluded item in the editor', () => {
     await expect(editorOf(page, items[0].id)).toBeFocused();
   });
 
+  // A1の末尾でのDeleteはまず尋ね、EscapeはA2を残し、カーソルはA1の末尾にある。
   test('Delete at the end of A1 asks first, and Escape keeps A2 with the cursor at the end of A1', async ({
     page,
   }) => {
@@ -225,6 +232,7 @@ test.describe('deleting a selected transclusion', () => {
   });
 
   for (const key of ['Delete', 'Backspace', 'Control+x']) {
+    // Delete、Backspace、Ctrl+Xは、選んだトランスクルージョンを消し、元の項目は残す。
     test(`${key} deletes the transclusion and keeps its source`, async ({
       page,
     }) => {

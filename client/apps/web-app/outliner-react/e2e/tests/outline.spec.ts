@@ -26,6 +26,7 @@ test.describe('outline editing', () => {
     return first.id;
   }
 
+  // 文字を打ってEnterを押すと2つめの項目ができ、両方がサーバーに届く。
   test('typing and Enter make a second item, and both reach the server', async ({
     page,
   }) => {
@@ -44,6 +45,7 @@ test.describe('outline editing', () => {
     await expect(editorOf(page, items[1].id)).toBeFocused();
   });
 
+  // Enterのすぐ後のTabは、上の項目ではなく新しい項目を字下げする。
   test('Tab right after Enter indents the new item, not the one above', async ({
     page,
   }) => {
@@ -65,6 +67,7 @@ test.describe('outline editing', () => {
     ]);
   });
 
+  // Enterのすぐ後に打った文字は、新しい項目にだけ入る。
   test('text typed right after Enter goes into the new item only', async ({
     page,
   }) => {
@@ -82,6 +85,7 @@ test.describe('outline editing', () => {
     expect(await shownBodies(page)).toEqual(['alpha', 'beta']);
   });
 
+  // 文の途中でのEnterのすぐ後に打った文字は、下へ移った文字の前に入る。
   test('text typed right after Enter in the middle goes in front of the text that moved down', async ({
     page,
   }) => {
@@ -100,6 +104,7 @@ test.describe('outline editing', () => {
     expect(await shownBodies(page)).toEqual(['alpha-', 'gamma-beta']);
   });
 
+  // Enterは、まだ保存していない打った文字を載せた、1つの要求を送る。
   test('Enter sends one request, which carries the text typed and not saved yet', async ({
     page,
   }) => {
@@ -135,6 +140,7 @@ test.describe('outline editing', () => {
     expect(ops[1]).toMatchObject({ op: 'insert', body: 'beta' });
   });
 
+  // すばやく続けた2回のEnterは、それぞれの文字を持つ2つの項目を作る。
   test('two quick Enters in a row make two items, each with its own text', async ({
     page,
   }) => {
@@ -154,6 +160,7 @@ test.describe('outline editing', () => {
     expect(await shownBodies(page)).toEqual(['a', 'b', 'c']);
   });
 
+  // Enterのすぐ後のBackspaceは、失われずに、打った1文字を消す。
   test('Backspace right after Enter deletes a typed character instead of being lost', async ({
     page,
   }) => {
@@ -171,6 +178,7 @@ test.describe('outline editing', () => {
     expect(items.map(i => i.body)).toEqual(['one', 'a']);
   });
 
+  // 文の途中のEnterは、残りを新しい項目へ移す。
   test('Enter in the middle of the text moves the rest to the new item', async ({
     page,
   }) => {
@@ -191,6 +199,7 @@ test.describe('outline editing', () => {
     expect(items.map(i => i.body)).toEqual(['head', 'Xtail']);
   });
 
+  // 先頭でのBackspaceは、項目を上の項目とつなぐ。
   test('Backspace at the start joins the item with the one above', async ({
     page,
   }) => {
@@ -214,6 +223,7 @@ test.describe('outline editing', () => {
     await expect(editorOf(page, items[0].id)).toBeFocused();
   });
 
+  // Backspaceのすぐ後にカーソルを下へ動かしても、つないだ項目はつないだ文を出したままである。
   test('the joined item keeps showing the joined text when the cursor moves down right after Backspace', async ({
     page,
   }) => {
@@ -243,6 +253,7 @@ test.describe('outline editing', () => {
     await expect.poll(() => shownBodies(page)).toEqual(['onetwo', 'three']);
   });
 
+  // Redoの後にカーソルを下へ動かすと、項目はやり直した文を出す。
   test('the item shows the redone text when the cursor moves down after Redo', async ({
     page,
   }) => {
@@ -270,6 +281,7 @@ test.describe('outline editing', () => {
     await expect.poll(() => shownBodies(page)).toEqual(['alphaX', 'beta']);
   });
 
+  // 先頭でのBackspaceの直前に打った文字は、つないだ項目に入ってサーバーに届く。
   test('text typed right before Backspace at the start reaches the server in the joined item', async ({
     page,
   }) => {
@@ -295,6 +307,7 @@ test.describe('outline editing', () => {
     await expect.poll(() => shownBodies(page)).toEqual(['onetwo']);
   });
 
+  // 末尾でのDeleteの直前に打った文字は、つないだ項目に入ってサーバーに届く。
   test('text typed right before Delete at the end reaches the server in the joined item', async ({
     page,
   }) => {
@@ -323,6 +336,7 @@ test.describe('outline editing', () => {
     expect((await server.items(pageId)).map(i => i.body)).toEqual(['one!two']);
   });
 
+  // 先頭でのBackspaceは、まだ保存していない打った文字を載せた、1つの書き込みの要求で書く。
   test('Backspace at the start writes with one request, which carries the text typed and not saved yet', async ({
     page,
   }) => {
@@ -369,6 +383,7 @@ test.describe('outline editing', () => {
     ]);
   });
 
+  // 末尾でのDeleteは、まだ保存していない打った文字を載せた、1つの書き込みの要求で書く。
   test('Delete at the end writes with one request, which carries the text typed and not saved yet', async ({
     page,
   }) => {
@@ -417,6 +432,7 @@ test.describe('outline editing', () => {
     ]);
   });
 
+  // 先頭でのBackspaceのすぐ後に打った文字は、2つの文のつなぎ目に入る。
   test('text typed right after Backspace at the start goes in where the two texts meet', async ({
     page,
   }) => {
@@ -442,6 +458,7 @@ test.describe('outline editing', () => {
     expect(await shownBodies(page)).toEqual(['one-and-two']);
   });
 
+  // 末尾でのDeleteのすぐ後に打った文字は、2つの文のつなぎ目に入る。
   test('text typed right after Delete at the end goes in where the two texts meet', async ({
     page,
   }) => {
@@ -467,6 +484,7 @@ test.describe('outline editing', () => {
     expect(await shownBodies(page)).toEqual(['one-and-two']);
   });
 
+  // つないだ後のCtrl+Zは、画面でもサーバーでも、2つの項目を戻す。
   test('Ctrl+Z after a join brings both items back, on the screen and on the server', async ({
     page,
   }) => {
@@ -496,6 +514,7 @@ test.describe('outline editing', () => {
     await expect.poll(() => shownBodies(page)).toEqual(['one', 'two']);
   });
 
+  // Ctrl+Zは、Enterの分割を取り消す。
   test('Ctrl+Z takes back the split', async ({ page }) => {
     await openFirstEditor(page);
     await page.keyboard.type('keep');

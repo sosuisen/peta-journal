@@ -40,6 +40,7 @@ test.describe('outline content', () => {
     await openEditor(page, first.id);
   });
 
+  // いくつもの段落を貼り付けると、段落ごとに1つの項目ができる。
   test('pasting several paragraphs makes one item per paragraph', async ({
     page,
   }) => {
@@ -52,6 +53,7 @@ test.describe('outline content', () => {
     ).toEqual(['1:intro one', '1:two', '1:three']);
   });
 
+  // Markdownのリストを貼り付けると、入れ子がそのまま残る。
   test('pasting a markdown list keeps its nesting', async ({ page }) => {
     await pasteText(page, '- parent\n  - child\n- sibling');
 
@@ -60,6 +62,7 @@ test.describe('outline content', () => {
     ).toEqual(['1:parent', '2:child', '1:sibling']);
   });
 
+  // [[を打つと合うページの名前が出て、Enterでリンクが完成する。
   test('typing [[ offers matching page names and Enter completes the link', async ({
     page,
     request,
@@ -81,6 +84,7 @@ test.describe('outline content', () => {
     await expect(page.locator('.wiki-suggestions')).toHaveCount(0);
   });
 
+  // ウィキリンクの閉じ括弧を打つと、自動で閉じた括弧の上を進む。
   test('typing the closing brackets of a wiki link goes over them', async ({
     page,
   }) => {
@@ -92,6 +96,7 @@ test.describe('outline content', () => {
     expect(item.body).toBe('see [[Plan]] now');
   });
 
+  // 表示中の項目のウィキリンクは、その名前のページを開く。
   test('a wiki link in a shown item opens the page it names', async ({
     page,
     request,
@@ -321,6 +326,7 @@ test.describe('outline content', () => {
     );
   });
 
+  // コードブロックの中のEnterは行を足し、カーソルはその行へ進む。
   test('Enter inside a code fence adds a line and the caret follows it', async ({
     page,
   }) => {
@@ -336,6 +342,7 @@ test.describe('outline content', () => {
     expect(items.map(i => i.body)).toEqual(['```\none\ntwo\n```']);
   });
 
+  // コードブロック以外のブロックの始まりを打っても、閉じる記号が付く。
   test('typing a block opening other than a code fence closes it too', async ({
     page,
   }) => {
@@ -349,6 +356,7 @@ test.describe('outline content', () => {
     expect(items.map(i => i.body)).toEqual(['>>>\nquoted\n>>>']);
   });
 
+  // Ctrl+Oは、カーソルのあるウィキリンクを開く。
   test('Ctrl+O opens the wiki link at the caret', async ({ page, request }) => {
     const target = await new Server(request).newDocPage('CtrlO');
     await page.keyboard.type(`go to [[${target.title}`); // the editor closes the link itself
@@ -358,6 +366,7 @@ test.describe('outline content', () => {
     await expect(page).toHaveURL(new RegExp(`/pages/${target.title}$`));
   });
 
+  // Ctrl+Oは、カーソルのあるタグのページを開く。
   test('Ctrl+O opens the page of the tag at the caret', async ({ page }) => {
     const tag = `tag${Date.now()}`;
     await page.keyboard.type(`about #${tag}`);
@@ -367,6 +376,7 @@ test.describe('outline content', () => {
     await expect(page).toHaveURL(new RegExp(`/pages/(.*/)?${tag}$`));
   });
 
+  // Shift+Enterは、項目を分けずに、項目の中に改行を入れる。
   test('Shift+Enter puts a line break inside the item instead of splitting it', async ({
     page,
   }) => {
@@ -386,6 +396,7 @@ test.describe('outline content', () => {
 // Item B on the host page transcludes item A. A paste into B is a paste into A: the text and
 // every item it makes go to the page of A, like the text typed into B does.
 test.describe('pasting into a transclusion', () => {
+  // トランスクルージョンに貼り付けた文と、それが作る項目は、直前に打った文と一緒に、元のページへ行く。
   test('the pasted text and the items it makes go to the source page, with the text typed just before', async ({
     page,
     request,
@@ -422,6 +433,7 @@ test.describe('pasting into a transclusion', () => {
 // Text typed into B goes into A in the core at once, so the row of B shows it before the save,
 // as the row of any other item does.
 test.describe('typing into a transclusion', () => {
+  // トランスクルージョンに打った括弧の始まりは閉じられ、打った文は元の項目に保存される。
   test('an opening typed into a transclusion is closed, and the text typed into it is saved to the source', async ({
     page,
     request,

@@ -124,7 +124,7 @@ test('the bubble of a callout is on the side it names', async ({ page }) => {
   expect(sides.map(([b, f]: number[][]) => sideOf(b, f))).toEqual(SIDES);
 });
 
-// グループの子が吹き出しだけのとき、グループは吹き出しの周りに丸く描かれる
+// グループの子が吹き出しだけのとき、グループは項目の位置を囲んで描かれる
 test('a group of callouts only is drawn around the place of its item', async ({
   page,
 }) => {

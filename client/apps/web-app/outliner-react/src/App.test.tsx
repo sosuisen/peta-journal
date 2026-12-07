@@ -894,7 +894,7 @@ describe('a document page', () => {
   });
 
   // atlasのない文書のページには、切り替えボタンがない。
-  test('a document page has no map button', () => {
+  test('a document page without the atlas property has no switch', () => {
     page(
       docPage('plan', 'work/', {
         dir_segments: [new DirSegment('work', 'work/', 'work/index')],

@@ -14,6 +14,7 @@ import {
 // children below itself. A move of a child stays inside what the transclusion shows, and is
 // written on the source page.
 test.describe('moving inside a transclusion', () => {
+  // トランスクルージョンが出す子の移動は、まだ保存していない打った文字を載せた、1つの要求である。
   test('a move of a shown child is one request, which carries the text typed and not saved yet', async ({
     page,
     request,
@@ -70,6 +71,7 @@ test.describe('moving inside a transclusion', () => {
 });
 
 test.describe('undoing a move inside a transclusion', () => {
+  // Ctrl+Zは、動かした子を元のページで戻し、トランスクルージョンもそこに出す。
   test('Ctrl+Z puts the moved child back on the source page, and the transclusion shows it there', async ({
     page,
     request,

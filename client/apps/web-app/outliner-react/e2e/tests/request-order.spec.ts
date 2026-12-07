@@ -29,6 +29,7 @@ test.describe('request order', () => {
     await openPage(page, doc.title);
   });
 
+  // 打った直後につなぐと、遅れた保存を待ってからつなぎ、打った文字が残る。
   test('a join right after typing waits for the slow save of the typed text, and keeps the text', async ({
     page,
   }) => {

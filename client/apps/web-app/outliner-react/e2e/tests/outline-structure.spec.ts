@@ -29,6 +29,7 @@ test.describe('outline structure', () => {
     await openPage(page, doc.title);
   });
 
+  // Tabは項目を子と一緒に字下げし、Shift+Tabは元に戻す。
   test('Tab indents the item with its children, Shift+Tab outdents it again', async ({
     page,
   }) => {
@@ -45,6 +46,7 @@ test.describe('outline structure', () => {
     ).toEqual(['1:a', '2:a1', '2:a2', '1:b', '2:b1']);
   });
 
+  // 最初の項目は字下げできず、いちばん上の段の項目は字上げできない。
   test('the first item cannot be indented and a top-level item cannot be outdented', async ({
     page,
   }) => {
@@ -62,6 +64,7 @@ test.describe('outline structure', () => {
     ]);
   });
 
+  // Alt+Shift+Downは、項目を子と一緒に、次の兄弟の下へ動かす。
   test('Alt+Shift+Down moves the item with its children below the next sibling', async ({
     page,
   }) => {
@@ -75,6 +78,7 @@ test.describe('outline structure', () => {
     await expect(editorOf(page, byBody('a').id)).toBeFocused();
   });
 
+  // Ctrl+Zは移動を取り消し、Ctrl+Shift+Zはもう一度行う。
   test('Ctrl+Z takes back a move and Ctrl+Shift+Z does it again', async ({
     page,
   }) => {
@@ -106,6 +110,7 @@ test.describe('outline structure', () => {
       .toEqual(['b', 'b1', 'a', 'a1', 'a2']);
   });
 
+  // Alt+Shift+Upは、子をその兄弟の上へ動かす。
   test('Alt+Shift+Up moves a child above its sibling', async ({ page }) => {
     await openEditor(page, byBody('a2').id);
 
@@ -116,6 +121,7 @@ test.describe('outline structure', () => {
     ).toEqual(['1:a', '2:a2', '2:a1', '1:b', '2:b1']);
   });
 
+  // 移動は、まだ保存していない打った文字を載せた、1つの要求で書く。
   test('a move writes with one request, which carries the text typed and not saved yet', async ({
     page,
   }) => {
@@ -156,6 +162,7 @@ test.describe('outline structure', () => {
     ]);
   });
 
+  // 移動のすぐ後に打った文字は、動かした項目に入る。
   test('text typed right after a move goes into the moved item', async ({
     page,
   }) => {
@@ -179,6 +186,7 @@ test.describe('outline structure', () => {
       .toEqual(['b', 'b1', 'aXY', 'a1', 'a2']);
   });
 
+  // 間を置かずに押した移動は、どれも、押した順に行われる。
   test('two moves pressed without a pause both happen, in their order', async ({
     page,
   }) => {
@@ -223,6 +231,7 @@ test.describe('outline structure', () => {
 
   // Command is the key on the Mac, Control is the key elsewhere: both are read everywhere
   for (const modifier of ['Control', 'Meta']) {
+    // Ctrl（Cmd）+Upは子を隠すだけで、Ctrl（Cmd）+Downは子を出すだけである。
     test(`${modifier}+ArrowUp only hides the children and ${modifier}+ArrowDown only shows them`, async ({
       page,
     }) => {
@@ -249,6 +258,7 @@ test.describe('outline structure', () => {
     });
   }
 
+  // Shift+Downで項目を選び、Deleteで消す。
   test('Shift+Down selects items and Delete removes them', async ({ page }) => {
     await openEditor(page, byBody('a1').id);
 
@@ -269,6 +279,7 @@ test.describe('outline structure', () => {
     // The clipboard is written through the asynchronous clipboard API, which asks for both
     test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
+    // Ctrl+Cは選択をクリップボードに書き、貼り付けると段も含めて戻る。
     test('Ctrl+C puts the selection on the clipboard and a paste brings it back with its levels', async ({
       page,
     }) => {
@@ -315,6 +326,7 @@ test.describe('outline structure', () => {
     });
   });
 
+  // 親から始めた選択は、子孫をすべて含み、その先へも広がる。
   test('a selection started at a parent takes its whole subtree, and grows past it', async ({
     page,
   }) => {
@@ -331,6 +343,7 @@ test.describe('outline structure', () => {
     ).toHaveCount(5);
   });
 
+  // Escapeは、何も変えずに選択を終える。
   test('Escape ends a selection without changing anything', async ({
     page,
   }) => {
@@ -354,6 +367,7 @@ test.describe('outline structure', () => {
     ]);
   });
 
+  // Ctrl+Enterの取り消しはサーバーに届き、読み直しても取り消した状態のままである。
   test('undo of Ctrl+Enter reaches the server, so a reload keeps the undone state', async ({
     page,
   }) => {
@@ -372,6 +386,7 @@ test.describe('outline structure', () => {
     await expect(page.locator(`[id="${b1}"] .task-checkbox`)).toHaveCount(0);
   });
 
+  // 完了からふつうの項目への切り替えを取り消すと、タスクが時刻ごと戻る。
   test('undo of the cycle from done to normal puts the task back with its times', async ({
     page,
   }) => {
@@ -407,6 +422,7 @@ test.describe('outline structure', () => {
     });
   });
 
+  // Ctrl+Enterは項目をタスクにし、チェックボックスを出す。
   test('Ctrl+Enter turns the item into a task and shows its checkbox', async ({
     page,
   }) => {
@@ -421,6 +437,7 @@ test.describe('outline structure', () => {
     await expect(page.locator(`[id="${b1.id}"] .task-checkbox`)).toBeVisible();
   });
 
+  // Ctrl+Zは字下げを取り消し、Ctrl+Shift+Zはもう一度行う。
   test('Ctrl+Z takes back an indent and Ctrl+Shift+Z does it again', async ({
     page,
   }) => {
@@ -449,6 +466,7 @@ test.describe('outline structure', () => {
     ).toEqual(['1:a', '2:a1', '2:a2', '2:b', '3:b1']);
   });
 
+  // Send to Stashは、1つの要求で、項目を子と一緒に新しい「# Stash」の見出しの下へ移す。
   test('Send to Stash writes with one request and puts the item with its children under a new # Stash heading', async ({
     page,
   }) => {

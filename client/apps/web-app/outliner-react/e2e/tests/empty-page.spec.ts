@@ -3,6 +3,7 @@ import { Server, openEditor, openPage, test } from './support';
 
 // The server keeps every page with at least one item, whoever deletes the last one.
 test.describe('a page keeps one item', () => {
+  // 最後の項目を取り去る取り消しの後には、サーバーが作った空の項目が残る。
   test('an undo that takes away the last item leaves the empty item the server made', async ({
     page,
     request,

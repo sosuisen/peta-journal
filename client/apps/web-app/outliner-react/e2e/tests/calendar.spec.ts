@@ -23,6 +23,7 @@ const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 const nextMonthName = `${next.getFullYear()}-${pad(next.getMonth() + 1)}`;
 
 test.describe('calendar', () => {
+  // サイドバーのカレンダーは今日の月を出し、次の月へ進み、日と月と年を開く。
   test('the sidebar calendar shows the month of today, moves to the next month, and opens a day, the month and the year', async ({
     page,
   }) => {
@@ -73,6 +74,7 @@ test.describe('calendar', () => {
     );
   });
 
+  // ジャーナルの見出しのカレンダーは、今日の月で、ジャーナルの日を選んで開き、週を開くと閉じる。
   test('the calendar of the journal header opens at the month of today with the day of the journal selected, and closes when a week is opened', async ({
     page,
   }) => {
