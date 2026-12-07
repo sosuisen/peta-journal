@@ -1018,9 +1018,9 @@ impl Fixture {
     }
 }
 
-// ページと項目は、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
+// ページと項目は、項目の`ast`と`parentItemId`と、項目とページの`url`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn a_page_and_its_items_are_read_with_every_field_but_the_ast_and_the_parent() {
+fn a_page_and_its_items_are_read_with_every_field_but_the_ast_the_parent_and_the_urls() {
     let f = Fixture::new();
     f.full_page();
 
@@ -1037,9 +1037,9 @@ fn a_page_and_its_items_are_read_with_every_field_but_the_ast_and_the_parent() {
     );
 }
 
-// ページの一覧は、ジャーナルが書いた欄のまま読まれる。
+// ページの一覧は、`url`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn a_list_of_pages_is_read_with_every_field() {
+fn a_list_of_pages_is_read_with_every_field_but_the_url() {
     let f = Fixture::new();
     f.full_page();
 
@@ -1049,9 +1049,9 @@ fn a_list_of_pages_is_read_with_every_field() {
     assert_eq!(drift::<Vec<Page>>(&answer["pages"]), unread_of_pages("[]"));
 }
 
-// バックリンクは、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
+// バックリンクは、項目の`ast`と`parentItemId`と、項目とページの`url`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn backlinks_are_read_with_every_field_but_the_ast_and_the_parent() {
+fn backlinks_are_read_with_every_field_but_the_ast_the_parent_and_the_urls() {
     let f = Fixture::new();
     let target = f.doc("Target", "").page.id;
     let source = f.doc("Source", "").page.id;
@@ -1086,9 +1086,9 @@ fn search_results_are_read_with_every_field() {
     );
 }
 
-// プロパティの定義と設定は、ジャーナルが書いた欄のまま読まれる。
+// プロパティの定義と設定は、設定のうちリンクを作るための値を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn the_property_definitions_and_the_config_are_read_with_every_field() {
+fn the_property_definitions_and_the_config_are_read_with_every_field_but_the_values_for_links() {
     let f = Fixture::new();
 
     let definitions = written(f.core.journal.property_definitions().unwrap());
@@ -1112,9 +1112,9 @@ fn the_property_definitions_and_the_config_are_read_with_every_field() {
     );
 }
 
-// 前のジャーナルは、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
+// 前のジャーナルは、項目の`ast`と`parentItemId`と、項目とページの`url`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn the_journal_before_a_day_is_read_with_every_field_but_the_ast_and_the_parent() {
+fn the_journal_before_a_day_is_read_with_every_field_but_the_ast_the_parent_and_the_urls() {
     let f = Fixture::new();
     let journal = expect!(
         f.call(ApiOp::GetOrCreateJournal {
@@ -1138,9 +1138,9 @@ fn the_journal_before_a_day_is_read_with_every_field_but_the_ast_and_the_parent(
     );
 }
 
-// 一括とスタッシュの答えは、項目の`ast`と`parentItemId`を除いて、ジャーナルが書いた欄のまま読まれる。
+// 一括とスタッシュの答えは、項目の`ast`と`parentItemId`と`url`を除いて、ジャーナルが書いた欄のまま読まれる。
 #[test]
-fn what_a_change_of_items_came_to_is_read_with_every_field_but_the_ast_and_the_parent() {
+fn what_a_change_of_items_came_to_is_read_with_every_field_but_the_ast_the_parent_and_the_url() {
     let f = Fixture::new();
     let (_, items) = f.full_page();
     let (journal, by) = (&f.core.journal, f.by());
