@@ -11,7 +11,7 @@ use crate::files::{
     File, ItemDots, ItemLine, PageContent, PageFile, SyncFile, page_file_name, sync_file_name,
 };
 use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
-use crate::rules::{self, Case, DbItem, ImportInput, RuleSet};
+use crate::rules::{self, Case, DateSource, DbItem, ImportInput, RuleSet};
 
 /// The device name of the dots of the ghost record for the events of another editor: they have
 /// no dot, and this name is no device of the world.
@@ -192,6 +192,11 @@ pub struct World {
     pub conflict_files: Vec<(ItemId, EventId)>,
     pub ghost: Ghost,
     pub rules: RuleSet,
+    /// Where the date of a true conflict comes from. Independent of `rules`.
+    pub dates: DateSource,
+    /// Per device, how far its clock is ahead (or behind, when negative) of the true time, the
+    /// event id. A device not listed has the true time.
+    pub clocks: BTreeMap<DeviceName, i64>,
     events: u32,
 }
 
@@ -205,6 +210,8 @@ impl World {
     pub fn with_rules(devices: &[DeviceName], rules: RuleSet) -> Self {
         Self {
             rules,
+            dates: DateSource::ItemDate,
+            clocks: BTreeMap::new(),
             server: Server::new(),
             devices: devices
                 .iter()
@@ -214,6 +221,24 @@ impl World {
             ghost: Ghost::default(),
             events: 0,
         }
+    }
+
+    /// The world with the given source of the dates of true conflicts.
+    pub fn with_dates(mut self, dates: DateSource) -> Self {
+        self.dates = dates;
+        self
+    }
+
+    /// Sets the device's clock `offset` ahead of the true time (behind, when negative).
+    pub fn set_clock(&mut self, device: DeviceName, offset: i64) {
+        self.clocks.insert(device, offset);
+    }
+
+    /// The date the device's clock gives to the event. Never below 0.
+    fn date_on(&self, device: DeviceName, id: EventId) -> u32 {
+        let offset = self.clocks.get(&device).copied().unwrap_or(0);
+        let date = (i64::from(id.0) + offset).max(0);
+        u32::try_from(date).expect("the dates of the model are small")
     }
 
     pub fn device(&self, name: DeviceName) -> &Device {
@@ -229,6 +254,7 @@ impl World {
     /// The device creates the item on the page. Its body is the event's id.
     pub fn create_item(&mut self, device: DeviceName, page: PageId, item: ItemId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         assert!(
             !state.items.contains_key(&item),
@@ -242,7 +268,9 @@ impl World {
                 body: id,
                 body_dot: dot,
                 position_dot: dot,
-                date: id.0,
+                date,
+                body_date: date,
+                position_date: date,
             },
         );
         self.record(id, device, item, Kind::Create, page, dot)
@@ -251,10 +279,12 @@ impl World {
     /// The device writes the event's id into the item's body.
     pub fn edit(&mut self, device: DeviceName, item: ItemId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         let mut value = state.item(item);
         let dot = state.reserve(value.page);
-        (value.body, value.body_dot, value.date) = (id, dot, id.0);
+        (value.body, value.body_dot, value.date) = (id, dot, date);
+        value.body_date = date;
         state.items.insert(item, value);
         self.record(id, device, item, Kind::Edit, value.page, dot)
     }
@@ -263,11 +293,13 @@ impl World {
     /// position takes the dot of the target page, whose sync-info file lists the item.
     pub fn move_item(&mut self, device: DeviceName, item: ItemId, to: PageId) -> EventId {
         let id = self.next_event();
+        let date = self.date_on(device, id);
         let state = self.device_mut(device);
         let mut value = state.item(item);
         state.reserve(value.page);
         let dot = state.reserve(to);
-        (value.page, value.position_dot, value.date) = (to, dot, id.0);
+        (value.page, value.position_dot, value.date) = (to, dot, date);
+        value.position_date = date;
         state.items.insert(item, value);
         self.record(id, device, item, Kind::Move, to, dot)
     }
@@ -297,7 +329,8 @@ impl World {
     /// Another editor changes an axis of the item that the model leaves out, such as the fold: in
     /// the device's page file, only the date of the item's line changes.
     pub fn touch_in_page_file(&mut self, device: DeviceName, page: PageId, item: ItemId) {
-        let date = self.next_event().0;
+        let id = self.next_event();
+        let date = self.date_on(device, id);
         let mut file = self.page_file_of(device, page);
         let line = file.content.items.get_mut(&item);
         line.unwrap_or_else(|| panic!("the page file has no item {item:?}"))
@@ -318,7 +351,7 @@ impl World {
         let seen_before = file.history.clone();
         let line = ItemLine {
             body: id,
-            date: id.0,
+            date: self.date_on(device, id),
         };
         let had = file.content.items.insert(item, line).is_some();
         assert_eq!(
@@ -415,6 +448,8 @@ impl World {
                     hash,
                     body: item.body_dot,
                     position: item.position_dot,
+                    body_date: item.body_date,
+                    position_date: item.position_date,
                 },
             )
         });
@@ -492,7 +527,7 @@ impl World {
     }
 
     fn import_page(&mut self, device: DeviceName, page: PageId, timed_out: bool) -> Vec<Case> {
-        let rule_set = self.rules;
+        let (rule_set, dates) = (self.rules, self.dates);
         let state = self
             .devices
             .get_mut(&device)
@@ -514,10 +549,10 @@ impl World {
                 counter: state.counter,
             };
             let outcome = match rule_set {
-                RuleSet::AsWritten => rules::import(&input),
+                RuleSet::AsWritten => rules::import_dated(&input, dates),
                 RuleSet::Fixed(fixed) => {
                     let known = state.known_hashes.get(&page).cloned().unwrap_or_default();
-                    let outcome = rules::import_fixed(&input, &known, timed_out);
+                    let outcome = rules::import_fixed(&input, &known, timed_out, dates);
                     if matches!(outcome.case, Case::Matched | Case::OtherEditor) {
                         state.remember(page, page_file.content.hash(), fixed.hash_memory);
                     }
@@ -1195,5 +1230,44 @@ mod tests {
             world.ghost.trace,
             vec![(A, X, Some(created)), (B, X, Some(created)), (B, X, None)]
         );
+    }
+
+    // 端末の時計のずれは、その端末の出来事の日付に足され、日付は0より下にならない。
+    #[test]
+    fn a_clock_offset_moves_the_dates_of_the_device() {
+        let mut world = World::new(&[A, B]);
+        world.set_clock(A, 5);
+        world.set_clock(B, -10);
+        world.create_item(A, P, X);
+        world.create_item(B, P, Y);
+        assert_eq!(world.device(A).items[&X].date, 6);
+        assert_eq!(world.device(B).items[&Y].date, 0);
+    }
+
+    // 本文の編集は本文の軸の日付を、移動は位置の軸の日付を変え、書き出しは軸の日付を同期情報のファイルに書く。
+    #[test]
+    fn each_axis_keeps_the_date_of_its_last_edit() {
+        let mut world = World::new(&[A]).with_dates(DateSource::DotDate);
+        assert_eq!(world.dates, DateSource::DotDate);
+        world.create_item(A, P, X);
+        world.edit(A, X);
+        world.move_item(A, X, Q);
+        let item = world.device(A).items[&X];
+        assert_eq!((item.body_date, item.position_date, item.date), (2, 3, 3));
+        world.export(A, Q);
+        let dots = sync_file(&world, A, Q).items[&X];
+        assert_eq!((dots.body_date, dots.position_date), (2, 3));
+    }
+
+    // ほかのエディターの出来事も、その端末の時計で日付が付く。
+    #[test]
+    fn another_editor_uses_the_clock_of_the_device() {
+        let mut world = World::new(&[A]);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.set_clock(A, 10);
+        world.edit_in_page_file(A, P, X);
+        world.touch_in_page_file(A, P, X);
+        assert_eq!(page_file(&world, A, P).content.items[&X].date, 13);
     }
 }
