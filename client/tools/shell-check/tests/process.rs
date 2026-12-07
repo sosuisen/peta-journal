@@ -73,7 +73,7 @@ fn prints_the_missing_kinds_and_exits_with_1() {
 
 // どの種類も出てくるか除外されていれば、何も出力されず、終了コードは0である。
 #[test]
-fn prints_nothing_and_exits_with_0_when_every_kind_is_named() {
+fn prints_nothing_and_exits_with_0_when_every_kind_is_named_or_excluded() {
     let root = repository(
         "clean",
         "send(.start)\nsend(.pasteText(text: t))\n",
