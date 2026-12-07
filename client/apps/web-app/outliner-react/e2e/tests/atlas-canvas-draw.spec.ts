@@ -163,8 +163,8 @@ test('a table in a body has its cells in columns, its rows one under another', a
   await drawScene(page, { cards: [card('t', 0, 0, [], { html: TABLE })] });
   const [name, size, one, first, two, second] = await textsOf(page, 't');
   expect([name, size, one, first, two, second].map(t => t.text)).toEqual([
-    '<b>Name</b>'.replace(/<\/?b>/g, '') === 'Name' ? name.text : 'Name',
-    size.text,
+    'Name',
+    'Size',
     'one',
     '1',
     'two',
