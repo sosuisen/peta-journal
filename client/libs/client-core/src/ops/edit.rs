@@ -29,12 +29,6 @@ pub fn typed_body(model: &Model, item_id: &str) -> Option<String> {
     Some(item.body.clone())
 }
 
-/// True while an editor is open. Dirty ids alone do not count: an editor that was closed
-/// without a blur leaves its id behind while the auto-save finishes the save.
-pub fn is_edit_in_progress(model: &Model) -> bool {
-    !model.state.editing_item_ids().is_empty()
-}
-
 /// Records typed text: the state shows it at once and the auto-save sends it later. Text
 /// typed into a transclusion root goes into its source item too, as the save does: the row
 /// of the root shows the body of the source.
@@ -472,12 +466,6 @@ fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
     }
     model.state.remove_editing_item(&item.id);
     done()
-}
-
-/// Saves the typed text of an item whose edit has ended, and drops its auto-save.
-pub fn save_ended_edit(model: &mut Model, item: Item) -> Cmd {
-    let discard = discard_pending_edit(model, &item);
-    Command::all([discard, save_and_close(model, item)])
 }
 
 /// Saves the shown item and closes its editor, whether or not the save went through.
