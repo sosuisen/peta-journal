@@ -16,3 +16,6 @@ dist/
 
 # Preview of a Markdown file, made by the editor
 .markdown-preview.html
+
+# What Python caches when it runs a script
+__pycache__/
