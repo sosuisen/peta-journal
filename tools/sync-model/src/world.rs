@@ -11,7 +11,9 @@ use crate::files::{
     File, ItemDots, ItemLine, PageContent, PageFile, SyncFile, page_file_name, sync_file_name,
 };
 use crate::ids::{DeviceName, Dot, EventId, ItemId, PageId, VersionVector};
-use crate::rules::{self, Case, DateSource, DbItem, ImportInput, RuleSet};
+use crate::rules::{
+    self, Axis, Case, DateSource, DbItem, ImportInput, MoveRule, MovedFrom, RuleSet,
+};
 
 /// The device name of the dots of the ghost record for the events of another editor: they have
 /// no dot, and this name is no device of the world.
@@ -43,6 +45,9 @@ pub struct Device {
     /// The fixed rules: the pages whose last import left a page file waiting for its pair. `true`
     /// when one of them matches no known version, so that a pair timeout ends the wait.
     pub waiting: BTreeMap<PageId, bool>,
+    /// `MoveRule::SourceVector`: per moved item, the page it left and the mover's vector of it, as
+    /// the device moved it or took it from a sync-info file.
+    pub moved_from: BTreeMap<ItemId, MovedFrom>,
     /// Per page, the revisions of the page's files when the device last imported or exported it.
     seen: BTreeMap<PageId, BTreeMap<String, u64>>,
     /// The second file of an export that wrote only its first.
@@ -60,6 +65,7 @@ impl Device {
             last_export_hash: BTreeMap::new(),
             known_hashes: BTreeMap::new(),
             waiting: BTreeMap::new(),
+            moved_from: BTreeMap::new(),
             folder: Folder::new(),
             seen: BTreeMap::new(),
             pending: None,
@@ -194,6 +200,8 @@ pub struct World {
     pub rules: RuleSet,
     /// Where the date of a true conflict comes from. Independent of `rules`.
     pub dates: DateSource,
+    /// How a cross-page move gives dots (issue #1797). Independent of `rules` and `dates`.
+    pub moves: MoveRule,
     /// Per device, how far its clock is ahead (or behind, when negative) of the true time, the
     /// event id. A device not listed has the true time.
     pub clocks: BTreeMap<DeviceName, i64>,
@@ -211,6 +219,7 @@ impl World {
         Self {
             rules,
             dates: DateSource::ItemDate,
+            moves: MoveRule::AsWritten,
             clocks: BTreeMap::new(),
             server: Server::new(),
             devices: devices
@@ -226,6 +235,12 @@ impl World {
     /// The world with the given source of the dates of true conflicts.
     pub fn with_dates(mut self, dates: DateSource) -> Self {
         self.dates = dates;
+        self
+    }
+
+    /// The world with the given rule of cross-page moves.
+    pub fn with_moves(mut self, moves: MoveRule) -> Self {
+        self.moves = moves;
         self
     }
 
@@ -290,16 +305,26 @@ impl World {
     }
 
     /// The device moves the item to another page. Both pages change, so both get a number; the
-    /// position takes the dot of the target page, whose sync-info file lists the item.
+    /// position takes the dot of the target page, whose sync-info file lists the item. Under
+    /// `MoveRule::NewDots` and the rules on top of it, every axis takes that dot.
     pub fn move_item(&mut self, device: DeviceName, item: ItemId, to: PageId) -> EventId {
         let id = self.next_event();
         let date = self.date_on(device, id);
+        let moves = self.moves;
         let state = self.device_mut(device);
         let mut value = state.item(item);
-        state.reserve(value.page);
+        let from = value.page;
+        state.reserve(from);
         let dot = state.reserve(to);
         (value.page, value.position_dot, value.date) = (to, dot, date);
         value.position_date = date;
+        if moves.new_dots() {
+            value.body_dot = dot;
+        }
+        if moves == MoveRule::SourceVector {
+            let vector = state.page_vectors.get(&from).cloned().unwrap_or_default();
+            state.moved_from.insert(item, (from, vector));
+        }
         state.items.insert(item, value);
         self.record(id, device, item, Kind::Move, to, dot)
     }
@@ -311,6 +336,7 @@ impl World {
         let page = state.item(item).page;
         let dot = state.reserve(page);
         state.items.remove(&item);
+        state.moved_from.remove(&item);
         self.record(id, device, item, Kind::Delete, page, dot)
     }
 
@@ -405,6 +431,7 @@ impl World {
             RuleSet::AsWritten => None,
         };
         let history = self.page_history(device, page);
+        let moves = self.moves;
         let state = self.device_mut(device);
         assert!(
             state.pending.is_none(),
@@ -418,14 +445,25 @@ impl World {
             }
         };
         let dot = Dot::new(device, counter);
-        let vector = state.page_vectors.entry(page).or_default();
-        vector.raise(device, counter);
-        let version_vector = vector.clone();
         let on_page: Vec<(ItemId, DbItem)> = state
             .items
             .iter()
             .filter(|(_, item)| item.page == page)
             .map(|(&id, &item)| (id, item))
+            .collect();
+        let vector = state.page_vectors.entry(page).or_default();
+        vector.raise(device, counter);
+        if moves == MoveRule::VectorHoldsDots {
+            for (_, item) in &on_page {
+                for listed in [item.body_dot, item.position_dot] {
+                    vector.raise(listed.device, listed.counter);
+                }
+            }
+        }
+        let version_vector = vector.clone();
+        let moved_from = on_page
+            .iter()
+            .filter_map(|(id, _)| state.moved_from.get(id).map(|from| (*id, from.clone())))
             .collect();
         let lines = on_page.iter().map(|&(id, item)| {
             (
@@ -462,6 +500,7 @@ impl World {
             dot,
             version_vector,
             items: dots.collect(),
+            moved_from,
         };
         let page_file = (
             page_file_name(page),
@@ -527,7 +566,7 @@ impl World {
     }
 
     fn import_page(&mut self, device: DeviceName, page: PageId, timed_out: bool) -> Vec<Case> {
-        let (rule_set, dates) = (self.rules, self.dates);
+        let (rule_set, dates, moves) = (self.rules, self.dates, self.moves);
         let state = self
             .devices
             .get_mut(&device)
@@ -547,6 +586,7 @@ impl World {
                 page_vector: &page_vector,
                 reserved: state.reserved.get(&page).copied(),
                 counter: state.counter,
+                moves,
             };
             let outcome = match rule_set {
                 RuleSet::AsWritten => rules::import_dated(&input, dates),
@@ -568,6 +608,12 @@ impl World {
                     None => state.items.remove(&id),
                 };
             }
+            for (id, from) in outcome.moved_from {
+                match from {
+                    Some(from) => state.moved_from.insert(id, from),
+                    None => state.moved_from.remove(&id),
+                };
+            }
             self.conflict_files.extend(outcome.conflicts);
             state.page_vectors.insert(page, outcome.page_vector);
             match outcome.reserved {
@@ -575,6 +621,16 @@ impl World {
                 None => state.reserved.remove(&page),
             };
             state.counter = outcome.counter;
+            // After the counter of the outcome: these numbers are reserved for other pages
+            for (id, axis) in outcome.own_page_dots {
+                let mut item = state.item(id);
+                let dot = state.reserve(item.page);
+                match axis {
+                    Axis::Body => item.body_dot = dot,
+                    Axis::Position => item.position_dot = dot,
+                }
+                state.items.insert(id, item);
+            }
             if matches!(
                 outcome.case,
                 Case::Matched | Case::Unpaired | Case::OtherEditor
@@ -1269,5 +1325,87 @@ mod tests {
         world.edit_in_page_file(A, P, X);
         world.touch_in_page_file(A, P, X);
         assert_eq!(page_file(&world, A, P).content.items[&X].date, 13);
+    }
+
+    // M1では、ページをまたぐ移動は、移した先のページの番号のドットを全軸に付け、本文の日付は変えない。
+    #[test]
+    fn a_move_with_new_dots_gives_every_axis_the_dot_of_the_target() {
+        let mut world = World::new(&[A]).with_moves(MoveRule::NewDots);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.move_item(A, X, Q);
+        let item = world.device(A).items[&X];
+        assert_eq!(
+            (item.page, item.body_dot, item.position_dot),
+            (Q, Dot::new(A, 3), Dot::new(A, 3))
+        );
+        assert_eq!((item.body_date, item.position_date, item.date), (1, 2, 2));
+        assert!(world.device(A).moved_from.is_empty());
+    }
+
+    // M3では、移した端末は移動元のページのベクトルを覚え、移した先の同期情報のファイルに書く。
+    #[test]
+    fn a_move_with_a_source_vector_writes_the_vector_of_the_page_it_left() {
+        let mut world = World::new(&[A]).with_moves(MoveRule::SourceVector);
+        world.create_item(A, P, X);
+        world.export(A, P);
+        world.move_item(A, X, Q);
+        world.export(A, Q);
+        let from = (P, VersionVector::of(&[(A, 1)]));
+        assert_eq!(world.device(A).moved_from[&X], from);
+        assert_eq!(sync_file(&world, A, Q).moved_from[&X], from);
+        assert!(sync_file(&world, A, P).moved_from.is_empty());
+    }
+
+    // M3では、取り込んで位置を採った端末も、移動元の記録を引き継ぎ、記録の無い位置を採れば記録を消す。
+    #[test]
+    fn an_import_under_a_source_vector_takes_the_record_of_the_move() {
+        let mut world = World::new(&[A, B]).with_moves(MoveRule::SourceVector);
+        world.create_item(A, P, X);
+        world.settle(100).unwrap();
+        world.move_item(A, X, Q);
+        world.settle(100).unwrap();
+        let from = (P, VersionVector::of(&[(A, 1)]));
+        assert_eq!(world.device(B).moved_from[&X], from);
+        world.move_item(B, X, P);
+        world.settle(100).unwrap();
+        assert_eq!(world.device(A).moved_from[&X].0, Q);
+        world.delete_item(A, X);
+        assert!(world.device(A).moved_from.is_empty());
+    }
+
+    // M2で、DBの位置が日付で勝つと、項目はDBのページに残り、位置にそのページに取っておいた番号のドットが付く。
+    #[test]
+    fn a_position_kept_against_a_move_takes_a_new_dot_of_its_page() {
+        let mut world = World::new(&[A, B])
+            .with_dates(DateSource::DotDate)
+            .with_moves(MoveRule::NewDotsOnEntry);
+        world.set_clock(B, 100);
+        world.create_item(B, P, X);
+        world.settle(100).unwrap();
+        world.move_item(A, X, Q);
+        world.export(A, Q);
+        for name in [page_file_name(Q), sync_file_name(Q)] {
+            world.upload(A, &name);
+            world.download(B, &name);
+        }
+        world.import(B, Q);
+        let item = world.device(B).items[&X];
+        assert_eq!((item.page, item.position_dot), (P, Dot::new(B, 2)));
+        assert_eq!(world.device(B).reserved, BTreeMap::from([(P, 2)]));
+    }
+
+    // M4では、書き出しは、ページに載るすべてのドットでページのベクトルを上げる。
+    #[test]
+    fn an_export_under_vector_holds_dots_raises_the_vector_by_every_dot() {
+        let mut world = World::new(&[A, B]).with_moves(MoveRule::VectorHoldsDots);
+        world.create_item(B, P, X);
+        world.create_item(B, P, Y);
+        world.settle(100).unwrap();
+        world.move_item(A, X, Q);
+        world.export(A, Q);
+        let vector = VersionVector::of(&[(A, 2), (B, 1)]);
+        assert_eq!(sync_file(&world, A, Q).version_vector, vector);
+        assert_eq!(world.device(A).page_vectors[&Q], vector);
     }
 }

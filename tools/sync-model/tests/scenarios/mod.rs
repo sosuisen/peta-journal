@@ -5,17 +5,21 @@
 //! The last scenarios compare where the date of a true conflict comes from (`DateSource`).
 //!
 //! Every scenario ends with `settle`: the events stop, and the waits of the fixed rules time out.
+//!
+//! The scenarios of the cross-page move (issue #1797) are in [`moves`].
 
 // Each test file uses a part of the scenarios
 #![allow(dead_code)]
+
+pub mod moves;
 
 use std::collections::BTreeMap;
 
 use sync_model::dropbox::Upload;
 use sync_model::files::{page_file_name, sync_file_name};
-use sync_model::ids::{DeviceName, EventId, ItemId, PageId};
+use sync_model::ids::{DeviceName, Dot, EventId, ItemId, PageId};
 use sync_model::properties::{Violation, check, oscillations};
-use sync_model::rules::{DateSource, Fixed, RuleSet};
+use sync_model::rules::{DateSource, Fixed, MoveRule, RuleSet};
 use sync_model::world::World;
 
 pub const A: DeviceName = DeviceName('a');
@@ -54,6 +58,8 @@ pub const FIXED_ONE_HASH: RuleSet = RuleSet::Fixed(Fixed {
 pub struct Run {
     pub world: World,
     pub values: BTreeMap<&'static str, EventId>,
+    /// `settle` ended within its limit: the sync events stopped by themselves.
+    pub quiet: bool,
 }
 
 impl Run {
@@ -78,6 +84,10 @@ pub struct Broken {
     pub came_back: Vec<(DeviceName, ItemId)>,
     /// The devices and items whose held body came back to an earlier one while the events ran.
     pub oscillating: Vec<(DeviceName, ItemId)>,
+    /// Property 4: the dots that name two exports, or changes of two pages.
+    pub dots_reused: Vec<Dot>,
+    /// The sync events never stopped: `settle` passed its limit.
+    pub endless: bool,
 }
 
 pub fn broken(run: &Run) -> Broken {
@@ -92,7 +102,7 @@ pub fn broken(run: &Run) -> Broken {
             }
             Violation::NotConverged => broken.not_converged = true,
             Violation::CameBack { device, item, .. } => broken.came_back.push((device, item)),
-            Violation::DotReused { dot } => panic!("dot {dot:?} reused"),
+            Violation::DotReused { dot } => broken.dots_reused.push(dot),
         }
     }
     let values = run.world.devices.values().map(|device| {
@@ -108,6 +118,7 @@ pub fn broken(run: &Run) -> Broken {
     broken.oscillating = oscillating
         .map(|found| (found.device, found.item))
         .collect();
+    broken.endless = !run.quiet;
     broken
 }
 
@@ -138,10 +149,11 @@ fn export_and_upload(world: &mut World, device: DeviceName, page: PageId) {
 }
 
 fn finish(mut world: World, values: &[(&'static str, EventId)]) -> Run {
-    world.settle(SETTLE).expect("the world settles");
+    let quiet = world.settle(SETTLE).is_ok();
     Run {
         world,
         values: values.iter().copied().collect(),
+        quiet,
     }
 }
 
@@ -312,7 +324,18 @@ pub fn late_sync_file_after_a_move_dated(
     dates: DateSource,
     timeout_first: bool,
 ) -> Run {
-    let mut world = World::with_rules(&[A, B], rules).with_dates(dates);
+    let setup = moves::Setup {
+        rules,
+        dates,
+        moves: MoveRule::AsWritten,
+    };
+    late_sync_file_after_a_move_with(setup, timeout_first)
+}
+
+/// [`late_sync_file_after_a_move_against_an_unexported_edit`] with the given rules, dates and rule
+/// of moves.
+pub fn late_sync_file_after_a_move_with(setup: moves::Setup, timeout_first: bool) -> Run {
+    let mut world = setup.world(&[A, B]);
     world.create_item(A, P, Y);
     world.create_item(A, Q, X);
     world.settle(SETTLE).unwrap();
