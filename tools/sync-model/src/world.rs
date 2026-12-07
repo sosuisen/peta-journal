@@ -84,10 +84,9 @@ impl Device {
         let hashes = self.known_hashes.entry(page).or_default();
         hashes.retain(|&known| known != hash);
         hashes.push(hash);
-        if let Some(bound) = bound
-            && hashes.len() > bound
-        {
-            hashes.drain(..hashes.len() - bound);
+        // One hash comes in at a time, so at most one goes out
+        if bound.is_some_and(|bound| hashes.len() > bound) {
+            hashes.remove(0);
         }
     }
 
@@ -1106,8 +1105,10 @@ mod tests {
         world.settle(100).unwrap();
         let by_editor = world.edit_in_page_file(B, P, X);
         assert_eq!(world.import(B, P), vec![Case::Waiting]);
-        world.settle(100).unwrap();
+        // The two timeouts count as steps, and the exports after them run
+        assert_eq!(world.settle(100), Ok(17));
         assert!(world.device(B).waiting.is_empty());
+        assert!(world.device(A).reserved.is_empty() && world.device(B).reserved.is_empty());
         assert_eq!(world.device(A).items[&X].body, by_editor);
     }
 
@@ -1119,6 +1120,10 @@ mod tests {
             device.remember(P, hash, Some(2));
         }
         assert_eq!(device.known_hashes[&P], vec![1, 3]);
+        device.remember(Q, 5, Some(1));
+        assert_eq!(device.known_hashes[&Q], vec![5]);
+        device.remember(Q, 6, Some(1));
+        assert_eq!(device.known_hashes[&Q], vec![6]);
         device.remember(P, 4, None);
         assert_eq!(device.known_hashes[&P], vec![1, 3, 4]);
     }
