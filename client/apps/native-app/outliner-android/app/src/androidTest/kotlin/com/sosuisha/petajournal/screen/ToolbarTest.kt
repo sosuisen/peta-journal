@@ -247,7 +247,7 @@ class ToolbarTest : JournalScreenFixture() {
         compose.onNode(hasContentDescription("Move block")).assertExists()
     }
 
-    // 縮めた道具は、編集と選択を行き来しても縮めたままである。
+    // 縮めた道具は、選択から編集に移っても縮めたままである。
     @Test
     fun the_tools_stay_shrunk_while_the_selection_changes_to_an_edit() {
         selectTwo()

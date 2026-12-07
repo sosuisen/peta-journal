@@ -61,6 +61,7 @@ class BorderValuesTest {
      * Every example of `Changes`, read and written back by the generated types, is the bytes it
      * was. The examples that ran are all those of the file.
      */
+    // コアが書いたChangesの例は、どれも、シェルが読んで書き戻すと元のバイト列になる。
     @Test
     fun theShellReadsAndWritesBackEveryExampleOfTheChangesAsItWas() {
         val examples = examples("changes")
@@ -75,6 +76,7 @@ class BorderValuesTest {
      * Every example of `Event`, read and written back by the generated types, is the bytes it was.
      * The examples that ran are all those of the file.
      */
+    // コアが書いたEventの例は、どれも、シェルが読んで書き戻すと元のバイト列になる。
     @Test
     fun theShellReadsAndWritesBackEveryExampleOfTheEventsAsItWas() {
         val examples = examples("events")

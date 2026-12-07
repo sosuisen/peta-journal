@@ -31,6 +31,7 @@ class PlayedTest {
             },
         )
 
+    // 預かった文字は、カーソルの位置に入り、コアに伝わる。
     @Test
     fun lettersGoInAtTheCursorAndTheCoreHearsOfThem() {
         val played = play(listOf(letter("x"), letter("😀")), "ab", 1)
@@ -39,11 +40,13 @@ class PlayedTest {
         assertEquals(listOf("type ax😀b 4"), log)
     }
 
+    // 預かった文字は、選んだ文字に置き換わる。
     @Test
     fun lettersTakeThePlaceOfTheChosenText() {
         assertEquals(Played("axd", 2), play(listOf(letter("x")), "abcd", 1, 3))
     }
 
+    // Backspaceは、カーソルの前の1文字を消す。絵文字は1文字として数える。
     @Test
     fun backspaceDeletesTheCharacterBeforeTheCursor() {
         val played = play(listOf(named("Backspace")), "a😀b", 3)
@@ -52,6 +55,7 @@ class PlayedTest {
         assertEquals(listOf("type ab 1"), log)
     }
 
+    // Enterはコアに渡り、そのあとのキーは、またコアに預けられる。
     @Test
     fun theKeysAfterEnterAreHeldAgainThroughTheCore() {
         val keys =
@@ -72,6 +76,7 @@ class PlayedTest {
         )
     }
 
+    // 先頭でのBackspaceはコアに渡り、残りのキーはコアに預けられる。
     @Test
     fun backspaceAtTheStartGoesToTheCoreAndTheRestIsHeld() {
         val played = play(listOf(named("Backspace"), letter("y")), "ab", 0)
@@ -80,6 +85,7 @@ class PlayedTest {
         assertEquals(listOf("press ${EditorKey.BACKSPACE} ab 0", "held y"), log)
     }
 
+    // 使い道のないキーは、何も変えない。
     @Test
     fun aKeyOfNoUseChangesNothing() {
         assertEquals(Played("ab", 1), play(listOf(named("Tab")), "ab", 1))
