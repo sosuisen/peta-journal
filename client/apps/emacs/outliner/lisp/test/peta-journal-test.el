@@ -1851,7 +1851,7 @@ LINE is the text of a line of the rows with one reset, read as
           (should (equal peta-journal--connection "shell stopped"))
           (should (equal (buffer-local-value 'peta-journal--connection first) "")))))))
 
-;; 他のバッファが表示中のページへ移ると、そのことを一度だけ伝える。保存しても、互いの画面には届かないためである。
+;; 他のバッファが表示中のページへ移ると、そのことを一度だけ伝える。同じ項目を両方のバッファで編集すると、互いに上書きするためである。
 (ert-deftest peta-journal-warns-when-another-buffer-shows-the-page ()
   (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "x"))
     (let ((first (buffer-name))
