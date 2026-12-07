@@ -436,12 +436,6 @@ pub fn strings(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub fn ints(v: &Value) -> Vec<i64> {
-    v.as_array()
-        .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
-        .unwrap_or_default()
-}
-
 /// `items[*].field` of a response.
 pub fn field_of_each(v: &Value, list: &str, field: &str) -> Vec<Value> {
     v[list]

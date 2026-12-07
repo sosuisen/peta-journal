@@ -222,7 +222,10 @@ function taskTimes(row: Row): { label: string; tooltip: string } | null {
   };
 }
 
-/** How long a task took, as `task_duration` of the core writes it: `1h5m`, `1h`, `5m`, `30s`. */
+/**
+ * How long a task took, from its `begin` to its `end` instant: `1h5m`, `1h`, `5m`, or `30s`
+ * under a minute. An instant that cannot be read, or an end before the begin, counts as no time.
+ */
 function duration(begin: string, end: string): string {
   const millis = new Date(end).getTime() - new Date(begin).getTime();
   const seconds = Number.isNaN(millis)

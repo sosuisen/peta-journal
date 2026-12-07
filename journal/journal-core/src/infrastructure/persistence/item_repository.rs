@@ -349,30 +349,6 @@ impl ItemRepository {
         Ok(())
     }
 
-    /// `arrange` on the given connection, as part of a larger transaction.
-    pub fn arrange_in(
-        tx: &Connection,
-        page_id: &Hmtid,
-        rows: &[(Hmtid, String, i32)],
-    ) -> Result<(), AppError> {
-        // (page_id, idx) is unique and checked per statement, as in `move_items`
-        {
-            let mut stmt = tx.prepare("UPDATE items SET idx = ? WHERE id = ?")?;
-            for (id, _, _) in rows {
-                stmt.execute(params![parked_idx(id), id.as_str()])?;
-            }
-        }
-        {
-            let mut stmt = tx.prepare(
-                "UPDATE items SET idx = ?, level = ?, parent_id = NULL WHERE id = ? AND page_id = ?",
-            )?;
-            for (id, idx, level) in rows {
-                stmt.execute(params![idx, level, id.as_str(), page_id.as_str()])?;
-            }
-        }
-        Ok(())
-    }
-
     /// The date each item of the page had when the file of the page last held it, as this
     /// device knows: it wrote the item to the file with that date, or took it in from the
     /// file. An item that is not here was never in the file as this device knows (#1721).
