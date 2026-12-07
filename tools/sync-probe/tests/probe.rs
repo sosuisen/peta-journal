@@ -86,29 +86,34 @@ impl Drop for FakeCloud {
     }
 }
 
-/// Makes `folder`, which held `had`, hold `server`. A file that changed since it was read is
-/// left alone, to be taken up on the next round.
+/// Makes `folder`, which held `had`, hold `server`. What changed in the folder since it was
+/// read is left alone, to be taken up on the next round: a file written or changed since, and a
+/// folder removed since, with all that was in it. Undoing such a change would bring back a run
+/// folder that the agent of spica had just removed, which no real cloud does (issue #1789).
+///
+/// A folder that was there at the read is never made again, and a file is written only into a
+/// folder that is there: the folder can go between a check and the write that follows it.
 fn give(folder: &Path, had: &Tree, server: &Tree) {
     let unchanged =
         |path: &str| fs::read(folder.join(path)).ok() == had.get(path).cloned().flatten();
+    // A folder comes before what is in it, so a new folder is made before its files
     for (path, content) in server {
         let full = folder.join(path);
         match content {
-            None => {
-                let _ = fs::create_dir_all(&full);
+            None if !had.contains_key(path) => {
+                let _ = fs::create_dir(&full);
             }
             Some(bytes)
                 if had.get(path) != Some(content)
-                    && (!had.contains_key(path) || unchanged(path)) =>
+                    && (!had.contains_key(path) || unchanged(path))
+                    && (!full.exists() || had.contains_key(path)) =>
             {
-                if !full.exists() || had.contains_key(path) {
-                    let _ = fs::create_dir_all(full.parent().unwrap());
-                    let _ = fs::write(&full, bytes);
-                }
+                let _ = fs::write(&full, bytes);
             }
-            Some(_) => {}
+            _ => {}
         }
     }
+    // Children come before their folder; a folder that holds something new is kept
     for (path, content) in had.iter().rev() {
         if server.contains_key(path) {
             continue;
@@ -116,7 +121,7 @@ fn give(folder: &Path, had: &Tree, server: &Tree) {
         let full = folder.join(path);
         match content {
             None => {
-                let _ = fs::remove_dir_all(&full);
+                let _ = fs::remove_dir(&full);
             }
             Some(_) if unchanged(path) => {
                 let _ = fs::remove_file(&full);
@@ -124,6 +129,47 @@ fn give(folder: &Path, had: &Tree, server: &Tree) {
             Some(_) => {}
         }
     }
+}
+
+fn tree(items: &[(&str, Option<&str>)]) -> Tree {
+    items
+        .iter()
+        .map(|(p, c)| (p.to_string(), c.map(|c| c.as_bytes().to_vec())))
+        .collect()
+}
+
+// 偽のクラウドが読んだあとに端末で消されたフォルダーは、偽のクラウドが作り直さない。
+#[test]
+fn the_fake_cloud_does_not_make_again_a_folder_removed_after_its_read() {
+    let folder = TempDir::new().unwrap();
+    let had = tree(&[("run-1", None), ("run-1/f", Some("x"))]);
+    // The agent removes the run after the fake cloud read the folder, and before it gives
+    give(folder.path(), &had, &had);
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+// 偽のクラウドが読んだあとに端末で消されたフォルダーへは、ほかの端末から来たファイルを書かない。
+#[test]
+fn the_fake_cloud_does_not_write_into_a_folder_removed_after_its_read() {
+    let folder = TempDir::new().unwrap();
+    let had = tree(&[("run-1", None)]);
+    let server = tree(&[("run-1", None), ("run-1/g", Some("y"))]);
+    give(folder.path(), &had, &server);
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+// ほかの端末で消されたフォルダーでも、偽のクラウドが読んだあとに端末で書かれたファイルは消さない。
+#[test]
+fn the_fake_cloud_keeps_a_file_written_after_its_read_in_a_removed_folder() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("run-1")).unwrap();
+    fs::write(folder.path().join("run-1").join("new"), "z").unwrap();
+    let had = tree(&[("run-1", None)]);
+    give(folder.path(), &had, &Tree::new());
+    assert_eq!(
+        fs::read(folder.path().join("run-1").join("new")).unwrap(),
+        b"z"
+    );
 }
 
 /// The developer, who presses Enter at once.
