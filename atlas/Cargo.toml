@@ -10,7 +10,8 @@ publish = false
 # The SVG of the icons, blobs and faces, and the scene that holds them. The server reads the
 # outline only, so it does not build picturesque-marks.
 marks = ["dep:picturesque-marks", "dep:serde", "dep:serde_json"]
-# Measures a label in a font, for a card whose label is hidden from the scene
+# Measures a label in a font, for a card whose label is hidden from the scene. No crate of this
+# repository turns it on: the site repository sosuisen_net does (its tool fm2html).
 measure = ["dep:rustybuzz"]
 # Describes `Bounds` for the generation of the types of the native shells
 facet = ["dep:facet"]

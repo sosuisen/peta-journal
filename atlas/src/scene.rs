@@ -295,6 +295,9 @@ impl Card {
     /// place, its group and the shape of its blob, which turns white. `label_width` is the width
     /// of the card at scale 1 that the label gave it, as [`crate::measure`] measures it, so the
     /// card keeps its size.
+    ///
+    /// Used by the site repository `sosuisen_net` (its tool `fm2html`). Nothing in this
+    /// repository calls it but the tests.
     pub fn hide_label(self, label_width: f64) -> Card {
         Card {
             label: String::new(),

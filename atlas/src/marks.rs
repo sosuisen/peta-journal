@@ -96,6 +96,9 @@ const HIDDEN_BLOB_COLOR: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// A blob as `blob_svg` drew it, filled white: the blob of a card whose label is hidden. The
 /// shape stays, so the card is still told apart from its neighbors.
+///
+/// Only [`crate::scene::Card::hide_label`] calls it, which the site repository `sosuisen_net`
+/// uses.
 pub fn hidden_blob_svg(blob: &str) -> String {
     // The fill of the path is the first in the SVG
     let Some(start) = blob.find(" fill=\"").map(|i| i + " fill=\"".len()) else {
