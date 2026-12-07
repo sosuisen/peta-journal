@@ -238,7 +238,7 @@ mod tests {
         }
     }
 
-    // 欧文の幅は文字ごとに違い、カーニングも入る
+    // 欧文の幅は文字ごとに違う。
     #[test]
     fn latin_letters_take_their_own_widths() {
         let narrow = font().card_width("iiiiiiiiii");
