@@ -754,7 +754,7 @@ fn while_page_names_are_offered_the_arrow_keys_pick_one() {
     assert!(down.contains(r#""selected_index":0"#), "{down}");
 }
 
-// 候補が出ている間、Enterは選んだ候補を入れて候補を閉じ、Escapeは候補を閉じる。
+// 候補が出ている間、EnterとEscapeは、候補を閉じる。
 #[test]
 fn while_page_names_are_offered_enter_and_escape_close_them() {
     for key in [r#""Enter""#, r#""Escape""#] {
