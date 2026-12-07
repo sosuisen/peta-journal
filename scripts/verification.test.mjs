@@ -727,7 +727,7 @@ test('the hook before a pull request is set', () => {
 
 // Markdownのファイルも、ほかのファイルと同じにジョブを回す。テストのデータかもしれない。
 // 例外は、開発者が決めたdocs/の下と、不採用のADR 114とADR 116の道具（tools/sync-probe、tools/sync-model）だけである。
-test('a markdown file touches the jobs of its folder, except under docs', () => {
+test('a markdown file touches the jobs of its folder, except under docs and in the tools of the rejected adrs', () => {
   assert.deepEqual(jobsFor(['journal/journal-core/tests/data/page.md']).sort(), jobsFor(['journal/journal-core/src/lib.rs']).sort());
   assert.ok(jobsFor(['README.md']).includes('guard'));
   assert.deepEqual(jobsFor(['docs/plans.md', 'docs/verification.html', 'docs/adr/adr-001.md']), []);
@@ -1516,7 +1516,7 @@ test('every module is in the modules of a job', () => {
   assert.deepEqual(missing, []);
 });
 
-// usesに書いたものは、すべて実在する。dist/の中は、コミットしないので、そのモジュールのフォルダーが実在し、そこに公開するジョブがあればよい（ADR 100の(4)の4、ADR 101）。
+// usesとmodulesに書いたものは、すべて実在する。dist/の中は、コミットしないので、そのモジュールのフォルダーが実在し、そこに公開するジョブがあればよい（ADR 100の(4)の4、ADR 101）。
 test('every path in uses and modules exists', () => {
   for (const [name, job] of Object.entries(JOBS)) {
     for (const path of job.modules ?? []) assert.ok(existsSync(join(ROOT, path)), `${name}: module ${path}`);
@@ -1630,7 +1630,7 @@ test('a push to main runs every job but the beta ones', () => {
   assert.ok(ci.includes('cargo metadata') || read('scripts/checks.mjs').includes('cargo metadata'));
 });
 
-// mainのどの回も、新しいプッシュで取り消されず、最後まで回る。PRの回は、同じPRの新しいプッシュで取り消す（ADR 100のConsequences）。
+// guardのジョブは、テストを回す前に、rust-toolchain.tomlのRustを入れる。
 // The guard job installs the Rust of rust-toolchain.toml before the tests: jobsFor reads cargo
 // metadata, and the tests that run at once would otherwise install it at once, into one folder
 test('the guard job installs the rust toolchain before it runs the tests', () => {
@@ -1640,6 +1640,7 @@ test('the guard job installs the rust toolchain before it runs the tests', () =>
   assert.ok(install < block.indexOf('node scripts/checks.mjs run guard'));
 });
 
+// mainのどの回も、新しいプッシュで取り消されず、最後まで回る。PRの回は、同じPRの新しいプッシュで取り消す（ADR 100のConsequences）。
 test('every run on main finishes, and a new push to a pull request cancels its run before', () => {
   const ci = read('.github/workflows/ci.yml');
   const block = ci.match(/\nconcurrency:\n((?: {2}[^\n]*\n)+)/)[1];
@@ -1761,6 +1762,7 @@ test('an issue of main stays when its status cannot be set to the Backlog', () =
   assert.match(warnings[0], /Backlog.*HTTP 403/);
 });
 
+// ランのジョブは、GitHubのAPIから読む。読めなければ、警告を出し、ジョブはないものとする。
 test('the jobs of the run are read from the API of GitHub, or none when it fails', () => {
   const lines = '{"name":"journal","conclusion":"failure"}\n{"name":"ci","conclusion":null}\n';
   let asked;
@@ -1841,11 +1843,13 @@ test('the shards hand the tests that passed on a rerun to the issues job of main
   assert.match(read('client/apps/native-app/outliner-android/coverage.mjs'), /writeFileSync\(join\(dir, 'reruns\.txt'\)/);
 });
 
+// モジュールは、ほかのモジュールの内部の実装に依存しない。例外は、既知の一覧にあるものだけである（ADR 100、#1482）。
 test('no module depends on the internal implementation of another module, but for the known ones', () => {
   assert.deepEqual(internalDependencies(ROOT), Object.keys(KNOWN_INTERNAL_DEPENDENCIES));
   for (const issue of Object.values(KNOWN_INTERNAL_DEPENDENCIES)) assert.match(issue, /^#14(86|87|88)$/);
 });
 
+// 内部の依存の検査は、ほかのモジュールのソース、書き込み、ビルド、出力への参照を見つけ、パッケージ、道具、テストへの参照は問わない。
 // What the check finds and leaves, on a repository of its own
 test('the check of internal dependencies finds sources, writes, builds and outputs of another module, and leaves packages, tools and tests', () => {
   const dir = tempFolder('peta-internal-');
@@ -1888,6 +1892,7 @@ const gitRepo = (prefix, files) => {
   return dir;
 };
 
+// 内部の依存の検査は、ほかのモジュールのdist/への参照は問わず、その外への参照を見つける（ADR 101）。
 // What another module publishes is its dist/ (ADR 101): a module may read it, and nothing else in
 // the folder of the other module
 test('the check of internal dependencies leaves the dist/ of another module, and finds what is outside it', () => {
@@ -1906,6 +1911,7 @@ test('the check of internal dependencies leaves the dist/ of another module, and
   ]);
 });
 
+// 内部の依存の検査は、どの引用符の中の道も、join()やresolve()でつないだ道も見つける（#1504）。
 // A path in a source may be in any quotes, or in pieces joined by `join()` or `resolve()` from the
 // folder of the file, as a vite `resolve.alias` is (#1504)
 test('the check of internal dependencies finds paths in any quotes and in the pieces of join and resolve', () => {
@@ -1924,6 +1930,7 @@ test('the check of internal dependencies finds paths in any quotes and in the pi
   ]);
 });
 
+// 内部の依存の検査は、ほかのモジュールのジョブの公開の段を回すビルドを見つける（ADR 101、#1494）。
 // The publish steps of a module are stages of its job in scripts/checks.mjs (ADR 101): the build
 // of another module must not run them
 test('the check of internal dependencies finds a build that runs the job of another module', () => {
@@ -1946,6 +1953,7 @@ test('the check of internal dependencies finds a build that runs the job of anot
   ]);
 });
 
+// ジョブは、usesのモジュールの公開の段を、先に1回だけ回す。CIでは回さない（ADR 101、#1494）。
 // A publish stage (`publish: true`) writes into the dist/ of its module (ADR 101). The job of a
 // shell names in `uses` the files of the module whose dist/ it needs. Run anywhere but in the CI,
 // the job runs first the publish stages of those modules, and only those steps of them, each
@@ -2027,6 +2035,7 @@ test('the jobs that release-all publishes for are jobs of checks.mjs', () => {
   for (const name of [...ps1, ...sh]) assert.ok(JOBS[name], `${name} is not a job`);
 });
 
+// 変更が選ぶジョブは、それが使うものを公開するジョブを連れてくる（#1494）。
 // The hook and the CI pick the job that publishes what a picked job uses (#1494)
 test('the jobs that a change picks bring the jobs that publish what they use', () => {
   assert.deepEqual(publishersOf('outliner-react'), ['atlas-web', 'client-web-bridge']);
@@ -2062,6 +2071,7 @@ test('the jobs that a change picks bring the jobs that publish what they use', (
   }
 });
 
+// client-web-bridgeは、wasmと境界の型をdist/に公開する。outliner-reactはそこからだけ読み、なければ作り方を添えて止まる（ADR 101、#1494）。
 // client-web-bridge publishes the wasm and the TypeScript types of the border in its dist/, and
 // does nothing else. outliner-react reads them only from there, and stops with how to make them
 // when they are not there (ADR 101, #1494)
@@ -2111,6 +2121,7 @@ test('the web bridge publishes in its dist, and outliner-react reads only that',
   assert.equal(existsSync(join(src, 'wasm', 'old.js')), false);
 });
 
+// CIでは、client-web-bridgeのジョブが、dist/を同じ回のアーティファクトでoutliner-reactのジョブに渡す（ADR 101、#1494）。
 // In the CI, the job of the bridge hands its dist/ to the jobs of the shell, as an artifact of the
 // same run, never from a cache (ADR 101, #1494)
 test('the ci hands the dist of the web bridge to the jobs of outliner-react as an artifact', () => {
@@ -2138,6 +2149,7 @@ test('the ci hands the dist of the web bridge to the jobs of outliner-react as a
 // there, and stops with how to make them when they are not there (ADR 101, #1487)
 const ATLAS_FILES = ['atlas-api.d.ts', 'atlas.js', 'pixi.min.js'];
 
+// atlas/webは、キャンバスの宣言とスクリプトをdist/に公開する。outliner-reactはそこからだけ読み、なければ作り方を添えて止まる（ADR 101、#1487）。
 test('atlas publishes the declarations and the scripts of its canvas in its dist, and outliner-react reads only that', async () => {
   const atlas = JOBS['atlas-web'];
   assert.equal(atlas.dir, 'atlas/web');
@@ -2189,6 +2201,7 @@ test('atlas publishes the declarations and the scripts of its canvas in its dist
   assert.equal(existsSync(join(src, 'atlas', 'old.d.ts')), false);
 });
 
+// CIでは、atlas-webのジョブが、dist/を同じ回のアーティファクトでoutliner-reactのジョブに渡す（ADR 101、#1487）。
 // In the CI, the job of atlas/web hands its dist/ to the jobs of outliner-react, as an artifact of
 // the same run (ADR 101, #1487)
 test('the ci hands the dist of atlas/web to the jobs of outliner-react as an artifact', () => {
@@ -2206,6 +2219,7 @@ test('the ci hands the dist of atlas/web to the jobs of outliner-react as an art
   }
 });
 
+// outliner-emacsは、プログラムをdist/に公開する。Emacsのアプリとe2eのテストは、そこからだけ読み、target/からは読まない（ADR 101、#1488）。
 // outliner-emacs publishes its program in its dist/ with cargo install, from its own folder. The
 // Lisp app and the E2E tests read it only there, never from target/ (ADR 101, #1488)
 test('outliner-emacs publishes its program in its dist, and the emacs app and its e2e tests read only that', () => {
@@ -2238,6 +2252,7 @@ test('outliner-emacs publishes its program in its dist, and the emacs app and it
   for (const file of ['release.sh', 'release.ps1']) assert.match(read(`${dir}/${file}`), /checks\.mjs['"]? run outliner-emacs/, file);
 });
 
+// CIでは、outliner-emacsのジョブが、dist/を同じ回のアーティファクトでemacs-e2eのジョブに渡す。受け取ったジョブは、プログラムを実行できるようにし直す。
 // In the CI, the job of outliner-emacs hands its dist/ to the emacs-e2e job, as an artifact of the
 // same run. An artifact loses the mode of a file, so the job makes the program executable again
 test('the ci hands the dist of outliner-emacs to the emacs-e2e job as an artifact', () => {
@@ -2254,6 +2269,7 @@ test('the ci hands the dist of outliner-emacs to the emacs-e2e job as an artifac
   assert.ok(download > 0 && download < chmod && chmod < run);
 });
 
+// CIだけが回す公開の段は、フックが飛ばし、その名を挙げる。手で回すときは回る（#1495）。
 // A publish stage is skipped as the steps of a job are: the hook skips one for the CI only, and
 // names it. Run by hand, it runs (#1495)
 test('the hook skips a publish stage for the ci only, and names it', async () => {
@@ -2277,6 +2293,7 @@ test('the hook skips a publish stage for the ci only, and names it', async () =>
   }
 });
 
+// Androidのブリッジ（client-native-bridge-androidとclient-shell-embedded-android）は、dist/に公開する。outliner-androidはそこからだけ読み、なければ作り方を添えて止まる（ADR 101、#1495）。
 // client-native-bridge-android publishes the Kotlin of the border and the core as a library for
 // each kind of Android device in its dist/, on Linux. outliner-android reads them only from there,
 // and stops with how to make them when they are not there (ADR 101, #1495)
@@ -2343,6 +2360,7 @@ test('the android bridge publishes in its dist, and outliner-android reads only 
   assert.equal(existsSync(join(generated, 'kotlin', 'Old.kt')), false);
 });
 
+// CIでは、Androidのブリッジのジョブが、dist/を同じ回のアーティファクトでoutliner-androidの作るジョブに渡す。シャードとカバレッジのジョブは、ブリッジを使わない（ADR 101、#1495）。
 // In the CI, the job of the Android bridge builds it for the emulator and hands its dist/ to the
 // build job of outliner-android as an artifact of the same run. The shards and the coverage job
 // take the app that the build job built, and need no bridge (ADR 101, #1495)
@@ -2375,6 +2393,7 @@ test('the ci hands the dist of the android bridge to the build job of outliner-a
   }
 });
 
+// 公開の段は、自分のジョブのフォルダーで回る（ADR 101、#1495）。
 // A publish stage writes only into the dist/ of its own module: it runs in the folder of its job
 // (ADR 101, #1495)
 test('a publish stage runs in the folder of its own job', () => {
@@ -2383,6 +2402,7 @@ test('a publish stage runs in the folder of its own job', () => {
   }
 });
 
+// 内部の依存の検査は、ほかのモジュールへ書くboltffi.tomlを見つける。そのモジュールのdist/へ書くものも見つける（ADR 101、#1495）。
 // The output of BoltFFI in boltffi.toml is a write: into another module it is a reference to its
 // internal implementation, even into its dist/, which only that module makes (ADR 101, #1495)
 test('the check of internal dependencies finds a boltffi.toml that writes into another module', () => {
@@ -2401,6 +2421,7 @@ test('the check of internal dependencies finds a boltffi.toml that writes into a
   ]);
 });
 
+// Appleのブリッジは、dist/appleに公開する。stickies-mac、outliner-ios、swift-sharedはそこからだけ読み、シェルはなければ作り方を添えて止まる（ADR 101、#1496、#1486）。
 // The Apple bridges publish in their own dist/apple, on macOS: client-native-bridge the Swift types
 // of the border (PetaTypes), client-shell-http and client-shell-embedded the core as an xcframework
 // with the Swift that calls it (PetaCore). stickies-mac, outliner-ios and swift-shared read them
@@ -2508,6 +2529,7 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
   assert.equal(existsSync(join(ROOT, native, 'swift-shared', '.gitignore')) && /generated/.test(read(`${native}/swift-shared/.gitignore`)), false);
 });
 
+// CIでは、Appleのブリッジのジョブが、macOSで公開し、dist/を同じ回のアーティファクトでstickies-macとoutliner-iosのジョブに渡す（ADR 101、#1496）。
 // In the CI, the Apple bridges publish on macOS and hand their dist/ to the jobs of the shells as
 // artifacts of the same run: stickies-mac in the pull requests, outliner-ios when it runs by hand
 // with ios_only. The shells build no bridge (ADR 101, #1496)
@@ -2546,6 +2568,7 @@ test('the ci hands the dist of the apple bridges to stickies-mac and outliner-io
   }
 });
 
+// C#のブリッジは、dist/csharpに公開する。stickies-winはそこからだけ読み、なければ作り方を添えて止まる（ADR 101、#1497）。
 // The bridges of the Windows shell publish in their own dist/csharp, on Windows: client-native-bridge
 // the C# types of the border (csharp/PetaTypes.csproj), client-shell-http the core as a library
 // with the C# that calls it (PetaCore) and its NuGet package. stickies-win reads them only from
@@ -2650,6 +2673,7 @@ test('the csharp bridges publish in their dist, and stickies-win reads only that
   assert.equal(existsSync(join(generated, 'packages')), false);
 });
 
+// CIでは、C#のブリッジのジョブが、Windowsで公開し、dist/を同じ回のアーティファクトでstickies-winのジョブに渡す（ADR 101、#1497）。
 // In the CI, the bridges of the Windows shell publish on Windows and hand their dist/ to the job of
 // stickies-win as artifacts of the same run. stickies-win builds no bridge, and memoview-win uses
 // none (ADR 101, #1497)
