@@ -78,9 +78,9 @@ mod tests {
         tags_dir: "tags/",
     };
 
-    // タグのページは、タグ用ディレクトリの下にある。ディレクトリが空なら、/pages/ の直下にある。
+    // タグ用ディレクトリが空なら、タグのページは /pages/ の直下にある。
     #[test]
-    fn the_page_of_a_tag_is_under_the_tag_directory() {
+    fn the_page_of_a_tag_is_right_under_pages_when_the_tag_directory_is_empty() {
         let links = AppLinks {
             app_url: "",
             tags_dir: "",
