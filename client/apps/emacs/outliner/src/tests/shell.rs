@@ -2099,7 +2099,7 @@ fn collapsing_an_item_hides_its_children() {
     assert!(rows[0].collapsed);
 }
 
-// 取り消した操作は、やり直せる。
+// 取り消したインデントは、やり直せる。
 #[test]
 fn an_undone_indent_is_done_again_by_redo() {
     let mut driver = Driver::open(&[item("a", 1, "x"), item("b", 1, "y")]);
