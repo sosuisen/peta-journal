@@ -208,7 +208,7 @@ export function reportOf(name, { ran: everything, skipped }) {
 export const JOBS = {
   // The settings of the checks themselves: the coverage floors, the files left out, the jobs of the
   // CI and the hook (scripts/verification.test.mjs). Any file can change them, and the run is short:
-  // its module `.` holds every file, so any change but one under docs/ picks it (ADR 100 (4))
+  // its module `.` holds every file, so any change but one in `NO_JOB` picks it (ADR 100 (4))
   guard: {
     dir: '.',
     modules: ['.'],
@@ -254,20 +254,6 @@ export const JOBS = {
       // The judgements of atlas.js that need no PixiJS, run in Node (atlas/web/atlas.test.mjs)
       { does: 'test', run: 'node --test "web/*.test.mjs"' },
     ],
-  },
-  // The probe of how the cloud storage delivers files between three devices (ADR 114). A crate of
-  // its own; the developer runs it on the three devices
-  'sync-probe': {
-    dir: 'tools/sync-probe',
-    modules: ['tools/sync-probe'],
-    steps: rust(''),
-  },
-  // The small model that checks the sync rules of ADR 115 before they are built (ADR 116). A crate
-  // of its own, run only by its tests
-  'sync-model': {
-    dir: 'tools/sync-model',
-    modules: ['tools/sync-model'],
-    steps: rust(''),
   },
   // The canvas of the atlas publishes its declarations (atlas-api.d.ts, written by hand and held
   // with atlas.ts by the build of the atlas job) and its scripts (atlas.js, built and committed,
@@ -848,10 +834,13 @@ export function selects(name, file) {
 
 // The jobs that the changed files touch. Every kind of file counts, Markdown too: a test can read
 // a Markdown file as its data, and the name of a file does not tell which ones it reads. Only the
-// files under docs/ touch no job, as the developer decided: no check reads them.
-const NO_JOB = 'docs/';
+// files under docs/ touch no job, as the developer decided: no check reads them. Nor do the files
+// of tools/sync-probe and tools/sync-model: ADR 114 and ADR 116 were rejected, and their code stays
+// on main only to be read. No job checks them; they are run by hand with `cargo test` and
+// `cargo cov` in their folders (the developer decided, 2026-12-07)
+const NO_JOB = ['docs/', 'tools/sync-probe/', 'tools/sync-model/'];
 function touchedJobs(files) {
-  const checked = files.filter((f) => !f.startsWith(NO_JOB));
+  const checked = files.filter((f) => !NO_JOB.some((folder) => f.startsWith(folder)));
   return Object.keys(JOBS).filter((name) => !PARTS.has(name) && checked.some((f) => selects(name, f)));
 }
 
