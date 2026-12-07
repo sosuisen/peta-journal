@@ -384,9 +384,9 @@ pub(crate) mod tests {
         }
     }
 
-    // 4つの数の値はbounds、それ以外はboundsでない
+    // 有限な4つの数の値はboundsであり、3つの数の値や、数でないものか無限大を含む値はboundsでない。
     #[test]
-    fn bounds_are_four_numbers() {
+    fn four_finite_numbers_are_bounds_and_three_are_not() {
         assert_eq!(
             Bounds::parse("1, -2.5,0,40"),
             Some(Bounds {
@@ -457,9 +457,9 @@ pub(crate) mod tests {
         );
     }
 
-    // 倍率は高さから読む
+    // 4つの数のboundsの倍率は、高さから読む。
     #[test]
-    fn scale_is_read_from_the_height() {
+    fn the_scale_of_four_numbers_is_read_from_the_height() {
         assert_eq!(Bounds::parse("0,0,0,60").unwrap().scale(), 1.5);
     }
 

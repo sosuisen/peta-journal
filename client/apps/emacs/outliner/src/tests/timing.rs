@@ -56,7 +56,7 @@ fn report(what: &str, length: usize, runs: Vec<(Duration, usize)>) {
 // 文字を打つときと、行が変わるときに、Emacsのシェルがかかる時間を、項目の数ごとに表示する。
 #[test]
 #[ignore = "prints times; run in release mode"]
-fn a_key_and_a_change_of_the_rows_on_pages_of_every_length() {
+fn prints_the_time_of_a_key_and_a_change_of_the_rows_on_pages_of_every_length() {
     for length in LENGTHS {
         let mut driver = page(length);
         let typed = (0..KEYS)

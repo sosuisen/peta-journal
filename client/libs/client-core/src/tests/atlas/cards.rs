@@ -414,7 +414,7 @@ fn a_resized_card_scaled_takes_the_scale_and_its_size_grows_by_the_same_ratio() 
     assert_eq!(saved, ["0,0,400,160,3", "0,0,100,40,0.5"]);
 }
 
-// グループの中のカードは、キャンバスの上の中心を、親からの相対の座標にして保存する。
+// 大きさを変えたグループの中のカードは、キャンバスの上の中心を、親からの相対の座標にして保存する。
 #[test]
 fn a_resized_card_in_a_group_saves_its_center_from_its_parent() {
     let mut h = atlas_of(

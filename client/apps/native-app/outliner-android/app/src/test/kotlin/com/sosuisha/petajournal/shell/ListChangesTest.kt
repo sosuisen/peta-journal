@@ -64,6 +64,7 @@ class ListChangesTest {
      * Every example of the core, applied by the shell, is the rows of the core. The examples that
      * ran are all those of the file.
      */
+    // コアの行の差分の例は、どれも、シェルが当てるとコアと同じ行になる。
     @Test
     fun theShellAppliesEveryExampleOfTheCoreAsTheCoreDoes() {
         val examples = examples()

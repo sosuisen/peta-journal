@@ -21,6 +21,7 @@ async function pasteImage(page: Page, itemId: string): Promise<void> {
 }
 
 test.describe('pasting an image', () => {
+  // 貼り付けた画像はアップロードされ、そのリンクが1つの要求でカーソルの位置に入り、Ctrl+Zで取り消せる。
   test('the image is uploaded and its link goes in at the cursor with one request, and Ctrl+Z takes it back', async ({
     page,
     request,

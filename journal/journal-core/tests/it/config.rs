@@ -12,9 +12,9 @@ impl Core {
     }
 }
 
-// ヘルスチェックはokを返し、設定は読み書きできる。
+// 設定は読み書きできる。
 #[test]
-fn health_is_ok_and_the_config_is_read_and_updated() {
+fn the_config_is_read_and_updated() {
     let notes = Core::new();
 
     let config = answer(notes.core.journal.config());

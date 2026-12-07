@@ -154,32 +154,32 @@ fn run(variant: Variant, keep_mtime: bool) -> (bool, bool) {
 }
 
 // 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る（#1721）。
-// 届いたファイルは、書いた端末の時刻を保つ（Dropboxと同じ）。mainでは項目が消える。
+// 届いたファイルは、書いた端末の時刻を保つ（Dropboxと同じ）。#1721の前は、項目が消えた。
 #[test]
 fn an_item_added_stays_on_both_when_two_files_of_the_other_device_follow() {
     assert_eq!(run(Variant::AsReported, true), (true, true));
 }
 
-// 同じ。届いたファイルに、届いた時刻が付く。mainでは項目が消える。
+// 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る。届いたファイルに、届いた時刻が付く。#1721の前は、項目が消えた。
 #[test]
 fn an_item_added_stays_on_both_when_the_files_are_dated_at_their_arrival() {
     assert_eq!(run(Variant::AsReported, false), (true, true));
 }
 
-// 同じ。2つめのファイルが届く前に、この端末が、競合コピーで変わったページを書き出す。
-// mainでは、走査がフォルダーのファイルを取る順による：競合コピーを先に取るファイルシステムでは項目が消え、ほかでは通る。
+// 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る。2つめのファイルが届く前に、この端末が、競合コピーで変わったページを書き出す。
+// #1721の前は、走査がフォルダーのファイルを取る順によった：競合コピーを先に取るファイルシステムでは項目が消え、ほかでは通った。
 #[test]
 fn an_item_added_stays_on_both_when_this_device_exports_before_the_second_file() {
     assert_eq!(run(Variant::AExportsBeforeSecond, true), (true, true));
 }
 
-// 同じ。相手が、2つめの変更の前に、この端末の競合コピーを取り込む。mainでも通る。
+// 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る。相手が、2つめの変更の前に、この端末の競合コピーを取り込む。#1721の前も通った。
 #[test]
 fn an_item_added_stays_on_both_when_the_other_device_takes_the_copy_first() {
     assert_eq!(run(Variant::BTakesCopyFirst, true), (true, true));
 }
 
-// 同じ。相手の最初の変更が、編集ではなく項目の追加である。mainでは項目が消える。
+// 足した項目を書き出す前に、相手のファイルが2つ続けて届いても、足した項目は2台に残る。相手の最初の変更が、編集ではなく項目の追加である。#1721の前は、項目が消えた。
 #[test]
 fn an_item_added_stays_on_both_when_the_other_device_adds_an_item_first() {
     assert_eq!(run(Variant::BAddsFirst, true), (true, true));

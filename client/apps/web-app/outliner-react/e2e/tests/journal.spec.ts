@@ -18,6 +18,7 @@ test.describe('journal', () => {
     server = new Server(request);
   });
 
+  // アプリは今日のジャーナルで開き、そのページには空の項目が1つある。
   test("the app opens on today's journal, which has one empty item", async ({
     page,
   }) => {
@@ -29,6 +30,7 @@ test.describe('journal', () => {
     expect((await server.items(today.id)).map(i => i.body)).toEqual(['']);
   });
 
+  // いちばん上の項目を上へ動かすと、打った文字を載せた1つの要求で次の日へ送られ、画面もその日へ移る。
   test('moving the top item up sends it to the next day in one request, which carries the typed text, and follows it there', async ({
     page,
   }) => {
@@ -78,6 +80,7 @@ test.describe('journal', () => {
     ]);
   });
 
+  // 日の境目をまたいでゆっくりスクロールしても、一定の速さで進む。
   test('slow scrolling across day boundaries keeps a steady pace', async ({
     page,
   }) => {
@@ -125,6 +128,7 @@ test.describe('journal', () => {
     expect(positions[positions.length - 1]).toBeGreaterThan(1000);
   });
 
+  // 前の日のボタンは、前の日を開く。
   test('the previous-day button opens the day before', async ({ page }) => {
     await page.goto('/today');
     await page.locator('app-outline-item').first().waitFor();
@@ -137,6 +141,7 @@ test.describe('journal', () => {
     await page.locator('app-outline-item').first().waitFor();
   });
 
+  // 日の項目でのCtrl+Enterは、1つの要求で、項目をその日に予定したタスクにする。
   test('Ctrl+Enter on an item of a day makes it a task planned for that day, in one request', async ({
     page,
   }) => {
@@ -165,6 +170,7 @@ test.describe('journal', () => {
     expect(writes).toEqual([`POST /api/items/${item.id}/cycle-task`]);
   });
 
+  // 大文字小文字によらず検索語todayは、検索の一覧の先頭にOpen Todayを出し、それを選ぶと今日のジャーナルが開く。
   test("the query today in any case puts Open Today on top of the search list, and choosing it opens today's journal", async ({
     page,
   }) => {
@@ -183,6 +189,7 @@ test.describe('journal', () => {
     await expect(page.locator('.search-input')).toHaveValue('');
   });
 
+  // 新しい検索語の答えの前に押したDownとEnterは、古い検索語の結果ではなく、新しい検索語の最初の結果を開く。
   test('ArrowDown and Enter pressed before the answer to a new query open its first result, not one of the old query', async ({
     page,
   }) => {

@@ -948,7 +948,7 @@ final class JournalScreenTests: XCTestCase {
         waitFor(app.buttons["Move block"])
     }
 
-    // 縮めた道具は、編集と選択を行き来しても縮めたままである。
+    // 縮めた道具は、選択から編集に移っても縮めたままである。
     func testTheToolsStayShrunkWhileTheSelectionChangesToAnEdit() throws {
         try selectTwo()
         tool("Shrink tools")

@@ -381,6 +381,7 @@ impl Generator {
 mod tests {
     use super::*;
 
+    // ミリ秒のUnix時刻は、npmパッケージと同じYYYYMMDDHHMMSSの形（時刻の要素の区切りあり・なし）に変換される。
     #[test]
     fn encodes_time_like_the_npm_package() {
         assert_eq!(encode_time(1_469_918_176_385, '_', false), "20160730223616");
@@ -390,6 +391,7 @@ mod tests {
         );
     }
 
+    // 区切りの無い時刻の形と、時刻の要素も区切る形の両方が読まれ、同じIDは等しいとみなされる。
     #[test]
     fn parses_both_layouts() {
         let a = Hmtid::parse("20260426035700_QZ998PX").unwrap();
@@ -400,6 +402,7 @@ mod tests {
         assert_eq!(b.to_string(), "2026-04-26-03-57-00-QZ998PX");
     }
 
+    // 長さ、文字、区切り、日付・時刻が正しくない文字列は拒まれ、閏日と、詰めた時刻にハイフンの区切りは受け入れられる。
     #[test]
     fn rejects_bad_input() {
         assert!(Hmtid::parse("").is_err());
@@ -414,6 +417,7 @@ mod tests {
         assert!(Hmtid::parse("20260929000001-AAAAAAA").is_ok()); // compact with hyphen
     }
 
+    // IDは時刻の順に並び、同じ時刻ではランダム部分の順に並ぶ。
     #[test]
     fn orders_by_time_then_random() {
         let a = Hmtid::parse("2026-09-29-00-00-00-AAAAAAA").unwrap();
@@ -422,6 +426,7 @@ mod tests {
         assert!(a < b && b < c);
     }
 
+    // 同じ秒の中で続けて作ったIDは、ランダム部分が1つ増え、前のIDより後に並ぶ。
     #[test]
     fn increments_within_the_same_second() {
         let g = Generator::new('-', true);
@@ -435,12 +440,14 @@ mod tests {
         assert!(first < second);
     }
 
+    // Base32の加算は末尾から繰り上がり、すべての桁が最大のときはNoneになる。
     #[test]
     fn increment_carries() {
         assert_eq!(increment_base32("000000Z").unwrap(), "0000010");
         assert_eq!(increment_base32("ZZZZZZZ"), None);
     }
 
+    // ランダム部分が最大のまま同じ秒にIDを作ると、時刻が1秒進み、ランダム部分が最小から始まる。
     #[test]
     fn advances_the_clock_on_overflow() {
         let g = Generator::new('_', false);

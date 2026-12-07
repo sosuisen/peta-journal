@@ -49,6 +49,7 @@ async function loadedWidth(page: Page): Promise<number> {
 
 test.describe('an image of the assets folder', () => {
   for (const dirPath of ['', 'folder/']) {
+    // assetsフォルダーの画像は、どのフォルダーのページにも出る。
     test(`shows on a page in "${dirPath}"`, async ({ page, request }) => {
       const server = new Server(request);
       const file = await uploadImage(request);

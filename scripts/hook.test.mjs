@@ -105,8 +105,8 @@ function runHook({ main, branch, ran }, command = 'gh pr create', cwd = branch) 
   return { ...out, ran: existsSync(ran) ? readFileSync(ran, 'utf8').split('\n').filter(Boolean) : [] };
 }
 
-// フックは、PRを作るコマンドの前にだけ動く。PRの一覧や1つのPRを読むGETでは動かない。
-test('the hook runs before a command that makes a pull request, and not before one that reads them', () => {
+// フックは、PRを作るコマンドの前にだけ動く。PRの一覧や1つのPRを読むGETや、PRを作らないほかのPOSTやPATCHでは動かない。
+test('the hook runs before a command that makes a pull request, and not before one that reads them or makes none', () => {
   const repo = repository();
   const makes = [
     'gh pr create --base main',

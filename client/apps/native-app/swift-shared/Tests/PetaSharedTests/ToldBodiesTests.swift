@@ -65,6 +65,7 @@ final class ToldBodiesTests: XCTestCase {
 
     /// Every example of the part `told` of `races.json` (the common test `told-races`): the
     /// field takes the body of a row only when the row tells the last number of the item.
+    // コアの told の例のすべてで、入力欄は、行が項目の最後の番号を告げるときだけ、行の本文を取る。
     func testEveryToldExampleOfTheCoreWritesTheFieldOnlyAtTheLastNumber() throws {
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: examplesFile()))
         var ran: [String] = []
@@ -108,6 +109,7 @@ final class ToldBodiesTests: XCTestCase {
 
     // MARK: - The numbers
 
+    // 番号は、項目ごとに1から上がる。
     func testTheNumbersOfAnItemGoUpFromOne() {
         var numbers = ToldBodies()
 
@@ -118,18 +120,21 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertEqual(numbers.last(of: "a"), 2)
     }
 
+    // 番号のない新しい項目の入力欄は、0を告げる行から書かれる。
     func testANewItemIsWrittenFromARowAtZero() {
         let numbers = ToldBodies()
 
         XCTAssertTrue(numbers.mayOverwrite(with: row("new", told: 0), composing: false))
     }
 
+    // 変換中の語があるあいだは、最後の番号を告げる行でも、入力欄は書かれない。
     func testAWordBeingComposedKeepsTheFieldAtTheLastNumber() {
         let numbers = ToldBodies()
 
         XCTAssertFalse(numbers.mayOverwrite(with: row("a", told: 0), composing: true))
     }
 
+    // 最後の番号より遅れた番号を告げる行では、入力欄は書かれず、最後の番号を告げる行では書かれる。
     func testARowBehindTheLastNumberKeepsTheField() {
         var numbers = ToldBodies()
         _ = numbers.next(for: "a")
@@ -139,6 +144,7 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertTrue(numbers.mayOverwrite(with: row("a", told: 2), composing: false))
     }
 
+    // 行からなくなった項目の番号は消え、残った項目の番号は保たれる。
     func testTheNumberOfAnItemThatLeftTheRowsGoes() {
         var numbers = ToldBodies()
         numbers.follow([row("a"), row("b")])
@@ -151,6 +157,7 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertEqual(numbers.last(of: "b"), 1)
     }
 
+    // ほかのページが開くと、それまでの項目の番号は消える。
     func testTheNumbersGoWhenAnotherPageOpens() {
         var numbers = ToldBodies()
         numbers.follow([row("a")])
@@ -162,6 +169,7 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertEqual(numbers.last(of: "x"), 0)
     }
 
+    // 項目が新しい id になると、番号は新しい id へ移る。
     func testTheNumberMovesToTheNewIdOfAnItem() {
         var numbers = ToldBodies()
         numbers.follow([row("a"), row("lost"), row("c")])
@@ -175,6 +183,7 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertTrue(numbers.mayOverwrite(with: row("made", told: 2), composing: false))
     }
 
+    // なくなった項目の位置に来た、その番号を告げない別の項目は、0から始まる。
     func testAnotherItemInThePlaceOfOneThatWentStartsAtZero() {
         var numbers = ToldBodies()
         numbers.follow([row("a"), row("b")])
@@ -186,6 +195,7 @@ final class ToldBodiesTests: XCTestCase {
         XCTAssertEqual(numbers.last(of: "b"), 0)
     }
 
+    // 行に残る項目は、ほかの項目が加わっても番号を保つ。
     func testAnItemThatStaysKeepsItsNumber() {
         var numbers = ToldBodies()
         numbers.follow([row("a")])

@@ -377,7 +377,7 @@ fn an_upload_over_another_version_fails_as_changed_in_the_cloud() {
 
 // 通信の失敗は、通信の失敗として伝わる。ほかの失敗は、その理由を持って伝わる。
 #[test]
-fn an_upload_that_fails_for_another_reason_fails_with_that_reason() {
+fn an_upload_that_fails_offline_fails_as_offline_and_one_that_fails_otherwise_keeps_its_reason() {
     let dir = TempDir::new().unwrap();
     let (offline, _) = cloud(FakeDropbox {
         refusal: Some(DropboxError::Offline("the network is gone".into())),

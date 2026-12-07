@@ -47,9 +47,9 @@ mod tests {
         assert_eq!(MarkdownParser.parse_to_ast(""), "");
     }
 
-    // 相対リンクは、Javaのラッパーと同じようにウィキリンクになる。
+    // `../`で始まるページへのリンクはウィキリンクになり、ラベルが`#`で始まればハッシュタグになる。`docs/x.md`のように`./`も`../`もないリンクは、リンクのままである。
     #[test]
-    fn relative_links_become_wikilinks_like_the_java_wrapper() {
+    fn links_to_pages_by_dot_paths_become_wikilinks_or_hashtags() {
         let ast =
             MarkdownParser.parse_to_ast("[Page](../docs/Page.md) [#f](../f.md) [x](docs/x.md)");
         assert!(
@@ -62,7 +62,7 @@ mod tests {
 
     // ページのJSONには、項目とフロントマターが入る。
     #[test]
-    fn page_json_has_items() {
+    fn page_json_has_items_and_front_matter() {
         let json = MarkdownParser.parse_page(
             "---\nid: x\n---\n\n<!-- @ 2026-09-29-00-00-00-AAAAAAA idx=\"z0\" -->\nhello\n",
         );

@@ -150,7 +150,7 @@ mod tests {
 
     // C#の型では、シェルが種類で分ける列挙型（ShellEffect、UiOp、RichBlockなど）は閉じたrecordで、プロジェクトは.NET 11である。
     #[test]
-    fn the_enums_of_csharp_are_closed_records_of_dotnet_11() {
+    fn the_enums_a_shell_tells_apart_are_closed_records_of_dotnet_11_in_csharp() {
         let folder = temporary_folder("peta-csharp-types-");
         let out = folder.path().join("types");
         write_csharp_types(&out).unwrap();

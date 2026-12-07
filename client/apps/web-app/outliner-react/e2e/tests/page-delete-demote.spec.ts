@@ -12,6 +12,7 @@ function writesOf(page: Page): string[] {
 }
 
 test.describe('deleting and demoting a page', () => {
+  // Delete pageは、1つの要求で表示中のページを消し、今日を開く。
   test('Delete page deletes the shown page with one request and opens today', async ({
     page,
     request,
@@ -32,6 +33,7 @@ test.describe('deleting and demoting a page', () => {
     expect(writes.filter(w => w.startsWith('DELETE'))).toHaveLength(1);
   });
 
+  // 下にページのないindexのページは、降格のボタンで、1つの要求で名前が変わる。
   test('the demote button renames an index page with no pages under it with one request', async ({
     page,
     request,

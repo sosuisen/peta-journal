@@ -46,6 +46,7 @@ final class ListChangesTests: XCTestCase {
 
     /// Every example of the core, applied as the shell applies the changes, ends in the rows of
     /// the core. The examples that ran are all those of the file.
+    // コアのすべての例で、シェルが差分を当てた行は、コアの行と同じになる。
     func testTheShellAppliesEveryExampleOfTheCoreAsTheCoreDoes() throws {
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: examplesFile()))
         var ran: [String] = []

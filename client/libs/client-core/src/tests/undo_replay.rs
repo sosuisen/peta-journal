@@ -600,9 +600,9 @@ fn undo_of_a_delete_puts_back_the_collapsed_state_of_an_item_that_is_no_task() {
     );
 }
 
-// 削除の undo は、作り直す項目のトランスクルージョンとプロパティも、作成の操作で送る。
+// 削除の undo は、作り直す項目のトランスクルージョンとプロパティも、消した項目を戻す操作で送る。
 #[test]
-fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_create() {
+fn undo_of_a_delete_sends_the_transclusion_and_the_properties_with_the_restore() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("c", 1, "")]);
     let gone = item_with("b", 1, |i| {
         i.body = "source text".into();

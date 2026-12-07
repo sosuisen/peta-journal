@@ -55,7 +55,7 @@ fn a_file_that_cannot_be_read_has_no_content_hash() {
     assert!(content_hash(&dir.path().join("not there")).is_err());
 }
 
-// 内容ハッシュは、Dropboxが返す値と比べるので、既知の値から変わってはならない。
+// 小さいファイルの内容ハッシュは、既知の値である。Dropboxが返す値と比べるためである。
 #[test]
 fn the_content_hash_of_a_small_file_is_the_known_value() {
     let dir = TempDir::new().unwrap();

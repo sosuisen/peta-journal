@@ -61,6 +61,7 @@ class ToldBodiesTest {
 
     // Every example of the part `told` of races.json (the common test `told-races`): the field
     // takes the body of a row only when the row tells the last number of the item
+    // races.jsonのtoldの例は、どれも、行が項目の最後の番号を示すときだけ、入力欄が行の本文を取る。
     @Test
     fun everyToldExampleOfTheCoreWritesTheFieldOnlyAtTheLastNumber() {
         val examples = JSONObject(examplesFile().readText()).getJSONArray("told")
@@ -120,6 +121,7 @@ class ToldBodiesTest {
         )
     }
 
+    // 項目の番号は、項目ごとに1から上がる。番号のない項目は0である。
     @Test
     fun theNumbersOfAnItemGoUpFromOne() {
         val numbers = ToldBodies()
@@ -131,16 +133,19 @@ class ToldBodiesTest {
         assertEquals(2uL, numbers.last("a"))
     }
 
+    // 新しい項目の入力欄は、番号0の行の本文を取る。
     @Test
     fun aNewItemIsWrittenFromARowAtZero() {
         assertTrue(ToldBodies().mayOverwrite(row("new"), composing = false))
     }
 
+    // 語を変換している間は、最後の番号の行でも、入力欄は行の本文を取らない。
     @Test
     fun aWordBeingComposedKeepsTheFieldAtTheLastNumber() {
         assertFalse(ToldBodies().mayOverwrite(row("a"), composing = true))
     }
 
+    // 最後の番号より古い行では、入力欄は行の本文を取らない。最後の番号の行なら取る。
     @Test
     fun aRowBehindTheLastNumberKeepsTheField() {
         val numbers = ToldBodies()
@@ -151,6 +156,7 @@ class ToldBodiesTest {
         assertTrue(numbers.mayOverwrite(row("a", told = 2uL), composing = false))
     }
 
+    // 行からいなくなった項目の番号は消える。残った項目の番号は残る。
     @Test
     fun theNumberOfAnItemThatLeftTheRowsGoes() {
         val numbers = ToldBodies()
@@ -164,6 +170,7 @@ class ToldBodiesTest {
         assertEquals(1uL, numbers.last("b"))
     }
 
+    // ほかのページを開くと、前のページの項目の番号は消える。
     @Test
     fun theNumbersGoWhenAnotherPageOpens() {
         val numbers = ToldBodies()
@@ -176,6 +183,7 @@ class ToldBodiesTest {
         assertEquals(0uL, numbers.last("x"))
     }
 
+    // 項目のIDが変わると、番号は新しいIDに移る。
     @Test
     fun theNumberMovesToTheNewIdOfAnItem() {
         val numbers = ToldBodies()
@@ -189,6 +197,7 @@ class ToldBodiesTest {
         assertEquals(2uL, numbers.last("made"))
     }
 
+    // 消えた項目の場所に来た別の項目は、番号0から始まる。
     @Test
     fun anotherItemInThePlaceOfOneThatWentStartsAtZero() {
         val numbers = ToldBodies()
@@ -201,6 +210,7 @@ class ToldBodiesTest {
         assertEquals(0uL, numbers.last("b"))
     }
 
+    // 残った項目は、行の位置が変わっても番号を保つ。
     @Test
     fun anItemThatStaysKeepsItsNumber() {
         val numbers = ToldBodies()

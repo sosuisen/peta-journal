@@ -173,7 +173,7 @@ fn a_second_copy_of_a_page_gets_a_number_and_the_first_stays() {
     assert_eq!(text("notes.md"), "- c");
 }
 
-// アプリの版と、届くクラウドの版が同じ内容のときは、ダウンロードもコピーもしない。同じ内容のコピーは、コアが取り込まずに待たせ、クラウドに上がってしまう。
+// アプリの版と、届くクラウドの版が同じ内容のときは、コピーを作らない。同じ内容のコピーは、コアが取り込まずに待たせ、クラウドに上がってしまう。
 #[test]
 fn a_page_that_changed_here_to_what_the_cloud_now_has_leaves_no_copy() {
     let sync = Fixture::new();

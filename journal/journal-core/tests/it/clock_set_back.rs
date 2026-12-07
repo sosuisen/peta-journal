@@ -31,6 +31,7 @@ fn real_time_passes() {
     std::thread::sleep(Duration::from_millis(30));
 }
 
+// 時計を戻した端末のファイルで、相手は控えのファイル（`.conflict`）を作らない。今は作るので、止めてある（原因1、#1662）。
 // 原因1：時計を戻した端末のファイルを、相手は「手で書き換えたファイル」と見て、要らない`.conflict`を作る。
 // 相手の「前回の同期」は、ファイルシステムが付けたファイルの時刻である。時計を戻した端末のページの日付は、
 // 1ミリ秒ずつしか進まないので、その時刻より後にならない（`plan_merge`の`facts.file_modified <= last_synced`）。
@@ -56,9 +57,9 @@ fn the_file_of_a_device_with_its_clock_set_back_makes_no_backup_on_the_other_dev
     assert!(b.conflicts().is_empty(), "{:?}", b.conflicts());
 }
 
-// 原因2：時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで黙って失う。
-// 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。足した項目の日付は、それより後にならないので、
-// 「前回の同期のあとにここで変えた項目」と見なされない（`plan_merge`の`old.modified_date > last_synced`）。
+// 時計を戻した端末は、相手のファイルを取り込んだあとで自分が足した項目を、相手の次のファイルで失わない。
+// 端末の「前回の同期」は、取り込んだファイルの時刻（実の時刻）である。足した項目の日付は、それより後にならないが、
+// 足した項目は、この端末の知るかぎり、ファイルにあったことがないので残る（`plan_merge`の`!was_in_file`、#1721）。
 #[test]
 fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -83,6 +84,7 @@ fn a_device_with_its_clock_set_back_keeps_the_item_it_added_after_it_took_in_a_f
     );
 }
 
+// 1日時計を戻して再起動した端末の編集は、相手に届く。今は届かないので、止めてある（原因3、#1662）。
 // 原因3：10分より大きく時計を戻して再起動した端末は、前より前の日付を付ける。その端末の編集は、相手で負ける。
 // 起動のときにDBのいちばん後の日付から始める決まり（ADR 105の決定3）は、上限（今 + 10分）より後の日付を使わない。
 #[test]

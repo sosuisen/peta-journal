@@ -237,7 +237,7 @@ mod tests {
         assert!(Date::parse("2026-02-30").is_none());
     }
 
-    // ジャーナルのファイル名は Angular アプリと同じ日本語表記（年・年月・週・年月日と曜日）に整形され、日付でない名前はそのまま返り、ISO 日付は日数分ずらされる。
+    // ジャーナルのファイル名は Angular アプリと同じ表記（年・年月・年月日と曜日は日本語、週は「Week」）に整形され、日付でない名前はそのまま返り、ISO 日付は日数分ずらされる。
     #[test]
     fn formats_like_the_angular_app() {
         assert_eq!(format_journal_date("2024"), "2024年");

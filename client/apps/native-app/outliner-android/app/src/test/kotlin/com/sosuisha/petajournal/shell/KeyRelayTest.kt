@@ -63,6 +63,7 @@ class KeyRelayTest {
     // Every example of the part `focus` of races.json (the common test `focus-races`): the shell
     // holds the keys in the core while it holds them, and answers an order only after the field of
     // its item took the keyboard, once the keys of the order are in the field
+    // races.jsonのfocusの例は、どれも、シェルがキーをコアに預け、項目の入力欄がキーボードを取ってから命令に答える。
     @Test
     fun everyFocusExampleOfTheCoreHoldsTheKeysAndAnswersAfterTheKeyboard() {
         val examples = JSONObject(examplesFile().readText()).getJSONArray("focus")
@@ -130,6 +131,7 @@ class KeyRelayTest {
         )
     }
 
+    // コアがキーを預かっていない間に打ったキーは、入力欄に入る。コアには何も渡らない。
     @Test
     fun aKeyTypedWhileTheCoreDoesNotHoldGoesIntoTheField() {
         assertFalse(relay.typed("x"))
@@ -137,6 +139,7 @@ class KeyRelayTest {
         assertEquals(emptyList<String>(), log)
     }
 
+    // コアがキーを預かっている間は、文字を1つずつ、改行をEnterとして預ける。Backspaceも預ける。
     @Test
     fun theCoreHoldsEachLetterAndALineBreakAsEnter() {
         holding = true
@@ -155,6 +158,7 @@ class KeyRelayTest {
         )
     }
 
+    // キーボードを移す命令には、その項目の入力欄がキーボードを取ったときに初めて答える。
     @Test
     fun anOrderIsAnsweredOnlyWhenTheFieldOfItsItemTakesTheKeyboard() {
         assertFalse(relay.ordered(1u, "b", emptyList()))
@@ -168,6 +172,7 @@ class KeyRelayTest {
         assertFalse(relay.hasKeyboard("a"))
     }
 
+    // すでにキーボードを持つ入力欄への命令は、持っていると返す。
     @Test
     fun anOrderForAFieldThatHasTheKeyboardSaysSo() {
         relay.taken("b") {}
@@ -175,6 +180,7 @@ class KeyRelayTest {
         assertTrue(relay.ordered(1u, "b", emptyList()))
     }
 
+    // 項目のない命令には、すぐに答える。
     @Test
     fun anOrderForNoItemIsAnsweredAtOnce() {
         assertFalse(relay.ordered(1u, null, listOf(key("x"))))
@@ -182,6 +188,7 @@ class KeyRelayTest {
         assertEquals(listOf("shell answer 1"), log)
     }
 
+    // 命令のキーは、答えの前に1回だけ入力欄に入る。
     @Test
     fun theKeysOfTheOrdersArePlayedOnceBeforeTheAnswers() {
         relay.ordered(1u, "b", listOf(key("x")))
@@ -193,6 +200,7 @@ class KeyRelayTest {
         assertEquals(listOf("xy", "shell answer 1", "shell answer 2"), log)
     }
 
+    // キーボードを失った入力欄への命令には答え、そのキーは捨てる。
     @Test
     fun anOrderForAFieldThatLostTheKeyboardIsAnsweredAndItsKeysGo() {
         relay.taken("b") {}
@@ -206,6 +214,7 @@ class KeyRelayTest {
         assertFalse(relay.hasKeyboard("c"))
     }
 
+    // ほかの入力欄がキーボードを失っても、キーボードを持つ入力欄は持ったままである。
     @Test
     fun anotherFieldLosingTheKeyboardKeepsTheOneThatHasIt() {
         relay.taken("b") {}
@@ -215,6 +224,7 @@ class KeyRelayTest {
         assertTrue(relay.hasKeyboard("b"))
     }
 
+    // コードのないキーは文字で、コードのあるキーは文字ではない。
     @Test
     fun lettersHaveNoCode() {
         assertTrue(KeyRelay.isLetter(key("x")))
