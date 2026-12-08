@@ -1027,6 +1027,40 @@ describe('a day that may have changed', () => {
   });
 });
 
+// ページのフォーカス
+describe('the focus of the page', () => {
+  // ほかの窓へ移ると、ページがフォーカスを失ったとコアに知らせる。
+  test('going to another window tells the core that the app lost the focus', () => {
+    const { wasm } = app();
+
+    fireEvent.blur(window);
+
+    expect(wasm.events).toEqual([{ kind: 'AppLostFocus' }]);
+  });
+
+  // 窓にフォーカスが戻ると、ページがフォーカスを得たとコアに知らせる。
+  test('the window focused again tells the core that the app got the focus', () => {
+    const { wasm } = app();
+
+    fireEvent.focus(window);
+
+    expect(wasm.events).toContainEqual({ kind: 'AppGotFocus' });
+  });
+
+  // ページの中で編集欄が外れても、ページがフォーカスを失ったとは知らせない。
+  test('a field that loses the focus inside the page tells the core nothing of the app', () => {
+    const { wasm } = app();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+
+    field.blur();
+
+    expect(wasm.events).toEqual([]);
+    field.remove();
+  });
+});
+
 // ページ全体のキー
 describe('the keys of the whole page', () => {
   // Ctrl+Alt+Enterは、ホームを開く。編集欄には届かない。

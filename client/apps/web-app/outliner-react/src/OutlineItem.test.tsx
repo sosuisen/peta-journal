@@ -874,13 +874,42 @@ describe('the item in edit', () => {
     expect([editor.style.fontSize, editor.style.fontWeight]).toEqual(['', '']);
   });
 
-  // 編集欄を離れると、編集の終わりをコアに知らせる。
-  test('leaving the editor tells the core the edit is over', () => {
-    const { wasm, editor } = editing('one');
+  // 編集欄を離れると、編集の終わりを、カーソルの位置（コードポイント）と、ページがまだフォーカスを持つかと一緒に、コアに知らせる。
+  test('leaving the editor tells the core the edit is over, with its cursor and the focus of the page', () => {
+    const { wasm, editor } = editing('👍one');
+    editor.setSelectionRange(3, 3);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
 
     fireEvent.blur(editor);
 
-    expect(wasm.events).toEqual([{ kind: 'EditFinished', item_id: 'a' }]);
+    expect(wasm.events).toEqual([
+      { kind: 'EditorBlurred', item_id: 'a', cursor: 2n, app_focused: true },
+    ]);
+  });
+
+  // ほかの窓へ移って編集欄を離れたときは、ページがもうフォーカスを持たないと知らせる。
+  test('leaving the editor for another window tells the core that the page has no focus', () => {
+    const { wasm, editor } = editing('one');
+    editor.setSelectionRange(3, 3);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+
+    fireEvent.blur(editor);
+
+    expect(wasm.events).toEqual([
+      { kind: 'EditorBlurred', item_id: 'a', cursor: 3n, app_focused: false },
+    ]);
+  });
+
+  // 後ろ向きに選んだ範囲では、カーソルは選んだ範囲の始めにある。
+  test('the cursor of a range selected backward is at its start', () => {
+    const { wasm, editor } = editing('one two');
+    editor.setSelectionRange(1, 5, 'backward');
+
+    fireEvent.blur(editor);
+
+    expect(wasm.events).toEqual([
+      expect.objectContaining({ kind: 'EditorBlurred', cursor: 1n }),
+    ]);
   });
 
   // 編集欄を押すと、ドラッグを始める。
