@@ -16,7 +16,9 @@
 //   (`-R`, `--repo`, GH_REPO, the path of gh api), or else the one of the folder where gh runs.
 //   That folder is the folder of the session after each `cd` of the command, and its checkout is
 //   the one checked.
-// - The changes are those of the commits since the base branch (`--base`, or main).
+// - The changes are those of the commits since the base branch (`--base` of the command that makes
+//   the pull request, or main). A pull request of another branch than the one checked out
+//   (`--head`) is stopped, and so is one through gh api whose head cannot be read (#1819).
 // - A job that passed on the same commit is not run again. The marks are in .git/peta-verify/.
 // - Only the steps that this machine can run are run. A step for another OS is skipped, and so is
 //   a step that touches the screen (`screen: true`): the developer could not use the PC meanwhile.
@@ -700,7 +702,33 @@ if (git(root, 'status', '--porcelain')) {
   answer('deny', '検証の前に、作業ツリーの変更をコミットしてください。検証は、PRに入るコミットに対して行います。');
 }
 
-const base = command.match(/(?:--base|-B)[\s=]+["']?([\w./-]+)/)?.[1] ?? 'main';
+// The base and the head are read from the arguments of the command that makes the pull request
+// alone: `git checkout -B x`, or `--base x` in the text of the body, names neither (#1819)
+const { pr } = pullRequest;
+if (pr.how === 'api' && !pr.headKnown) {
+  answer('deny', 'gh apiのPRのheadが、コマンドから読めません（-f head=<ブランチ>で渡してください）。検証するブランチが分からないので、PRを止めます。');
+}
+// The commits checked are those of the branch checked out here. A pull request of another branch
+// would hold other commits than the ones checked
+if (pr.head !== undefined) {
+  let branch;
+  try {
+    branch = git(root, 'symbolic-ref', '-q', '--short', 'HEAD');
+  } catch {
+    branch = undefined; // a detached HEAD
+  }
+  if (pr.head.split(':').pop() !== branch) {
+    answer(
+      'deny',
+      `PRのhead（${pr.head}）が、このチェックアウトのブランチ（${branch ?? 'なし'}）と違います。検証するのは、このチェックアウトのコミットです。${pr.head}のチェックアウトで、PRを作り直してください。`,
+    );
+  }
+}
+const base = pr.base ?? 'main';
+// The base goes to git: a name that starts with `-` would be taken as an option
+if (!/^[\w.][\w./-]*$/.test(base)) {
+  answer('deny', `PRの土台（${base}）が、ブランチの名として読めません。--baseにブランチの名を渡して、PRを作り直してください。`);
+}
 try {
   execFileSync('git', ['fetch', '-q', 'origin', base], { cwd: root, stdio: 'ignore' });
 } catch {
