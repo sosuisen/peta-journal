@@ -84,10 +84,11 @@ function commit(dir, message) {
   git(dir, 'commit', '-q', '-m', message);
 }
 
-// Runs the hook of main for `command` in the branch, or in `cwd`. Returns the answer of the hook
-function runHook({ main, branch, ran }, command = 'gh pr create', cwd = branch) {
-  const r = spawnSync(process.execPath, [join(main, HOOK)], {
-    input: JSON.stringify({ tool_input: { command }, cwd }),
+// Runs the hook of main for `command` in the branch, or in `cwd`. Returns how the process ended.
+// `input` is what the hook reads instead of the command, and `env` adds to its variables
+function runHookProcess({ main, branch, ran }, command, cwd = branch, { input, env = {} } = {}) {
+  return spawnSync(process.execPath, [join(main, HOOK)], {
+    input: input ?? JSON.stringify({ tool_input: { command }, cwd }),
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -98,8 +99,17 @@ function runHook({ main, branch, ran }, command = 'gh pr create', cwd = branch) 
       GIT_AUTHOR_EMAIL: 'test@example.com',
       GIT_COMMITTER_NAME: 'test',
       GIT_COMMITTER_EMAIL: 'test@example.com',
+      ...env,
     },
+    // A hook that never ends fails the test, instead of holding it
+    timeout: 60000,
   });
+}
+
+// Runs the hook of main for `command` in the branch, or in `cwd`. Returns the answer of the hook
+function runHook(repo, command = 'gh pr create', cwd = repo.branch, options = {}) {
+  const { ran } = repo;
+  const r = runHookProcess(repo, command, cwd, options);
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : {};
   return { ...out, ran: existsSync(ran) ? readFileSync(ran, 'utf8').split('\n').filter(Boolean) : [] };
@@ -438,6 +448,42 @@ export async function runJob() {
   const answer = runHook(repo);
   assert.equal(answer.permissionDecision, 'deny');
   assert.match(answer.permissionDecisionReason, /the check broke/);
+});
+
+// The list of checks of the branch with one job, `stuck`, whose run is `runJob`
+const stuckChecks = (runJob) => `export const JOBS = { stuck: { dir: '.' } };
+export const jobsFor = () => ['stuck'];
+export const betaLeftOut = () => [];
+export const logFileFor = () => process.env.RAN + '.log';
+export const runJob = ${runJob};
+`;
+
+// フックが答えを出さずに終わっても、PRは通らない。どの道で終わっても、終了コードは0（答えを出した）か2（止める）である。Claude Codeは、そのほかの終了コードを、止めない失敗として扱うため（#1819）。
+test('the hook ends with an answer or with exit code 2 when its input is not json, or when a check never settles', () => {
+  const repo = repository();
+  const broken = runHookProcess(repo, undefined, undefined, { input: 'not json' });
+  assert.equal(broken.status, 2, broken.stdout);
+
+  // A promise that never settles ends the process with nothing left to run
+  write(repo.branch, 'scripts/checks.mjs', stuckChecks('() => new Promise(() => {})'));
+  commit(repo.branch, 'a check that never settles');
+  const stuck = runHookProcess(repo, 'gh pr create');
+  assert.equal(stuck.status, 2, stuck.stdout);
+  assert.match(stuck.stderr, /PR/);
+});
+
+// 回り続けるジョブは、フックの持ち時間で止め、PRを止める。持ち時間は、設定の時間切れより短い。設定の`onFailure`を読まない古いClaude Codeでも、時間切れでPRが通らないため（#1819）。
+test('the hook stops the pull request when a check runs past its deadline', () => {
+  const repo = repository();
+  write(repo.branch, 'scripts/checks.mjs', stuckChecks('() => new Promise(() => setInterval(() => {}, 1000))'));
+  commit(repo.branch, 'a check that runs on');
+
+  const started = Date.now();
+  const answer = runHook(repo, 'gh pr create', repo.branch, { env: { PETA_VERIFY_DEADLINE: '1' } });
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /持ち時間/);
+  // A deadline of one second, and a few seconds of git around it
+  assert.ok(Date.now() - started < 15000, `${Date.now() - started} ms`);
 });
 
 // 形の違う結果は、通ったことにしない。印も残さないので、次に同じコミットで回し直せる。
