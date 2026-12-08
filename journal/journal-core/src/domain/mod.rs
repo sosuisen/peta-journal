@@ -14,4 +14,5 @@ pub mod property_definitions;
 pub mod property_key;
 pub mod search;
 pub mod sync_status;
+pub mod target_type;
 pub mod wikilink;

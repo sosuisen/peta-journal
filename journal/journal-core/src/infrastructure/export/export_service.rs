@@ -14,6 +14,7 @@ use crate::application::config_service::ConfigService;
 use crate::application::flat_markdown_serializer;
 use crate::clock::Wait;
 use crate::domain::model::{Item, Page};
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 use crate::infrastructure::files::{delete_quietly, write_atomic};
 use crate::infrastructure::persistence::{ItemRepository, PageRepository, PropertyRepository};
@@ -482,8 +483,12 @@ impl MarkdownExportService {
         items: &[Item],
     ) -> Result<String, AppError> {
         let item_ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
-        let scalar_props = self.properties.find_scalar_by_targets("item", &item_ids)?;
-        let list_props = self.properties.find_list_by_targets("item", &item_ids)?;
+        let scalar_props = self
+            .properties
+            .find_scalar_by_targets(TargetType::Item, &item_ids)?;
+        let list_props = self
+            .properties
+            .find_list_by_targets(TargetType::Item, &item_ids)?;
         self.serialize_with(page, items, &scalar_props, &list_props)
     }
 
@@ -500,10 +505,10 @@ impl MarkdownExportService {
         let page_id = page.id.to_string();
         let page_scalars = self
             .properties
-            .find_scalar_by_targets("page", std::slice::from_ref(&page_id))?;
+            .find_scalar_by_targets(TargetType::Page, std::slice::from_ref(&page_id))?;
         let page_lists = self
             .properties
-            .find_list_by_targets("page", std::slice::from_ref(&page_id))?;
+            .find_list_by_targets(TargetType::Page, std::slice::from_ref(&page_id))?;
         append_frontmatter(
             &mut sb,
             page,

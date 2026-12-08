@@ -81,7 +81,7 @@ fn main() {
             let tx = conn.immediate().unwrap();
             journal_core::infrastructure::persistence::PropertyRepository::sync_tags_in(
                 &tx,
-                "item",
+                journal_core::domain::target_type::TargetType::Item,
                 id.as_str(),
                 &["a".to_string()],
             )

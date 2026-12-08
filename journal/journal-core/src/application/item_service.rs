@@ -15,6 +15,7 @@ use crate::domain::model::{check_level, Item, ItemPatch, ItemPlacement, ItemPosi
 use crate::domain::nfc::to_nfc;
 use crate::domain::property_key::{ListKey, PropertyKey};
 use crate::domain::search::SearchIndex;
+use crate::domain::target_type::TargetType;
 use crate::domain::wikilink::PathRename;
 use crate::error::AppError;
 use crate::infrastructure::export::export_queue_repository::ExportQueueRepository;
@@ -28,9 +29,6 @@ use super::extension_runtime::ItemRequest;
 use super::markdown_parser::MarkdownParser;
 use super::page_service::{self, PageService};
 use super::tree_markdown;
-
-const ITEM_TARGET: &str = "item";
-const PAGE_TARGET: &str = "page";
 
 /// Result of exporting items as tree markdown.
 #[derive(Debug, Clone)]
@@ -325,7 +323,7 @@ impl ItemService {
         effects.pages.insert(page_id.clone());
         let hashtags = hashtag::extract_hashtags(&self.parser.parse(&item.body));
         if !hashtags.is_empty() {
-            PropertyRepository::sync_tags_in(tx, ITEM_TARGET, item.id.as_str(), &hashtags)?;
+            PropertyRepository::sync_tags_in(tx, TargetType::Item, item.id.as_str(), &hashtags)?;
             effects.tag_changes.push((Vec::new(), hashtags));
         }
         effects.indexed.push((item.clone(), page.title()));
@@ -462,9 +460,9 @@ impl ItemService {
         ItemRepository::patch_in(tx, item_id, &patch)?;
 
         if let Some(body) = &new_body {
-            let before = PropertyRepository::find_tags_in(tx, ITEM_TARGET, item_id.as_str())?;
+            let before = PropertyRepository::find_tags_in(tx, TargetType::Item, item_id.as_str())?;
             let hashtags = hashtag::extract_hashtags(&self.parser.parse(body));
-            PropertyRepository::sync_tags_in(tx, ITEM_TARGET, item_id.as_str(), &hashtags)?;
+            PropertyRepository::sync_tags_in(tx, TargetType::Item, item_id.as_str(), &hashtags)?;
             effects.tag_changes.push((before, hashtags));
         }
         if level.is_some() {
@@ -800,7 +798,7 @@ impl ItemService {
         items.sort_by_key(|item| std::cmp::Reverse(item.level));
         let mut removed_ids = Vec::new();
         for item in items {
-            let tags = PropertyRepository::find_tags_in(tx, ITEM_TARGET, item.id.as_str())?;
+            let tags = PropertyRepository::find_tags_in(tx, TargetType::Item, item.id.as_str())?;
             effects.tag_changes.push((tags, Vec::new()));
             ItemRepository::delete_in(tx, &item.id)?;
             let now = self.items.db().now_millis();
@@ -808,7 +806,7 @@ impl ItemService {
             removed_ids.push(item.id.to_string());
             effects.pages.insert(item.page_id.clone());
         }
-        PropertyRepository::delete_all_for_targets_in(tx, ITEM_TARGET, &removed_ids)?;
+        PropertyRepository::delete_all_for_targets_in(tx, TargetType::Item, &removed_ids)?;
         effects.removed_ids.extend(removed_ids);
         let now = self.items.db().now_millis();
         for page_id in &effects.pages {
@@ -907,7 +905,12 @@ impl ItemService {
                         write_property_in(&tx, id, key, value)?;
                     }
                     for key in dropped_properties {
-                        PropertyRepository::delete_property_in(&tx, ITEM_TARGET, id.as_str(), key)?;
+                        PropertyRepository::delete_property_in(
+                            &tx,
+                            TargetType::Item,
+                            id.as_str(),
+                            key,
+                        )?;
                     }
                     // A transcluder shows the item as it is stored, so its page changed too
                     transcluder_pages.extend(
@@ -1057,7 +1060,7 @@ impl ItemService {
         let tx = conn.immediate()?;
         let scalars = PropertyRepository::find_scalar_by_targets_in(
             &tx,
-            ITEM_TARGET,
+            TargetType::Item,
             std::slice::from_ref(&id),
         )?;
         let scalars = scalars.get(&id).cloned().unwrap_or_default();
@@ -1071,13 +1074,13 @@ impl ItemService {
             clear_task_times_in(&tx, &id)?;
             // A task made on the journal of a day is planned for that day
             if let Some(day) = existing.day() {
-                PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "plan", &day)?;
+                PropertyRepository::upsert_scalar_in(&tx, TargetType::Item, &id, "plan", &day)?;
             }
             r
         } else if !has_begin && !has_end {
             PropertyRepository::upsert_scalar_in(
                 &tx,
-                ITEM_TARGET,
+                TargetType::Item,
                 &id,
                 "begin",
                 &in_seconds(self.clock.now_millis()),
@@ -1085,7 +1088,7 @@ impl ItemService {
             touched_in(&tx, &existing, now)?
         } else if has_begin && !has_end {
             let end = in_seconds(self.clock.now_millis());
-            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, &id, "end", &end)?;
+            PropertyRepository::upsert_scalar_in(&tx, TargetType::Item, &id, "end", &end)?;
             touched_in(&tx, &existing, now)?
         } else {
             let r = patch_task_in(&tx, &existing, false, now)?;
@@ -1115,9 +1118,21 @@ impl ItemService {
             .ok_or_else(|| AppError::bad_request(format!("Property '{key}' is not defined")))?;
         if value_type == "tags" || value_type == "list" {
             let values = list_values(value);
-            PropertyRepository::upsert_list_in(&tx, ITEM_TARGET, item_id.as_str(), key, &values)?;
+            PropertyRepository::upsert_list_in(
+                &tx,
+                TargetType::Item,
+                item_id.as_str(),
+                key,
+                &values,
+            )?;
         } else {
-            PropertyRepository::upsert_scalar_in(&tx, ITEM_TARGET, item_id.as_str(), key, value)?;
+            PropertyRepository::upsert_scalar_in(
+                &tx,
+                TargetType::Item,
+                item_id.as_str(),
+                key,
+                value,
+            )?;
         }
         let now = self.items.db().now_millis();
         ItemRepository::touch_in(&tx, item_id, now)?;
@@ -1130,7 +1145,7 @@ impl ItemService {
         let existing = self.get_item_by_id(item_id)?;
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
-        PropertyRepository::delete_property_in(&tx, ITEM_TARGET, item_id.as_str(), key)?;
+        PropertyRepository::delete_property_in(&tx, TargetType::Item, item_id.as_str(), key)?;
         let now = self.items.db().now_millis();
         ItemRepository::touch_in(&tx, item_id, now)?;
         self.commit_page(tx, &existing.page_id, now)?;
@@ -1158,8 +1173,12 @@ impl ItemService {
 
     fn export(&self, items: &[Item]) -> Result<TreeMarkdownExport, AppError> {
         let ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
-        let scalar_props = self.properties.find_scalar_by_targets(ITEM_TARGET, &ids)?;
-        let list_props = self.properties.find_list_by_targets(ITEM_TARGET, &ids)?;
+        let scalar_props = self
+            .properties
+            .find_scalar_by_targets(TargetType::Item, &ids)?;
+        let list_props = self
+            .properties
+            .find_list_by_targets(TargetType::Item, &ids)?;
         let tree_md = tree_markdown::items_to_tree_markdown(items);
         let flat_md = tree_markdown::items_to_flat_markdown(items, &scalar_props, &list_props);
         Ok(TreeMarkdownExport {
@@ -1333,7 +1352,7 @@ impl ItemService {
             let Ok(page_id) = Hmtid::parse(&id) else {
                 continue;
             };
-            let before = PropertyRepository::find_tags_in(tx, PAGE_TARGET, &id)?;
+            let before = PropertyRepository::find_tags_in(tx, TargetType::Page, &id)?;
             let mut tags: Vec<String> = Vec::new();
             for tag in &before {
                 let tag = hashtag::renamed(tag, old, new).unwrap_or_else(|| tag.clone());
@@ -1341,7 +1360,7 @@ impl ItemService {
                     tags.push(tag);
                 }
             }
-            PropertyRepository::sync_tags_in(tx, PAGE_TARGET, &id, &tags)?;
+            PropertyRepository::sync_tags_in(tx, TargetType::Page, &id, &tags)?;
             PageRepository::touch_in(tx, &page_id, now)?;
             effects.tag_changes.push((before, tags));
             effects.pages.insert(page_id);
@@ -1376,8 +1395,8 @@ impl ItemService {
 }
 
 fn clear_task_times_in(tx: &Connection, item_id: &str) -> Result<(), AppError> {
-    PropertyRepository::delete_property_in(tx, ITEM_TARGET, item_id, "begin")?;
-    PropertyRepository::delete_property_in(tx, ITEM_TARGET, item_id, "end")?;
+    PropertyRepository::delete_property_in(tx, TargetType::Item, item_id, "begin")?;
+    PropertyRepository::delete_property_in(tx, TargetType::Item, item_id, "end")?;
     Ok(())
 }
 
@@ -1388,8 +1407,10 @@ fn set_or_clear_in(
     value: Option<&str>,
 ) -> Result<(), AppError> {
     match value {
-        Some(value) => PropertyRepository::upsert_scalar_in(tx, ITEM_TARGET, item_id, key, value)?,
-        None => PropertyRepository::delete_property_in(tx, ITEM_TARGET, item_id, key)?,
+        Some(value) => {
+            PropertyRepository::upsert_scalar_in(tx, TargetType::Item, item_id, key, value)?
+        }
+        None => PropertyRepository::delete_property_in(tx, TargetType::Item, item_id, key)?,
     };
     Ok(())
 }
@@ -1418,9 +1439,9 @@ fn write_property_in(
         .ok_or_else(|| AppError::bad_request(format!("Property '{key}' is not defined")))?;
     let id = item_id.as_str();
     if value_type == "tags" || value_type == "list" {
-        PropertyRepository::upsert_list_in(tx, ITEM_TARGET, id, key, values)
+        PropertyRepository::upsert_list_in(tx, TargetType::Item, id, key, values)
     } else {
-        PropertyRepository::upsert_scalar_in(tx, ITEM_TARGET, id, key, &values.join(","))
+        PropertyRepository::upsert_scalar_in(tx, TargetType::Item, id, key, &values.join(","))
     }
 }
 
@@ -1437,14 +1458,14 @@ fn put_properties_in(
             PropertyKey::List(ListKey::Tags) => {}
             PropertyKey::List(ListKey::User(_)) => PropertyRepository::take_in_list_in(
                 tx,
-                ITEM_TARGET,
+                TargetType::Item,
                 item_id.as_str(),
                 key.as_str(),
                 values,
             )?,
             PropertyKey::Scalar(_) => PropertyRepository::take_in_scalar_in(
                 tx,
-                ITEM_TARGET,
+                TargetType::Item,
                 item_id.as_str(),
                 key.as_str(),
                 &values.join(","),

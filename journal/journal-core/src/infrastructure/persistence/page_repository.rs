@@ -5,9 +5,10 @@ use std::sync::Arc;
 use anyhow::Context;
 use chrono::NaiveDate;
 use hmtid::Hmtid;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 
 use crate::domain::model::Page;
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 
 use super::db::Db;
@@ -238,13 +239,27 @@ impl PageRepository {
             "UPDATE items SET page_id = ? WHERE page_id = ?",
             "UPDATE export_queue SET page_id = ? WHERE page_id = ?",
             "UPDATE file_sync_state SET page_id = ? WHERE page_id = ?",
-            "UPDATE properties SET target_id = ? WHERE target_type = 'page' AND target_id = ?",
-            "UPDATE property_list_items SET target_id = ? WHERE target_type = 'page' AND target_id = ?",
+        ];
+        let property_updates = [
+            "UPDATE properties SET target_id = :new_id \
+             WHERE target_type = :page AND target_id = :old_id",
+            "UPDATE property_list_items SET target_id = :new_id \
+             WHERE target_type = :page AND target_id = :old_id",
         ];
         // Rows reference each other by page id; check constraints at commit, not per statement
         tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
         for sql in updates {
             tx.execute(sql, params![new_id.as_str(), old_id.as_str()])?;
+        }
+        for sql in property_updates {
+            tx.execute(
+                sql,
+                named_params! {
+                    ":new_id": new_id.as_str(),
+                    ":old_id": old_id.as_str(),
+                    ":page": TargetType::Page,
+                },
+            )?;
         }
         Ok(())
     }

@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::domain::journal_name::JournalName;
 use crate::domain::model::Page;
+use crate::domain::target_type::TargetType;
 use crate::dto::{
     backlink_dto, page_dto_with, BacklinkEntryDto, ItemDto, ItemFields, NarrowItem, PageDto,
 };
@@ -15,8 +16,6 @@ pub use journal_api_types::FindPageQuery;
 
 /// How many recent pages are listed when the caller names no number.
 const DEFAULT_RECENT_PAGES: i64 = 10;
-
-const PAGE_TARGET: &str = "page";
 
 /// A page with its items, and the trees of the items that its transclusions show.
 /// The server and the clients share the type (ADR 082).
@@ -171,7 +170,7 @@ impl Journal {
         by: &ChangedBy,
     ) -> Result<PageAnswer, AppError> {
         let page_id = parse_id(id)?;
-        let tags_before = self.services.properties.find_tags(PAGE_TARGET, id)?;
+        let tags_before = self.services.properties.find_tags(TargetType::Page, id)?;
         let new_key = self.services.properties.find_definition(key)?.is_none();
         let page = self.services.page_service.set_property(
             &page_id,
@@ -184,7 +183,7 @@ impl Journal {
         }
         self.tell([&page_id], by);
         if key == "tags" {
-            let tags_after = self.services.properties.find_tags(PAGE_TARGET, id)?;
+            let tags_after = self.services.properties.find_tags(TargetType::Page, id)?;
             self.services
                 .extensions
                 .tags_changed(&page, &tags_before, &tags_after);
@@ -246,7 +245,7 @@ impl Journal {
         let lists = self
             .services
             .properties
-            .find_list_by_targets(PAGE_TARGET, &ids)?;
+            .find_list_by_targets(TargetType::Page, &ids)?;
         for dto in &mut answer.pages {
             if let Some(tags) = lists.get(&dto.page.id).and_then(|l| l.get("tags")) {
                 dto.page
@@ -270,7 +269,7 @@ impl Journal {
         let scalars = self
             .services
             .properties
-            .find_scalar_by_targets(PAGE_TARGET, &ids)?;
+            .find_scalar_by_targets(TargetType::Page, &ids)?;
         Ok(PagesAnswer {
             pages: pages
                 .iter()

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use hmtid::Hmtid;
 use journal_core::domain::model::ItemPosition;
+use journal_core::domain::target_type::TargetType;
 use journal_core::infrastructure::export::export_service::format_instant;
 use journal_core::infrastructure::export::import_service::Outcome;
 use regex::Regex;
@@ -258,7 +259,7 @@ fn a_key_of_an_item_that_ends_with_list_is_taken_in_as_a_list_without_its_defini
     let lists = b
         .core
         .properties
-        .find_list_by_targets("item", &[x.as_str().to_string()])
+        .find_list_by_targets(TargetType::Item, &[x.as_str().to_string()])
         .unwrap();
     assert_eq!(lists[x.as_str()]["author_list"], ["p", "q"]);
 }
@@ -297,7 +298,7 @@ fn a_value_of_a_system_key_that_does_not_fit_stays_out_and_one_of_a_user_key_com
     let scalars = a
         .core
         .properties
-        .find_scalar_by_targets("item", &[x.as_str().to_string()])
+        .find_scalar_by_targets(TargetType::Item, &[x.as_str().to_string()])
         .unwrap();
     assert_eq!(scalars[x.as_str()]["zoom"], "1.5");
     assert_eq!(scalars[x.as_str()]["effort_n"], "some");
