@@ -1274,6 +1274,8 @@ cdk-virtual-scroll-viewport.outline-viewport {
   padding-right: 20px;
 }
 .cdk-virtual-scroll-content-wrapper {
+  /* The edited row, drawn apart from the rows near the screen, is placed in it */
+  position: relative;
   width: 100%;
   user-select: none;
 }

@@ -1,6 +1,11 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type VirtualItem,
+} from '@tanstack/react-virtual';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useAsked } from './askedContext';
+import type { PageScroll } from './border/peta-types';
 import { useCore, usePanel, useRows } from './context';
 import type { Core } from './core';
 import { chordOf } from './keys';
@@ -11,6 +16,13 @@ import WikiSuggestions from './WikiSuggestions';
 const ESTIMATED_ROW_PX = 28;
 /** The share of the height of the list left empty below the last row. */
 const BOTTOM_ROOM_RATIO = 0.5;
+/** How far a scroll of the page goes, in heights of the list, and which way (#1836). */
+const PAGE_SCROLL_SCREENS: Readonly<Record<PageScroll['kind'], number>> = {
+  Down: 1,
+  Up: -1,
+  HalfDown: 0.5,
+  HalfUp: -0.5,
+};
 
 interface Props {
   /** Drawn above the rows, and scrolled with them. */
@@ -30,6 +42,7 @@ export default function Outline({ header, footer }: Props) {
   const outline = usePanel('Outline');
   const viewport = useRef<HTMLElement>(null);
   const headerBox = useRef<HTMLDivElement>(null);
+  const editing = rows.findIndex(row => row.is_editing);
   // The app does not use the React Compiler, which this warns about: the outline is drawn
   // again whenever the rows change, and the rows memo themselves
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -40,6 +53,9 @@ export default function Outline({ header, footer }: Props) {
     getItemKey: index => rows[index].item.id,
     overscan: 10,
     scrollMargin: headerBox.current?.offsetHeight ?? 0,
+    // The edited row stays in the page while the list scrolls away from it, as by PageDown: its
+    // field keeps the keyboard, and what is typed goes into it (#1836)
+    rangeExtractor: range => withIndex(defaultRangeExtractor(range), editing),
   });
 
   // A scroll to an item puts it a tenth down the list, as the sidebar and a search ask
@@ -58,14 +74,26 @@ export default function Outline({ header, footer }: Props) {
         behavior: smooth ? 'smooth' : 'auto',
       });
     };
+    // At once, as a scroll that the keyboard asks for goes on with the next key
+    asked.pager = scroll => {
+      const list = viewport.current;
+      list?.scrollBy({
+        top: list.clientHeight * PAGE_SCROLL_SCREENS[scroll.kind],
+        behavior: 'instant',
+      });
+    };
     return () => {
       asked.scroller = null;
+      asked.pager = null;
     };
   }, [asked, core, virtualizer]);
 
   useSelectionKeys(core, outline?.selection_mode ?? false);
 
-  const items = virtualizer.getVirtualItems();
+  const drawn = virtualizer.getVirtualItems();
+  const apart = apartFrom(drawn, editing);
+  // The rows near the screen, which flow between the paddings
+  const items = drawn.filter(item => item !== apart);
   const margin = virtualizer.options.scrollMargin;
   const first = items[0];
   const last = items[items.length - 1];
@@ -78,7 +106,10 @@ export default function Outline({ header, footer }: Props) {
 
   const scrolled = (list: HTMLElement) => {
     const top = list.scrollTop;
-    const shown = virtualizer.getVirtualItems();
+    // The edited row drawn apart is not among the rows near the screen
+    const now = virtualizer.getVirtualItems();
+    const away = apartFrom(now, editing);
+    const shown = now.filter(item => item !== away);
     const topVisible = shown.find(item => item.end > top)?.index ?? 0;
     core.send({
       kind: 'OutlineScrolled',
@@ -107,7 +138,7 @@ export default function Outline({ header, footer }: Props) {
           className="cdk-virtual-scroll-content-wrapper"
           style={{ paddingTop: `${padTop}px`, paddingBottom: `${padBottom}px` }}
         >
-          {items.map(item => {
+          {drawn.map(item => {
             const row = rows[item.index];
             return (
               <div
@@ -115,6 +146,15 @@ export default function Outline({ header, footer }: Props) {
                 className="outline-row"
                 data-row-id={row.item.id}
                 data-index={item.index}
+                style={
+                  item === apart
+                    ? {
+                        position: 'absolute',
+                        top: `${item.start - margin}px`,
+                        left: 0,
+                      }
+                    : undefined
+                }
                 ref={virtualizer.measureElement}
                 onWheel={event => {
                   if (event.shiftKey) {
@@ -144,6 +184,27 @@ export default function Outline({ header, footer }: Props) {
   );
 }
 
+/** `indexes` with `index` among them in its order, unless it is -1 or there already. */
+function withIndex(indexes: number[], index: number): number[] {
+  if (index < 0 || indexes.includes(index)) {
+    return indexes;
+  }
+  return [...indexes, index].sort((a, b) => a - b);
+}
+
+/**
+ * The drawn row of `index` when it is apart from the rest, with no drawn row beside it: it is
+ * placed where it is in the list, as the paddings stand for the rows around it.
+ */
+function apartFrom(
+  drawn: readonly VirtualItem[],
+  index: number,
+): VirtualItem | undefined {
+  const kept = drawn.find(item => item.index === index);
+  const joined = drawn.some(item => Math.abs(item.index - index) === 1);
+  return kept !== undefined && !joined && drawn.length > 1 ? kept : undefined;
+}
+
 /** Whether an event comes from the confirm dialog, which answers its own keys and clicks. */
 function inDialog(event: Event): boolean {
   return (
@@ -154,7 +215,8 @@ function inDialog(event: Event): boolean {
 
 /**
  * The keys and the clicks of the whole page while items are selected. Undo and Redo also
- * reach the page with no editor and no selection, as right after the selection was deleted.
+ * reach the page with no editor and no selection, as right after the selection was deleted, and
+ * so do PageDown and PageUp.
  */
 function useSelectionKeys(core: Core, selecting: boolean): void {
   useEffect(() => {
@@ -173,7 +235,10 @@ function useSelectionKeys(core: Core, selecting: boolean): void {
       const undoOrRedo =
         (event.ctrlKey || event.metaKey) &&
         ['z', 'y'].includes(event.key.toLowerCase());
-      if (!selecting && !undoOrRedo) {
+      // The keys of a selection, as Tab, are the browser's on the page with nothing selected.
+      // The core says how far PageDown and PageUp scroll there (#1836)
+      const pageKey = ['PageDown', 'PageUp'].includes(chord.key.kind);
+      if (!selecting && !undoOrRedo && !pageKey) {
         return;
       }
       if (isCopy(event)) {
