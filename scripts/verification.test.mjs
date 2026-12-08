@@ -725,6 +725,16 @@ test('the hook before a pull request is set', () => {
   assert.ok(entry.hooks.some((h) => h.type === 'command' && h.command.includes('.claude/hooks/verify-before-pr.mjs')));
 });
 
+// PRの前のフックが落ちても、時間切れになっても、Claude Codeはコマンドを止める（`onFailure: "block"`）。フックの持ち時間は、設定の時間切れより短い。持ち時間で、フックが自分で止める答えを出すためである（#1819）。
+test('the hook before a pull request blocks the command when it fails, and its deadline comes before the timeout of its setting', () => {
+  const { hooks } = JSON.parse(read('.claude/settings.json'));
+  const handler = hooks.PreToolUse.find((h) => h.matcher === 'Bash|PowerShell').hooks.find((h) => h.command.includes('.claude/hooks/verify-before-pr.mjs'));
+  assert.equal(handler.onFailure, 'block');
+  const deadline = Number(read('.claude/hooks/verify-before-pr.mjs').match(/process\.env\.PETA_VERIFY_DEADLINE \|\| (\d+)/)?.[1]);
+  assert.ok(deadline > 0, 'the hook has a deadline');
+  assert.ok(deadline < handler.timeout, `the deadline ${deadline} s is shorter than the timeout ${handler.timeout} s`);
+});
+
 // Markdownのファイルも、ほかのファイルと同じにジョブを回す。テストのデータかもしれない。
 // 例外は、開発者が決めたdocs/の下と、不採用のADR 114とADR 116の道具（tools/sync-probe、tools/sync-model）だけである。
 test('a markdown file touches the jobs of its folder, except under docs and in the tools of the rejected adrs', () => {
