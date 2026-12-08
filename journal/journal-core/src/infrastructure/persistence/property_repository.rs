@@ -4,13 +4,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{Local, NaiveDate, TimeZone};
-use rusqlite::{params, Connection};
+use rusqlite::types::ToSqlOutput;
+use rusqlite::{params, Connection, ToSql};
 
 use crate::domain::bounds::Bounds;
 use crate::domain::number_text::format_number;
 use crate::domain::property_definitions::{Definition, Definitions};
 pub use crate::domain::property_key::validate_key;
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 
 use super::db::{placeholders, Db};
@@ -31,6 +33,13 @@ pub struct PropertyDefinition {
     pub page: bool,
 }
 
+/// The kind is stored as its name; the CHECK of the tables takes the same names.
+impl ToSql for TargetType {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(self.as_str()))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PropertyRepository {
     db: Arc<Db>,
@@ -44,7 +53,7 @@ impl PropertyRepository {
     /// Scalar properties (text, number, checkbox, date, datetime, bounds) of the given targets.
     pub fn find_scalar_by_targets(
         &self,
-        target_type: &str,
+        target_type: TargetType,
         target_ids: &[String],
     ) -> Result<ScalarProps, AppError> {
         Self::find_scalar_by_targets_in(&*self.db.conn()?, target_type, target_ids)
@@ -53,7 +62,7 @@ impl PropertyRepository {
     /// The scalar properties of the given targets, on the given connection.
     pub fn find_scalar_by_targets_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_ids: &[String],
     ) -> Result<ScalarProps, AppError> {
         let mut result = ScalarProps::new();
@@ -83,7 +92,7 @@ impl PropertyRepository {
     /// List/tags properties of the given targets, in sort order.
     pub fn find_list_by_targets(
         &self,
-        target_type: &str,
+        target_type: TargetType,
         target_ids: &[String],
     ) -> Result<ListProps, AppError> {
         Self::find_list_by_targets_in(&*self.db.conn()?, target_type, target_ids)
@@ -92,7 +101,7 @@ impl PropertyRepository {
     /// The list properties of the given targets, on the given connection.
     pub fn find_list_by_targets_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_ids: &[String],
     ) -> Result<ListProps, AppError> {
         let mut result = ListProps::new();
@@ -367,7 +376,7 @@ impl PropertyRepository {
     /// definition is refused: a type is chosen only when a key is defined (ADR 047).
     pub fn upsert_scalar_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
         value: &str,
@@ -382,7 +391,7 @@ impl PropertyRepository {
     /// key comes in as it is written, even when it does not fit the type (ADR 046).
     pub fn take_in_scalar_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
         value: &str,
@@ -406,7 +415,7 @@ impl PropertyRepository {
     /// definition gets a provisional one of `list` (ADR 046).
     pub fn take_in_list_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
         values: &[String],
@@ -434,7 +443,7 @@ impl PropertyRepository {
     /// writes (`1.50` becomes `1.5`). A key with no definition is refused.
     pub fn write_scalar_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
         value: &str,
@@ -479,7 +488,7 @@ impl PropertyRepository {
     /// defined as a list.
     pub fn upsert_list_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
         values: &[String],
@@ -492,7 +501,7 @@ impl PropertyRepository {
     /// transaction.
     pub fn delete_property_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         key: &str,
     ) -> Result<(), AppError> {
@@ -511,7 +520,7 @@ impl PropertyRepository {
     /// transaction.
     pub fn delete_all_for_targets_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_ids: &[String],
     ) -> Result<(), AppError> {
         if target_ids.is_empty() {
@@ -536,21 +545,25 @@ impl PropertyRepository {
     /// Replaces the tags of a target on the given connection, as part of a larger transaction.
     pub fn sync_tags_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
         new_tags: &[String],
     ) -> Result<(), AppError> {
-        replace_list_in(conn, target_type, target_id, "tags", new_tags)
+        replace_list_in(conn, target_type, target_id, TAGS, new_tags)
     }
 
     /// The tags of one target, in sort order.
-    pub fn find_tags(&self, target_type: &str, target_id: &str) -> Result<Vec<String>, AppError> {
+    pub fn find_tags(
+        &self,
+        target_type: TargetType,
+        target_id: &str,
+    ) -> Result<Vec<String>, AppError> {
         Self::find_tags_in(&*self.db.conn()?, target_type, target_id)
     }
 
     pub fn find_tags_in(
         conn: &Connection,
-        target_type: &str,
+        target_type: TargetType,
         target_id: &str,
     ) -> Result<Vec<String>, AppError> {
         let mut stmt = conn.prepare(
@@ -756,7 +769,7 @@ pub fn list_values(value: &str) -> Vec<String> {
 /// Replaces a list property of a target with the given values.
 fn replace_list_in(
     conn: &Connection,
-    target_type: &str,
+    target_type: TargetType,
     target_id: &str,
     key: &str,
     values: &[String],
@@ -792,11 +805,82 @@ mod tests {
         let properties = PropertyRepository::new(Arc::clone(&db));
         let conn = db.conn().unwrap();
 
-        assert!(PropertyRepository::write_scalar_in(&conn, "item", "x", "undefined", "1").is_err());
+        assert!(PropertyRepository::write_scalar_in(
+            &conn,
+            TargetType::Item,
+            "x",
+            "undefined",
+            "1"
+        )
+        .is_err());
         properties
             .insert_definition("defined", "text", true)
             .unwrap();
-        assert!(PropertyRepository::write_scalar_in(&conn, "item", "x", "defined", "2").is_ok());
+        assert!(
+            PropertyRepository::write_scalar_in(&conn, TargetType::Item, "x", "defined", "2")
+                .is_ok()
+        );
+    }
+
+    /// A new database, and the repository of its properties.
+    fn properties() -> (tempfile::TempDir, Arc<Db>, PropertyRepository) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = Arc::new(Db::open(&dir.path().join("journal.db"), Arc::new(SystemClock)).unwrap());
+        initialize(&db, &IdGenerator::default()).unwrap();
+        (dir, Arc::clone(&db), PropertyRepository::new(db))
+    }
+
+    // 対象の種類のどの値も、2つのテーブルに入り、その種類で読み戻せる。
+    #[test]
+    fn the_tables_take_every_target_type() {
+        let (_dir, db, properties) = properties();
+        properties.insert_definition("kind", "text", true).unwrap();
+        properties
+            .insert_definition("member_list", "list", true)
+            .unwrap();
+        let conn = db.conn().unwrap();
+        let ids = ["x".to_string()];
+
+        for target_type in TargetType::ALL {
+            let value = target_type.as_str();
+            PropertyRepository::write_scalar_in(&conn, target_type, "x", "kind", value).unwrap();
+            PropertyRepository::upsert_list_in(
+                &conn,
+                target_type,
+                "x",
+                "member_list",
+                &[value.into()],
+            )
+            .unwrap();
+
+            let scalars = properties
+                .find_scalar_by_targets(target_type, &ids)
+                .unwrap();
+            let lists = properties.find_list_by_targets(target_type, &ids).unwrap();
+            assert_eq!(scalars["x"]["kind"], value);
+            assert_eq!(lists["x"]["member_list"], [value]);
+        }
+    }
+
+    // 対象の種類にない文字は、2つのテーブルが拒む。
+    #[test]
+    fn the_tables_refuse_a_target_type_that_is_no_target_type() {
+        let (_dir, db, _properties) = properties();
+        let conn = db.conn().unwrap();
+
+        let scalar = conn.execute(
+            "INSERT INTO properties (target_type, target_id, key, value) \
+             VALUES (:target_type, 'x', 'tags', 'a')",
+            rusqlite::named_params! { ":target_type": "elsewhere" },
+        );
+        let list = conn.execute(
+            "INSERT INTO property_list_items (target_type, target_id, key, sort_order, value) \
+             VALUES (:target_type, 'x', 'tags', 0, 'a')",
+            rusqlite::named_params! { ":target_type": "elsewhere" },
+        );
+
+        assert!(scalar.is_err());
+        assert!(list.is_err());
     }
 
     /// The epoch millis of a moment written in RFC 3339

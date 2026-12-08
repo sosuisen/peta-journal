@@ -4,6 +4,9 @@ use property_names::{type_of, ValueType};
 
 use crate::error::AppError;
 
+/// The name of the system key of the tags.
+pub const TAGS: &str = "tags";
+
 /// A key of a property, parsed from its name once at the boundary. Whether its values are a
 /// list follows from the name, so every device decides it alike, before any definition
 /// arrives (ADR 046).
@@ -34,7 +37,7 @@ impl PropertyKey {
     /// The key of the name. A name with a letter a key cannot have is refused.
     pub fn parse(name: &str) -> Result<PropertyKey, AppError> {
         validate_key(name)?;
-        Ok(if name == "tags" {
+        Ok(if name == TAGS {
             PropertyKey::List(ListKey::Tags)
         } else if type_of(name) == ValueType::List {
             PropertyKey::List(ListKey::User(UserListKey(name.to_string())))
@@ -69,7 +72,7 @@ impl PropertyKey {
     pub fn as_str(&self) -> &str {
         match self {
             PropertyKey::Scalar(ScalarKey(name)) => name,
-            PropertyKey::List(ListKey::Tags) => "tags",
+            PropertyKey::List(ListKey::Tags) => TAGS,
             PropertyKey::List(ListKey::User(UserListKey(name))) => name,
         }
     }

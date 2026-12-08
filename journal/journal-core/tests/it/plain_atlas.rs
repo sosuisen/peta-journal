@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use hmtid::Hmtid;
 use journal_core::domain::model::ItemPosition;
+use journal_core::domain::target_type::TargetType;
 use journal_core::infrastructure::persistence::{PageRepository, PropertyRepository};
 
 use crate::common::devices::{time_passes, two_devices, Device, ATLAS};
@@ -21,8 +22,14 @@ impl Device {
             .unwrap();
         let conn = self.core.items.db().conn().unwrap();
         for (key, value) in props {
-            PropertyRepository::write_scalar_in(&conn, "item", item.id.as_str(), key, value)
-                .unwrap();
+            PropertyRepository::write_scalar_in(
+                &conn,
+                TargetType::Item,
+                item.id.as_str(),
+                key,
+                value,
+            )
+            .unwrap();
         }
         item.id
     }
@@ -32,7 +39,7 @@ impl Device {
         let ids: Vec<String> = items.iter().map(|id| id.to_string()).collect();
         self.core
             .properties
-            .find_scalar_by_targets("item", &ids)
+            .find_scalar_by_targets(TargetType::Item, &ids)
             .unwrap()
     }
 }

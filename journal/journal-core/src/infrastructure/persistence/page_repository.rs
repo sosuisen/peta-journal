@@ -5,9 +5,10 @@ use std::sync::Arc;
 use anyhow::Context;
 use chrono::NaiveDate;
 use hmtid::Hmtid;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 
 use crate::domain::model::Page;
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 
 use super::db::Db;
@@ -230,21 +231,36 @@ impl PageRepository {
         })
     }
 
-    /// Changes a page's id on the given connection, as part of a larger transaction.
+    /// Changes a page's id on the given connection, as part of a larger transaction. The
+    /// records of its files are not changed here: `FileSyncStateRepository::rekey_page_in`
+    /// changes them, in the same transaction.
     pub fn rekey_in(tx: &Connection, old_id: &Hmtid, new_id: &Hmtid) -> Result<(), AppError> {
         let updates = [
             "UPDATE pages SET id = ? WHERE id = ?",
             "UPDATE pages SET parent_id = ? WHERE parent_id = ?",
             "UPDATE items SET page_id = ? WHERE page_id = ?",
             "UPDATE export_queue SET page_id = ? WHERE page_id = ?",
-            "UPDATE file_sync_state SET page_id = ? WHERE page_id = ?",
-            "UPDATE properties SET target_id = ? WHERE target_type = 'page' AND target_id = ?",
-            "UPDATE property_list_items SET target_id = ? WHERE target_type = 'page' AND target_id = ?",
+        ];
+        let property_updates = [
+            "UPDATE properties SET target_id = :new_id \
+             WHERE target_type = :page AND target_id = :old_id",
+            "UPDATE property_list_items SET target_id = :new_id \
+             WHERE target_type = :page AND target_id = :old_id",
         ];
         // Rows reference each other by page id; check constraints at commit, not per statement
         tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
         for sql in updates {
             tx.execute(sql, params![new_id.as_str(), old_id.as_str()])?;
+        }
+        for sql in property_updates {
+            tx.execute(
+                sql,
+                named_params! {
+                    ":new_id": new_id.as_str(),
+                    ":old_id": old_id.as_str(),
+                    ":page": TargetType::Page,
+                },
+            )?;
         }
         Ok(())
     }
@@ -321,7 +337,7 @@ fn resolve_parent_id(
     dir_path: &str,
     name: &str,
 ) -> rusqlite::Result<Option<Hmtid>> {
-    if name == "index" {
+    if name == Page::INDEX_NAME {
         // Index page's parent is the index page one level up
         if dir_path.is_empty() {
             return Ok(None);
@@ -331,10 +347,10 @@ fn resolve_parent_id(
             Some(pos) => &trimmed[..=pos],
             None => "",
         };
-        find_page_id(conn, parent_dir, "index")
+        find_page_id(conn, parent_dir, Page::INDEX_NAME)
     } else {
         // Non-index page's parent is the index page at the same dirPath
-        let found = find_page_id(conn, dir_path, "index")?;
+        let found = find_page_id(conn, dir_path, Page::INDEX_NAME)?;
         Ok(match found {
             Some(ref id) if id == page_id => None,
             other => other,

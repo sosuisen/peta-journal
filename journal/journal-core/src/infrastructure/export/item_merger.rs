@@ -12,8 +12,9 @@ use crate::application::markdown_parser::MarkdownParser;
 use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::model::{Item, Page};
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
 use crate::domain::search::SearchIndex;
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 use crate::infrastructure::persistence::item_repository::Deletion;
 use crate::infrastructure::persistence::property_repository::list_values;
@@ -26,7 +27,6 @@ use super::page_matcher::parse_id;
 use super::path_mapper;
 
 const RESERVED_KEYS: [&str; 5] = ["level", "collapsed", "transclude", "tags", "idx"];
-const ITEM_TARGET: &str = "item";
 
 /// Outcome of a merge.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,8 +115,9 @@ impl ItemMerger {
         let existing_ids: Vec<String> = existing.iter().map(|i| i.id.to_string()).collect();
         let tags_before = self.tags_of(&tx, existing_ids.clone())?;
         let scalars =
-            PropertyRepository::find_scalar_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
-        let lists = PropertyRepository::find_list_by_targets_in(&tx, ITEM_TARGET, &existing_ids)?;
+            PropertyRepository::find_scalar_by_targets_in(&tx, TargetType::Item, &existing_ids)?;
+        let lists =
+            PropertyRepository::find_list_by_targets_in(&tx, TargetType::Item, &existing_ids)?;
 
         let in_file = ItemRepository::find_in_file_dates_in(&tx, page_id)?;
 
@@ -188,7 +189,7 @@ impl ItemMerger {
             removed_ids.push(old.id.to_string());
             changed = true;
         }
-        PropertyRepository::delete_all_for_targets_in(&tx, ITEM_TARGET, &removed_ids)?;
+        PropertyRepository::delete_all_for_targets_in(&tx, TargetType::Item, &removed_ids)?;
 
         // (page_id, idx) is unique: if a surviving item is about to take another survivor's current
         // idx, park every survivor on a temporary idx first.
@@ -270,7 +271,7 @@ impl ItemMerger {
                 if body_changed {
                     PropertyRepository::sync_tags_in(
                         &tx,
-                        ITEM_TARGET,
+                        TargetType::Item,
                         id.as_str(),
                         &hashtag::extract_hashtags(&self.parser.parse(&fi.body)),
                     )?;
@@ -429,10 +430,10 @@ impl ItemMerger {
 
     /// The hashtags of the given items, each once.
     fn tags_of(&self, conn: &Connection, item_ids: Vec<String>) -> Result<Vec<String>, AppError> {
-        let lists = PropertyRepository::find_list_by_targets_in(conn, ITEM_TARGET, &item_ids)?;
+        let lists = PropertyRepository::find_list_by_targets_in(conn, TargetType::Item, &item_ids)?;
         let tags: BTreeSet<String> = lists
             .into_values()
-            .filter_map(|mut l| l.remove("tags"))
+            .filter_map(|mut l| l.remove(TAGS))
             .flatten()
             .collect();
         Ok(tags.into_iter().collect())
@@ -464,7 +465,7 @@ impl ItemMerger {
         let mut changed = false;
         for (k, v) in &want {
             if have.get(*k).map(String::as_str) != Some(*v) {
-                match PropertyRepository::take_in_scalar_in(conn, ITEM_TARGET, item_id, k, v) {
+                match PropertyRepository::take_in_scalar_in(conn, TargetType::Item, item_id, k, v) {
                     Ok(_) => changed = true,
                     Err(e) => tracing::warn!("Skipping property {k}={v} on item {item_id}: {e}"),
                 }
@@ -472,7 +473,7 @@ impl ItemMerger {
         }
         for key in have.keys() {
             if !want.iter().any(|(k, _)| *k == key.as_str()) {
-                PropertyRepository::delete_property_in(conn, ITEM_TARGET, item_id, key)?;
+                PropertyRepository::delete_property_in(conn, TargetType::Item, item_id, key)?;
                 changed = true;
             }
         }
@@ -498,13 +499,13 @@ impl ItemMerger {
             want.push(k);
             let values = list_values(v);
             if have.get(k) != Some(&values) {
-                PropertyRepository::take_in_list_in(conn, ITEM_TARGET, item_id, k, &values)?;
+                PropertyRepository::take_in_list_in(conn, TargetType::Item, item_id, k, &values)?;
                 changed = true;
             }
         }
         for key in have.keys() {
-            if key != "tags" && !want.contains(&key.as_str()) {
-                PropertyRepository::delete_property_in(conn, ITEM_TARGET, item_id, key)?;
+            if key != TAGS && !want.contains(&key.as_str()) {
+                PropertyRepository::delete_property_in(conn, TargetType::Item, item_id, key)?;
                 changed = true;
             }
         }
@@ -751,7 +752,7 @@ fn same_content(
         here.insert(k, v.clone());
     }
     for (k, v) in lists.get(id).into_iter().flatten() {
-        if k != "tags" {
+        if k != TAGS {
             here.insert(k, v.join(","));
         }
     }

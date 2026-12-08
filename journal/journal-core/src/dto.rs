@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::application::markdown_parser::MarkdownParser;
 use crate::domain::model::{BacklinkEntry, Item, Page, SearchResult};
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 use crate::infrastructure::persistence::{ItemRepository, PropertyRepository};
 
@@ -187,8 +188,6 @@ pub struct ItemDtoAssembler {
     items: ItemRepository,
 }
 
-const ITEM_TARGET: &str = "item";
-const PAGE_TARGET: &str = "page";
 /// How deep a transclusion inside a transclusion is followed.
 const MAX_TRANSCLUSION_DEPTH: usize = 5;
 
@@ -202,10 +201,10 @@ impl ItemDtoAssembler {
         let id = page.id.to_string();
         let scalars = self
             .properties
-            .find_scalar_by_targets(PAGE_TARGET, std::slice::from_ref(&id))?;
+            .find_scalar_by_targets(TargetType::Page, std::slice::from_ref(&id))?;
         let lists = self
             .properties
-            .find_list_by_targets(PAGE_TARGET, std::slice::from_ref(&id))?;
+            .find_list_by_targets(TargetType::Page, std::slice::from_ref(&id))?;
         Ok(page_dto_with(page, scalars.get(&id), lists.get(&id)))
     }
 
@@ -214,18 +213,22 @@ impl ItemDtoAssembler {
         let id = item.id.to_string();
         let scalars = self
             .properties
-            .find_scalar_by_targets(ITEM_TARGET, std::slice::from_ref(&id))?;
+            .find_scalar_by_targets(TargetType::Item, std::slice::from_ref(&id))?;
         let lists = self
             .properties
-            .find_list_by_targets(ITEM_TARGET, std::slice::from_ref(&id))?;
+            .find_list_by_targets(TargetType::Item, std::slice::from_ref(&id))?;
         Ok(item_dto(item, scalars.get(&id), lists.get(&id)))
     }
 
     /// Converts items in order, loading all their properties at once.
     pub fn to_dtos(&self, items: &[Item]) -> Result<Vec<ItemDto>, AppError> {
         let ids: Vec<String> = items.iter().map(|i| i.id.to_string()).collect();
-        let scalars = self.properties.find_scalar_by_targets(ITEM_TARGET, &ids)?;
-        let lists = self.properties.find_list_by_targets(ITEM_TARGET, &ids)?;
+        let scalars = self
+            .properties
+            .find_scalar_by_targets(TargetType::Item, &ids)?;
+        let lists = self
+            .properties
+            .find_list_by_targets(TargetType::Item, &ids)?;
         Ok(items
             .iter()
             .map(|item| {

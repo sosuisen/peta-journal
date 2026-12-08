@@ -9,9 +9,10 @@ use hmtid::Hmtid;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::domain::model::{Item, ItemPatch, ItemPlacement};
+use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 
-use super::db::{placeholders, Db};
+use super::db::Db;
 use super::page_repository::parse;
 
 /// Not in the index alphabet, so a parked index never equals a real one.
@@ -29,13 +30,14 @@ const SELECT_ITEMS: &str =
      FROM items b JOIN pages p ON b.page_id = p.id ";
 
 /// Leaves out the items that have a value for a property. A value is a row in one of the two
-/// tables: `properties` for one value, and `property_list_items` for a list.
+/// tables: `properties` for one value, and `property_list_items` for a list. It takes the key
+/// as `:key` and the target type of an item as `:item`.
 const WITHOUT_ITEM_PROPERTY: &str = "AND NOT EXISTS (\
        SELECT 1 FROM properties pr \
-       WHERE pr.target_type = 'item' AND pr.target_id = b.id AND pr.key = ?) \
+       WHERE pr.target_type = :item AND pr.target_id = b.id AND pr.key = :key) \
      AND NOT EXISTS (\
        SELECT 1 FROM property_list_items pl \
-       WHERE pl.target_type = 'item' AND pl.target_id = b.id AND pl.key = ?) ";
+       WHERE pl.target_type = :item AND pl.target_id = b.id AND pl.key = :key) ";
 
 /// An item and all its descendants, by a recursive query on parent_id, in page order.
 const SELECT_ITEM_WITH_DESCENDANTS: &str = "WITH RECURSIVE descendants AS (\
@@ -184,19 +186,26 @@ impl ItemRepository {
         if types.is_empty() {
             return Ok(Vec::new());
         }
-        let mut params: Vec<&dyn rusqlite::ToSql> =
-            types.iter().map(|t| t as &dyn rusqlite::ToSql).collect();
+        let names: Vec<String> = (0..types.len()).map(|i| format!(":type{i}")).collect();
+        let mut params: Vec<(&str, &dyn rusqlite::ToSql)> = names
+            .iter()
+            .zip(types)
+            .map(|(name, t)| (name.as_str(), t as &dyn rusqlite::ToSql))
+            .collect();
         let mut without = "";
         if let Some(key) = &without_property {
             without = WITHOUT_ITEM_PROPERTY;
-            params.extend([key as &dyn rusqlite::ToSql, key]);
+            params.extend([
+                (":key", key as &dyn rusqlite::ToSql),
+                (":item", &TargetType::Item),
+            ]);
         }
         let sql = format!(
             "{SELECT_ITEMS}WHERE b.id IN (SELECT item_id FROM item_types WHERE type IN ({})) \
              {without}ORDER BY b.created_date DESC",
-            placeholders(types.len())
+            names.join(",")
         );
-        self.query_items(&sql, &params)
+        read_items(&*self.db.conn()?, &sql, params.as_slice())
     }
 
     /// All items that transclude the given source item.
@@ -524,6 +533,15 @@ fn query_items_in(
     conn: &Connection,
     sql: &str,
     params: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Item>, AppError> {
+    read_items(conn, sql, params)
+}
+
+/// The items a query finds, with its parameters by position or by name.
+fn read_items<P: rusqlite::Params>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
 ) -> Result<Vec<Item>, AppError> {
     let mut stmt = conn.prepare(sql)?;
     let mut rows = stmt.query(params)?;

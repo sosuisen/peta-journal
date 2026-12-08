@@ -12,8 +12,9 @@ use crate::domain::id_generator::IdGenerator;
 use crate::domain::journal_name;
 use crate::domain::model::{BacklinkEntry, Item, Page};
 use crate::domain::nfc::to_nfc;
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
 use crate::domain::search::SearchIndex;
+use crate::domain::target_type::TargetType;
 use crate::domain::wikilink;
 use crate::error::AppError;
 use crate::infrastructure::export::export_service::MarkdownExportService;
@@ -22,7 +23,6 @@ use crate::infrastructure::persistence::property_repository::{
 };
 use crate::infrastructure::persistence::{ItemRepository, PageRepository, PropertyRepository};
 
-const PAGE_TARGET: &str = "page";
 /// The keys of the front matter that are not scalar properties: the page's own id and dates,
 /// and the tags with the name they had before.
 const FRONT_MATTER_KEYS: [&str; 5] = ["id", "created", "modified", "tags", "tag"];
@@ -216,9 +216,12 @@ impl PageService {
             return Ok(Some(page));
         }
         let index_dir = format!("{dir}{file_name}/");
-        if let Some(page) =
-            PageRepository::find_by_type_dir_path_file_name_in(tx, "doc", &index_dir, "index")?
-        {
+        if let Some(page) = PageRepository::find_by_type_dir_path_file_name_in(
+            tx,
+            "doc",
+            &index_dir,
+            Page::INDEX_NAME,
+        )? {
             return Ok(Some(page));
         }
         Ok(
@@ -228,7 +231,10 @@ impl PageService {
             .into_iter()
             .chain(
                 PageRepository::find_by_type_dir_path_file_name_ignoring_case_in(
-                    tx, "doc", &index_dir, "index",
+                    tx,
+                    "doc",
+                    &index_dir,
+                    Page::INDEX_NAME,
                 )?,
             )
             .next(),
@@ -258,7 +264,7 @@ impl PageService {
         }
 
         // Prevent demoting an index page that still has children
-        if existing.name == "index" && file_name != "index" {
+        if existing.is_index() && file_name != Page::INDEX_NAME {
             let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
@@ -290,13 +296,13 @@ impl PageService {
         }
 
         // Ensure ancestor index pages exist for the new dir_path
-        if dir_path.is_some() && file_name != "index" {
+        if dir_path.is_some() && file_name != Page::INDEX_NAME {
             self.make_ancestor_pages_in(tx, &new_dir_path, true, effects)?;
         }
 
         // Detect dir_path change for index pages to propagate to descendants
         let old_dir_path = existing.dir_path.clone();
-        let dir_path_changed = existing.name == "index" && new_dir_path != old_dir_path;
+        let dir_path_changed = existing.is_index() && new_dir_path != old_dir_path;
 
         let updated = Page {
             dir_path: new_dir_path.clone(),
@@ -324,10 +330,10 @@ impl PageService {
         let id = page_id.to_string();
         let scalars = self
             .properties
-            .find_scalar_by_targets(PAGE_TARGET, std::slice::from_ref(&id))?;
+            .find_scalar_by_targets(TargetType::Page, std::slice::from_ref(&id))?;
         let lists = self
             .properties
-            .find_list_by_targets(PAGE_TARGET, std::slice::from_ref(&id))?;
+            .find_list_by_targets(TargetType::Page, std::slice::from_ref(&id))?;
         Ok((scalars, lists))
     }
 
@@ -389,21 +395,28 @@ impl PageService {
         let mut effects = AfterCommit::default();
         if value_type == "tags" || value_type == "list" {
             let values = list_values(value);
-            if key == "tags" {
-                let before = PropertyRepository::find_tags_in(&tx, PAGE_TARGET, page_id.as_str())?;
-                PropertyRepository::sync_tags_in(&tx, PAGE_TARGET, page_id.as_str(), &values)?;
+            if key == TAGS {
+                let before =
+                    PropertyRepository::find_tags_in(&tx, TargetType::Page, page_id.as_str())?;
+                PropertyRepository::sync_tags_in(&tx, TargetType::Page, page_id.as_str(), &values)?;
                 effects.tag_changes.push((before, values));
             } else {
                 PropertyRepository::upsert_list_in(
                     &tx,
-                    PAGE_TARGET,
+                    TargetType::Page,
                     page_id.as_str(),
                     key,
                     &values,
                 )?;
             }
         } else {
-            PropertyRepository::upsert_scalar_in(&tx, PAGE_TARGET, page_id.as_str(), key, value)?;
+            PropertyRepository::upsert_scalar_in(
+                &tx,
+                TargetType::Page,
+                page_id.as_str(),
+                key,
+                value,
+            )?;
         }
         self.touch_and_commit(tx, &page, effects)
     }
@@ -413,7 +426,7 @@ impl PageService {
     /// The tags of the page.
     pub fn page_tags(&self, page_id: &Hmtid) -> Result<Vec<String>, AppError> {
         let conn = self.items.db().conn()?;
-        PropertyRepository::find_tags_in(&conn, PAGE_TARGET, page_id.as_str())
+        PropertyRepository::find_tags_in(&conn, TargetType::Page, page_id.as_str())
     }
 
     pub fn replace_page_tags(
@@ -423,9 +436,9 @@ impl PageService {
     ) -> Result<Vec<String>, AppError> {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
-        let before = PropertyRepository::find_tags_in(&tx, PAGE_TARGET, page_id.as_str())?;
+        let before = PropertyRepository::find_tags_in(&tx, TargetType::Page, page_id.as_str())?;
         if before != tags {
-            PropertyRepository::sync_tags_in(&tx, PAGE_TARGET, page_id.as_str(), tags)?;
+            PropertyRepository::sync_tags_in(&tx, TargetType::Page, page_id.as_str(), tags)?;
         }
         tx.commit()?;
         Ok(before)
@@ -443,13 +456,13 @@ impl PageService {
         let tx = conn.immediate()?;
         let id = page_id.to_string();
         let ids = std::slice::from_ref(&id);
-        let scalars = PropertyRepository::find_scalar_by_targets_in(&tx, PAGE_TARGET, ids)?
+        let scalars = PropertyRepository::find_scalar_by_targets_in(&tx, TargetType::Page, ids)?
             .remove(&id)
             .unwrap_or_default();
-        let mut lists = PropertyRepository::find_list_by_targets_in(&tx, PAGE_TARGET, ids)?
+        let mut lists = PropertyRepository::find_list_by_targets_in(&tx, TargetType::Page, ids)?
             .remove(&id)
             .unwrap_or_default();
-        lists.remove("tags");
+        lists.remove(TAGS);
         let definitions = PropertyRepository::find_definitions_in(&tx)?;
         let mut changed = false;
         for (key, value) in front_matter {
@@ -465,12 +478,13 @@ impl PageService {
             if PropertyKey::parse(key).is_ok_and(|key| key.is_user_list()) {
                 let values = list_values(value);
                 if lists.get(key).is_none_or(|have| *have != values) {
-                    PropertyRepository::take_in_list_in(&tx, PAGE_TARGET, &id, key, &values)?;
+                    PropertyRepository::take_in_list_in(&tx, TargetType::Page, &id, key, &values)?;
                     changed = true;
                 }
             } else if scalars.get(key) != Some(value) {
                 // A line written by hand may not fit; the rest of the file still comes in
-                match PropertyRepository::take_in_scalar_in(&tx, PAGE_TARGET, &id, key, value) {
+                match PropertyRepository::take_in_scalar_in(&tx, TargetType::Page, &id, key, value)
+                {
                     Ok(()) => changed = true,
                     Err(e) => {
                         tracing::warn!("Skipping property {key}={value} on page {page_id}: {e}")
@@ -483,7 +497,7 @@ impl PageService {
             .chain(lists.keys())
             .filter(|key| !front_matter.contains_key(*key));
         for key in gone {
-            PropertyRepository::delete_property_in(&tx, PAGE_TARGET, &id, key)?;
+            PropertyRepository::delete_property_in(&tx, TargetType::Page, &id, key)?;
             changed = true;
         }
         PropertyRepository::drop_unused_provisional_in(&tx)?;
@@ -627,12 +641,12 @@ impl PageService {
         let page = self.require_page(page_id)?;
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
-        let before = if key == "tags" {
-            PropertyRepository::find_tags_in(&tx, PAGE_TARGET, page_id.as_str())?
+        let before = if key == TAGS {
+            PropertyRepository::find_tags_in(&tx, TargetType::Page, page_id.as_str())?
         } else {
             Vec::new()
         };
-        PropertyRepository::delete_property_in(&tx, PAGE_TARGET, page_id.as_str(), key)?;
+        PropertyRepository::delete_property_in(&tx, TargetType::Page, page_id.as_str(), key)?;
         let mut effects = AfterCommit::default();
         effects.tag_changes.push((before, Vec::new()));
         self.touch_and_commit(tx, &page, effects)
@@ -729,10 +743,10 @@ impl PageService {
         effects: &mut AfterCommit,
     ) -> Result<(), AppError> {
         let page_id = &page.id;
-        if page.name == "index" && page.dir_path.is_empty() {
+        if page.is_index() && page.dir_path.is_empty() {
             return Err(AppError::bad_request("Cannot delete the root index page."));
         }
-        if page.name == "index" {
+        if page.is_index() {
             let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
@@ -746,16 +760,16 @@ impl PageService {
             .iter()
             .map(|i| i.id.to_string())
             .collect();
-        let mut tags = PropertyRepository::find_tags_in(tx, PAGE_TARGET, page_id.as_str())?;
+        let mut tags = PropertyRepository::find_tags_in(tx, TargetType::Page, page_id.as_str())?;
         for id in &item_ids {
-            tags.extend(PropertyRepository::find_tags_in(tx, "item", id)?);
+            tags.extend(PropertyRepository::find_tags_in(tx, TargetType::Item, id)?);
         }
         tags.sort();
         tags.dedup();
-        PropertyRepository::delete_all_for_targets_in(tx, "item", &item_ids)?;
+        PropertyRepository::delete_all_for_targets_in(tx, TargetType::Item, &item_ids)?;
         PropertyRepository::delete_all_for_targets_in(
             tx,
-            PAGE_TARGET,
+            TargetType::Page,
             std::slice::from_ref(&page_id.to_string()),
         )?;
         // The items, their types and the page's place in the export queue go with the page,
@@ -878,7 +892,7 @@ impl PageService {
         if page.page_type != "doc" {
             return None;
         }
-        let path = if page.name == "index" {
+        let path = if page.is_index() {
             page.dir_path.trim_end_matches('/').to_string()
         } else {
             format!("{}{}", page.dir_path, page.name)
@@ -924,8 +938,13 @@ impl PageService {
             current_dir.push('/');
             let index_dir = current_dir.clone();
 
-            if PageRepository::find_by_type_dir_path_file_name_in(tx, "doc", &index_dir, "index")?
-                .is_some()
+            if PageRepository::find_by_type_dir_path_file_name_in(
+                tx,
+                "doc",
+                &index_dir,
+                Page::INDEX_NAME,
+            )?
+            .is_some()
             {
                 continue;
             }
@@ -937,7 +956,7 @@ impl PageService {
                     tx,
                     &Page {
                         dir_path: index_dir.clone(),
-                        name: "index".to_string(),
+                        name: Page::INDEX_NAME.to_string(),
                         modified_date: self.items.db().now_millis(),
                         ..page
                     },
@@ -948,7 +967,13 @@ impl PageService {
                 effects.indexed.push((renamed, Vec::new()));
             } else {
                 let now = self.items.db().now_millis();
-                let page = Page::new(self.ids.generate_page_id(), &index_dir, "index", "doc", now);
+                let page = Page::new(
+                    self.ids.generate_page_id(),
+                    &index_dir,
+                    Page::INDEX_NAME,
+                    "doc",
+                    now,
+                );
                 let page = PageRepository::save_in(tx, &page)?;
                 ItemRepository::save_in(
                     tx,
@@ -988,7 +1013,7 @@ impl PageService {
                 .indexed
                 .push((updated, ItemRepository::find_by_page_id_in(tx, &child.id)?));
             effects.exported.insert(child.id.clone());
-            if child.name == "index" {
+            if child.is_index() {
                 self.propagate_dir_path_change_in(
                     tx,
                     &child.id,
