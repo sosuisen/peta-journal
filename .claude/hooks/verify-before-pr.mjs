@@ -35,9 +35,12 @@
 //   error in the checks answers "deny", and the pull request waits until it is fixed.
 // - Claude Code lets the command run when a hook fails or times out, unless the hook sets
 //   `onFailure: "block"` (.claude/settings.json), or exits with 2 (#1819). So every end but an
-//   answer exits with 2: an input that is not JSON, an error, a promise that never settles. Checks
-//   that run past DEADLINE are stopped with a "deny", before the timeout of the setting, for a
-//   Claude Code too old to read `onFailure`. The programs that the steps started are not stopped.
+//   answer exits with 2: an error, a promise that never settles. A command that cannot be read (an
+//   input that is not JSON, an error of the reader) is stopped only when it has the word gh, and
+//   let pass otherwise, so that a broken reader does not stop every command (the developer
+//   decided, 2026-12-08). Checks that run past DEADLINE are stopped with a "deny", before the
+//   timeout of the setting, for a Claude Code too old to read `onFailure`. The programs that the
+//   steps started are not stopped.
 // - The newer of main and the branch is used, for every file of the checks (VERIFICATION).
 //   Claude Code runs this script from the checkout where it started, which must be on main. So a
 //   branch made before the hook still gets it. When main changed a file of the checks after the
@@ -656,9 +659,27 @@ const lf = (s) => s.replace(/\r\n/g, '\n').trim();
 // that this code is older than main
 const running = lf(readFileSync(fileURLToPath(import.meta.url), 'utf8'));
 
-const input = JSON.parse(readFileSync(0, 'utf8'));
-const command = input.tool_input?.command ?? '';
-const pullRequest = pullRequestOf(command);
+// The word gh, as a program: not `ghost`, `--high` or `sigh-gh`
+const GH_WORD = /(?:^|[^\w-])gh(?:[^\w-]|$)/;
+
+let raw = '';
+let input;
+let pullRequest;
+try {
+  raw = readFileSync(0, 'utf8');
+  input = JSON.parse(raw);
+  pullRequest = pullRequestOf(input.tool_input?.command ?? '');
+} catch (e) {
+  // The command could not be read. A pull request needs gh, so only a command with the word gh is
+  // stopped: an error of this reader must not stop `git status` in every session (the developer
+  // decided, 2026-12-08, #1819). The command is looked at as written, or the raw input when it is
+  // not JSON
+  const command = input?.tool_input?.command;
+  const text = input === undefined ? raw : typeof command === 'string' ? command : JSON.stringify(command ?? '');
+  if (!GH_WORD.test(text)) process.exit(0);
+  process.stderr.write(`PRの前の検証が、ghのコマンドを読めませんでした。PRを止めます。\n${e?.stack ?? e}\n`);
+  process.exit(2);
+}
 if (pullRequest === undefined) process.exit(0);
 
 // From here on, an error stops the pull request. Before here, it would stop every command

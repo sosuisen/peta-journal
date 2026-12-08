@@ -447,8 +447,8 @@ test('the hook of the branch runs when the branch changed it', () => {
   const repo = repository();
   const hook = readFileSync(join(repo.branch, HOOK), 'utf8');
   const marked = hook.replace(
-    "const input = JSON.parse(readFileSync(0, 'utf8'));",
-    "const input = JSON.parse(readFileSync(0, 'utf8'));\nappendFileSync(process.env.RAN, 'branch hook\\n');",
+    '  input = JSON.parse(raw);',
+    "  input = JSON.parse(raw);\n  appendFileSync(process.env.RAN, 'branch hook\\n');",
   );
   assert.notEqual(marked, hook);
   write(repo.branch, HOOK, marked);
@@ -668,9 +668,9 @@ export const runJob = ${runJob};
 `;
 
 // フックが答えを出さずに終わっても、PRは通らない。どの道で終わっても、終了コードは0（答えを出した）か2（止める）である。Claude Codeは、そのほかの終了コードを、止めない失敗として扱うため（#1819）。
-test('the hook ends with an answer or with exit code 2 when its input is not json, or when a check never settles', () => {
+test('the hook ends with an answer or with exit code 2 when its input of gh is not json, or when a check never settles', () => {
   const repo = repository();
-  const broken = runHookProcess(repo, undefined, undefined, { input: 'not json' });
+  const broken = runHookProcess(repo, undefined, undefined, { input: '{"tool_input": {"command": "gh pr create"' });
   assert.equal(broken.status, 2, broken.stdout);
 
   // A promise that never settles ends the process with nothing left to run
@@ -746,9 +746,8 @@ test('the hook stops when it started from a file older than main, even if the fi
   // A function gives the text as it is: in a string, `$` and the mark after it would be read as a
   // pattern of the replacement, and the hook has such marks in its comments
   const older = onMain.replace(
-    "const input = JSON.parse(readFileSync(0, 'utf8'));",
-    () =>
-      `const input = JSON.parse(readFileSync(0, 'utf8'));\nwriteFileSync(fileURLToPath(import.meta.url), ${JSON.stringify(onMain)});`,
+    '  input = JSON.parse(raw);',
+    () => `  input = JSON.parse(raw);\n  writeFileSync(fileURLToPath(import.meta.url), ${JSON.stringify(onMain)});`,
   );
   assert.notEqual(older, onMain);
   write(repo.main, HOOK, older);
