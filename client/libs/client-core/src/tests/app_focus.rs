@@ -123,7 +123,10 @@ fn the_edit_does_not_come_back_when_its_item_is_gone() {
 fn the_cursor_goes_to_the_end_of_a_body_that_got_shorter() {
     let mut h = editing_a();
     app_left_while_editing_a(&mut h, 5);
-    page_read_again(&mut h, vec![item("a", 1, "日本"), item("b", 1, "body of b")]);
+    page_read_again(
+        &mut h,
+        vec![item("a", 1, "日本"), item("b", 1, "body of b")],
+    );
     h.send(Event::AppGotFocus);
     assert!(h.model.state.is_editing("a"));
     assert_eq!(asked_to_edit(&h), Some(("a".into(), Some(2))));

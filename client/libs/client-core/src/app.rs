@@ -210,6 +210,22 @@ pub enum Event {
     EditFinished {
         item_id: String,
     },
+    /// The editor of an item lost the focus, with the cursor `cursor` characters into its
+    /// Markdown (ADR 043). The edit ends as on `EditFinished`. When the app lost the focus too,
+    /// the edit comes back on `AppGotFocus` (#1829). `app_focused` is whether the app still had
+    /// the focus when the editor lost it: a shell may tell the blur of the editor and the loss
+    /// of the focus of the app in either order.
+    EditorBlurred {
+        item_id: String,
+        cursor: usize,
+        app_focused: bool,
+    },
+    /// The app lost the focus: the user went to another window, or the app went to the
+    /// background.
+    AppLostFocus,
+    /// The app got the focus again. The edit that ended as the app lost the focus comes back,
+    /// with its cursor (#1829).
+    AppGotFocus,
     /// The shell is about to close. The core saves what was typed and not saved yet at once,
     /// without waiting for the auto-save, and answers with `Effect::Close` once the server has
     /// answered these saves and every call sent before (#1418). The core sends it to itself too,
@@ -1304,6 +1320,8 @@ pub struct Model {
     pub next_timer_id: u64,
     pub undo_syncs: ops::undo_replay::UndoSyncs,
     pub history: screens::history::History,
+    /// The focus of the app, and the edit that ended as the app lost it (#1829).
+    pub app_focus: ops::app_focus::AppFocus,
 }
 
 impl Default for Model {
@@ -1345,6 +1363,7 @@ impl Default for Model {
             next_timer_id: 1,
             undo_syncs: Default::default(),
             history: Default::default(),
+            app_focus: Default::default(),
         }
     }
 }
@@ -1463,6 +1482,13 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             ops::outline_events::typed(model, &item_id, body, cursor)
         }
         EditFinished { item_id } => ops::edit::finish_edit(model, &item_id),
+        EditorBlurred {
+            item_id,
+            cursor,
+            app_focused,
+        } => ops::app_focus::editor_blurred(model, &item_id, cursor, app_focused),
+        AppLostFocus => ops::app_focus::lost(model),
+        AppGotFocus => ops::app_focus::got(model),
         Closing => ops::edit::closing(model),
         EnterPressed {
             item_id,
