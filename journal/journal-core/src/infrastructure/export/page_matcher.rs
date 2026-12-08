@@ -21,6 +21,7 @@ use crate::domain::search::SearchIndex;
 use crate::error::AppError;
 use crate::infrastructure::persistence::{ItemRepository, PageRepository};
 
+use super::file_sync_state::FileSyncStateRepository;
 use super::path_mapper::{self, PageLocation};
 
 /// The page a file belongs to.
@@ -216,6 +217,7 @@ impl PageMatcher {
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
         PageRepository::rekey_in(&tx, &page.id, new_id)?;
+        FileSyncStateRepository::rekey_page_in(&tx, &page.id, new_id)?;
         let rekeyed = PageRepository::find_by_id_in(&tx, new_id)?
             .ok_or_else(|| AppError::internal(format!("Page vanished after rekey: {new_id}")))?;
         tx.commit()?;

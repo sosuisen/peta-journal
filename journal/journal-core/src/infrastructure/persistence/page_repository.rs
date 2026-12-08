@@ -231,14 +231,15 @@ impl PageRepository {
         })
     }
 
-    /// Changes a page's id on the given connection, as part of a larger transaction.
+    /// Changes a page's id on the given connection, as part of a larger transaction. The
+    /// records of its files are not changed here: `FileSyncStateRepository::rekey_page_in`
+    /// changes them, in the same transaction.
     pub fn rekey_in(tx: &Connection, old_id: &Hmtid, new_id: &Hmtid) -> Result<(), AppError> {
         let updates = [
             "UPDATE pages SET id = ? WHERE id = ?",
             "UPDATE pages SET parent_id = ? WHERE parent_id = ?",
             "UPDATE items SET page_id = ? WHERE page_id = ?",
             "UPDATE export_queue SET page_id = ? WHERE page_id = ?",
-            "UPDATE file_sync_state SET page_id = ? WHERE page_id = ?",
         ];
         let property_updates = [
             "UPDATE properties SET target_id = :new_id \

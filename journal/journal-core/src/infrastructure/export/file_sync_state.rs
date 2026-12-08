@@ -312,6 +312,20 @@ impl FileSyncStateRepository {
         Ok(())
     }
 
+    /// Gives the records of the files of a page the new id of the page, on the given
+    /// connection, as part of the transaction that changes the id of the page.
+    pub fn rekey_page_in(
+        conn: &Connection,
+        old_id: &Hmtid,
+        new_id: &Hmtid,
+    ) -> Result<(), AppError> {
+        conn.execute(
+            "UPDATE file_sync_state SET page_id = :new_id WHERE page_id = :old_id",
+            named_params! { ":new_id": new_id.as_str(), ":old_id": old_id.as_str() },
+        )?;
+        Ok(())
+    }
+
     pub fn delete_by_page_id(&self, page_id: &Hmtid) -> Result<(), AppError> {
         let conn = self.db.conn()?;
         conn.execute(
@@ -435,6 +449,21 @@ mod tests {
         let read = SyncStatus::column_result(ValueRef::Text(b"elsewhere"));
 
         assert!(read.is_err());
+    }
+
+    // ページのidが変わると、そのページのファイルの記録は、新しいidのものになる。
+    #[test]
+    fn the_records_of_the_files_of_a_page_take_its_new_id() {
+        let (_dir, db, states, page) = states_of_a_page();
+        states
+            .upsert_synced("docs/notes.md", &page, "hash", 1, 2, 3)
+            .unwrap();
+        let new_id = IdGenerator::default().generate_page_id();
+
+        FileSyncStateRepository::rekey_page_in(&db.conn().unwrap(), &page, &new_id).unwrap();
+
+        let state = states.find_by_path("docs/notes.md").unwrap().unwrap();
+        assert_eq!(state.page_id, new_id);
     }
 
     // 中の日付がファイルの更新時刻より遅ければ、前回の同期は中の日付になる。
