@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AskedOps, deferredKey } from './asked';
-import type { DeferredKey } from './border/peta-types';
+import type { DeferredKey, PageScroll } from './border/peta-types';
 import { outline, shell } from './test/screens';
 
 beforeEach(() => {
@@ -376,6 +376,21 @@ describe('the scroll to an item', () => {
     wasm.ask(1, { kind: 'ScrollToItem', item_id: 'a', smooth: true });
 
     expect(scrolled).toEqual([['a', true]]);
+    expect(wasm.answers).toEqual([]);
+  });
+});
+
+// ページのスクロール
+describe('the scroll of the page', () => {
+  // スクロールは知らせなので、アウトラインに渡すだけで、答えない。
+  test('the outline scrolls, and no answer goes back', () => {
+    const { wasm, asked } = shell();
+    const scrolled: PageScroll[] = [];
+    asked.pager = scroll => scrolled.push(scroll);
+
+    wasm.ask(1, { kind: 'ScrollPage', value: { kind: 'HalfDown' } });
+
+    expect(scrolled).toEqual([{ kind: 'HalfDown' }]);
     expect(wasm.answers).toEqual([]);
   });
 });
