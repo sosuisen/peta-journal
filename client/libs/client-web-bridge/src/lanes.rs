@@ -21,7 +21,7 @@ pub enum Lane {
 /// the dialog of the browser answers OK to Enter.
 pub fn lane_of(op: &UiOp) -> Lane {
     match op {
-        UiOp::FocusEditor { .. } | UiOp::ScrollToItem { .. } => Lane::Shell,
+        UiOp::FocusEditor { .. } | UiOp::ScrollToItem { .. } | UiOp::ScrollPage(_) => Lane::Shell,
         UiOp::ConfirmDestructive(_) => Lane::Question,
         UiOp::LocalNow
         | UiOp::SetTitle(_)
@@ -41,6 +41,7 @@ pub fn lane_of(op: &UiOp) -> Lane {
 mod tests {
     use super::*;
     use client_core_api::effects::UiOp;
+    use client_core_api::keys::PageScroll;
 
     // 時計とwindowのAPIで済む画面の操作は、wasmがこなす。
     #[test]
@@ -75,9 +76,9 @@ mod tests {
         assert_eq!(lane_of(&op), Lane::Question);
     }
 
-    // 編集欄へのフォーカスと項目までのスクロールは、シェルへ渡す。
+    // 編集欄へのフォーカス、項目までのスクロール、ページのスクロールは、シェルへ渡す。
     #[test]
-    fn the_focus_of_an_editor_and_a_scroll_to_an_item_go_to_the_shell() {
+    fn the_focus_of_an_editor_and_the_scrolls_go_to_the_shell() {
         let ops = [
             UiOp::FocusEditor {
                 item_id: Some("i1".into()),
@@ -87,6 +88,7 @@ mod tests {
                 item_id: "i1".into(),
                 smooth: true,
             },
+            UiOp::ScrollPage(PageScroll::HalfDown),
         ];
 
         for op in ops {
