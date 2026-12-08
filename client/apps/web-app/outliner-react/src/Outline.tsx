@@ -75,10 +75,16 @@ export default function Outline({ header, footer }: Props) {
       });
     };
     // At once, as a scroll that the keyboard asks for goes on with the next key
+    // To a whole pixel, the same up and down: half a screen down and back up end where they began
     asked.pager = scroll => {
       const list = viewport.current;
-      list?.scrollBy({
-        top: list.clientHeight * PAGE_SCROLL_SCREENS[scroll.kind],
+      if (list === null) {
+        return;
+      }
+      const screens = PAGE_SCROLL_SCREENS[scroll.kind];
+      const distance = Math.round(list.clientHeight * Math.abs(screens));
+      list.scrollTo({
+        top: list.scrollTop + Math.sign(screens) * distance,
         behavior: 'instant',
       });
     };

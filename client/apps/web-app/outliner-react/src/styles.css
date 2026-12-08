@@ -834,9 +834,12 @@ app-journal {
 }
 .page-header {
   padding: 16px 0;
+  /* Always there, so that the outline below keeps its height when the line shows: PageDown and
+     PageUp scroll by that height, and PageUp came back a pixel short of the top (#1836) */
+  border-bottom: 1px dashed transparent;
 }
 .page-header.scrolled {
-  border-bottom: 1px dashed #909090;
+  border-bottom-color: #909090;
 }
 .dir-path-breadcrumb {
   display: flex;
@@ -1214,9 +1217,11 @@ app-page .page-title:hover {
   align-items: center;
   gap: 4px;
   padding: 16px 0;
+  /* Always there, as that of .page-header */
+  border-bottom: 1px dashed transparent;
 }
 .journal-header.scrolled {
-  border-bottom: 1px dashed #909090;
+  border-bottom-color: #909090;
 }
 .calendar-btn {
   background: none;
