@@ -5,15 +5,14 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use hmtid::Hmtid;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
+use rusqlite::{named_params, Connection, OptionalExtension, Row, ToSql};
 
+use crate::domain::sync_status::SyncStatus;
 use crate::error::AppError;
 use crate::infrastructure::persistence::db::Db;
 use crate::infrastructure::persistence::page_repository::parse;
 use crate::infrastructure::persistence::ItemRepository;
-
-pub const SYNCED: &str = "synced";
-pub const MISSING: &str = "missing";
 
 /// The file time of a record whose file this device began to write and did not finish: it
 /// stopped in the middle (#1436). The rest of the record is still that of the file before.
@@ -35,20 +34,36 @@ pub struct FileSyncState {
     /// A date of the content after the time of the sync counts as that time.
     pub last_synced: i64,
     pub synced_at: i64,
-    /// `synced` or `missing`.
-    pub status: String,
+    pub status: SyncStatus,
     /// When the file was first seen missing (epoch millis).
     pub missing_since: Option<i64>,
 }
 
 impl FileSyncState {
     pub fn is_missing(&self) -> bool {
-        self.status == MISSING
+        self.status == SyncStatus::Missing
     }
 
     /// This device began to write the file and did not finish (`NOT_WRITTEN_YET`).
     pub fn is_being_written(&self) -> bool {
         self.file_mtime == NOT_WRITTEN_YET
+    }
+}
+
+/// The status is stored as its name; the CHECK of the table takes the same names.
+impl ToSql for SyncStatus {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(ToSqlOutput::from(self.as_str()))
+    }
+}
+
+impl FromSql for SyncStatus {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<SyncStatus> {
+        let text = value.as_str()?;
+        SyncStatus::ALL
+            .into_iter()
+            .find(|status| status.as_str() == text)
+            .ok_or_else(|| FromSqlError::Other(format!("No sync status: {text}").into()))
     }
 }
 
@@ -165,25 +180,21 @@ impl FileSyncStateRepository {
         let last_synced = last_synced(file_mtime, content_date, now);
         conn.execute(
             &format!(
-                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', NULL) \
-                 ON CONFLICT(rel_path) DO UPDATE SET page_id=?, content_hash=?, file_size=?, file_mtime=?, \
-                 last_synced=?, synced_at=?, status='synced', missing_since=NULL"
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (:rel_path, :page_id, :content_hash, \
+                 :file_size, :file_mtime, :last_synced, :now, 'synced', NULL) \
+                 ON CONFLICT(rel_path) DO UPDATE SET page_id=:page_id, content_hash=:content_hash, \
+                 file_size=:file_size, file_mtime=:file_mtime, last_synced=:last_synced, \
+                 synced_at=:now, status='synced', missing_since=NULL"
             ),
-            params![
-                rel_path,
-                page_id.as_str(),
-                content_hash,
-                file_size,
-                file_mtime,
-                last_synced,
-                now,
-                page_id.as_str(),
-                content_hash,
-                file_size,
-                file_mtime,
-                last_synced,
-                now
-            ],
+            named_params! {
+                ":rel_path": rel_path,
+                ":page_id": page_id.as_str(),
+                ":content_hash": content_hash,
+                ":file_size": file_size,
+                ":file_mtime": file_mtime,
+                ":last_synced": last_synced,
+                ":now": now,
+            },
         )
         .with_context(|| format!("Failed to upsert file sync state: {rel_path}"))?;
         Ok(())
@@ -199,11 +210,17 @@ impl FileSyncStateRepository {
         let conn = self.db.conn()?;
         conn.execute(
             &format!(
-                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (?, ?, '', 0, ?, 0, ?, 'synced', NULL) \
+                "INSERT INTO file_sync_state ({COLUMNS}) VALUES (:rel_path, :page_id, '', 0, \
+                 :file_mtime, 0, :now, 'synced', NULL) \
                  ON CONFLICT(rel_path) DO UPDATE SET file_mtime=excluded.file_mtime, \
                  page_id=excluded.page_id"
             ),
-            params![rel_path, page_id.as_str(), NOT_WRITTEN_YET, now],
+            named_params! {
+                ":rel_path": rel_path,
+                ":page_id": page_id.as_str(),
+                ":file_mtime": NOT_WRITTEN_YET,
+                ":now": now,
+            },
         )
         .with_context(|| format!("Failed to mark {rel_path} as being written"))?;
         Ok(())
@@ -214,19 +231,21 @@ impl FileSyncStateRepository {
         let conn = self.db.conn()?;
         conn.execute(
             &format!(
-                "INSERT OR REPLACE INTO file_sync_state ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT OR REPLACE INTO file_sync_state ({COLUMNS}) VALUES (:rel_path, :page_id, \
+                 :content_hash, :file_size, :file_mtime, :last_synced, :synced_at, :status, \
+                 :missing_since)"
             ),
-            params![
-                state.rel_path,
-                state.page_id.as_str(),
-                state.content_hash,
-                state.file_size,
-                state.file_mtime,
-                state.last_synced,
-                state.synced_at,
-                state.status,
-                state.missing_since
-            ],
+            named_params! {
+                ":rel_path": state.rel_path,
+                ":page_id": state.page_id.as_str(),
+                ":content_hash": state.content_hash,
+                ":file_size": state.file_size,
+                ":file_mtime": state.file_mtime,
+                ":last_synced": state.last_synced,
+                ":synced_at": state.synced_at,
+                ":status": state.status,
+                ":missing_since": state.missing_since,
+            },
         )
         .with_context(|| format!("Failed to put back the record of {}", state.rel_path))?;
         Ok(())
@@ -237,9 +256,9 @@ impl FileSyncStateRepository {
         let now = self.db.now_millis();
         let conn = self.db.conn()?;
         conn.execute(
-            "UPDATE file_sync_state SET status='missing', synced_at=?, \
-             missing_since=COALESCE(missing_since, ?) WHERE rel_path = ?",
-            params![now, now, rel_path],
+            "UPDATE file_sync_state SET status='missing', synced_at=:now, \
+             missing_since=COALESCE(missing_since, :now) WHERE rel_path = :rel_path",
+            named_params! { ":now": now, ":rel_path": rel_path },
         )?;
         Ok(())
     }
@@ -248,8 +267,8 @@ impl FileSyncStateRepository {
         let conn = self.db.conn()?;
         Ok(conn
             .query_row(
-                &format!("SELECT {COLUMNS} FROM file_sync_state WHERE rel_path = ?"),
-                [rel_path],
+                &format!("SELECT {COLUMNS} FROM file_sync_state WHERE rel_path = :rel_path"),
+                named_params! { ":rel_path": rel_path },
                 map,
             )
             .optional()?)
@@ -258,7 +277,7 @@ impl FileSyncStateRepository {
     fn query(
         &self,
         sql: &str,
-        params: &[&dyn rusqlite::ToSql],
+        params: &[(&str, &dyn ToSql)],
     ) -> Result<Vec<FileSyncState>, AppError> {
         let conn = self.db.conn()?;
         let mut stmt = conn.prepare(sql)?;
@@ -268,8 +287,8 @@ impl FileSyncStateRepository {
 
     pub fn find_by_page_id(&self, page_id: &Hmtid) -> Result<Vec<FileSyncState>, AppError> {
         self.query(
-            &format!("SELECT {COLUMNS} FROM file_sync_state WHERE page_id = ?"),
-            &[&page_id.as_str()],
+            &format!("SELECT {COLUMNS} FROM file_sync_state WHERE page_id = :page_id"),
+            named_params! { ":page_id": page_id.as_str() },
         )
     }
 
@@ -286,15 +305,18 @@ impl FileSyncStateRepository {
 
     pub fn delete_by_path(&self, rel_path: &str) -> Result<(), AppError> {
         let conn = self.db.conn()?;
-        conn.execute("DELETE FROM file_sync_state WHERE rel_path = ?", [rel_path])?;
+        conn.execute(
+            "DELETE FROM file_sync_state WHERE rel_path = :rel_path",
+            named_params! { ":rel_path": rel_path },
+        )?;
         Ok(())
     }
 
     pub fn delete_by_page_id(&self, page_id: &Hmtid) -> Result<(), AppError> {
         let conn = self.db.conn()?;
         conn.execute(
-            "DELETE FROM file_sync_state WHERE page_id = ?",
-            [page_id.as_str()],
+            "DELETE FROM file_sync_state WHERE page_id = :page_id",
+            named_params! { ":page_id": page_id.as_str() },
         )?;
         Ok(())
     }
@@ -320,8 +342,8 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO pages (id, dir_path, name, created_date, modified_date) \
-                 VALUES (?, '', 'notes', 0, 0)",
-                params![page.as_str()],
+                 VALUES (:page_id, '', 'notes', 0, 0)",
+                named_params! { ":page_id": page.as_str() },
             )
             .unwrap();
         let states = FileSyncStateRepository::new(db);
@@ -342,6 +364,77 @@ mod tests {
         let second = states.find_by_path("docs/notes.md").unwrap().unwrap();
         assert_eq!(second.missing_since, first.missing_since);
         assert!(first.missing_since.is_some());
+    }
+
+    /// A database with one page, and the repository of its files.
+    fn states_of_a_page() -> (tempfile::TempDir, Arc<Db>, FileSyncStateRepository, Hmtid) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = Arc::new(
+            Db::open(
+                &dir.path().join("journal.db"),
+                Arc::new(SteppedClock::default()),
+            )
+            .unwrap(),
+        );
+        let ids = IdGenerator::default();
+        initialize(&db, &ids).unwrap();
+        let page = ids.generate_page_id();
+        db.conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO pages (id, dir_path, name, created_date, modified_date) \
+                 VALUES (:page_id, '', 'notes', 0, 0)",
+                named_params! { ":page_id": page.as_str() },
+            )
+            .unwrap();
+        (dir, db.clone(), FileSyncStateRepository::new(db), page)
+    }
+
+    // 同期の状態のどの値も、テーブルに入り、そのまま読み戻せる。
+    #[test]
+    fn the_table_takes_every_status() {
+        let (_dir, _db, states, page) = states_of_a_page();
+
+        for status in SyncStatus::ALL {
+            let state = FileSyncState {
+                rel_path: format!("docs/{}.md", status.as_str()),
+                page_id: page.clone(),
+                content_hash: "hash".into(),
+                file_size: 1,
+                file_mtime: 2,
+                last_synced: 3,
+                synced_at: 4,
+                status,
+                missing_since: Some(5),
+            };
+            states.restore(&state).unwrap();
+
+            assert_eq!(states.find_by_path(&state.rel_path).unwrap(), Some(state));
+        }
+    }
+
+    // 同期の状態にない文字は、テーブルが拒む。
+    #[test]
+    fn the_table_refuses_a_status_that_is_no_sync_status() {
+        let (_dir, db, _states, page) = states_of_a_page();
+
+        let result = db.conn().unwrap().execute(
+            &format!(
+                "INSERT INTO file_sync_state ({COLUMNS}) \
+                 VALUES ('docs/notes.md', :page_id, 'hash', 1, 2, 3, 4, :status, NULL)"
+            ),
+            named_params! { ":page_id": page.as_str(), ":status": "elsewhere" },
+        );
+
+        assert!(result.is_err());
+    }
+
+    // 同期の状態にない文字は、同期の状態として読めない。
+    #[test]
+    fn a_text_that_is_no_sync_status_is_not_read_as_one() {
+        let read = SyncStatus::column_result(ValueRef::Text(b"elsewhere"));
+
+        assert!(read.is_err());
     }
 
     // 中の日付がファイルの更新時刻より遅ければ、前回の同期は中の日付になる。
@@ -374,14 +467,14 @@ mod tests {
         let conn = db.conn().unwrap();
         conn.execute(
             "INSERT INTO pages (id, dir_path, name, created_date, modified_date) \
-             VALUES (?, '', 'notes', 0, 0)",
-            params![page.as_str()],
+             VALUES (:page_id, '', 'notes', 0, 0)",
+            named_params! { ":page_id": page.as_str() },
         )
         .unwrap();
         conn.execute(
             "INSERT INTO items (id, page_id, created_date, modified_date, idx, body) \
-             VALUES (?, ?, 5, 5, 'a0', 'x')",
-            params![item.as_str(), page.as_str()],
+             VALUES (:item_id, :page_id, 5, 5, 'a0', 'x')",
+            named_params! { ":item_id": item.as_str(), ":page_id": page.as_str() },
         )
         .unwrap();
         drop(conn);
@@ -391,8 +484,8 @@ mod tests {
     fn in_file_date(db: &Db, item: &Hmtid) -> Option<i64> {
         let conn = db.conn().unwrap();
         conn.query_row(
-            "SELECT in_file_date FROM items WHERE id = ?",
-            [item.as_str()],
+            "SELECT in_file_date FROM items WHERE id = :item_id",
+            named_params! { ":item_id": item.as_str() },
             |r| r.get(0),
         )
         .unwrap()
