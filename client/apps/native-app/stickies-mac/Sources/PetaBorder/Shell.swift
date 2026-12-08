@@ -426,6 +426,9 @@ public final class Shell: ObservableObject {
         // It waits for no answer, and the app scrolls to no item
         case .scrollToItem:
             break
+        // Never asked for yet: the app gives the core no PageDown or PageUp (#1836)
+        case .scrollPage:
+            break
         // The app has no atlas, so it keeps no page seen as its atlas
         case .saveViews:
             break

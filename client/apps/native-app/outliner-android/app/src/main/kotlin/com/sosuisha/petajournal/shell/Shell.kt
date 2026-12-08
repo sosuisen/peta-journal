@@ -516,6 +516,8 @@ class Shell(
             is UiOp.CopyFailed -> Unit
             // Never asked for: a touch holds no keys (ADR 083)
             is UiOp.OpenNewView -> Unit
+            // Never asked for: a touch sends no PageDown or PageUp (#1836)
+            is UiOp.ScrollPage -> Unit
             // client-native-bridge answers it with the clock, so it never reaches the app
             is UiOp.LocalNow -> Unit
         }

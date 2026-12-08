@@ -391,6 +391,8 @@ public sealed partial class Shell : IDisposable
             UiOp.FocusEditor => Nothing,
             // Waits for no answer, and this app does not scroll to the item
             UiOp.ScrollToItem => Nothing,
+            // Never asked for yet: the app gives the core no PageDown or PageUp (#1836)
+            UiOp.ScrollPage => Nothing,
             // The title comes with the view model (Title), so this copy of it is not used
             UiOp.SetTitle => Nothing,
             // No view of this app draws an atlas, so there is no page seen as one to keep
