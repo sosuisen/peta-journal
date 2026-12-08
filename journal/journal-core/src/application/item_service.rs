@@ -1211,7 +1211,7 @@ impl ItemService {
     ) -> Result<(Page, Vec<Hmtid>), AppError> {
         let existing = self.page_service.require_page(page_id)?;
         let dir = existing.dir_path.trim_end_matches('/');
-        if existing.name != "index" || dir.is_empty() {
+        if !existing.is_index() || dir.is_empty() {
             return Err(AppError::bad_request(
                 "Only the index page of a directory can be demoted",
             ));

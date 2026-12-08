@@ -336,7 +336,7 @@ fn resolve_parent_id(
     dir_path: &str,
     name: &str,
 ) -> rusqlite::Result<Option<Hmtid>> {
-    if name == "index" {
+    if name == Page::INDEX_NAME {
         // Index page's parent is the index page one level up
         if dir_path.is_empty() {
             return Ok(None);
@@ -346,10 +346,10 @@ fn resolve_parent_id(
             Some(pos) => &trimmed[..=pos],
             None => "",
         };
-        find_page_id(conn, parent_dir, "index")
+        find_page_id(conn, parent_dir, Page::INDEX_NAME)
     } else {
         // Non-index page's parent is the index page at the same dirPath
-        let found = find_page_id(conn, dir_path, "index")?;
+        let found = find_page_id(conn, dir_path, Page::INDEX_NAME)?;
         Ok(match found {
             Some(ref id) if id == page_id => None,
             other => other,

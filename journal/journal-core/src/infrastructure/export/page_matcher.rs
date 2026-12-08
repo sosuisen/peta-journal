@@ -198,7 +198,7 @@ impl PageMatcher {
     }
 
     fn save(&self, page: &Page, loc: &PageLocation, modified: i64) -> Result<Page, AppError> {
-        if loc.page_type == "doc" && !loc.dir_path.is_empty() && loc.name != "index" {
+        if loc.page_type == "doc" && !loc.dir_path.is_empty() && loc.name != Page::INDEX_NAME {
             // The index file may be on its way from the device that sent this file; the scan
             // writes one later when none comes
             self.page_service

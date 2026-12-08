@@ -216,9 +216,12 @@ impl PageService {
             return Ok(Some(page));
         }
         let index_dir = format!("{dir}{file_name}/");
-        if let Some(page) =
-            PageRepository::find_by_type_dir_path_file_name_in(tx, "doc", &index_dir, "index")?
-        {
+        if let Some(page) = PageRepository::find_by_type_dir_path_file_name_in(
+            tx,
+            "doc",
+            &index_dir,
+            Page::INDEX_NAME,
+        )? {
             return Ok(Some(page));
         }
         Ok(
@@ -228,7 +231,10 @@ impl PageService {
             .into_iter()
             .chain(
                 PageRepository::find_by_type_dir_path_file_name_ignoring_case_in(
-                    tx, "doc", &index_dir, "index",
+                    tx,
+                    "doc",
+                    &index_dir,
+                    Page::INDEX_NAME,
                 )?,
             )
             .next(),
@@ -258,7 +264,7 @@ impl PageService {
         }
 
         // Prevent demoting an index page that still has children
-        if existing.name == "index" && file_name != "index" {
+        if existing.is_index() && file_name != Page::INDEX_NAME {
             let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
@@ -290,13 +296,13 @@ impl PageService {
         }
 
         // Ensure ancestor index pages exist for the new dir_path
-        if dir_path.is_some() && file_name != "index" {
+        if dir_path.is_some() && file_name != Page::INDEX_NAME {
             self.make_ancestor_pages_in(tx, &new_dir_path, true, effects)?;
         }
 
         // Detect dir_path change for index pages to propagate to descendants
         let old_dir_path = existing.dir_path.clone();
-        let dir_path_changed = existing.name == "index" && new_dir_path != old_dir_path;
+        let dir_path_changed = existing.is_index() && new_dir_path != old_dir_path;
 
         let updated = Page {
             dir_path: new_dir_path.clone(),
@@ -737,10 +743,10 @@ impl PageService {
         effects: &mut AfterCommit,
     ) -> Result<(), AppError> {
         let page_id = &page.id;
-        if page.name == "index" && page.dir_path.is_empty() {
+        if page.is_index() && page.dir_path.is_empty() {
             return Err(AppError::bad_request("Cannot delete the root index page."));
         }
-        if page.name == "index" {
+        if page.is_index() {
             let children = PageRepository::find_by_parent_id_in(tx, page_id)?;
             if !children.is_empty() {
                 return Err(AppError::bad_request(format!(
@@ -886,7 +892,7 @@ impl PageService {
         if page.page_type != "doc" {
             return None;
         }
-        let path = if page.name == "index" {
+        let path = if page.is_index() {
             page.dir_path.trim_end_matches('/').to_string()
         } else {
             format!("{}{}", page.dir_path, page.name)
@@ -932,8 +938,13 @@ impl PageService {
             current_dir.push('/');
             let index_dir = current_dir.clone();
 
-            if PageRepository::find_by_type_dir_path_file_name_in(tx, "doc", &index_dir, "index")?
-                .is_some()
+            if PageRepository::find_by_type_dir_path_file_name_in(
+                tx,
+                "doc",
+                &index_dir,
+                Page::INDEX_NAME,
+            )?
+            .is_some()
             {
                 continue;
             }
@@ -945,7 +956,7 @@ impl PageService {
                     tx,
                     &Page {
                         dir_path: index_dir.clone(),
-                        name: "index".to_string(),
+                        name: Page::INDEX_NAME.to_string(),
                         modified_date: self.items.db().now_millis(),
                         ..page
                     },
@@ -956,7 +967,13 @@ impl PageService {
                 effects.indexed.push((renamed, Vec::new()));
             } else {
                 let now = self.items.db().now_millis();
-                let page = Page::new(self.ids.generate_page_id(), &index_dir, "index", "doc", now);
+                let page = Page::new(
+                    self.ids.generate_page_id(),
+                    &index_dir,
+                    Page::INDEX_NAME,
+                    "doc",
+                    now,
+                );
                 let page = PageRepository::save_in(tx, &page)?;
                 ItemRepository::save_in(
                     tx,
@@ -996,7 +1013,7 @@ impl PageService {
                 .indexed
                 .push((updated, ItemRepository::find_by_page_id_in(tx, &child.id)?));
             effects.exported.insert(child.id.clone());
-            if child.name == "index" {
+            if child.is_index() {
                 self.propagate_dir_path_change_in(
                     tx,
                     &child.id,

@@ -18,6 +18,9 @@ pub struct Page {
 }
 
 impl Page {
+    /// The name of the page of a directory, which is the parent of the other pages in it.
+    pub const INDEX_NAME: &str = "index";
+
     /// A page made at `now`. Its parent is resolved when it is saved.
     pub fn new(id: Hmtid, dir_path: &str, name: &str, page_type: &str, now: i64) -> Page {
         Page {
@@ -37,7 +40,7 @@ impl Page {
     }
 
     pub fn is_index(&self) -> bool {
-        self.name == "index"
+        self.name == Page::INDEX_NAME
     }
 }
 
