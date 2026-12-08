@@ -24,6 +24,11 @@
 //   that were skipped, and only this hook reads it.
 // - A hook that throws lets the command run: Claude Code does not take a crash as a "no". So an
 //   error in the checks answers "deny", and the pull request waits until it is fixed.
+// - Claude Code lets the command run when a hook fails or times out, unless the hook sets
+//   `onFailure: "block"` (.claude/settings.json), or exits with 2 (#1819). So every end but an
+//   answer exits with 2: an input that is not JSON, an error, a promise that never settles. Checks
+//   that run past DEADLINE are stopped with a "deny", before the timeout of the setting, for a
+//   Claude Code too old to read `onFailure`. The programs that the steps started are not stopped.
 // - The newer of main and the branch is used, for every file of the checks (VERIFICATION).
 //   Claude Code runs this script from the checkout where it started, which must be on main. So a
 //   branch made before the hook still gets it. When main changed a file of the checks after the
@@ -206,6 +211,17 @@ function blankTexts(command) {
   return out.join('');
 }
 
+// Claude Code takes only exit code 2 as a "no" from a hook that gives no answer. An answer exits
+// with 0 (`answer`); any other end becomes 2. Set first, so that it holds for every end (#1819)
+process.on('exit', (code) => {
+  if (code === 0 || code === 2) return;
+  process.stderr.write(`PRの前の検証が、答えを出さずに終わりました（終了コード${code}）。PRを止めます。\n`);
+  process.exitCode = 2;
+});
+
+// How long the checks may run, in seconds: a minute less than the timeout in .claude/settings.json
+const DEADLINE = Number(process.env.PETA_VERIFY_DEADLINE || 3540);
+
 const lf = (s) => s.replace(/\r\n/g, '\n').trim();
 // The code that runs. It is read first: a pull of the checkout while the hook runs must not hide
 // that this code is older than main
@@ -221,6 +237,11 @@ if (made < 0) process.exit(0);
 process.on('uncaughtException', (e) => {
   answer('deny', `PRの前の検証が、エラーで止まりました。直してから、PRを作り直してください。\n${e?.stack ?? e}`);
 });
+// Unref: checks that leave nothing to run end the process, and the exit code says so
+const started = Date.now();
+setTimeout(() => {
+  answer('deny', `PRの前の検証が、持ち時間（${DEADLINE}秒）を過ぎても終わりませんでした。PRを止めます。ログを見て、止まった段を確かめてください。`);
+}, DEADLINE * 1000).unref();
 
 // The checkout of this hook. Its repository is the one that the checks are for
 const HOOK_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
@@ -299,10 +320,14 @@ if (!process.env[HANDED]) {
   // The branch changed the hook: its hook is the newer one, and does the work
   const branchHook = join(root, HOOK);
   if (lf(readFileSync(branchHook, 'utf8')) !== running) {
+    // The timer above cannot fire while this waits: the hook of the branch is given what is left
+    // of the deadline, and is stopped after it, a little later, if it is too old to keep it
+    const left = Math.max(1, DEADLINE - Math.floor((Date.now() - started) / 1000));
     const r = spawnSync(process.execPath, [branchHook], {
       input: JSON.stringify(input),
       encoding: 'utf8',
-      env: { ...process.env, [HANDED]: '1' },
+      env: { ...process.env, [HANDED]: '1', PETA_VERIFY_DEADLINE: String(left) },
+      timeout: (left + 30) * 1000,
     });
     if (r.status !== 0) {
       answer('deny', `このブランチのフック（${HOOK}）が失敗しました。\n${(r.stderr ?? '').slice(-2000)}`);
