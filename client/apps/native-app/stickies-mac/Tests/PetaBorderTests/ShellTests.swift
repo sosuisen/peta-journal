@@ -547,7 +547,7 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(shell.waitsForTheKeyboard)
     }
 
-    // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目の先頭に移る。
+    // Enterは、カーソルの位置で項目を分ける。カーソルは、新しい項目へ移るよう頼まれる。
     func testEnterSplitsTheItemAtTheCursor() async throws {
         let shell = try await shellWithPage()
         let first = shell.view.outline.rows[0].item.id

@@ -108,7 +108,7 @@ final class JournalModelTests: XCTestCase {
         XCTAssertEqual(model.cloud?.state, .signedOut)
     }
 
-    // 始めた同期は、コアの知らせを待たずに、画面で動いていると分かる。その間、画面はサインアウトを出さない。コアは、同期の途中のサインアウトを受け付けない。
+    // 始めた同期は、コアの知らせを待たずに、画面で動いていると分かり、休むと前面でなくなる。その間、画面にサインアウトを出さないためである。コアは、同期の途中のサインアウトを受け付けない。
     func testASyncThatStartedRunsOnTheScreenBeforeTheCoreTellsOfIt() throws {
         let model = try open(FakeAccount())
 

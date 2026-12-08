@@ -577,6 +577,7 @@ fn nothing_is_placed_at_a_point_that_is_no_number() {
         vec![child("one")],
         vec![
             card_item("one", 1, Some("0,0,0,40")),
+            atlas_item("l", 1, "[[x/Target]]", &[("atlas_bounds", "30,20,0,40")]),
             atlas_item(
                 "c",
                 1,
@@ -587,6 +588,7 @@ fn nothing_is_placed_at_a_point_that_is_no_number() {
     );
     for (x, y) in [(f64::NAN, 0.0), (0.0, f64::INFINITY)] {
         place(&mut h, "a/b/one", x, y);
+        place(&mut h, "l", x, y);
         h.send(Event::AddAtlasCallout {
             x,
             y,

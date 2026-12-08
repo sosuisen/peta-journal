@@ -226,12 +226,19 @@ fn deleting_a_property_definition_sends_it_and_shows_the_server_list() {
 #[test]
 fn setting_the_home_link_sends_it_and_keeps_the_servers_answer() {
     let mut h = Harness::with_items(vec![]);
-    h.send(Event::SetHomeLink("a/Foo".into()));
+    h.api.answer_next(
+        "UpdateConfig",
+        Ok(ApiOutput::Config(ServerConfig {
+            home_link: "a/Foo".into(),
+            ..ServerConfig::default()
+        })),
+    );
+    h.send(Event::SetHomeLink("[[a/Foo]]".into()));
     assert!(h
         .api
         .calls
         .iter()
-        .any(|c| matches!(c, ApiOp::UpdateConfig { home_link: Some(l), .. } if l == "a/Foo")));
+        .any(|c| matches!(c, ApiOp::UpdateConfig { home_link: Some(l), .. } if l == "[[a/Foo]]")));
     assert_eq!(h.model.config.home_link, "a/Foo");
     assert_eq!(h.view().config.home_link, "a/Foo");
 }
@@ -240,12 +247,19 @@ fn setting_the_home_link_sends_it_and_keeps_the_servers_answer() {
 #[test]
 fn setting_the_tags_dir_sends_it_and_keeps_the_servers_normalized_form() {
     let mut h = Harness::with_items(vec![]);
-    h.send(Event::SetTagsDir("tags/".into()));
+    h.api.answer_next(
+        "UpdateConfig",
+        Ok(ApiOutput::Config(ServerConfig {
+            tags_dir: "tags/".into(),
+            ..ServerConfig::default()
+        })),
+    );
+    h.send(Event::SetTagsDir("/tags".into()));
     assert!(h
         .api
         .calls
         .iter()
-        .any(|c| matches!(c, ApiOp::UpdateConfig { tags_dir: Some(t), .. } if t == "tags/")));
+        .any(|c| matches!(c, ApiOp::UpdateConfig { tags_dir: Some(t), .. } if t == "/tags")));
     assert_eq!(h.model.config.tags_dir, "tags/");
 }
 

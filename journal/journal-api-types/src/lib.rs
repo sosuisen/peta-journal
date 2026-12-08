@@ -870,9 +870,11 @@ mod tests {
             serde_json::from_value::<ClientMessage>(written).unwrap(),
             question
         );
+        let change = serde_json::to_value(ClientMessage::PropertyDefinitionsUpdated).unwrap();
+        assert_eq!(change, json!({ "type": "propertyDefinitionsUpdated" }));
         assert_eq!(
-            serde_json::to_value(ClientMessage::PropertyDefinitionsUpdated).unwrap(),
-            json!({ "type": "propertyDefinitionsUpdated" })
+            serde_json::from_value::<ClientMessage>(change).unwrap(),
+            ClientMessage::PropertyDefinitionsUpdated
         );
     }
 

@@ -125,7 +125,7 @@ fn the_same_edit_on_both_devices_leaves_no_copy() {
     assert!(a.conflicts().is_empty(), "{:?}", a.conflicts());
 }
 
-// 一度書き出した編集が負けるときは、conflict-localはできない。そのファイルを取り込む相手の側に、conflict-remoteができる。
+// 一度書き出した編集が負けるときは、conflict-localはできない。書き出した編集は、そのファイルを取り込む相手の側に、conflict-remoteとして残るためである。
 #[test]
 fn an_edit_already_written_out_that_loses_leaves_no_local_copy() {
     let dir = tempfile::tempdir().unwrap();

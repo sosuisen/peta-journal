@@ -84,12 +84,12 @@ fn pasted_body(h: &Harness) -> String {
     }
 }
 
-// 貼り付けは、PASTE_TEXTを送らない。項目の更新と新しい項目を、1つのbatchで送る（ADR 098）。
+// 貼り付けは、項目の更新と新しい項目を、1つのbatchで送る。ほかの要求は送らない（ADR 098）。
 #[test]
 fn a_paste_sends_the_update_and_the_new_items_in_one_batch() {
     let mut h = harness();
     paste(&mut h, "a", "one\n\ntwo", 2);
-    assert!(!h.api.called("PasteText"));
+    assert_eq!(h.api.calls.len(), 1, "one request does it all");
     assert_eq!(
         paste_batches(&h),
         [[

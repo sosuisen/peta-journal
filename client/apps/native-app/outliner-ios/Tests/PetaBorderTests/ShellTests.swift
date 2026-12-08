@@ -383,7 +383,7 @@ final class ShellTests: JournalTestCase {
         XCTAssertFalse(shell.holdsKeys)
     }
 
-    // 欄が最後の注文に答えると、預かりはすぐに終わる。そのあとすぐに打った文字は、捨てられずに欄へ入る。
+    // 欄が最後の注文に答えると、預かりはすぐに終わる。そのあとすぐに打った文字を、捨てずに欄へ入れるためである。
     func testTheHoldingEndsAsSoonAsTheFieldAnswersTheLastOrder() throws {
         try pressEnterAtTheEndOfFirst()
         waitForTheOrderOfTheNewItem()

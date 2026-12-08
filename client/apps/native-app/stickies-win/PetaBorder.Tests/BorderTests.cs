@@ -138,9 +138,9 @@ public sealed class BorderTests
             border.Send(new Event.Moved([item], place, null, MoveLabel.Move));
     }
 
-    // フィールドのないenumの`Option`を、C#が読める。タスクでない項目と、タスクである項目の両方である。
+    // フィールドのないenumの`Option`は、C#で書いて、C#で読み戻せる。タスクでない項目と、タスクである項目の両方である。
     [Fact]
-    public void An_optional_plain_enum_of_Rust_is_read_in_CSharp()
+    public void An_optional_plain_enum_written_in_CSharp_is_read_back_in_CSharp()
     {
         var row = new Row
         {

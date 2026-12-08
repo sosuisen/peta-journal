@@ -29,4 +29,5 @@ fn a_failure_to_open_the_folder_is_only_logged() {
         page_id: "page1".into(),
     });
     assert!(h.api.called("OpenExportFolder"));
+    assert!(h.ui.is_empty(), "nothing is shown to the user");
 }

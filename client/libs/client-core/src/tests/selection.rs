@@ -444,7 +444,7 @@ fn a_click_outside_ends_the_selection_and_keys_do_nothing_without_one() {
     key(&mut h, SelectionKey::ExtendDown);
     key(&mut h, SelectionKey::Delete);
     assert!(selected(&h).is_empty());
-    assert!(!h.api.called("DeleteItem"));
+    assert!(!h.api.called("DeleteItems"));
 }
 
 // 選択中の Tab と Shift+Tab は、選ばれた項目をまとめて一段下げ、一段上げる。先頭の項目は下げられない。

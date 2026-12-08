@@ -279,10 +279,22 @@ async fn the_state_of_the_folder_and_a_scan_answer_as_their_rest_routes_do() {
     let status = call(&mcp, "get_sync_status", json!({})).await;
     let scan = call(&mcp, "scan_folder", json!({})).await;
     let (_, by_rest) = get("/api/sync/status").await;
+    let (_, scan_by_rest) = post_empty("/api/sync/scan").await;
 
+    // The numbers of files change with the other tests on the same server: only their fields
+    // are compared
+    let fields = |answer: &Value| {
+        let object = answer
+            .as_object()
+            .unwrap_or_else(|| panic!("no object: {answer}"));
+        object.keys().cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(fields(&status), fields(&by_rest));
+    assert_eq!(status["importEnabled"], by_rest["importEnabled"]);
     assert_eq!(status["markdownRoot"], by_rest["markdownRoot"]);
     assert_eq!(status["rootAvailable"], by_rest["rootAvailable"]);
     assert!(scan["imported"].is_number(), "{scan}");
+    assert_eq!(fields(&scan), fields(&scan_by_rest));
 }
 
 // ページと型での一覧は、fieldsで頼まれたフィールドだけを各項目に持つ。型での一覧は、プロパティのある項目を除ける。

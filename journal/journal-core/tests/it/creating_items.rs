@@ -84,9 +84,9 @@ fn an_item_below_level_one_is_refused_and_the_page_stays_as_it_is() {
     assert_eq!(notes.outline_of(&page), vs(&["1:a"]));
 }
 
-// 狭い隙間に項目を動かしてインデックスが長くなると、その周りだけが付け直される。
+// 狭い隙間に項目を動かしてインデックスが長くなると、付け直されて、どのインデックスも短く収まる。
 #[test]
-fn moving_an_item_into_a_tight_gap_reindexes_around_the_gap() {
+fn moving_an_item_into_a_tight_gap_reindexes_to_keep_the_indexes_short() {
     let notes = Core::new();
     let page = notes.new_doc_page("items-move-tight");
     let rows = notes.fill(&page, &["a", "b", "c"]);
