@@ -23,8 +23,25 @@ pub enum Key {
     /// The key that deletes forward.
     Delete,
     Escape,
+    PageUp,
+    PageDown,
     /// A key of a letter, in lower case, such as `"z"`.
     Letter(String),
+}
+
+/// How far, and which way, a key scrolls the page (#1836). The shell knows the height of its
+/// screen, so it turns this into a distance.
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet), repr(C))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum PageScroll {
+    /// Down by the height of the screen.
+    Down,
+    /// Up by the height of the screen.
+    Up,
+    /// Down by half the height of the screen.
+    HalfDown,
+    /// Up by half the height of the screen.
+    HalfUp,
 }
 
 /// The keys held down while a link to a page is clicked. `cmd` is the Command key of a Mac,
@@ -157,11 +174,13 @@ pub enum KeyPress {
     InSelection { chord: Chord },
 }
 
-/// What the chords of the keyboard mean: in an editor, and while items are selected.
+/// What the chords of the keyboard mean: in an editor, and while items are selected. A chord
+/// that scrolls the page means the same in both, and with no editor at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyMap {
     editor: Vec<(Chord, EditorKey)>,
     selection: Vec<(Chord, SelectionKey)>,
+    page: Vec<(Chord, PageScroll)>,
 }
 
 impl KeyMap {
@@ -221,6 +240,13 @@ impl KeyMap {
                 (ctrl_shift(letter("z")), S::Redo),
             ]
             .into(),
+            page: [
+                (plain(Key::PageDown), PageScroll::Down),
+                (plain(Key::PageUp), PageScroll::Up),
+                (shift(Key::PageDown), PageScroll::HalfDown),
+                (shift(Key::PageUp), PageScroll::HalfUp),
+            ]
+            .into(),
         }
     }
 
@@ -271,6 +297,11 @@ impl KeyMap {
     /// pressed. `now_ms` is the time of the clock, for a new item.
     pub fn event_of(&self, press: &KeyPress, now_ms: u64) -> Option<Event> {
         match press {
+            KeyPress::InEditor { chord, .. } | KeyPress::InSelection { chord }
+                if self.page_scroll(chord).is_some() =>
+            {
+                self.page_scroll(chord).map(Event::ScrollPage)
+            }
             KeyPress::InEditor {
                 item_id,
                 chord,
@@ -296,6 +327,12 @@ impl KeyMap {
     pub fn in_selection(&self, chord: &Chord) -> Option<SelectionKey> {
         let found = self.selection.iter().find(|(known, _)| known == chord);
         found.map(|(_, key)| *key)
+    }
+
+    /// How far a chord scrolls the page, wherever it is pressed.
+    fn page_scroll(&self, chord: &Chord) -> Option<PageScroll> {
+        let found = self.page.iter().find(|(known, _)| known == chord);
+        found.map(|(_, scroll)| *scroll)
     }
 }
 

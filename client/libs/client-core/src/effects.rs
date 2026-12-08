@@ -357,6 +357,9 @@ pub enum UiOp {
         item_id: String,
         smooth: bool,
     },
+    /// Scrolls the page by the screen, or by half of it, from where it is now. It waits for no
+    /// answer (#1836).
+    ScrollPage(crate::keys::PageScroll),
     SetTitle(String),
     /// Keeps how each page was last seen, by its id, so a reload shows it the same way
     /// (ADR 093).

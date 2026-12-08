@@ -389,7 +389,11 @@ fn page_down_and_up_with_ctrl_alt_or_command_are_left_to_the_shell() {
             for held in ["ctrl", "alt", "cmd", "shift ctrl", "shift alt", "shift cmd"] {
                 let in_editor = pressed(platform, key.clone(), held, cursor_at("ab", 1));
                 let outside = pressed_outside_an_editor(platform, key.clone(), held);
-                assert_eq!((in_editor.as_str(), outside.as_str()), ("None", "None"), "{held}");
+                assert_eq!(
+                    (in_editor.as_str(), outside.as_str()),
+                    ("None", "None"),
+                    "{held}"
+                );
             }
         }
     }

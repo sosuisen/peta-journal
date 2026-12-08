@@ -657,6 +657,8 @@ pub enum Event {
     ScrollToItemRequested {
         item_id: String,
     },
+    /// A key scrolls the page, as PageDown does (#1836). The edit stays as it is.
+    ScrollPage(crate::keys::PageScroll),
 
     // ---- pages and layout ----
     PageTitleSave {
@@ -1768,6 +1770,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
                 smooth: true,
             })
             .into()
+        }
+        ScrollPage(scroll) => {
+            Command::notify_shell(crate::effects::UiOp::ScrollPage(scroll)).into()
         }
 
         PageTitleSave {
