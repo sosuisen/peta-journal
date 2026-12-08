@@ -296,12 +296,12 @@ impl KeyMap {
     /// The event that a key sends, or None when it means nothing to the outline where it was
     /// pressed. `now_ms` is the time of the clock, for a new item.
     pub fn event_of(&self, press: &KeyPress, now_ms: u64) -> Option<Event> {
-        match press {
-            KeyPress::InEditor { chord, .. } | KeyPress::InSelection { chord }
-                if self.page_scroll(chord).is_some() =>
-            {
-                self.page_scroll(chord).map(Event::ScrollPage)
+        if let KeyPress::InEditor { chord, .. } | KeyPress::InSelection { chord } = press {
+            if let Some(scroll) = self.page_scroll(chord) {
+                return Some(Event::ScrollPage(scroll));
             }
+        }
+        match press {
             KeyPress::InEditor {
                 item_id,
                 chord,
