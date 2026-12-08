@@ -107,6 +107,18 @@ fn an_edit_ended_inside_the_app_does_not_come_back() {
     assert!(h.focused_editor_requests().is_empty());
 }
 
+// アプリがフォーカスを失ったと言う入力欄の外れのあとに、アプリの中の外れが届くと、前に覚えた編集は捨てられ、フォーカスが戻っても編集は戻らない。
+#[test]
+fn a_blur_inside_the_app_forgets_the_edit_kept_before() {
+    let mut h = editing_a();
+    blurred(&mut h, "a", 3, false);
+    blurred(&mut h, "a", 3, true);
+    h.send(Event::AppLostFocus);
+    h.send(Event::AppGotFocus);
+    assert!(!h.model.state.is_editing("a"));
+    assert!(h.focused_editor_requests().is_empty());
+}
+
 // 外れている間に、覚えた項目がファイルの読み直しで消えていたら、フォーカスが戻っても編集は戻らない。
 #[test]
 fn the_edit_does_not_come_back_when_its_item_is_gone() {
