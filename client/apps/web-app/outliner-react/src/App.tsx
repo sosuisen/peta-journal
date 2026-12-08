@@ -73,6 +73,7 @@ function Start() {
   useEffect(() => core.start(), [core]);
   useGlobalKeys();
   useDayWatch();
+  useAppFocus();
   return null;
 }
 
@@ -153,6 +154,25 @@ function useDayWatch(): void {
     return () => {
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('focus', tell);
+    };
+  }, [core]);
+}
+
+/**
+ * Tells the core when the window loses the focus and gets it again: the core brings back the
+ * edit that ended as the window lost it (#1829). A field of the page that loses the focus to
+ * another one of the page sends the window no blur.
+ */
+function useAppFocus(): void {
+  const core = useCore();
+  useEffect(() => {
+    const lost = () => core.send({ kind: 'AppLostFocus' });
+    const got = () => core.send({ kind: 'AppGotFocus' });
+    window.addEventListener('blur', lost);
+    window.addEventListener('focus', got);
+    return () => {
+      window.removeEventListener('blur', lost);
+      window.removeEventListener('focus', got);
     };
   }, [core]);
 }

@@ -1001,7 +1001,7 @@ describe('a day that may have changed', () => {
 
     fireEvent.focus(window);
 
-    expect(wasm.events).toEqual([{ kind: 'DateMayHaveChanged' }]);
+    expect(wasm.events).toContainEqual({ kind: 'DateMayHaveChanged' });
   });
 
   // StrictModeで枠を描き直しても、一度だけ知らせる。枠がなくなれば、知らせない。
@@ -1017,13 +1017,15 @@ describe('a day that may have changed', () => {
       </StrictMode>,
     );
 
+    const told = () =>
+      wasm.events.filter(event => event.kind === 'DateMayHaveChanged').length;
     fireEvent.focus(window);
-    const once = wasm.events.length;
+    const once = told();
     unmount();
     fireEvent.focus(window);
     turnPage('visible');
 
-    expect([once, wasm.events.length]).toEqual([1, 1]);
+    expect([once, told()]).toEqual([1, 1]);
   });
 });
 
