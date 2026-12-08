@@ -681,6 +681,28 @@ test('the hook ends with an answer or with exit code 2 when its input is not jso
   assert.match(stuck.stderr, /PR/);
 });
 
+// コマンドを読む部分が例外を出したときは、コマンドに語としての`gh`があるときだけ止め、なければ何も答えずに通す。読み方の不具合で、PRと関係のないコマンドまで止めないためである。PRを作るには`gh`が要る。入力がJSONとして読めなければ、生の入力の文字で見る（開発者が決めた、2026-12-08、#1819）。
+test('the hook stops a command that it cannot read only when the command has the word gh', () => {
+  const repo = repository();
+  const ends = (input) => runHookProcess(repo, undefined, undefined, { input });
+  // A command that is not a string makes the reader throw, as an input that is not JSON does
+  const notAString = (command) => JSON.stringify({ tool_input: { command }, cwd: repo.branch });
+  const passes = ['not json', '{"tool_input": {"command": "git status"', notAString(['git', 'status'])];
+  const stops = ['{"tool_input": {"command": "gh pr create"', '{"tool_input": {"command": "/usr/bin/gh pr create"', notAString(['gh', 'pr', 'create'])];
+  // `gh` inside another word is not the program
+  const notTheWord = ['{"tool_input": {"command": "ghost --high"', notAString(['ghost', '--high', 'sigh-gh-x'])];
+  for (const input of [...passes, ...notTheWord]) {
+    const r = ends(input);
+    assert.equal(r.status, 0, `${input}: ${r.stderr}`);
+    assert.equal(r.stdout.trim(), '', input);
+  }
+  for (const input of stops) {
+    const r = ends(input);
+    const denied = r.status === 0 && JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissionDecision === 'deny';
+    assert.ok(r.status === 2 || denied, `${input}: status ${r.status}`);
+  }
+});
+
 // 回り続けるジョブは、フックの持ち時間で止め、PRを止める。持ち時間は、設定の時間切れより短い。設定の`onFailure`を読まない古いClaude Codeでも、時間切れでPRが通らないため（#1819）。
 test('the hook stops the pull request when a check runs past its deadline', () => {
   const repo = repository();
