@@ -1001,7 +1001,7 @@ describe('a day that may have changed', () => {
 
     fireEvent.focus(window);
 
-    expect(wasm.events).toEqual([{ kind: 'DateMayHaveChanged' }]);
+    expect(wasm.events).toContainEqual({ kind: 'DateMayHaveChanged' });
   });
 
   // StrictModeで枠を描き直しても、一度だけ知らせる。枠がなくなれば、知らせない。
@@ -1017,13 +1017,49 @@ describe('a day that may have changed', () => {
       </StrictMode>,
     );
 
+    const told = () =>
+      wasm.events.filter(event => event.kind === 'DateMayHaveChanged').length;
     fireEvent.focus(window);
-    const once = wasm.events.length;
+    const once = told();
     unmount();
     fireEvent.focus(window);
     turnPage('visible');
 
-    expect([once, wasm.events.length]).toEqual([1, 1]);
+    expect([once, told()]).toEqual([1, 1]);
+  });
+});
+
+// ページのフォーカス
+describe('the focus of the page', () => {
+  // ほかの窓へ移ると、ページがフォーカスを失ったとコアに知らせる。
+  test('going to another window tells the core that the app lost the focus', () => {
+    const { wasm } = app();
+
+    fireEvent.blur(window);
+
+    expect(wasm.events).toEqual([{ kind: 'AppLostFocus' }]);
+  });
+
+  // 窓にフォーカスが戻ると、ページがフォーカスを得たとコアに知らせる。
+  test('the window focused again tells the core that the app got the focus', () => {
+    const { wasm } = app();
+
+    fireEvent.focus(window);
+
+    expect(wasm.events).toContainEqual({ kind: 'AppGotFocus' });
+  });
+
+  // ページの中で編集欄が外れても、ページがフォーカスを失ったとは知らせない。
+  test('a field that loses the focus inside the page tells the core nothing of the app', () => {
+    const { wasm } = app();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+
+    field.blur();
+
+    expect(wasm.events).toEqual([]);
+    field.remove();
   });
 });
 

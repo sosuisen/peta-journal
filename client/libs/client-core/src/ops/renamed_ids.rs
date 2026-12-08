@@ -26,6 +26,7 @@ fn item_ids(event: &mut Event) -> Vec<&mut String> {
         | BodyChanged { item_id, .. }
         | Typed { item_id, .. }
         | EditFinished { item_id }
+        | EditorBlurred { item_id, .. }
         | EnterPressed { item_id, .. }
         | BackspaceAtStart { item_id, .. }
         | DeleteAtEnd { item_id, .. }

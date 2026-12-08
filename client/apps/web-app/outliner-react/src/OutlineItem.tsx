@@ -585,10 +585,22 @@ function ItemEditor({
         onKeyUp={event => (shiftHeld.current = event.shiftKey)}
         onPaste={pasted}
         onDrop={dropped}
-        onBlur={() => {
+        onBlur={event => {
           // A Shift let go in another window sends no keyup here
           shiftHeld.current = false;
-          core.send({ kind: 'EditFinished', item_id: id });
+          const el = event.currentTarget;
+          // The cursor is at the end the user moved last: the start of a range selected backward
+          const caret =
+            el.selectionDirection === 'backward'
+              ? el.selectionStart
+              : el.selectionEnd;
+          // The core brings the edit back when the window gets the focus again (#1829)
+          core.send({
+            kind: 'EditorBlurred',
+            item_id: id,
+            cursor: BigInt(charsOfUtf16(el.value, caret)),
+            app_focused: document.hasFocus(),
+          });
         }}
         onMouseDown={event => startDrag(core, id, event.currentTarget, null)}
       />
