@@ -115,6 +115,9 @@ function runHook(repo, command = 'gh pr create', cwd = repo.branch, options = {}
   return { ...out, ran: existsSync(ran) ? readFileSync(ran, 'utf8').split('\n').filter(Boolean) : [] };
 }
 
+// Whether the hook answered `command`: a command it lets pass gets no answer at all
+const answeredBy = (repo, command, cwd) => Object.keys(runHook(repo, command, cwd)).some((k) => k !== 'ran');
+
 // フックは、PRを作るコマンドの前にだけ動く。PRの一覧や1つのPRを読むGETや、PRを作らないほかのPOSTやPATCHでは動かない。
 test('the hook runs before a command that makes a pull request, and not before one that reads them or makes none', () => {
   const repo = repository();
@@ -166,6 +169,126 @@ test('the hook runs only when a command runs gh to make a pull request, not when
   const answered = (command) => Object.keys(runHook(repo, command)).some((k) => k !== 'ran');
   for (const command of texts) assert.equal(answered(command), false, command);
   for (const command of makes) assert.equal(answered(command), true, command);
+});
+
+// ghの書き方を変えても、PRを作るコマンドの前には動く。大域フラグ、`pr new`、前に付く語（command、env、time、nohup、timeout、sudo、exec、!）、パスや`\`や引用符で書いたgh、`{ }`やif、バッククォート、行の継続、コメントのあとの行、GraphQLのcreatePullRequest、くっついたフィールドである（#1819）。
+test('the hook runs before every way of writing gh that makes a pull request', () => {
+  const repo = repository();
+  const makes = [
+    'gh pr create --assignee sosuisen --title "fix: a; b" --body-file /tmp/pr-body.md',
+    'gh -R o/r pr create --fill',
+    'gh --repo o/r pr create --fill',
+    'gh --repo=o/r pr create --fill',
+    'gh pr new --fill',
+    'gh pr -R o/r create --fill',
+    'command gh pr create --fill',
+    'env X=1 gh pr create --fill',
+    'env -u GH_TOKEN GH_PROMPT_DISABLED=1 gh pr create --fill',
+    '/usr/bin/gh pr create --fill',
+    'gh.exe pr create --fill',
+    '\\gh pr create --fill',
+    '"gh" pr create --fill',
+    "'gh' 'pr' 'create' --fill",
+    'g"h" p\'r\' cre\\ate --fill',
+    'time gh pr create --fill',
+    'time -p gh pr create --fill',
+    'nohup gh pr create --fill',
+    'timeout 60 gh pr create --fill',
+    'timeout -s KILL 5m gh pr create --fill',
+    'sudo -u me gh pr create --fill',
+    'exec gh pr create --fill',
+    '! gh pr create --fill',
+    'nice -n 5 gh pr create --fill',
+    '{ gh pr create --fill; }',
+    'if true; then gh pr create --fill; fi',
+    'f() { gh pr create --fill; }; f',
+    'echo `gh pr create --fill`',
+    'x=`gh pr create --fill`',
+    'x=$(gh pr create --fill)',
+    '(gh pr create --fill)',
+    'cat <(gh pr create --fill)',
+    'true || gh pr create --fill',
+    'gh  pr\tcreate --fill',
+    'gh pr \\\ncreate --fill',
+    'gh \\\n  pr \\\n  create \\\n  --fill',
+    "echo hi # it's here\ngh pr create --fill",
+    '& "C:\\Program Files\\GitHub CLI\\gh.exe" pr create --fill',
+    "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+    'gh api graphql -F query=@create.graphql',
+    'gh api repos/o/r/pulls -fhead=feature',
+    'gh api repos/o/r/pulls/ -f head=feature',
+    'gh api /repos/o/r/pulls -f head=feature',
+    'gh api -XPOST repos/o/r/pulls -f head=feature',
+    'gh api repos/o/r/pulls --raw-field=head=feature',
+    'gh -R o/r api repos/o/r/pulls -f head=feature',
+    '`which gh` pr create --fill',
+    '$(which gh) pr create --fill',
+    'cat <<E\n$(gh pr create --fill)\nE',
+    'echo $((1<<2))\ngh pr create --fill',
+    'gh pr create --help',
+  ];
+  for (const command of makes) assert.equal(answeredBy(repo, command), true, command);
+});
+
+// ghの外のプログラムに渡したり、変数で呼んだりする形は、中身を見分けきれない。PRを作る言葉があれば、回す側に倒す（#1819）。
+test('the hook runs when gh may make a pull request in a form it cannot read through', () => {
+  const repo = repository();
+  const maybe = [
+    'bash -c "gh pr create --fill"',
+    "sh -c 'gh pr create --fill'",
+    'pwsh -Command "gh pr create --fill"',
+    'eval "gh pr create --fill"',
+    'c="gh pr create --fill"; $c',
+    'c="gh pr create --fill"; bash -c "$c"',
+    'echo create | xargs gh pr',
+    "bash <<'E'\ngh pr create --fill\nE",
+    'find . -exec gh pr create --fill \\;',
+    'ssh build-host gh pr create --fill',
+    'env -S "gh pr create --fill"',
+    'gh\u0000 pr create --fill',
+    'cat << 2\ngh pr create --fill',
+  ];
+  for (const command of maybe) assert.equal(answeredBy(repo, command), true, command);
+});
+
+// PRを作る言葉が、書いただけの文字（引用符、ヒアドキュメント、コメント、PRを作らないghのコマンド）にあるだけなら、作業ツリーに変更があっても、フックは何も答えない。コミットのメッセージをヒアドキュメントで渡す形も、止めない（#1819）。
+test('the hook does not answer a command that makes no pull request, even on a tree with changes', () => {
+  const repo = repository();
+  const texts = [
+    "git commit -m \"$(cat <<'EOF'\nfix: the hook\n\ngh pr create is read now\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nfix: the hook\n\nnow `gh pr new` is read\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nfix: the hook\n\n(a paren, then gh pr create\nEOF\n)\" && git push",
+    'git commit -m "$(cat <<EOF\nfix: x\n\ngh pr create in $(echo body)\nEOF\n)"',
+    'git commit -m "fix: x\n\nrun gh pr create after $(date)"',
+    'git commit -m "docs: hand gh pr create to a subagent"',
+    "cat > body.md <<'E'\nthe hook runs before gh pr create\nE\ngh issue create --assignee sosuisen --title t --body-file body.md",
+    'gh issue create --title "gh pr create fails" --body x',
+    'gh pr view 12',
+    'gh pr view 12 # then gh pr create',
+    'gh pr list --head b',
+    'gh pr list --search "pr create"',
+    'gh pr checkout 12',
+    'gh pr edit 12 --title "pr create"',
+    'gh pr checks 12',
+    'gh api repos/o/r/pulls',
+    'gh api repos/o/r/pulls/12/comments -f body=x',
+    "gh api graphql -f query='query { viewer { login } }'",
+    'gh help pr create',
+    'gh api --help',
+    'echo $(date) pr create',
+    'echo "$(git rev-parse HEAD) pr create"',
+    "echo $'gh pr create'",
+    'cat <<E > notes.md\nrun bash -c "gh pr create" by hand\nE',
+    'bash scripts/x.sh # before gh pr create',
+    "bash -c 'echo hi' && git log --grep 'gh pr create'",
+    'git log --oneline # gh pr create later',
+    '# gh pr create\ngit status',
+    'git push -u origin HEAD',
+    'node scripts/checks.mjs jobs',
+  ];
+  // The hook would stop a pull request on this tree: a command that it lets pass gets no answer
+  write(repo.branch, 'app.txt', 'not committed\n');
+  for (const command of texts) assert.equal(answeredBy(repo, command), false, command);
 });
 
 // フックは、ほかのリポジトリへPRを作るコマンドでは動かない。向かう先は、-Rや--repo、GH_REPO、gh apiの道で名を挙げたリポジトリか、ghが動くフォルダーのリポジトリである（#1295）。
