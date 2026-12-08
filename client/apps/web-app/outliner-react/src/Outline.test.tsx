@@ -300,21 +300,24 @@ describe('the outline', () => {
   });
 
   // ページのスクロールは、一覧の見えている高さだけ、半画面ならその半分だけ、すぐに動く。
-  test('a scroll of the page moves the list by its shown height, or by half of it, at once', () => {
+  // 行き先は整数の位置で、半画面は上へも下へも同じだけ動く。半画面下げて上げると、元の位置に戻る。
+  test('a scroll of the page moves the list by its shown height, or by half of it, at once, to a whole pixel', () => {
     const { list, asked } = drawn([row('a')]);
     const scrolled: ScrollToOptions[] = [];
-    list.scrollBy = ((options: ScrollToOptions) =>
-      scrolled.push(options)) as typeof list.scrollBy;
+    list.scrollTo = ((options: ScrollToOptions) =>
+      scrolled.push(options)) as typeof list.scrollTo;
+    list.scrollTop = 1000;
+    Object.defineProperty(list, 'clientHeight', { value: 571 });
 
     for (const kind of ['Down', 'Up', 'HalfDown', 'HalfUp'] as const) {
       asked.pager?.({ kind });
     }
 
     expect(scrolled).toEqual([
-      { top: 600, behavior: 'instant' },
-      { top: -600, behavior: 'instant' },
-      { top: 300, behavior: 'instant' },
-      { top: -300, behavior: 'instant' },
+      { top: 1571, behavior: 'instant' },
+      { top: 429, behavior: 'instant' },
+      { top: 1286, behavior: 'instant' },
+      { top: 714, behavior: 'instant' },
     ]);
   });
 });

@@ -21,22 +21,21 @@ test.describe('the scroll of the page by PageDown and PageUp', () => {
     await openPage(page, doc.title);
     const list = page.locator('cdk-virtual-scroll-viewport');
     const height = await list.evaluate(el => el.clientHeight);
+    const half = Math.round(height / 2);
     const top = () => list.evaluate(el => el.scrollTop);
-    /** Presses `key` and waits until the list is `expected` pixels down, give or take one. */
+    /** Presses `key` and waits until the list is `expected` pixels down. */
     const pressedTo = async (key: string, expected: number) => {
       await page.keyboard.press(key);
-      await expect
-        .poll(async () => Math.abs((await top()) - expected) <= 1)
-        .toBe(true);
+      await expect.poll(top).toBe(expected);
     };
-    return { doc, first, height, top, pressedTo };
+    return { doc, first, height, half, top, pressedTo };
   }
 
   // 編集中に押すと、1画面ぶん、Shiftと一緒なら半画面ぶんスクロールし、編集中の項目はカーソルの位置のまま編集が続く。続けて打った文字は、その項目に入って保存される。
   test('while an item is edited, the page scrolls and the edit goes on with its cursor', async ({
     page,
   }) => {
-    const { doc, first, height, top, pressedTo } = await longPage(page);
+    const { doc, first, height, half, top, pressedTo } = await longPage(page);
     await openEditor(page, first.id);
     const editor = editorOf(page, first.id);
     await editor.evaluate((el: HTMLTextAreaElement) =>
@@ -45,7 +44,7 @@ test.describe('the scroll of the page by PageDown and PageUp', () => {
     expect(await top()).toBe(0);
 
     await pressedTo('PageDown', height);
-    await pressedTo('Shift+PageDown', height * 1.5);
+    await pressedTo('Shift+PageDown', height + half);
 
     await expect(editor).toBeFocused();
     expect(
@@ -69,11 +68,11 @@ test.describe('the scroll of the page by PageDown and PageUp', () => {
   test('with no item edited, the page scrolls by the same', async ({
     page,
   }) => {
-    const { height, top, pressedTo } = await longPage(page);
+    const { height, half, top, pressedTo } = await longPage(page);
     expect(await top()).toBe(0);
 
     await pressedTo('PageDown', height);
-    await pressedTo('Shift+PageDown', height * 1.5);
+    await pressedTo('Shift+PageDown', height + half);
     await pressedTo('Shift+PageUp', height);
     await pressedTo('PageUp', 0);
 
