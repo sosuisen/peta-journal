@@ -11,7 +11,7 @@ use crate::domain::bounds::Bounds;
 use crate::domain::number_text::format_number;
 use crate::domain::property_definitions::{Definition, Definitions};
 pub use crate::domain::property_key::validate_key;
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
 use crate::domain::target_type::TargetType;
 use crate::error::AppError;
 
@@ -549,7 +549,7 @@ impl PropertyRepository {
         target_id: &str,
         new_tags: &[String],
     ) -> Result<(), AppError> {
-        replace_list_in(conn, target_type, target_id, "tags", new_tags)
+        replace_list_in(conn, target_type, target_id, TAGS, new_tags)
     }
 
     /// The tags of one target, in sort order.

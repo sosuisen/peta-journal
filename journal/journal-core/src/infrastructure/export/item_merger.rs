@@ -12,7 +12,7 @@ use crate::application::markdown_parser::MarkdownParser;
 use crate::domain::hashtag;
 use crate::domain::id_generator::IdGenerator;
 use crate::domain::model::{Item, Page};
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
 use crate::domain::search::SearchIndex;
 use crate::domain::target_type::TargetType;
 use crate::error::AppError;
@@ -433,7 +433,7 @@ impl ItemMerger {
         let lists = PropertyRepository::find_list_by_targets_in(conn, TargetType::Item, &item_ids)?;
         let tags: BTreeSet<String> = lists
             .into_values()
-            .filter_map(|mut l| l.remove("tags"))
+            .filter_map(|mut l| l.remove(TAGS))
             .flatten()
             .collect();
         Ok(tags.into_iter().collect())
@@ -504,7 +504,7 @@ impl ItemMerger {
             }
         }
         for key in have.keys() {
-            if key != "tags" && !want.contains(&key.as_str()) {
+            if key != TAGS && !want.contains(&key.as_str()) {
                 PropertyRepository::delete_property_in(conn, TargetType::Item, item_id, key)?;
                 changed = true;
             }
@@ -752,7 +752,7 @@ fn same_content(
         here.insert(k, v.clone());
     }
     for (k, v) in lists.get(id).into_iter().flatten() {
-        if k != "tags" {
+        if k != TAGS {
             here.insert(k, v.join(","));
         }
     }

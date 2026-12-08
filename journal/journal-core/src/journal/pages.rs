@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::domain::journal_name::JournalName;
 use crate::domain::model::Page;
+use crate::domain::property_key::TAGS;
 use crate::domain::target_type::TargetType;
 use crate::dto::{
     backlink_dto, page_dto_with, BacklinkEntryDto, ItemDto, ItemFields, NarrowItem, PageDto,
@@ -182,7 +183,7 @@ impl Journal {
             self.definitions_changed()?;
         }
         self.tell([&page_id], by);
-        if key == "tags" {
+        if key == TAGS {
             let tags_after = self.services.properties.find_tags(TargetType::Page, id)?;
             self.services
                 .extensions
@@ -247,10 +248,10 @@ impl Journal {
             .properties
             .find_list_by_targets(TargetType::Page, &ids)?;
         for dto in &mut answer.pages {
-            if let Some(tags) = lists.get(&dto.page.id).and_then(|l| l.get("tags")) {
+            if let Some(tags) = lists.get(&dto.page.id).and_then(|l| l.get(TAGS)) {
                 dto.page
                     .properties
-                    .insert("tags".into(), PropertyValue::List(tags.clone()));
+                    .insert(TAGS.into(), PropertyValue::List(tags.clone()));
             }
         }
         Ok(answer)

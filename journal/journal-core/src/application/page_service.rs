@@ -12,7 +12,7 @@ use crate::domain::id_generator::IdGenerator;
 use crate::domain::journal_name;
 use crate::domain::model::{BacklinkEntry, Item, Page};
 use crate::domain::nfc::to_nfc;
-use crate::domain::property_key::PropertyKey;
+use crate::domain::property_key::{PropertyKey, TAGS};
 use crate::domain::search::SearchIndex;
 use crate::domain::target_type::TargetType;
 use crate::domain::wikilink;
@@ -395,7 +395,7 @@ impl PageService {
         let mut effects = AfterCommit::default();
         if value_type == "tags" || value_type == "list" {
             let values = list_values(value);
-            if key == "tags" {
+            if key == TAGS {
                 let before =
                     PropertyRepository::find_tags_in(&tx, TargetType::Page, page_id.as_str())?;
                 PropertyRepository::sync_tags_in(&tx, TargetType::Page, page_id.as_str(), &values)?;
@@ -462,7 +462,7 @@ impl PageService {
         let mut lists = PropertyRepository::find_list_by_targets_in(&tx, TargetType::Page, ids)?
             .remove(&id)
             .unwrap_or_default();
-        lists.remove("tags");
+        lists.remove(TAGS);
         let definitions = PropertyRepository::find_definitions_in(&tx)?;
         let mut changed = false;
         for (key, value) in front_matter {
@@ -641,7 +641,7 @@ impl PageService {
         let page = self.require_page(page_id)?;
         let mut conn = self.items.db().conn()?;
         let tx = conn.immediate()?;
-        let before = if key == "tags" {
+        let before = if key == TAGS {
             PropertyRepository::find_tags_in(&tx, TargetType::Page, page_id.as_str())?
         } else {
             Vec::new()
