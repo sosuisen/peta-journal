@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -316,6 +316,92 @@ test('the hook does not run before a command that makes a pull request in anothe
   assert.equal(answered('gh pr create --fill', notAGitFolder), false, 'in a folder of no repository');
   for (const command of ours) assert.equal(answered(command), true, command);
   assert.equal(answered(`cd "${site}" && cd "${repo.branch}" && gh pr create --fill`, site), true, 'back in this repository');
+});
+
+// A repository whose list of checks picks its job only when a file changed, as the real list does:
+// a base read wrong makes the diff empty, and no job runs. The branch is pushed
+function baseRepository() {
+  const repo = repository();
+  write(repo.branch, 'scripts/checks.mjs', stub(['old']).replace('export const jobsFor = () =>', 'export const jobsFor = (files) => files.length === 0 ? [] :'));
+  commit(repo.branch, 'pick no job when no file changed');
+  git(repo.branch, 'push', '-q', '-u', 'origin', 'feature');
+  return repo;
+}
+
+// The marks and the list of the runs before, so that the next run of the hook runs the jobs again
+function forget(repo) {
+  rmSync(repo.ran, { force: true });
+  for (const mark of readdirSync(repo.tmp).filter((name) => name.startsWith('old-'))) rmSync(join(repo.tmp, mark));
+}
+
+// 土台は、PRを作るコマンドの`--base`と`-B`からだけ読む。ほかのコマンドの`-B`や、本文の中の`--base`は読まない（#1819）。
+test('the hook reads the base only from the arguments of the command that makes the pull request', () => {
+  const repo = baseRepository();
+  const onMain = [
+    'git checkout -B feature && gh pr create --fill',
+    'gh pr create --title t --body "use --base feature next time"',
+    "gh pr create --body-file - <<'E'\nmerge into --base feature\nE",
+    'gh pr create --base main --fill',
+    'gh pr create -B main --fill',
+    'gh pr create --base=main --fill',
+    'gh api repos/o/r/pulls -f head=feature -f base=main',
+  ];
+  for (const command of onMain) {
+    forget(repo);
+    assert.deepEqual(runHook(repo, command).ran, ['old'], command);
+  }
+  // The base that the command names: the diff from it is empty, so no job runs
+  git(repo.branch, 'push', '-q', 'origin', 'feature:other');
+  forget(repo);
+  assert.deepEqual(runHook(repo, 'gh pr create --base other --fill').ran, []);
+});
+
+// 土台の名が`-`で始まるなど、ブランチの名でなければ、PRを止める。gitに、オプションとして渡さないためである（#1819）。
+test('the hook stops a pull request whose base is not the name of a branch', () => {
+  const repo = baseRepository();
+  for (const command of ['gh pr create --base=--upload-pack=x --fill', 'gh pr create -B "main x" --fill']) {
+    const answer = runHook(repo, command);
+    assert.equal(answer.permissionDecision, 'deny', command);
+    assert.deepEqual(answer.ran, [], command);
+  }
+});
+
+// `--head`や`-H`で、今のブランチと違うブランチを挙げたら、PRを止める。検証するのは、このチェックアウトのコミットだけだからである（#1819）。
+test('the hook stops a pull request of a branch other than the one checked out', () => {
+  const repo = baseRepository();
+  for (const command of [
+    'gh pr create --head other --fill',
+    'gh pr create -H other --fill',
+    'gh pr create --head=o:other --fill',
+    'gh api repos/o/r/pulls -f head=other -f base=main',
+  ]) {
+    const answer = runHook(repo, command);
+    assert.equal(answer.permissionDecision, 'deny', command);
+    assert.match(answer.permissionDecisionReason, /other/, command);
+    assert.deepEqual(answer.ran, [], command);
+  }
+  assert.deepEqual(runHook(repo, 'gh pr create --head feature --fill').ran, ['old']);
+  forget(repo);
+  assert.deepEqual(runHook(repo, 'gh pr create --head o:feature --fill').ran, ['old']);
+  // The checkout of main makes a pull request of the branch feature: its commits are not there
+  forget(repo);
+  const fromMain = runHook(repo, 'gh pr create --head feature --base main --fill', repo.main);
+  assert.equal(fromMain.permissionDecision, 'deny');
+  assert.deepEqual(fromMain.ran, []);
+});
+
+// gh apiでPRを作るとき、headが読めなければ（`--input`のファイル、GraphQL）、PRを止める。検証するブランチが分からないためである（#1819）。
+test('the hook stops a pull request through gh api when it cannot read the head', () => {
+  const repo = baseRepository();
+  for (const command of [
+    'gh api repos/o/r/pulls --input body.json',
+    "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+  ]) {
+    const answer = runHook(repo, command);
+    assert.equal(answer.permissionDecision, 'deny', command);
+    assert.match(answer.permissionDecisionReason, /head/, command);
+    assert.deepEqual(answer.ran, [], command);
+  }
 });
 
 // フックは、PRを作るコマンドがcdした先のチェックアウトを検証する。セッションの作業フォルダーではない（#1295）。
