@@ -404,9 +404,17 @@ fn undone_in_the_middle_of_a_drag() -> Harness {
 fn an_undo_in_the_middle_of_a_drag_ends_the_drag_with_the_selection() {
     let h = undone_in_the_middle_of_a_drag();
 
-    assert!(h.model.state.is_editing("a"));
-    assert!(!h.model.state.item_selection_mode());
-    assert_eq!(crate::modes::broken_invariants(&h.model), []);
+    let view = h.view().outline;
+    assert!(!view.selection_mode);
+    assert!(view.rows.iter().all(|row| !row.is_selected));
+    let edited: Vec<&str> = view
+        .rows
+        .iter()
+        .filter(|row| row.is_editing)
+        .map(|row| row.item.id.as_str())
+        .collect();
+    assert_eq!(edited, ["a"]);
+    assert!(!h.model.state.is_dragging());
 }
 
 // ドラッグの途中でCtrl+Zが編集に戻したあと、マウスが項目に入っても、選択は戻らない（#1838、#1839）。
@@ -422,4 +430,43 @@ fn the_mouse_entering_an_item_after_an_undo_in_the_middle_of_a_drag_selects_noth
     assert!(!h.model.state.item_selection_mode());
     assert!(selected(&h).is_empty());
     assert_eq!(crate::modes::broken_invariants(&h.model), []);
+}
+
+/// Sends the mouse into `d`, and then a click outside the items, after a selection that began
+/// once an undo in the middle of a drag had edited `a` again. The selection must stay
+/// `selected` after the mouse enters `d`, and end with the click.
+fn mouse_into_d_and_click_outside_leave(h: &mut Harness, selected_before: &[&str]) {
+    h.send(Event::ItemMouseEnter {
+        item_id: "d".into(),
+    });
+    assert_eq!(selected(h), selected_before, "no drag is left to extend");
+
+    h.send(Event::SelectionClickOutside);
+    assert!(!h.model.state.item_selection_mode());
+}
+
+// ドラッグの途中のCtrl+Zのあと、エディターのShift+↓で選択を始めても、ドラッグは戻らない。マウスが項目に入っても選択は広がらず、外のクリックで選択が解ける（#1839）。
+// このPRの前の形（`Model.selection`）では、残ったドラッグ中の印が選択に戻り、選択がdまで広がって、外のクリックも効かなかった。
+#[test]
+fn a_selection_from_an_editor_after_an_undo_in_the_middle_of_a_drag_is_no_drag() {
+    let mut h = undone_in_the_middle_of_a_drag();
+
+    h.send(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+    assert_eq!(selected(&h), ["a", "a1", "a2"]);
+
+    mouse_into_d_and_click_outside_leave(&mut h, &["a", "a1", "a2"]);
+}
+
+// ドラッグの途中のCtrl+Zのあと、エディターのEscapeで選択に入っても、ドラッグは戻らない（#1839）。
+// このPRの前の形では、Escapeの選択に、残ったドラッグ中の印が戻っていた。
+#[test]
+fn a_selection_by_escape_after_an_undo_in_the_middle_of_a_drag_is_no_drag() {
+    let mut h = undone_in_the_middle_of_a_drag();
+
+    escape_in(&mut h, "a");
+    assert_eq!(selected(&h), ["a", "a1", "a2"]);
+
+    mouse_into_d_and_click_outside_leave(&mut h, &["a", "a1", "a2"]);
 }
