@@ -409,9 +409,9 @@ fn an_undo_in_the_middle_of_a_drag_ends_the_drag_with_the_selection() {
     assert_eq!(crate::modes::broken_invariants(&h.model), []);
 }
 
-// ドラッグの途中のCtrl+Zで残ったドラッグ中の印は、次に項目へマウスが入ると消え、選択は戻らない（#1838、#1839）。
+// ドラッグの途中でCtrl+Zが編集に戻したあと、マウスが項目に入っても、選択は戻らない（#1838、#1839）。
 #[test]
-fn the_drag_left_by_an_undo_ends_when_the_mouse_enters_an_item() {
+fn the_mouse_entering_an_item_after_an_undo_in_the_middle_of_a_drag_selects_nothing() {
     let mut h = undone_in_the_middle_of_a_drag();
 
     h.send(Event::ItemMouseEnter {
