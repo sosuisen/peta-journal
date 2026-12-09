@@ -777,10 +777,22 @@ impl Harness {
 
     /// Sends an event and runs everything it causes, answering the server at once.
     pub fn send(&mut self, event: Event) {
+        self.update(event);
+        self.pump();
+    }
+
+    /// Runs `update` with the event, and fails the test when the model breaks an invariant of
+    /// the modes after it (ADR 119).
+    fn update(&mut self, event: Event) {
+        let told = format!("{event:?}");
         self.model.clock_ms = self.now_ms;
         let cmd = self.app.update(event, &mut self.model);
         self.root.spawn(|ctx| cmd.into_future(ctx));
-        self.pump();
+        let broken = crate::modes::broken_invariants(&self.model);
+        assert!(
+            broken.is_empty(),
+            "the event {told} leaves the invariants of the modes {broken:?} broken"
+        );
     }
 
     /// Runs the pending commands until nothing moves without the shell: all events are
@@ -790,9 +802,7 @@ impl Harness {
             let events: Vec<Event> = self.root.events().collect();
             if !events.is_empty() {
                 for event in events {
-                    self.model.clock_ms = self.now_ms;
-                    let cmd = self.app.update(event, &mut self.model);
-                    self.root.spawn(|ctx| cmd.into_future(ctx));
+                    self.update(event);
                 }
                 continue;
             }
@@ -868,10 +878,7 @@ impl Harness {
                          model: {given} orders, number {number}"
                     );
                     if let Some(item_id) = self.blurs_when_drawn.take() {
-                        let cmd = self
-                            .app
-                            .update(Event::EditFinished { item_id }, &mut self.model);
-                        self.root.spawn(|ctx| cmd.into_future(ctx));
+                        self.update(Event::EditFinished { item_id });
                     }
                 }
                 let focus = matches!(op, UiOp::FocusEditor { .. });

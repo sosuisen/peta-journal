@@ -6,11 +6,13 @@ use crate::harness::{batch_calls, delete_calls, item, move_calls, op_name, Harne
 use crate::model::TranscludedTrees;
 use crate::testing::item_with;
 
+/// Selects the items `ids`, and no others, from the first of them, which is where the selection
+/// starts and its cursor, as the core keeps them for every selection (ADR 119).
 fn select(h: &mut Harness, ids: &[&str]) {
+    h.model.selection.select_subtree(&mut h.model.state, ids[0]);
     h.model
         .state
         .set_selected_item_ids(ids.iter().map(|s| s.to_string()).collect());
-    h.model.state.set_item_selection_mode(true);
 }
 
 // トランスクルージョンが見せる元のページの項目を削除すると、元のページで削除され、画面からも消える（#736）。
