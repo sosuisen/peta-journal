@@ -833,6 +833,34 @@ mod tests {
         assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("new"));
     }
 
+    // 項目の並びを替えると、新しい並びにない項目の保存待ちの印は消え、並びに残る項目の印は残る。
+    #[test]
+    fn new_items_drop_the_marks_of_the_saves_awaited_for_items_gone_only() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        state.add_editing_item("a");
+        state.add_editing_item("b");
+        state.await_save("b");
+
+        state.set_items(vec![plain_item("b", 1, "")]);
+
+        assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
+    }
+
+    // 項目を消すと、消した項目の保存待ちの印は消え、ほかの項目の印は残る。
+    #[test]
+    fn deleted_items_lose_the_marks_of_their_saves_awaited_and_others_keep_theirs() {
+        let mut state = OutlineState::default();
+        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        state.add_editing_item("a");
+        state.add_editing_item("b");
+        state.await_save("b");
+
+        state.delete_items(&["a".to_string()]);
+
+        assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
+    }
+
     // ほかの項目にフォーカスがあるときは、付け替えてもフォーカスとエディタを開く指示はそのままである。
     #[test]
     fn a_rename_leaves_the_focus_on_another_item() {
