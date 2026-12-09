@@ -518,6 +518,8 @@ class Shell(
             is UiOp.OpenNewView -> Unit
             // Never asked for: a touch sends no PageDown or PageUp (#1836)
             is UiOp.ScrollPage -> Unit
+            // Never asked for: a touch sends no key that moves a selection (#1838)
+            is UiOp.RevealItem -> Unit
             // client-native-bridge answers it with the clock, so it never reaches the app
             is UiOp.LocalNow -> Unit
         }

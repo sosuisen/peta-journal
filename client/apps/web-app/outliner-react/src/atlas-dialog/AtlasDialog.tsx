@@ -193,6 +193,7 @@ function Frame({
   return (
     <div
       className="atlas-dialog-overlay"
+      data-takes-keys=""
       onMouseDown={event => {
         if (event.target === event.currentTarget) {
           onCancel();

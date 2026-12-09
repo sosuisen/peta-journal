@@ -259,6 +259,7 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
           {menuOpen && (
             <div
               className="page-menu-dropdown"
+              data-takes-keys=""
               onClick={() => setMenuOpen(false)}
             >
               {docPage !== null && (
@@ -766,6 +767,7 @@ function ConfirmDialog() {
   return (
     <div
       className="confirm-overlay"
+      data-takes-keys=""
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();

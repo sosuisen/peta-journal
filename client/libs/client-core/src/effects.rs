@@ -360,6 +360,11 @@ pub enum UiOp {
     /// Scrolls the page by the screen, or by half of it, from where it is now. It waits for no
     /// answer (#1836).
     ScrollPage(crate::keys::PageScroll),
+    /// Scrolls the outline the least that shows the whole item: not at all when it is seen
+    /// whole, to its top when it is taller than the screen. It waits for no answer (#1838).
+    RevealItem {
+        item_id: String,
+    },
     SetTitle(String),
     /// Keeps how each page was last seen, by its id, so a reload shows it the same way
     /// (ADR 093).

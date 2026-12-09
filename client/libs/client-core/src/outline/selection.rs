@@ -44,6 +44,9 @@ impl Selection {
         state.remove_all_editing_items();
         state.set_item_selection_mode(true);
         self.anchor_item_id = Some(item_id.to_string());
+        // Until the mouse enters another item, the cursor of the selection is where it started:
+        // a drag let go over its own item still has one for the keys (#1838)
+        self.extent_item_id = Some(item_id.to_string());
         self.dragging = true;
         let group = state.selection_group(item_id);
         state.set_selected_item_ids(group);
@@ -51,6 +54,11 @@ impl Selection {
 
     /// Extends a drag selection from the anchor to the item the mouse entered.
     pub fn extend_drag_to(&mut self, state: &mut OutlineState, item_id: &str) {
+        // A selection ended in the middle of the drag, as by an edit that began, ends the drag
+        // too (#1838)
+        if self.dragging && !state.item_selection_mode() {
+            self.exit(state);
+        }
         if !self.dragging {
             return;
         }
@@ -70,6 +78,39 @@ impl Selection {
         let start = selection_start_index(items, anchor_idx, current_idx);
         let end = anchor_idx.max(current_idx);
         self.select_range(state, start, end);
+    }
+
+    /// The cursor of the selection: the end that the arrows move.
+    pub fn extent_item_id(&self) -> Option<&str> {
+        self.extent_item_id.as_deref()
+    }
+
+    /// Moves the selection, shrunk to one item with its subtree, to the row above (`down`
+    /// false) or below its cursor. The item becomes where the selection starts as well.
+    /// Nothing happens on the first row going up or the last going down. A move is no
+    /// extension, so it is not kept under the parent (ADR 049).
+    pub fn step(&mut self, state: &mut OutlineState, down: bool) {
+        let items = state.visible_items();
+        let Some(idx) = self
+            .extent_item_id
+            .as_deref()
+            .and_then(|id| index_of(items, id))
+        else {
+            return;
+        };
+        let target = if down {
+            idx + 1
+        } else {
+            let Some(above) = idx.checked_sub(1) else {
+                return;
+            };
+            above
+        };
+        let Some(item) = items.get(target) else {
+            return;
+        };
+        let item_id = item.id.clone();
+        self.select_subtree(state, &item_id);
     }
 
     /// The mouse button was released: the selection stays, the drag ends.

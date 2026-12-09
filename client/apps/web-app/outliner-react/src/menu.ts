@@ -25,8 +25,10 @@ export function useClosesOnOutside(selector: string, close: () => void): void {
         close();
       }
     };
+    // The Escape is the menu's: a selection under it stays (#1838)
     const typed = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
         close();
       }
     };

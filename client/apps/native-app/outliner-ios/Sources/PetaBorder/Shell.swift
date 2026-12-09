@@ -567,6 +567,9 @@ public final class Shell: ObservableObject {
         // Never asked for: a touch sends no PageDown or PageUp (#1836)
         case .scrollPage:
             break
+        // Never asked for: a touch sends no key that moves a selection (#1838)
+        case .revealItem:
+            break
         // The app has no atlas, so it keeps no page seen as its atlas
         case .saveViews:
             break

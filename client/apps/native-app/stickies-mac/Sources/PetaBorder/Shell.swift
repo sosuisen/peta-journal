@@ -429,6 +429,10 @@ public final class Shell: ObservableObject {
         // Never asked for yet: the app gives the core no PageDown or PageUp (#1836)
         case .scrollPage:
             break
+        // Shift with an arrow asks for it (#1838). It waits for no answer, and the app scrolls
+        // to no item
+        case .revealItem:
+            break
         // The app has no atlas, so it keeps no page seen as its atlas
         case .saveViews:
             break

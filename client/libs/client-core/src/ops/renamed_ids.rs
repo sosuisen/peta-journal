@@ -48,6 +48,7 @@ fn item_ids(event: &mut Event) -> Vec<&mut String> {
         | WikiQuery { item_id, .. }
         | OpenLinkAt { item_id, .. }
         | ShiftSelect { item_id, .. }
+        | SelectItem { item_id }
         | DeleteItem { item_id, .. }
         | PasteAsTransclusion { item_id, .. }
         | RemoveTransclusion { item_id, .. }

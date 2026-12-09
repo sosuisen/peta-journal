@@ -439,7 +439,10 @@ impl OutlineState {
 
     // ---- Editing, focus, selection ----
 
+    /// Marks an item as edited. A selection ends then: an item is either edited or selected,
+    /// never both, or the keys of the selection would reach the editor (#1838).
     pub fn add_editing_item(&mut self, item_id: &str) {
+        self.clear_selection();
         self.editing_item_ids.insert(item_id.to_string());
     }
 

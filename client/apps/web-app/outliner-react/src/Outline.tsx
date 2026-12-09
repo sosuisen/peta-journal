@@ -76,6 +76,22 @@ export default function Outline({ header, footer }: Props) {
     };
     // At once, as a scroll that the keyboard asks for goes on with the next key
     // To a whole pixel, the same up and down: half a screen down and back up end where they began
+    // The least scroll that shows the whole row, as the cursor of a selection is not drawn
+    // (#1838). At once, as the next key goes on from it
+    asked.revealer = itemId => {
+      const index = core
+        .current()
+        .rows.findIndex(row => row.item.id === itemId);
+      const list = viewport.current;
+      const box = virtualizer.measurementsCache[index];
+      if (list === null || box === undefined) {
+        return;
+      }
+      const top = scrollToShow(box, list.scrollTop, list.clientHeight);
+      if (top !== list.scrollTop) {
+        list.scrollTo({ top, behavior: 'instant' });
+      }
+    };
     asked.pager = scroll => {
       const list = viewport.current;
       if (list === null) {
@@ -90,11 +106,31 @@ export default function Outline({ header, footer }: Props) {
     };
     return () => {
       asked.scroller = null;
+      asked.revealer = null;
       asked.pager = null;
     };
   }, [asked, core, virtualizer]);
 
-  useSelectionKeys(core, outline?.selection_mode ?? false);
+  // The first and the last row that the screen shows, at least in part (#1838). From the list
+  // and the rows as they are at the key, as the keys of the page are listened to from the first
+  // drawing on
+  const seen = (): Seen => {
+    const list = viewport.current;
+    if (list === null) {
+      return { first: null, last: null };
+    }
+    const top = list.scrollTop;
+    const bottom = top + list.clientHeight;
+    const boxes = virtualizer.measurementsCache.filter(
+      box => box.end > top && box.start < bottom,
+    );
+    const id = (box: VirtualItem | undefined) =>
+      box === undefined
+        ? null
+        : (core.current().rows[box.index]?.item.id ?? null);
+    return { first: id(boxes[0]), last: id(boxes[boxes.length - 1]) };
+  };
+  useSelectionKeys(core, outline?.selection_mode ?? false, seen);
 
   const drawn = virtualizer.getVirtualItems();
   const apart = apartFrom(drawn, editing);
@@ -211,6 +247,31 @@ function apartFrom(
   return kept !== undefined && !joined && drawn.length > 1 ? kept : undefined;
 }
 
+/** Where a row is in the list, from its top to its bottom. */
+interface RowBox {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** The ids of the first and the last row seen, or null on a page with none. */
+interface Seen {
+  readonly first: string | null;
+  readonly last: string | null;
+}
+
+/**
+ * Where the list scrolls to show `box` whole, from `top` with `height` shown: where it is,
+ * when the box is seen whole; the top of the box at the top of the list, when the box is above
+ * or taller than the list; and its bottom at the bottom, when it is below.
+ */
+function scrollToShow(box: RowBox, top: number, height: number): number {
+  const tall = box.end - box.start > height;
+  if (box.start < top || tall) {
+    return box.start;
+  }
+  return box.end > top + height ? box.end - height : top;
+}
+
 /** Whether an event comes from the confirm dialog, which answers its own keys and clicks. */
 function inDialog(event: Event): boolean {
   return (
@@ -220,37 +281,100 @@ function inDialog(event: Event): boolean {
 }
 
 /**
- * The keys and the clicks of the whole page while items are selected. Undo and Redo also
- * reach the page with no editor and no selection, as right after the selection was deleted, and
- * so do PageDown and PageUp.
+ * The boxes that take the keys while they are open: the menus, the properties of an item and
+ * the dialogs. Each box carries the mark `data-takes-keys` on its outer element; a key goes to
+ * it, and not to the outline (#1838).
  */
-function useSelectionKeys(core: Core, selecting: boolean): void {
+const OPEN_BOXES = '[data-takes-keys]';
+
+/** Whether Enter or Space presses `target`, as Enter follows a link and Space ticks a checkbox. */
+function pressedBy(event: KeyboardEvent): boolean {
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (event.key === 'Enter') {
+    return target.matches(
+      'button, a[href], summary, input:is([type=button], [type=submit], [type=reset], [type=image])',
+    );
+  }
+  if (event.key === ' ') {
+    return target.matches(
+      'button, summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio])',
+    );
+  }
+  return false;
+}
+
+/** The fields that a key types into. */
+function isTextField(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement) {
+    return !['button', 'checkbox', 'radio', 'reset', 'submit'].includes(
+      target.type,
+    );
+  }
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * Whether a key is the outline's, from where it was pressed: of a selection, or of the page with
+ * nothing selected or edited (#1838). From the page, and from a button or a checkbox that has
+ * the focus, as after a click on it. Not from a field that the key types into, nor from or while
+ * a menu or a dialog is open, and not Enter or Space where it presses what has the focus. Both
+ * the selection and the page ask this one place.
+ */
+function isOutlineKey(event: KeyboardEvent): boolean {
+  const target = event.target;
+  // From the box too, when it took itself away on this key before the key reached the page, as
+  // the confirm dialog on Escape
+  const fromBox = target instanceof Element && target.closest(OPEN_BOXES);
+  if (fromBox || document.querySelector(OPEN_BOXES) !== null) {
+    return false;
+  }
+  if (target === document.body) {
+    return true;
+  }
+  return !isTextField(target) && !pressedBy(event);
+}
+
+/**
+ * The keys of the outline, and the clicks of the whole page while items are selected. With
+ * nothing selected, a key goes to the core with the rows seen, and the core says what it does
+ * there: Down and Up select a row, PageDown and PageUp scroll, Undo and Redo undo and redo
+ * (#1836, #1838).
+ */
+function useSelectionKeys(
+  core: Core,
+  selecting: boolean,
+  seen: () => Seen,
+): void {
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
-      if (inDialog(event)) {
-        return;
-      }
-      const onPage = event.target === document.body;
-      if (!selecting && !onPage) {
+      if (!isOutlineKey(event)) {
         return;
       }
       const chord = chordOf(event);
       if (chord === null) {
         return;
       }
-      const undoOrRedo =
-        (event.ctrlKey || event.metaKey) &&
-        ['z', 'y'].includes(event.key.toLowerCase());
-      // The keys of a selection, as Tab, are the browser's on the page with nothing selected.
-      // The core says how far PageDown and PageUp scroll there (#1836)
-      const pageKey = ['PageDown', 'PageUp'].includes(chord.key.kind);
-      if (!selecting && !undoOrRedo && !pageKey) {
-        return;
-      }
-      if (isCopy(event)) {
+      // As the core has it now: a key right after Escape selected the edited item comes
+      // before the outline is drawn again
+      const selected = core.current().panels.Outline?.selection_mode ?? false;
+      // The copy of a selection; with nothing selected, Ctrl+C is the browser's
+      if (selected && isCopy(event)) {
         core.beginCopy();
       }
-      if (core.press({ kind: 'InSelection', chord })) {
+      const { first, last } = seen();
+      const taken = core.press(
+        selected
+          ? { kind: 'InSelection', chord }
+          : { kind: 'OnPage', chord, first_seen: first, last_seen: last },
+      );
+      if (taken) {
         event.preventDefault();
       }
     };
@@ -287,6 +411,8 @@ function useSelectionKeys(core: Core, selecting: boolean): void {
       document.removeEventListener('copy', copied);
       document.removeEventListener('cut', copied);
     };
+    // `seen` reads the list and the rows at the key, so the one of the first drawing serves
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core, selecting]);
 }
 

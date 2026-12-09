@@ -2,6 +2,7 @@
 //! edits, moving between items, and what the keys of selection mode do.
 
 use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
+use crate::effects::UiOp;
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
 use crate::ops::{action, draft, level, moves, undo_replay};
@@ -13,7 +14,10 @@ use std::collections::HashSet;
 /// The user starts to edit an item, with the cursor at `place` (ADR 057). A selection ends,
 /// and so does the edit of the item edited before (`edit::leave`).
 pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd {
-    if model.state.is_broken_transclusion(item_id) {
+    // An item gone from the page is not edited: its id would stay among the edited ones, and
+    // the page would wait for its edit to end (#1838)
+    let gone = model.state.get_item_by_id(item_id).is_none();
+    if gone || model.state.is_broken_transclusion(item_id) {
         return done();
     }
     if model.state.item_selection_mode() {
@@ -180,18 +184,59 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
         SelectionKey::Outdent => outdent_selected(model),
         SelectionKey::ExtendUp => {
             model.selection.extend_up(&mut model.state);
-            done()
+            reveal_the_cursor(model)
         }
         SelectionKey::ExtendDown => {
             model.selection.extend_down(&mut model.state);
-            done()
+            reveal_the_cursor(model)
         }
+        SelectionKey::Up => {
+            model.selection.step(&mut model.state, false);
+            reveal_the_cursor(model)
+        }
+        SelectionKey::Down => {
+            model.selection.step(&mut model.state, true);
+            reveal_the_cursor(model)
+        }
+        SelectionKey::Edit => match model.selection.extent_item_id() {
+            Some(item_id) => {
+                let item_id = item_id.to_string();
+                edit_requested(model, &item_id, EditPlace::Unplaced)
+            }
+            None => done(),
+        },
         SelectionKey::Copy => action::copy_items(ordered_selected_ids(model)),
         SelectionKey::Cut => {
             let copy = action::copy_items(ordered_selected_ids(model));
             let delete = delete_selected(model);
             Command::all([copy, delete])
         }
+    }
+}
+
+/// A key on the page selects the item with its children, and shows it whole (#1838). While an
+/// item is edited, the key was not on the page, and nothing happens; nor for a row seen that is
+/// gone from the page by now.
+pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
+    let gone = model.state.get_visible_item(item_id).is_none();
+    if gone || !model.state.editing_item_ids().is_empty() {
+        return done();
+    }
+    model.selection.select_subtree(&mut model.state, item_id);
+    reveal_the_cursor(model)
+}
+
+/// Asks the shell to scroll the outline until the item at the cursor of the selection is
+/// seen, as that cursor is not drawn (#1838).
+fn reveal_the_cursor(model: &Model) -> Cmd {
+    match model.selection.extent_item_id() {
+        Some(item_id) if model.state.item_selection_mode() => {
+            Command::notify_shell(UiOp::RevealItem {
+                item_id: item_id.to_string(),
+            })
+            .into()
+        }
+        _ => done(),
     }
 }
 

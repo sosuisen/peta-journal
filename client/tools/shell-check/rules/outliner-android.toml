@@ -76,6 +76,7 @@ ScrollPage = "not yet: PageDown and PageUp do not scroll the page by a screen th
 ScrollToItemRequested = "none: no sidebar with the headings of a page"
 SearchDropdown = "none: the list of results shows as a query is typed; the focus of the search box does not open it"
 SearchKey = "none: a touch picks a result, by SearchResultClicked"
+SelectItem = "none: no keys on the page; a touch selects an item, by ShiftSelect"
 SelectionClickOutside = "none: the system back ends a selection, by SelectionKey"
 SelectionMouseUp = "none: no drag selection; a touch selects an item, by ShiftSelect"
 SendToStash = "not yet: no menu of an item, see #1147"

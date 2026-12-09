@@ -398,3 +398,101 @@ fn page_down_and_up_with_ctrl_alt_or_command_are_left_to_the_shell() {
         }
     }
 }
+
+/// The event of a key on the page, with nothing selected or edited, as its debug text. The
+/// screen shows the rows from `b` to `d`, at least in part.
+fn pressed_on_the_page(platform: KeyPlatform, key: Key, held: &str) -> String {
+    let press = KeyPress::OnPage {
+        chord: chord(key, held),
+        first_seen: Some("b".into()),
+        last_seen: Some("d".into()),
+    };
+    format!("{:?}", KeyMap::of(platform).event_of(&press, NOW))
+}
+
+// Webでは、何も選ばず編集もしていないページで、↓は見えている一番上の項目を、↑は見えている一番下の項目を選ぶ（#1838）。
+#[test]
+fn down_and_up_on_the_web_page_select_the_first_and_the_last_item_seen() {
+    let on_web = |key| pressed_on_the_page(KeyPlatform::Web, key, "");
+    assert_eq!(on_web(Key::Down), r#"Some(SelectItem { item_id: "b" })"#);
+    assert_eq!(on_web(Key::Up), r#"Some(SelectItem { item_id: "d" })"#);
+}
+
+// ページに項目が見えていなければ、↓と↑は何も選ばず、ブラウザに任される（#1838）。
+#[test]
+fn down_and_up_on_a_page_with_no_item_seen_are_left_to_the_shell() {
+    for key in [Key::Down, Key::Up] {
+        let press = KeyPress::OnPage {
+            chord: chord(key, ""),
+            first_seen: None,
+            last_seen: None,
+        };
+        assert!(KeyMap::web().event_of(&press, NOW).is_none());
+    }
+}
+
+// ページの↓と↑は、修飾キーと一緒なら何も選ばない。Shift+↓↑も、ページでは選択を始めない（#1838）。
+#[test]
+fn down_and_up_on_the_page_with_a_held_key_select_nothing() {
+    for key in [Key::Down, Key::Up] {
+        for held in ["shift", "ctrl", "alt", "cmd"] {
+            let event = pressed_on_the_page(KeyPlatform::Web, key.clone(), held);
+            assert_eq!(event, "None", "{held}");
+        }
+    }
+}
+
+// ページでは、PageDownとPageUpがスクロールし、Ctrl+ZとCtrl+Shift+Zが取り消しとやり直しをする。選択のほかのキーは、何もしない（#1836、#1838）。
+#[test]
+fn the_page_scrolls_undoes_and_redoes_and_leaves_the_other_keys_of_a_selection() {
+    for platform in PLATFORMS {
+        let press = |key, held| pressed_on_the_page(platform, key, held);
+        assert_eq!(press(Key::PageDown, ""), "Some(ScrollPage(Down))");
+        assert_eq!(press(Key::PageUp, "shift"), "Some(ScrollPage(HalfUp))");
+        assert_eq!(press(letter("z"), "ctrl"), "Some(SelectionKey(Undo))");
+        assert_eq!(press(letter("z"), "ctrl shift"), "Some(SelectionKey(Redo))");
+        for (key, held) in [
+            (Key::Tab, ""),
+            (Key::Backspace, ""),
+            (Key::Escape, ""),
+            (Key::Enter, ""),
+            (letter("c"), "ctrl"),
+        ] {
+            assert_eq!(press(key.clone(), held), "None", "{key:?} {held}");
+        }
+    }
+}
+
+// Webで項目を選んでいる間は、↑と↓で選択カーソルを前と次の行へ移し、Enterで選択カーソルの項目を編集する（#1838）。
+#[test]
+fn up_down_and_enter_in_a_web_selection_move_the_cursor_and_edit() {
+    use SelectionKey as S;
+    assert_eq!(in_selection(KeyPlatform::Web, Key::Up, ""), Some(S::Up));
+    assert_eq!(in_selection(KeyPlatform::Web, Key::Down, ""), Some(S::Down));
+    assert_eq!(
+        in_selection(KeyPlatform::Web, Key::Enter, ""),
+        Some(S::Edit)
+    );
+}
+
+// Webで編集中のEscapeは、打った文を保存して、その項目を子ごと選ぶ（#1838、#721）。
+#[test]
+fn escape_in_a_web_editor_selects_the_item() {
+    let event = pressed(KeyPlatform::Web, Key::Escape, "", in_the_middle("ab", 1));
+    assert_eq!(event, r#"Some(ShiftSelect { item_id: "a" })"#);
+}
+
+// WindowsとMacの付箋紙では、ページの↓↑、選択中の↑↓とEnter、編集中のEscapeは、今までどおり何もしない（#1838）。
+#[test]
+fn the_keys_between_the_modes_mean_nothing_to_the_stickies() {
+    for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+        for key in [Key::Down, Key::Up] {
+            assert_eq!(pressed_on_the_page(platform, key, ""), "None");
+        }
+        for key in [Key::Up, Key::Down, Key::Enter] {
+            assert_eq!(in_selection(platform, key, ""), None);
+        }
+        let escape = pressed(platform, Key::Escape, "", cursor_at("ab", 1));
+        assert_eq!(escape, "None");
+    }
+}

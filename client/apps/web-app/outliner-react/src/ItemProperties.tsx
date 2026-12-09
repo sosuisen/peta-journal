@@ -22,6 +22,7 @@ export function ItemProperties({
   return (
     <div
       className="item-properties"
+      data-takes-keys=""
       style={{ left: `${at.x}px`, top: `${at.y}px` }}
     >
       {properties.size === 0 && <p>No properties</p>}

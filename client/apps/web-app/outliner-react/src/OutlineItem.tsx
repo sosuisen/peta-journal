@@ -264,6 +264,7 @@ function ItemMenu({
   return (
     <div
       className="item-popup-menu"
+      data-takes-keys=""
       style={{ left: `${at.x}px`, top: `${at.y}px` }}
     >
       <button onClick={act(() => copy(row.item.body))}>Copy</button>
