@@ -371,7 +371,7 @@ fn a_drag_ends_with_the_selection_when_an_edit_begins_in_the_middle_of_it() {
 
     assert!(!h.model.state.item_selection_mode());
     assert!(selected(&h).is_empty());
-    assert!(!h.model.selection.is_dragging());
+    assert!(!h.model.state.is_dragging());
 }
 
 /// Edits `a`, types into it, drags out of it over `b`, and presses Ctrl+Z on the page in the
@@ -399,23 +399,27 @@ fn undone_in_the_middle_of_a_drag() -> Harness {
     h
 }
 
-// 今は、ドラッグの途中でCtrl+Zが項目を編集中にすると、選択は解けるが、ドラッグ中の印は残る（知っている穴。#1839、ADR 119）。
-// ADR 119の2つ目のPRで選択をモードの中へ移すと、この印は残らなくなる。そのPRが、このテストを「破らない」に書き換え、ハーネスの検査の見逃しを外す。
+// ドラッグの途中でCtrl+Zが項目を編集中にすると、選択が解け、ドラッグも一緒に終わる（#1839、ADR 119）。
 #[test]
-fn an_undo_in_the_middle_of_a_drag_leaves_the_drag_without_the_selection_for_now() {
+fn an_undo_in_the_middle_of_a_drag_ends_the_drag_with_the_selection() {
     let h = undone_in_the_middle_of_a_drag();
 
-    assert!(h.model.state.is_editing("a"));
-    assert!(!h.model.state.item_selection_mode());
-    assert_eq!(
-        crate::modes::broken_invariants(&h.model),
-        [crate::modes::BrokenInvariant::DraggedWithoutSelection]
-    );
+    let view = h.view().outline;
+    assert!(!view.selection_mode);
+    assert!(view.rows.iter().all(|row| !row.is_selected));
+    let edited: Vec<&str> = view
+        .rows
+        .iter()
+        .filter(|row| row.is_editing)
+        .map(|row| row.item.id.as_str())
+        .collect();
+    assert_eq!(edited, ["a"]);
+    assert!(!h.model.state.is_dragging());
 }
 
-// ドラッグの途中のCtrl+Zで残ったドラッグ中の印は、次に項目へマウスが入ると消え、選択は戻らない（#1838、#1839）。
+// ドラッグの途中でCtrl+Zが編集に戻したあと、マウスが項目に入っても、選択は戻らない（#1838、#1839）。
 #[test]
-fn the_drag_left_by_an_undo_ends_when_the_mouse_enters_an_item() {
+fn the_mouse_entering_an_item_after_an_undo_in_the_middle_of_a_drag_selects_nothing() {
     let mut h = undone_in_the_middle_of_a_drag();
 
     h.send(Event::ItemMouseEnter {
@@ -426,4 +430,42 @@ fn the_drag_left_by_an_undo_ends_when_the_mouse_enters_an_item() {
     assert!(!h.model.state.item_selection_mode());
     assert!(selected(&h).is_empty());
     assert_eq!(crate::modes::broken_invariants(&h.model), []);
+}
+
+/// Moves the mouse into `d`, and checks that the selection stays `selected_before`, as no drag
+/// is left to extend; then clicks outside the items, and checks that the selection ends.
+fn mouse_into_d_and_click_outside_leave(h: &mut Harness, selected_before: &[&str]) {
+    h.send(Event::ItemMouseEnter {
+        item_id: "d".into(),
+    });
+    assert_eq!(selected(h), selected_before, "no drag is left to extend");
+
+    h.send(Event::SelectionClickOutside);
+    assert!(!h.model.state.item_selection_mode());
+}
+
+// ドラッグの途中のCtrl+Zのあと、エディターのShift+↓で選択を始めても、ドラッグは戻らない。マウスが項目に入っても選択は広がらず、外のクリックで選択が解ける（#1839）。
+// このPRの前の形（`Model.selection`）では、残ったドラッグ中の印が選択に戻り、選択がdまで広がって、外のクリックも効かなかった。
+#[test]
+fn a_selection_from_an_editor_after_an_undo_in_the_middle_of_a_drag_is_no_drag() {
+    let mut h = undone_in_the_middle_of_a_drag();
+
+    h.send(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+    assert_eq!(selected(&h), ["a", "a1", "a2"]);
+
+    mouse_into_d_and_click_outside_leave(&mut h, &["a", "a1", "a2"]);
+}
+
+// ドラッグの途中のCtrl+Zのあと、エディターのEscapeで選択に入っても、ドラッグは戻らない（#1839）。
+// このPRの前の形では、Escapeの選択に、残ったドラッグ中の印が戻っていた。
+#[test]
+fn a_selection_by_escape_after_an_undo_in_the_middle_of_a_drag_is_no_drag() {
+    let mut h = undone_in_the_middle_of_a_drag();
+
+    escape_in(&mut h, "a");
+    assert_eq!(selected(&h), ["a", "a1", "a2"]);
+
+    mouse_into_d_and_click_outside_leave(&mut h, &["a", "a1", "a2"]);
 }

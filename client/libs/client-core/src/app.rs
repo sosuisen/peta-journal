@@ -9,7 +9,7 @@ use crate::calls::Calls;
 use crate::effects::{Api, ApiOp, Effect, SseEvent};
 use crate::model::*;
 use crate::ops;
-use crate::outline::{KeyRelay, OutlineState, Selection, UndoStacks};
+use crate::outline::{KeyRelay, OutlineState, UndoStacks};
 use crate::rest::ClientId;
 use crate::screens;
 use crate::util::filename::JournalType;
@@ -1277,7 +1277,6 @@ pub enum MoveDirection {
 pub struct Model {
     pub state: OutlineState,
     pub undo: UndoStacks,
-    pub selection: Selection,
     pub key_relay: KeyRelay,
     /// The number of the last key press that the core took (ADR 104, decision 3). 0 while the
     /// shell numbers none.
@@ -1343,7 +1342,6 @@ impl Default for Model {
             state: OutlineState::default(),
             image_uploads: Vec::new(),
             undo: UndoStacks::default(),
-            selection: Selection::default(),
             key_relay: KeyRelay::default(),
             pressed: 0,
             edits: EditState::default(),
@@ -1655,15 +1653,15 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         DragBeyondBounds { item_id } => {
             // Typed text is saved first, as for Shift with an arrow
             let save = ops::edit::finish_edit(model, &item_id);
-            model.selection.start_drag(&mut model.state, &item_id);
+            model.state.start_drag(&item_id);
             save
         }
         ItemMouseEnter { item_id } => {
-            model.selection.extend_drag_to(&mut model.state, &item_id);
+            model.state.extend_drag_to(&item_id);
             done()
         }
         SelectionMouseUp => {
-            model.selection.end_drag();
+            model.state.end_drag();
             done()
         }
         WikiQuery { item_id, context } => ops::wiki::query(model, &item_id, context),
@@ -1737,9 +1735,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             // Typed text is saved first: a move of the selected item would bring back the
             // text the server has (ADR 052)
             let save = ops::edit::finish_edit(model, &item_id);
-            model
-                .selection
-                .start_from_editor(&mut model.state, &item_id);
+            model.state.start_from_editor(&item_id);
             save
         }
         DeleteItem { item_id } => ops::outline_events::delete_item(model, &item_id),
@@ -1759,8 +1755,8 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectItem { item_id } => ops::outline_events::select_item(model, &item_id),
         SelectionClickOutside => {
-            if model.state.item_selection_mode() && !model.selection.is_dragging() {
-                model.selection.exit(&mut model.state);
+            if model.state.item_selection_mode() && !model.state.is_dragging() {
+                model.state.clear_selection();
             }
             done()
         }

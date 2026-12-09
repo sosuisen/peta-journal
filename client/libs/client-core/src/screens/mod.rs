@@ -68,7 +68,7 @@ pub mod route {
         // A new page starts with clean undo stacks and no editor open
         model.undo.clear();
         model.state.remove_all_editing_items();
-        model.selection.exit(&mut model.state);
+        model.state.clear_selection();
         let _ = crate::ops::wiki::close(model);
         if name == "today" || is_journal_file_name(name) {
             journal::open(model, name, fragment)

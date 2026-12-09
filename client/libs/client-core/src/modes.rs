@@ -1,7 +1,9 @@
 //! The mode of the outline (Read, Select, Input, `docs/edit-modes-web.md`) as the fields of the
-//! model show it now, and the invariants those fields keep. The harness checks them after every
-//! `update` (ADR 119, the first step). The later steps hold the mode as one type, and replace
-//! this module.
+//! model show it now, and the invariant those fields keep. The harness checks it after every
+//! `update` (ADR 119, the first step). The outline state holds the selection, with its drag
+//! and its ends, as one value while items are selected (the second step), so no drag and no
+//! selection without its ends are there to check. The later steps hold the whole mode as one
+//! type, and replace this module.
 
 use crate::app::Model;
 
@@ -20,10 +22,6 @@ pub enum BrokenInvariant {
     /// the keys from an item whose save is awaited: both are among the edited ones. So this
     /// also finds an item awaiting its save in Select.
     EditedWhileSelected,
-    /// A drag goes on with nothing selected.
-    DraggedWithoutSelection,
-    /// Items are selected without the item the selection started from, or without its cursor.
-    SelectedWithoutEnds,
 }
 
 /// The mode the fields of the model show. An item awaiting its save shows as Input: the
@@ -41,24 +39,11 @@ pub fn shown_mode(model: &Model) -> ShownMode {
 /// The invariants of the modes that the model breaks; none for a model that keeps them all.
 pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
     let selecting = model.state.item_selection_mode();
-    let selection = &model.selection;
-    [
-        (
-            selecting && !model.state.editing_item_ids().is_empty(),
-            BrokenInvariant::EditedWhileSelected,
-        ),
-        (
-            selection.is_dragging() && !selecting,
-            BrokenInvariant::DraggedWithoutSelection,
-        ),
-        (
-            selecting && !selection.has_ends(),
-            BrokenInvariant::SelectedWithoutEnds,
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(broken, invariant)| broken.then_some(invariant))
-    .collect()
+    let edited_while_selected = selecting && !model.state.editing_item_ids().is_empty();
+    edited_while_selected
+        .then_some(BrokenInvariant::EditedWhileSelected)
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]
@@ -90,7 +75,7 @@ mod tests {
     #[test]
     fn a_model_with_an_item_selected_is_select_and_keeps_the_invariants() {
         let mut model = model();
-        model.selection.select_subtree(&mut model.state, "a");
+        model.state.select_subtree("a");
 
         assert_eq!(shown_mode(&model), ShownMode::Select);
         assert_eq!(broken_invariants(&model), []);
@@ -110,7 +95,7 @@ mod tests {
     #[test]
     fn a_model_selecting_by_a_drag_keeps_the_invariants() {
         let mut model = model();
-        model.selection.start_drag(&mut model.state, "a");
+        model.state.start_drag("a");
 
         assert_eq!(broken_invariants(&model), []);
     }
@@ -120,36 +105,11 @@ mod tests {
     fn a_model_editing_an_item_while_items_are_selected_breaks_an_invariant() {
         let mut model = model();
         model.state.add_editing_item("b");
-        model.selection.select_subtree(&mut model.state, "a");
+        model.state.select_subtree("a");
 
         assert_eq!(
             broken_invariants(&model),
             [BrokenInvariant::EditedWhileSelected]
-        );
-    }
-
-    // 選択が解けたのにドラッグが続くモデルは、ドラッグの不変条件を破る。
-    #[test]
-    fn a_model_dragging_with_nothing_selected_breaks_an_invariant() {
-        let mut model = model();
-        model.selection.start_drag(&mut model.state, "a");
-        model.state.clear_selection();
-
-        assert_eq!(
-            broken_invariants(&model),
-            [BrokenInvariant::DraggedWithoutSelection]
-        );
-    }
-
-    // 始点と選択カーソルのない選択中のモデルは、選択の端の不変条件を破る。
-    #[test]
-    fn a_model_selecting_without_the_ends_of_the_selection_breaks_an_invariant() {
-        let mut model = model();
-        model.state.set_item_selection_mode(true);
-
-        assert_eq!(
-            broken_invariants(&model),
-            [BrokenInvariant::SelectedWithoutEnds]
         );
     }
 }

@@ -154,7 +154,7 @@ fn a_drag_that_starts_a_selection_saves_the_typed_text() {
     });
 
     assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
-    assert!(h.model.selection.is_dragging());
+    assert!(h.model.state.is_dragging());
 }
 
 // リストの上端か下端から40の帯では、深いほど速くスクロールする。端と、その外では1回に24である。帯の外ではスクロールしない。

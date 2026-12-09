@@ -2,10 +2,14 @@
 //! `outline-state.service.ts`. The visible list is recomputed after every change, so
 //! the readers never pay for it.
 
+use super::selection::Selection;
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, TranscludedTrees};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+/// The selected items while none are.
+static NOTHING_SELECTED: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
 
 /// A heading of the page, for the table of contents.
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
@@ -77,9 +81,9 @@ pub struct OutlineState {
     visible: Vec<ItemRef>,
     focused_item_id: Option<String>,
     editing_item_ids: HashSet<String>,
-    selected_item_ids: HashSet<String>,
+    /// The selection while items are selected; none otherwise (ADR 119).
+    selection: Option<Selection>,
     collapsed_item_ids: HashSet<String>,
-    item_selection_mode: bool,
     focus_request: Option<FocusRequest>,
     focus_seq: u64,
     /// The number of the focus request that focused the focused item.
@@ -137,11 +141,23 @@ impl OutlineState {
     }
 
     pub fn selected_item_ids(&self) -> &HashSet<String> {
-        &self.selected_item_ids
+        self.selection
+            .as_ref()
+            .map_or(&NOTHING_SELECTED, Selection::selected)
     }
 
     pub fn item_selection_mode(&self) -> bool {
-        self.item_selection_mode
+        self.selection.is_some()
+    }
+
+    /// True while items are selected by a drag that goes on.
+    pub fn is_dragging(&self) -> bool {
+        self.selection.as_ref().is_some_and(Selection::is_dragging)
+    }
+
+    /// The cursor of the selection, the end that the arrows move, while items are selected.
+    pub fn selection_cursor(&self) -> Option<&str> {
+        self.selection.as_ref().map(Selection::cursor)
     }
 
     pub fn focus_request(&self) -> Option<&FocusRequest> {
@@ -500,17 +516,94 @@ impl OutlineState {
         self.refresh();
     }
 
+    /// Selects an item together with its subtree, e.g. the item the page was opened on. A drag
+    /// that goes on keeps going, from the item.
+    pub fn select_subtree(&mut self, item_id: &str) {
+        let ids = self.selection_group(item_id);
+        let dragging = self.is_dragging();
+        self.selection = Some(Selection::new(item_id, ids, dragging));
+    }
+
+    /// Starts a keyboard selection from an editor: the item with everything under it, as a
+    /// selected item always comes with its descendants.
+    pub fn start_from_editor(&mut self, item_id: &str) {
+        self.remove_all_editing_items();
+        self.select_subtree(item_id);
+    }
+
+    /// Starts a mouse-drag selection from an editor: the item and its children are selected,
+    /// and the selection follows the mouse until the button is released.
+    pub fn start_drag(&mut self, item_id: &str) {
+        self.remove_all_editing_items();
+        let ids = self.selection_group(item_id);
+        self.selection = Some(Selection::new(item_id, ids, true));
+    }
+
+    /// Extends a drag selection from where it started to the item the mouse entered. Nothing
+    /// happens without a drag.
+    pub fn extend_drag_to(&mut self, item_id: &str) {
+        let dragged = self.selection.as_mut().filter(|s| s.is_dragging());
+        if let Some(selection) = dragged {
+            selection.extend_drag_to(&self.visible, &self.items, item_id);
+        }
+    }
+
+    /// The mouse button was released: the selection stays, the drag ends.
+    pub fn end_drag(&mut self) {
+        if let Some(selection) = self.selection.as_mut() {
+            selection.end_drag();
+        }
+    }
+
+    /// Moves the cursor of the selection one row up, and selects from where it started to it.
+    pub fn extend_selection_up(&mut self) {
+        if let Some(selection) = self.selection.as_mut() {
+            selection.extend_up(&self.visible, &self.items);
+        }
+    }
+
+    /// Moves the cursor of the selection one row down, and selects from where it started to it.
+    pub fn extend_selection_down(&mut self) {
+        if let Some(selection) = self.selection.as_mut() {
+            selection.extend_down(&self.visible, &self.items);
+        }
+    }
+
+    /// Moves the selection, shrunk to one item with its subtree, to the row above (`down`
+    /// false) or below its cursor. The item becomes where the selection starts as well.
+    /// Nothing happens on the first row going up or the last going down. A move is no
+    /// extension, so it is not kept under the parent (ADR 049).
+    pub fn step_selection(&mut self, down: bool) {
+        let Some(idx) = self
+            .selection_cursor()
+            .and_then(|id| super::tree::index_of(&self.visible, id))
+        else {
+            return;
+        };
+        let target = if down {
+            Some(idx + 1)
+        } else {
+            idx.checked_sub(1)
+        };
+        let Some(item) = target.and_then(|t| self.visible.get(t)) else {
+            return;
+        };
+        let item_id = item.id.clone();
+        self.select_subtree(&item_id);
+    }
+
+    /// Replaces the selected items, and keeps where the selection starts and its cursor.
+    /// Nothing happens while none are selected.
+    #[cfg(test)]
     pub fn set_selected_item_ids(&mut self, ids: HashSet<String>) {
-        self.selected_item_ids = ids;
+        if let Some(selection) = self.selection.as_mut() {
+            selection.set_selected(ids);
+        }
     }
 
-    pub fn set_item_selection_mode(&mut self, active: bool) {
-        self.item_selection_mode = active;
-    }
-
+    /// Ends the selection, and a drag with it.
     pub fn clear_selection(&mut self) {
-        self.selected_item_ids.clear();
-        self.item_selection_mode = false;
+        self.selection = None;
     }
 
     // ---- Internals ----

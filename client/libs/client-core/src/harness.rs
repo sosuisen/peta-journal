@@ -147,10 +147,11 @@ mod mode_check_tests {
 
     // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
     #[test]
-    #[should_panic(expected = "SelectedWithoutEnds")]
+    #[should_panic(expected = "EditedWhileSelected")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
-        let mut h = Harness::with_items(vec![item("a", 1, "")]);
-        h.model.state.set_item_selection_mode(true);
+        let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
+        h.model.state.add_editing_item("b");
+        h.model.state.select_subtree("a");
 
         h.send(Event::SelectionMouseUp);
     }
@@ -797,14 +798,8 @@ impl Harness {
         self.model.clock_ms = self.now_ms;
         let cmd = self.app.update(event, &mut self.model);
         self.root.spawn(|ctx| cmd.into_future(ctx));
-        // A drag is let through with nothing selected for now: an undo in the middle of a drag
-        // edits an item and ends the selection, and the drag stays until the mouse enters an
-        // item (`tests::edit_modes`, #1839). The second step of ADR 119 moves the selection
-        // into the mode of the outline, where no drag stays without it; that step stops letting
-        // it through.
         let broken: Vec<_> = crate::modes::broken_invariants(&self.model)
             .into_iter()
-            .filter(|broken| *broken != crate::modes::BrokenInvariant::DraggedWithoutSelection)
             .filter(|broken| !self.let_through.contains(broken))
             .collect();
         assert!(
