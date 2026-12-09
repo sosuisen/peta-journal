@@ -140,6 +140,33 @@ mod body_check_tests {
     }
 }
 
+#[cfg(test)]
+mod mode_check_tests {
+    use super::{item, Harness};
+    use crate::app::Event;
+
+    // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
+    #[test]
+    #[should_panic(expected = "DraggedWithoutSelection")]
+    fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
+        let mut h = Harness::with_items(vec![item("a", 1, "")]);
+        h.model.selection.start_drag(&mut h.model.state, "a");
+        h.model.state.clear_selection();
+
+        h.send(Event::SelectionClickOutside);
+    }
+
+    // 出来事のあとのモデルがモードの不変条件を守っていれば、テストは通る。
+    #[test]
+    fn an_event_that_keeps_the_invariants_of_the_modes_passes() {
+        let mut h = Harness::with_items(vec![item("a", 1, "")]);
+
+        h.send(Event::SelectItem {
+            item_id: "a".into(),
+        });
+    }
+}
+
 pub fn op_name(op: &ApiOp) -> &'static str {
     match op {
         ApiOp::GetPageById { .. } => "GetPageById",
