@@ -265,6 +265,60 @@ mod tests {
         assert_eq!(selected(&state), ["a", "b", "c"]);
     }
 
+    /// `a` with its child `b`, then `x` and `d`.
+    fn state_with_a_child_above() -> OutlineState {
+        let mut state = OutlineState::default();
+        state.set_items(vec![
+            plain_item("a", 1, ""),
+            plain_item("b", 2, ""),
+            plain_item("x", 1, ""),
+            plain_item("d", 1, ""),
+        ]);
+        state
+    }
+
+    // 上に伸ばして親を取り込んだ選択をShift+Downで縮めると、選択カーソルは親の木の次の行へ移り、始点までの項目が選ばれる。
+    #[test]
+    fn shift_down_after_pulling_in_a_parent_steps_past_its_tree() {
+        let mut state = state_with_a_child_above();
+        state.start_from_editor("d");
+        state.extend_selection_up();
+        state.extend_selection_up();
+        assert_eq!(selected(&state), ["a", "b", "d", "x"]);
+
+        state.extend_selection_down();
+
+        assert_eq!(selected(&state), ["d", "x"]);
+    }
+
+    // 子の項目から始めた選択を、Shift+Upで親へ伸ばしてからShift+Downで縮めると、始めた子だけに戻る。
+    #[test]
+    fn shift_down_after_shift_up_from_a_child_goes_back_to_the_child() {
+        let mut state = state();
+        state.start_from_editor("b");
+        state.extend_selection_up();
+        assert_eq!(selected(&state), ["a", "b", "c"]);
+
+        state.extend_selection_down();
+
+        assert_eq!(selected(&state), ["b"]);
+    }
+
+    // ドラッグで子の行まで選び、その上の親も選ばれているとき、Shift+Upは何もしない。選択カーソルも動かない。
+    #[test]
+    fn shift_up_does_nothing_when_everything_above_is_selected_by_a_drag() {
+        let mut state = state_with_a_child_above();
+        state.start_drag("d");
+        state.extend_drag_to("b");
+        state.end_drag();
+        assert_eq!(selected(&state), ["a", "b", "d", "x"]);
+
+        state.extend_selection_up();
+
+        assert_eq!(selected(&state), ["a", "b", "d", "x"]);
+        assert_eq!(state.selection_cursor(), Some("b"));
+    }
+
     /// "t" transcludes "src", which shows its child "c" under "t". "t" also has its own
     /// child "own", which is collapsed and so hidden, with its child "hidden".
     fn state_with_transclusion() -> OutlineState {
