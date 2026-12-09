@@ -31,14 +31,14 @@ stateDiagram-v2
     [*] --> Read
 
     state "page browsing" as P {
-        Read --> Select: ↓ / ↑ [保存待ちがない]<br/>本文からドラッグ<br/>項目を指す URL
+        Read --> Select: ↓ / ↑ [保存待ちがない]<br/>項目を指す URL を開く
         Select --> Read: Esc<br/>クリック<br/>削除が済む
         Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>移動、字下げ
     }
 
     Read --> Input: 本文を押す<br/>ウィンドウに戻る<br/>Ctrl+Z [保存待ちがない]
     Select --> Input: Enter<br/>本文を押す<br/>Ctrl+Z
-    Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>本文からドラッグ<br/>項目を指す URL
+    Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>項目の外へドラッグ（複数の項目を選ぶ）<br/>項目を指す URL を開く
     Input --> Read: 項目の外をクリック<br/>ウィンドウを離れる<br/>Ctrl+Z（選択の操作）
     Input --> Input: ほかの項目の編集へ
 ```
@@ -46,6 +46,7 @@ stateDiagram-v2
 ### 図の注
 
 - 図は、モードを変える矢印と、Select の中身を変える矢印だけを、短い名前で描く。それぞれの操作の細かい条件と、モードを変えない操作（スクロール、文字を打つ、など）は、下の「操作と状態の表」にある。
+- Read や Select で、項目の本文を押してドラッグすると、押した時に Input になり、項目の外へ出た時に Select になる。Read から Select へ、直接は行かない。
 - ページの切り替えは、どのモードからも Read にする。今日の日誌が新しい日を開くこと [保存待ちがない] も、Read にする。図には、描いていない。
 - Read と Select のキーは、フォーカスがページ（body）か、文字を打たない所（ボタン・畳む印・チェックボックス・radio・リンク・フォーカスのあるスクロール枠）にあるときに効く。フォーカスのあるスクロール枠の ↑ / ↓ も、枠のスクロールでなく、Read / Select のキーになる。検索欄・ページの題・プロパティのような文字を打つ入力欄にフォーカスがあるときと、開いた箱（項目の ⋯、項目のプロパティ、サイドバーのメニュー、並べ替えのメニュー、ページの ⋮ メニュー、確認のダイアログ、アトラスのダイアログ）の中か、それが開いている間は、コアに渡さない（`Outline.tsx`の`isOutlineKey`。開いた箱は、外側の要素に印 `data-takes-keys` を持つ）。Esc で自分を閉じた箱の Esc も、箱のものである。
 - フォーカスのある所を押すキーは、その所のものである：ボタンの Enter と Space、リンクの Enter、チェックボックスと radio の Space。これらは Select の Enter にしない。チェックボックスの Enter は押さないので、Select の Enter になる。
