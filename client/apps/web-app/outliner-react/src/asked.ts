@@ -11,6 +11,11 @@ import { autoResize } from './layout';
 export class AskedOps {
   /** Scrolls the outline to an item; the outline sets it while it is on screen. */
   scroller: ((itemId: string, smooth: boolean) => void) | null = null;
+  /**
+   * Scrolls the outline the least that shows an item whole; the outline sets it while it is on
+   * screen.
+   */
+  revealer: ((itemId: string) => void) | null = null;
   /** Scrolls the outline by its screen or half of it; the outline sets it while it is on screen. */
   pager: ((scroll: PageScroll) => void) | null = null;
   /** The confirm that waits for an answer: its number and its message. */
@@ -48,6 +53,10 @@ export class AskedOps {
       case 'ScrollPage':
         // A notice too
         this.pager?.(op.value);
+        break;
+      case 'RevealItem':
+        // A notice too
+        this.revealer?.(op.item_id);
         break;
       case 'ConfirmDestructive':
         this.confirm = { id, message: op.value };
