@@ -2,6 +2,7 @@
 //! `outline-state.service.ts`. The visible list is recomputed after every change, so
 //! the readers never pay for it.
 
+use super::mode::Mode;
 use super::selection::Selection;
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, TranscludedTrees};
@@ -80,13 +81,11 @@ pub struct OutlineState {
     own_item_ids: OwnItemIds,
     visible: Vec<ItemRef>,
     focused_item_id: Option<String>,
-    /// The item that takes the keys, while one is edited (ADR 119).
-    input_item_id: Option<String>,
+    /// Read, Select or Input (ADR 119).
+    mode: Mode,
     /// The items whose edit ended, but whose save the server has not answered yet (ADR 119).
     /// They show as edited still: the core keeps what the server has not confirmed (ADR 104).
     awaiting_save: HashSet<String>,
-    /// The selection while items are selected; none otherwise (ADR 119).
-    selection: Option<Selection>,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
     focus_seq: u64,
@@ -138,24 +137,51 @@ impl OutlineState {
 
     /// The items shown as edited: the one that takes the keys, and those awaiting their save.
     pub fn editing_item_ids(&self) -> HashSet<String> {
-        let input = self.input_item_id.iter();
-        input.chain(&self.awaiting_save).cloned().collect()
+        let input = self.input_item_id().map(str::to_string);
+        input
+            .into_iter()
+            .chain(self.awaiting_save.iter().cloned())
+            .collect()
     }
 
     /// True for the item that takes the keys, and for an item awaiting its save: both show as
     /// edited.
     pub fn is_editing(&self, item_id: &str) -> bool {
-        self.input_item_id.as_deref() == Some(item_id) || self.awaiting_save.contains(item_id)
+        self.input_item_id() == Some(item_id) || self.awaiting_save.contains(item_id)
     }
 
     /// True while an item takes the keys or awaits its save: the page waits for them.
     pub fn is_editing_any(&self) -> bool {
-        self.input_item_id.is_some() || !self.awaiting_save.is_empty()
+        self.input_item_id().is_some() || !self.awaiting_save.is_empty()
     }
 
     /// The item that takes the keys, while one is edited.
     pub fn input_item_id(&self) -> Option<&str> {
-        self.input_item_id.as_deref()
+        match &self.mode {
+            Mode::Input { item_id } => Some(item_id),
+            _ => None,
+        }
+    }
+
+    /// Read, Select or Input.
+    pub fn mode(&self) -> &Mode {
+        &self.mode
+    }
+
+    /// The selection, while items are selected.
+    fn selection(&self) -> Option<&Selection> {
+        match &self.mode {
+            Mode::Select(selection) => Some(selection),
+            _ => None,
+        }
+    }
+
+    /// The selection, while items are selected, to change.
+    fn selection_mut(&mut self) -> Option<&mut Selection> {
+        match &mut self.mode {
+            Mode::Select(selection) => Some(selection),
+            _ => None,
+        }
     }
 
     /// The items whose edit ended, but whose save the server has not answered yet.
@@ -164,23 +190,22 @@ impl OutlineState {
     }
 
     pub fn selected_item_ids(&self) -> &HashSet<String> {
-        self.selection
-            .as_ref()
+        self.selection()
             .map_or(&NOTHING_SELECTED, Selection::selected)
     }
 
     pub fn item_selection_mode(&self) -> bool {
-        self.selection.is_some()
+        matches!(self.mode, Mode::Select(_))
     }
 
     /// True while items are selected by a drag that goes on.
     pub fn is_dragging(&self) -> bool {
-        self.selection.as_ref().is_some_and(Selection::is_dragging)
+        self.selection().is_some_and(Selection::is_dragging)
     }
 
     /// The cursor of the selection, the end that the arrows move, while items are selected.
     pub fn selection_cursor(&self) -> Option<&str> {
-        self.selection.as_ref().map(Selection::cursor)
+        self.selection().map(Selection::cursor)
     }
 
     pub fn focus_request(&self) -> Option<&FocusRequest> {
@@ -316,9 +341,13 @@ impl OutlineState {
             .filter(|b| b.collapsed)
             .map(|b| b.id.clone())
             .collect();
-        let shown = |id: &String| self.items.iter().any(|i| i.id == *id);
-        self.input_item_id = self.input_item_id.take().filter(shown);
-        self.awaiting_save.retain(shown);
+        let shown = |id: &str| self.items.iter().any(|i| i.id == id);
+        if self.input_item_id().is_some_and(|id| !shown(id)) {
+            self.mode = Mode::Read;
+        }
+        let items = &self.items;
+        self.awaiting_save
+            .retain(|id| items.iter().any(|i| i.id == *id));
         self.refresh();
     }
 
@@ -402,7 +431,12 @@ impl OutlineState {
         for tree in self.transcluded_trees.values_mut() {
             tree.retain(|b| !ids.contains(&b.id));
         }
-        self.input_item_id = self.input_item_id.take().filter(|id| !ids.contains(id));
+        if self
+            .input_item_id()
+            .is_some_and(|id| ids.iter().any(|gone| *gone == id))
+        {
+            self.mode = Mode::Read;
+        }
         self.awaiting_save.retain(|id| !ids.contains(id));
         self.refresh();
     }
@@ -438,8 +472,10 @@ impl OutlineState {
                 *slot = Arc::new(item);
             }
         }
-        if self.input_item_id.as_deref() == Some(old_id) {
-            self.input_item_id = Some(new_id.to_string());
+        if let Mode::Input { item_id } = &mut self.mode {
+            if item_id == old_id {
+                *item_id = new_id.to_string();
+            }
         }
         if self.awaiting_save.remove(old_id) {
             self.awaiting_save.insert(new_id.to_string());
@@ -488,9 +524,11 @@ impl OutlineState {
     /// (#1838). The item that took the keys before keeps its mark until its edit ends, as it
     /// awaits its save.
     pub fn add_editing_item(&mut self, item_id: &str) {
-        self.clear_selection();
         self.awaiting_save.remove(item_id);
-        if let Some(before) = self.input_item_id.replace(item_id.to_string()) {
+        let input = Mode::Input {
+            item_id: item_id.to_string(),
+        };
+        if let Mode::Input { item_id: before } = std::mem::replace(&mut self.mode, input) {
             if before != item_id {
                 self.awaiting_save.insert(before);
             }
@@ -499,15 +537,17 @@ impl OutlineState {
 
     /// The edit of the item is over, and so is the wait for its save.
     pub fn remove_editing_item(&mut self, item_id: &str) {
-        if self.input_item_id.as_deref() == Some(item_id) {
-            self.input_item_id = None;
+        if self.input_item_id() == Some(item_id) {
+            self.mode = Mode::Read;
         }
         self.awaiting_save.remove(item_id);
     }
 
     /// No item is edited, and no save is awaited.
     pub fn remove_all_editing_items(&mut self) {
-        self.input_item_id = None;
+        if self.input_item_id().is_some() {
+            self.mode = Mode::Read;
+        }
         self.awaiting_save.clear();
     }
 
@@ -515,8 +555,8 @@ impl OutlineState {
     /// keys, but keeps its mark until the answer. Nothing changes for an item that does not
     /// take the keys.
     pub fn await_save(&mut self, item_id: &str) {
-        if self.input_item_id.as_deref() == Some(item_id) {
-            self.input_item_id = None;
+        if self.input_item_id() == Some(item_id) {
+            self.mode = Mode::Read;
             self.awaiting_save.insert(item_id.to_string());
         }
     }
@@ -572,7 +612,7 @@ impl OutlineState {
     pub fn select_subtree(&mut self, item_id: &str) {
         let ids = self.selection_group(item_id);
         let dragging = self.is_dragging();
-        self.selection = Some(Selection::new(item_id, ids, dragging));
+        self.select(Selection::new(item_id, ids, dragging));
     }
 
     /// Starts a keyboard selection from an editor: the item with everything under it, as a
@@ -587,35 +627,36 @@ impl OutlineState {
     pub fn start_drag(&mut self, item_id: &str) {
         self.remove_all_editing_items();
         let ids = self.selection_group(item_id);
-        self.selection = Some(Selection::new(item_id, ids, true));
+        self.select(Selection::new(item_id, ids, true));
     }
 
     /// Extends a drag selection from where it started to the item the mouse entered. Nothing
     /// happens without a drag.
     pub fn extend_drag_to(&mut self, item_id: &str) {
-        let dragged = self.selection.as_mut().filter(|s| s.is_dragging());
-        if let Some(selection) = dragged {
-            selection.extend_drag_to(&self.visible, &self.items, item_id);
+        if let Mode::Select(selection) = &mut self.mode {
+            if selection.is_dragging() {
+                selection.extend_drag_to(&self.visible, &self.items, item_id);
+            }
         }
     }
 
     /// The mouse button was released: the selection stays, the drag ends.
     pub fn end_drag(&mut self) {
-        if let Some(selection) = self.selection.as_mut() {
+        if let Some(selection) = self.selection_mut() {
             selection.end_drag();
         }
     }
 
     /// Moves the cursor of the selection one row up, and selects from where it started to it.
     pub fn extend_selection_up(&mut self) {
-        if let Some(selection) = self.selection.as_mut() {
+        if let Mode::Select(selection) = &mut self.mode {
             selection.extend_up(&self.visible, &self.items);
         }
     }
 
     /// Moves the cursor of the selection one row down, and selects from where it started to it.
     pub fn extend_selection_down(&mut self) {
-        if let Some(selection) = self.selection.as_mut() {
+        if let Mode::Select(selection) = &mut self.mode {
             selection.extend_down(&self.visible, &self.items);
         }
     }
@@ -647,14 +688,26 @@ impl OutlineState {
     /// Nothing happens while none are selected.
     #[cfg(test)]
     pub fn set_selected_item_ids(&mut self, ids: HashSet<String>) {
-        if let Some(selection) = self.selection.as_mut() {
+        if let Some(selection) = self.selection_mut() {
             selection.set_selected(ids);
         }
     }
 
     /// Ends the selection, and a drag with it.
     pub fn clear_selection(&mut self) {
-        self.selection = None;
+        if self.item_selection_mode() {
+            self.mode = Mode::Read;
+        }
+    }
+
+    /// Selects as `selection` says. An item that took the keys keeps its mark, as an item
+    /// awaiting its save does: its editor still ends its edit when it loses the focus, and
+    /// saves what was typed.
+    fn select(&mut self, selection: Selection) {
+        if let Mode::Input { item_id } = std::mem::replace(&mut self.mode, Mode::Select(selection))
+        {
+            self.awaiting_save.insert(item_id);
+        }
     }
 
     // ---- Internals ----

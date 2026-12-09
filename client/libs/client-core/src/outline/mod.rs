@@ -1,8 +1,10 @@
+pub mod mode;
 pub mod selection;
 pub mod state;
 pub mod tree;
 pub mod undo;
 
+pub use mode::Mode;
 pub use selection::Selection;
 pub use state::{FocusOrder, FocusRequest, Heading, OutlineState};
 pub use undo::{CursorState, UndoEntry, UndoOp, UndoStacks};
