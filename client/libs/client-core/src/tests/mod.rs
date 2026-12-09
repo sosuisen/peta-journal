@@ -17,6 +17,7 @@ mod level;
 mod list_change_examples;
 mod list_changes;
 mod merge;
+mod mode_records;
 mod moves;
 mod page_scroll;
 mod race_examples;
