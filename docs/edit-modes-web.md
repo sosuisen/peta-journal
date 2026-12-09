@@ -27,7 +27,7 @@ React シェル（outliner-react）の、3 つのモード Read、Select、Input
 
 ```mermaid
 stateDiagram-v2
-    direction LR
+    direction TB
     [*] --> Read
 
     Read --> Select: ↓ / ↑ [保存待ちがない]<br/>項目を指す URL を開く
