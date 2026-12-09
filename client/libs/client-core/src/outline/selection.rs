@@ -80,6 +80,12 @@ impl Selection {
         self.select_range(state, start, end);
     }
 
+    /// True when the selection has the item it started from and its cursor, as every selection
+    /// the core makes has (ADR 119).
+    pub fn has_ends(&self) -> bool {
+        self.anchor_item_id.is_some() && self.extent_item_id.is_some()
+    }
+
     /// The cursor of the selection: the end that the arrows move.
     pub fn extent_item_id(&self) -> Option<&str> {
         self.extent_item_id.as_deref()

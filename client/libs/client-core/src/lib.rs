@@ -27,6 +27,8 @@ pub mod view;
 #[cfg(test)]
 pub mod harness;
 #[cfg(test)]
+pub mod modes;
+#[cfg(test)]
 mod tests;
 
 pub use app::{EditPlace, Event, Model, PetaApp, Route};

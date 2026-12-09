@@ -140,6 +140,32 @@ mod body_check_tests {
     }
 }
 
+#[cfg(test)]
+mod mode_check_tests {
+    use super::{item, Harness};
+    use crate::app::Event;
+
+    // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
+    #[test]
+    #[should_panic(expected = "SelectedWithoutEnds")]
+    fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
+        let mut h = Harness::with_items(vec![item("a", 1, "")]);
+        h.model.state.set_item_selection_mode(true);
+
+        h.send(Event::SelectionMouseUp);
+    }
+
+    // 出来事のあとのモデルがモードの不変条件を守っていれば、テストは通る。
+    #[test]
+    fn an_event_that_keeps_the_invariants_of_the_modes_passes() {
+        let mut h = Harness::with_items(vec![item("a", 1, "")]);
+
+        h.send(Event::SelectItem {
+            item_id: "a".into(),
+        });
+    }
+}
+
 pub fn op_name(op: &ApiOp) -> &'static str {
     match op {
         ApiOp::GetPageById { .. } => "GetPageById",
@@ -633,6 +659,9 @@ pub struct Harness {
     /// once, as on iOS, where the field takes the keyboard a moment after it is drawn.
     pub focus_takes_time: bool,
     held_focus: Vec<Request<UiOp>>,
+    /// The invariants of the modes that this test lets the model break, to pin a hole that is
+    /// known (`lets_through`).
+    let_through: Vec<crate::modes::BrokenInvariant>,
 }
 
 impl Default for Harness {
@@ -670,7 +699,14 @@ impl Harness {
             held: Vec::new(),
             focus_takes_time: false,
             held_focus: Vec::new(),
+            let_through: Vec::new(),
         }
+    }
+
+    /// Lets the model break the invariant of the modes in this test from now on, for a test that
+    /// pins a hole that is known (#1839). Every other test still fails on it.
+    pub fn lets_through(&mut self, invariant: crate::modes::BrokenInvariant) {
+        self.let_through.push(invariant);
     }
 
     /// Holds the requests of an operation until `release_held`, as a slow server does.
@@ -750,10 +786,31 @@ impl Harness {
 
     /// Sends an event and runs everything it causes, answering the server at once.
     pub fn send(&mut self, event: Event) {
+        self.update(event);
+        self.pump();
+    }
+
+    /// Runs `update` with the event, and fails the test when the model breaks an invariant of
+    /// the modes after it (ADR 119).
+    fn update(&mut self, event: Event) {
+        let told = format!("{event:?}");
         self.model.clock_ms = self.now_ms;
         let cmd = self.app.update(event, &mut self.model);
         self.root.spawn(|ctx| cmd.into_future(ctx));
-        self.pump();
+        // A drag is let through with nothing selected for now: an undo in the middle of a drag
+        // edits an item and ends the selection, and the drag stays until the mouse enters an
+        // item (`tests::edit_modes`, #1839). The second step of ADR 119 moves the selection
+        // into the mode of the outline, where no drag stays without it; that step stops letting
+        // it through.
+        let broken: Vec<_> = crate::modes::broken_invariants(&self.model)
+            .into_iter()
+            .filter(|broken| *broken != crate::modes::BrokenInvariant::DraggedWithoutSelection)
+            .filter(|broken| !self.let_through.contains(broken))
+            .collect();
+        assert!(
+            broken.is_empty(),
+            "the event {told} leaves the invariants of the modes {broken:?} broken"
+        );
     }
 
     /// Runs the pending commands until nothing moves without the shell: all events are
@@ -763,9 +820,7 @@ impl Harness {
             let events: Vec<Event> = self.root.events().collect();
             if !events.is_empty() {
                 for event in events {
-                    self.model.clock_ms = self.now_ms;
-                    let cmd = self.app.update(event, &mut self.model);
-                    self.root.spawn(|ctx| cmd.into_future(ctx));
+                    self.update(event);
                 }
                 continue;
             }
@@ -841,10 +896,7 @@ impl Harness {
                          model: {given} orders, number {number}"
                     );
                     if let Some(item_id) = self.blurs_when_drawn.take() {
-                        let cmd = self
-                            .app
-                            .update(Event::EditFinished { item_id }, &mut self.model);
-                        self.root.spawn(|ctx| cmd.into_future(ctx));
+                        self.update(Event::EditFinished { item_id });
                     }
                 }
                 let focus = matches!(op, UiOp::FocusEditor { .. });
