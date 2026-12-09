@@ -66,8 +66,10 @@ fn shown_page() -> Page {
     }
 }
 
-/// What the user, the shell or the server does next. A step on an item that is not seen, as
-/// one under a folded item, is not sent: the shell sends none.
+/// What the user, the shell or the server does next. A step that the user takes on an item
+/// (a click, a selection, a drag, the mouse entering it) is not sent for an item that is not seen, as one under a
+/// folded item: the shell sends none. A field that loses the focus (`Finish`, `Blur`) is sent
+/// for any item, a folded one too, so the core also meets the end of an edit it did not begin.
 #[derive(Debug, Clone)]
 enum Step {
     /// The user presses the body of an item (`EditRequested`).
