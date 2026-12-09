@@ -432,9 +432,8 @@ fn the_mouse_entering_an_item_after_an_undo_in_the_middle_of_a_drag_selects_noth
     assert_eq!(crate::modes::broken_invariants(&h.model), []);
 }
 
-/// Sends the mouse into `d`, and then a click outside the items, after a selection that began
-/// once an undo in the middle of a drag had edited `a` again. The selection must stay
-/// `selected` after the mouse enters `d`, and end with the click.
+/// Moves the mouse into `d`, and checks that the selection stays `selected_before`, as no drag
+/// is left to extend; then clicks outside the items, and checks that the selection ends.
 fn mouse_into_d_and_click_outside_leave(h: &mut Harness, selected_before: &[&str]) {
     h.send(Event::ItemMouseEnter {
         item_id: "d".into(),
