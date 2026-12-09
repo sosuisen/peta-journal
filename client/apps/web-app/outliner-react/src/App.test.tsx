@@ -304,6 +304,39 @@ describe('the page menu', () => {
     expect(screen.queryByText('Delete page')).toBeNull();
   });
 
+  // 外を押すと閉じる。中を押しても閉じない（#1841）。
+  test('a press outside closes it, and a press inside does not', () => {
+    app();
+    fireEvent.click(button('⋮'));
+
+    fireEvent.pointerDown(button('Delete page'));
+    const inside = screen.queryByText('Delete page');
+    fireEvent.pointerDown(document.body);
+
+    expect(inside).not.toBeNull();
+    expect(screen.queryByText('Delete page')).toBeNull();
+  });
+
+  // Escapeで閉じる。そのEscapeはメニューのもので、裏の選択は解けない。閉じたあとの↓は、選択のキーとしてコアに渡る（#1841）。
+  test('Escape closes it and keeps the selection under it, and the keys reach the selection again', () => {
+    const { wasm } = app(
+      { kind: 'Screen', value: { kind: 'Page', value: docPage('notes') } },
+      { kind: 'Outline', value: outline({ selection_mode: true }) },
+    );
+    fireEvent.click(button('⋮'));
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    const open = screen.queryByText('Delete page');
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+
+    expect(open).toBeNull();
+    expect(
+      wasm.presses.map(p =>
+        p.kind === 'InSelection' ? p.chord.key.kind : null,
+      ),
+    ).toEqual(['Down']);
+  });
+
   // 開いたメニューは、選択のキーを止める。裏で選んだ項目を、↓やDeleteで動かしたり消したりしない（#1838）。
   test('the open menu keeps the keys from the selection under it', () => {
     const { wasm } = app(

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useAsked } from './askedContext';
 import Atlas from './Atlas';
 import type { JournalView, PageView } from './border/peta-types';
@@ -6,6 +12,7 @@ import Calendar from './Calendar';
 import { isImeComposing, textBeforePoint } from './dom';
 import { useCore, usePanel } from './context';
 import Frame from './Frame';
+import { useClosesOnOutside } from './menu';
 import Outline from './Outline';
 import PageProperties, { type Draft } from './PageProperties';
 import SearchBar from './SearchBar';
@@ -183,6 +190,7 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
   const screen = usePanel('Screen');
   const search = usePanel('Search');
   const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const docPage = screen?.kind === 'Page' ? screen.value : null;
   return (
     <>
@@ -256,47 +264,57 @@ function Header({ toggleSidebar }: { readonly toggleSidebar: () => void }) {
           >
             ⋮
           </button>
-          {menuOpen && (
-            <div
-              className="page-menu-dropdown"
-              data-takes-keys=""
-              onClick={() => setMenuOpen(false)}
-            >
-              {docPage !== null && (
-                <button
-                  className="page-menu-item"
-                  onClick={() => core.send({ kind: 'EditPageProperties' })}
-                >
-                  Edit properties
-                </button>
-              )}
-              {docPage !== null && docPage.atlas.kind === 'NoAtlas' && (
-                <button
-                  className="page-menu-item"
-                  onClick={() => core.send({ kind: 'MakeAtlas' })}
-                >
-                  Make this page an atlas
-                </button>
-              )}
-              {docPage !== null && docPage.atlas.kind !== 'NoAtlas' && (
-                <button
-                  className="page-menu-item"
-                  onClick={() => core.send({ kind: 'TurnAtlasIntoPage' })}
-                >
-                  Turn this atlas back into a page
-                </button>
-              )}
-              <button
-                className="page-menu-item"
-                onClick={() => core.send({ kind: 'DeleteCurrentPage' })}
-              >
-                Delete page
-              </button>
-            </div>
-          )}
+          {menuOpen && <PageMenu docPage={docPage} close={closeMenu} />}
         </div>
       </div>
     </>
+  );
+}
+
+/** The menu of the page under the ⋮ button. A choice closes it. */
+function PageMenu({
+  docPage,
+  close,
+}: {
+  readonly docPage: PageView | null;
+  readonly close: () => void;
+}) {
+  const core = useCore();
+  // The button is inside too: its own click opens and closes the menu
+  useClosesOnOutside('.page-menu', close);
+  return (
+    <div className="page-menu-dropdown" data-takes-keys="" onClick={close}>
+      {docPage !== null && (
+        <button
+          className="page-menu-item"
+          onClick={() => core.send({ kind: 'EditPageProperties' })}
+        >
+          Edit properties
+        </button>
+      )}
+      {docPage !== null && docPage.atlas.kind === 'NoAtlas' && (
+        <button
+          className="page-menu-item"
+          onClick={() => core.send({ kind: 'MakeAtlas' })}
+        >
+          Make this page an atlas
+        </button>
+      )}
+      {docPage !== null && docPage.atlas.kind !== 'NoAtlas' && (
+        <button
+          className="page-menu-item"
+          onClick={() => core.send({ kind: 'TurnAtlasIntoPage' })}
+        >
+          Turn this atlas back into a page
+        </button>
+      )}
+      <button
+        className="page-menu-item"
+        onClick={() => core.send({ kind: 'DeleteCurrentPage' })}
+      >
+        Delete page
+      </button>
+    </div>
   );
 }
 
