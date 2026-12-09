@@ -27,34 +27,26 @@ React シェル（outliner-react）の、3 つのモード Read、Select、Input
 
 ```mermaid
 stateDiagram-v2
-    direction TB
+    direction LR
     [*] --> Read
 
     state "page browsing" as P {
-        state "Read" as Read
-        state "Select（始点と、選択カーソル1つ）" as Select
-
-        Read --> Read: PageUp / PageDown で1画面スクロール<br/>Shift 付きで半画面<br/>Ctrl+Z / Ctrl+Shift+Z（選択の操作を戻すとき） [保存待ちがない]<br/>畳む印、チェックボックス、項目の ⋯<br/>日付が変わり、今日の日誌が新しい日を開く [保存待ちがない]
-        Read --> Select: ↓ で、一部でも見えている一番上の項目を子ごと選択 [保存待ちがない]<br/>↑ で、一部でも見えている一番下の項目を子ごと選択 [保存待ちがない]
-        Read --> Select: 本文からドラッグして項目の外へ<br/>URL が項目を指すページを開く（検索の結果、ページと項目のリンク、戻る・進む）
-        Select --> Select: ↑ / ↓ で、選択を1つ（子ごと）に縮めて、前 / 次の行の項目へ
-        Select --> Select: Shift+↑ / Shift+↓ で範囲を広げる<br/>Shift+Alt+↑ / ↓ で選択した項目を移動<br/>Tab / Shift+Tab、Shift+Alt+← / → で字下げ / 字上げ<br/>Ctrl+C（copy）でコピー<br/>PageUp / PageDown でスクロール<br/>Ctrl+Z / Ctrl+Shift+Z（選択の操作を戻すとき）<br/>チェックボックス、項目の ⋯、脚注、Ctrl / Shift 付きのリンク<br/>項目の ⋯ のメニューを Esc で閉じる<br/>削除の確認で Cancel、削除の失敗<br/>URL が項目を指すページを開く（選び直し）
-        Select --> Read: Esc<br/>クリック（本文・チェックボックス・⋯・脚注のほか、どこでも）<br/>Delete / Backspace / Ctrl+X（cut）の削除が済む<br/>ページの切り替え<br/>日付が変わり、今日の日誌が新しい日を開く [保存待ちがない]
+        Read --> Select: ↓ / ↑ [保存待ちがない]<br/>本文からドラッグ<br/>項目を指す URL
+        Select --> Read: Esc<br/>クリック<br/>削除が済む
+        Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>移動、字下げ
     }
 
-    state "Input（項目 x）" as Input
-    Input --> Input: 文字を打つ、カーソルを動かす、Shift+Enter で改行<br/>Enter で項目を分ける（新しい項目の編集へ）<br/>↑ / ↓ を端の行で、← / → を端で（上 / 下の項目の編集へ）<br/>先頭の Backspace / 末尾の Delete でつなぐ<br/>ほかの項目の本文を押す（右・中ボタンも）<br/>Tab、Shift+Alt+矢印で x を動かす（日をまたぐと、その日で編集）<br/>Ctrl+Enter、Ctrl+↑ / ↓<br/>Ctrl+V（複数行なら、貼った最後の項目へ）<br/>Ctrl+Z / Ctrl+Shift+Z（戻した場所へ）<br/>PageUp / PageDown でスクロール<br/>ページ名の候補の ↑ / ↓ / Enter / Esc（候補が出ているとき）<br/>IME の変換中のキー（Esc は変換の取り消しだけ）<br/>x がほかのクライアントで消される（前の項目の編集へ）
-
-    Read --> Input: 項目の本文を押す（右・中ボタン、修飾キー付きも）<br/>ウィンドウにフォーカスが戻る（離れる前に編集中だったとき）<br/>Ctrl+Z で戻した場所へ [保存待ちがない]
-    Select --> Input: Enter で、選択カーソルの項目を編集（カーソルは本文の末尾。壊れた写しでは何もしない）
-    Select --> Input: 項目の本文を押す（右・中ボタンも）<br/>すべて削除したあとの空の項目<br/>Ctrl+Z で戻した場所へ（選択は解ける）
-    Input --> Select: Esc で、打った文を保存し、x に選択カーソルを置いて、子ごと選択
-    Input --> Select: Shift+↑ を最初の行で / Shift+↓ を最後の行で（x を選択）<br/>本文からドラッグして項目の外へ<br/>URL が項目を指すページを開く（Ctrl+O、検索の結果、ページと項目のリンク）
-    Input --> Read: 項目の外をクリック（入力欄の blur。x のチェックボックス・畳む印・⋯ も）<br/>ウィンドウがフォーカスを失う<br/>ページの切り替え<br/>Ctrl+Z で選択の操作を戻す<br/>x が消され、前に項目がない
+    Read --> Input: 本文を押す<br/>ウィンドウに戻る<br/>Ctrl+Z [保存待ちがない]
+    Select --> Input: Enter<br/>本文を押す<br/>Ctrl+Z
+    Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>本文からドラッグ<br/>項目を指す URL
+    Input --> Read: 項目の外をクリック<br/>ウィンドウを離れる<br/>Ctrl+Z（選択の操作）
+    Input --> Input: ほかの項目の編集へ
 ```
 
 ### 図の注
 
+- 図は、モードを変える矢印と、Select の中身を変える矢印だけを、短い名前で描く。それぞれの操作の細かい条件と、モードを変えない操作（スクロール、文字を打つ、など）は、下の「操作と状態の表」にある。
+- ページの切り替えは、どのモードからも Read にする。今日の日誌が新しい日を開くこと [保存待ちがない] も、Read にする。図には、描いていない。
 - Read と Select のキーは、フォーカスがページ（body）か、文字を打たない所（ボタン・畳む印・チェックボックス・radio・リンク・フォーカスのあるスクロール枠）にあるときに効く。フォーカスのあるスクロール枠の ↑ / ↓ も、枠のスクロールでなく、Read / Select のキーになる。検索欄・ページの題・プロパティのような文字を打つ入力欄にフォーカスがあるときと、開いた箱（項目の ⋯、項目のプロパティ、サイドバーのメニュー、並べ替えのメニュー、ページの ⋮ メニュー、確認のダイアログ、アトラスのダイアログ）の中か、それが開いている間は、コアに渡さない（`Outline.tsx`の`isOutlineKey`。開いた箱は、外側の要素に印 `data-takes-keys` を持つ）。Esc で自分を閉じた箱の Esc も、箱のものである。
 - フォーカスのある所を押すキーは、その所のものである：ボタンの Enter と Space、リンクの Enter、チェックボックスと radio の Space。これらは Select の Enter にしない。チェックボックスの Enter は押さないので、Select の Enter になる。
 - Read の Ctrl+C / Ctrl+X は、ブラウザのコピーのままである。選択のコピー（クリップボードへの書き込み）は Select のときだけ始める。
