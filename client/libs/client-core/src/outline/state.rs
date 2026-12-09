@@ -80,7 +80,11 @@ pub struct OutlineState {
     own_item_ids: OwnItemIds,
     visible: Vec<ItemRef>,
     focused_item_id: Option<String>,
-    editing_item_ids: HashSet<String>,
+    /// The item that takes the keys, while one is edited (ADR 119).
+    input_item_id: Option<String>,
+    /// The items whose edit ended, but whose save the server has not answered yet (ADR 119).
+    /// They show as edited still: the core keeps what the server has not confirmed (ADR 104).
+    awaiting_save: HashSet<String>,
     /// The selection while items are selected; none otherwise (ADR 119).
     selection: Option<Selection>,
     collapsed_item_ids: HashSet<String>,
@@ -132,12 +136,31 @@ impl OutlineState {
         self.focused_item_id.as_deref()
     }
 
-    pub fn editing_item_ids(&self) -> &HashSet<String> {
-        &self.editing_item_ids
+    /// The items shown as edited: the one that takes the keys, and those awaiting their save.
+    pub fn editing_item_ids(&self) -> HashSet<String> {
+        let input = self.input_item_id.iter();
+        input.chain(&self.awaiting_save).cloned().collect()
     }
 
+    /// True for the item that takes the keys, and for an item awaiting its save: both show as
+    /// edited.
     pub fn is_editing(&self, item_id: &str) -> bool {
-        self.editing_item_ids.contains(item_id)
+        self.input_item_id.as_deref() == Some(item_id) || self.awaiting_save.contains(item_id)
+    }
+
+    /// True while an item takes the keys or awaits its save: the page waits for them.
+    pub fn is_editing_any(&self) -> bool {
+        self.input_item_id.is_some() || !self.awaiting_save.is_empty()
+    }
+
+    /// The item that takes the keys, while one is edited.
+    pub fn input_item_id(&self) -> Option<&str> {
+        self.input_item_id.as_deref()
+    }
+
+    /// The items whose edit ended, but whose save the server has not answered yet.
+    pub fn awaiting_save(&self) -> &HashSet<String> {
+        &self.awaiting_save
     }
 
     pub fn selected_item_ids(&self) -> &HashSet<String> {
@@ -293,8 +316,9 @@ impl OutlineState {
             .filter(|b| b.collapsed)
             .map(|b| b.id.clone())
             .collect();
-        self.editing_item_ids
-            .retain(|id| self.items.iter().any(|i| i.id == *id));
+        let shown = |id: &String| self.items.iter().any(|i| i.id == *id);
+        self.input_item_id = self.input_item_id.take().filter(shown);
+        self.awaiting_save.retain(shown);
         self.refresh();
     }
 
@@ -378,7 +402,8 @@ impl OutlineState {
         for tree in self.transcluded_trees.values_mut() {
             tree.retain(|b| !ids.contains(&b.id));
         }
-        self.editing_item_ids.retain(|id| !ids.contains(id));
+        self.input_item_id = self.input_item_id.take().filter(|id| !ids.contains(id));
+        self.awaiting_save.retain(|id| !ids.contains(id));
         self.refresh();
     }
 
@@ -413,8 +438,11 @@ impl OutlineState {
                 *slot = Arc::new(item);
             }
         }
-        if self.editing_item_ids.remove(old_id) {
-            self.editing_item_ids.insert(new_id.to_string());
+        if self.input_item_id.as_deref() == Some(old_id) {
+            self.input_item_id = Some(new_id.to_string());
+        }
+        if self.awaiting_save.remove(old_id) {
+            self.awaiting_save.insert(new_id.to_string());
         }
         if self.focused_item_id.as_deref() == Some(old_id) {
             self.focused_item_id = Some(new_id.to_string());
@@ -455,19 +483,42 @@ impl OutlineState {
 
     // ---- Editing, focus, selection ----
 
-    /// Marks an item as edited. A selection ends then: an item is either edited or selected,
-    /// never both, or the keys of the selection would reach the editor (#1838).
+    /// Marks an item as edited: it takes the keys. A selection ends then: an item is either
+    /// edited or selected, never both, or the keys of the selection would reach the editor
+    /// (#1838). The item that took the keys before keeps its mark until its edit ends, as it
+    /// awaits its save.
     pub fn add_editing_item(&mut self, item_id: &str) {
         self.clear_selection();
-        self.editing_item_ids.insert(item_id.to_string());
+        self.awaiting_save.remove(item_id);
+        if let Some(before) = self.input_item_id.replace(item_id.to_string()) {
+            if before != item_id {
+                self.awaiting_save.insert(before);
+            }
+        }
     }
 
+    /// The edit of the item is over, and so is the wait for its save.
     pub fn remove_editing_item(&mut self, item_id: &str) {
-        self.editing_item_ids.remove(item_id);
+        if self.input_item_id.as_deref() == Some(item_id) {
+            self.input_item_id = None;
+        }
+        self.awaiting_save.remove(item_id);
     }
 
+    /// No item is edited, and no save is awaited.
     pub fn remove_all_editing_items(&mut self) {
-        self.editing_item_ids.clear();
+        self.input_item_id = None;
+        self.awaiting_save.clear();
+    }
+
+    /// The edit of the item ended, and its save went to the server: it no longer takes the
+    /// keys, but keeps its mark until the answer. Nothing changes for an item that does not
+    /// take the keys.
+    pub fn await_save(&mut self, item_id: &str) {
+        if self.input_item_id.as_deref() == Some(item_id) {
+            self.input_item_id = None;
+            self.awaiting_save.insert(item_id.to_string());
+        }
     }
 
     /// Focuses an item and records the cursor the next editor of it opens with.

@@ -165,8 +165,8 @@ fn ordered_selected_ids(model: &Model) -> Vec<String> {
 /// selected or edited, as right after the selection was deleted: no editor is there to take
 /// them then.
 pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
-    let page_undo = matches!(key, SelectionKey::Undo | SelectionKey::Redo)
-        && model.state.editing_item_ids().is_empty();
+    let page_undo =
+        matches!(key, SelectionKey::Undo | SelectionKey::Redo) && !model.state.is_editing_any();
     if !model.state.item_selection_mode() && !page_undo {
         return done();
     }
@@ -219,7 +219,7 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
 /// gone from the page by now.
 pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
     let gone = model.state.get_visible_item(item_id).is_none();
-    if gone || !model.state.editing_item_ids().is_empty() {
+    if gone || model.state.is_editing_any() {
         return done();
     }
     model.state.select_subtree(item_id);

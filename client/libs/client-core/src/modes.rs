@@ -29,7 +29,7 @@ pub enum BrokenInvariant {
 pub fn shown_mode(model: &Model) -> ShownMode {
     if model.state.item_selection_mode() {
         ShownMode::Select
-    } else if model.state.editing_item_ids().is_empty() {
+    } else if !model.state.is_editing_any() {
         ShownMode::Read
     } else {
         ShownMode::Input
@@ -39,7 +39,7 @@ pub fn shown_mode(model: &Model) -> ShownMode {
 /// The invariants of the modes that the model breaks; none for a model that keeps them all.
 pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
     let selecting = model.state.item_selection_mode();
-    let edited_while_selected = selecting && !model.state.editing_item_ids().is_empty();
+    let edited_while_selected = selecting && model.state.is_editing_any();
     edited_while_selected
         .then_some(BrokenInvariant::EditedWhileSelected)
         .into_iter()
