@@ -26,7 +26,7 @@ React シェル（outliner-react）の、3 つのモード Read、Select、Input
 ## 状態遷移図
 
 ```mermaid
-%%{init: {"themeVariables": {"fontSize": "12px"}}}%%
+%%{init: {"themeVariables": {"fontSize": "10px"}}}%%
 stateDiagram-v2
     direction LR
     [*] --> Read
