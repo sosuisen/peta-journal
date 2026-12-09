@@ -287,3 +287,89 @@ fn an_undo_of_an_edit_in_a_selection_edits_the_item_and_ends_the_selection() {
     assert!(!h.model.state.item_selection_mode());
     assert!(selected(&h).is_empty());
 }
+
+/// Down on the page, with the screen showing `first_seen` at its top.
+fn down_on_the_page(h: &mut Harness, first_seen: &str) {
+    let press = KeyPress::OnPage {
+        chord: Chord {
+            key: Key::Down,
+            shift: false,
+            ctrl: false,
+            alt: false,
+            cmd: false,
+        },
+        first_seen: Some(first_seen.into()),
+        last_seen: None,
+    };
+    let event = KeyMap::web().event_of(&press, h.now_ms);
+    h.send(event.expect("Down on the web page with a row seen selects it"));
+}
+
+// ページの読み直しで新しいidになった項目を、シェルが古いidで見えている行として渡しても、↓は新しいidの項目を選ぶ（ADR 098、#1838）。
+#[test]
+fn down_on_the_page_with_the_old_id_seen_selects_the_item_by_its_new_id() {
+    let mut h = outline();
+    h.model.edits.renamed.insert("old-b".into(), "b".into());
+
+    down_on_the_page(&mut h, "old-b");
+
+    assert!(h.model.state.item_selection_mode());
+    assert_eq!(selected(&h), ["b"]);
+}
+
+// 見えている行として渡された項目がもうページになければ、↓は何も選ばない（#1838）。
+#[test]
+fn down_on_the_page_with_an_item_seen_that_is_gone_selects_nothing() {
+    let mut h = outline();
+    h.model.state.delete_item("b");
+
+    down_on_the_page(&mut h, "b");
+
+    assert!(!h.model.state.item_selection_mode());
+    assert!(selected(&h).is_empty());
+}
+
+// 項目の編集中に、ページの↓が届いても、何も選ばず、編集はそのまま続く（#1838）。
+#[test]
+fn down_on_the_page_while_an_item_is_edited_does_nothing() {
+    let mut h = outline();
+    h.model.state.add_editing_item("b");
+
+    down_on_the_page(&mut h, "a");
+
+    assert!(!h.model.state.item_selection_mode());
+    assert!(selected(&h).is_empty());
+    assert!(h.model.state.is_editing("b"));
+}
+
+// 選択カーソルの項目が消えたあとのEnterは、何もしない。消えた項目を編集中にしない（#1838）。
+#[test]
+fn enter_on_a_cursor_whose_item_is_gone_does_nothing() {
+    let mut h = outline();
+    select(&mut h, "b");
+    h.model.state.delete_item("b");
+
+    key(&mut h, SelectionKey::Edit);
+
+    assert!(h.model.state.editing_item_ids().is_empty());
+}
+
+// ドラッグの間に編集が始まって選択が解けたら、ドラッグも終わる。次に項目へマウスが入っても、選択は戻らない（#1838）。
+#[test]
+fn a_drag_ends_with_the_selection_when_an_edit_begins_in_the_middle_of_it() {
+    let mut h = outline();
+    h.model.state.add_editing_item("b");
+    h.send(Event::DragBeyondBounds {
+        item_id: "b".into(),
+    });
+    // An answer that comes in the middle of the drag edits an item, as an undo does
+    h.model.state.add_editing_item("a");
+
+    h.send(Event::ItemMouseEnter {
+        item_id: "d".into(),
+    });
+
+    assert!(!h.model.state.item_selection_mode());
+    assert!(selected(&h).is_empty());
+    assert!(!h.model.selection.is_dragging());
+}

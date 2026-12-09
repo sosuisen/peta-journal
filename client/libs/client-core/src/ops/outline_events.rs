@@ -14,7 +14,10 @@ use std::collections::HashSet;
 /// The user starts to edit an item, with the cursor at `place` (ADR 057). A selection ends,
 /// and so does the edit of the item edited before (`edit::leave`).
 pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd {
-    if model.state.is_broken_transclusion(item_id) {
+    // An item gone from the page is not edited: its id would stay among the edited ones, and
+    // the page would wait for its edit to end (#1838)
+    let gone = model.state.get_item_by_id(item_id).is_none();
+    if gone || model.state.is_broken_transclusion(item_id) {
         return done();
     }
     if model.state.item_selection_mode() {
@@ -212,9 +215,11 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
 }
 
 /// A key on the page selects the item with its children, and shows it whole (#1838). While an
-/// item is edited, the key was not on the page, and nothing happens.
+/// item is edited, the key was not on the page, and nothing happens; nor for a row seen that is
+/// gone from the page by now.
 pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
-    if !model.state.editing_item_ids().is_empty() {
+    let gone = model.state.get_visible_item(item_id).is_none();
+    if gone || !model.state.editing_item_ids().is_empty() {
         return done();
     }
     model.selection.select_subtree(&mut model.state, item_id);

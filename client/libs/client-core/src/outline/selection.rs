@@ -54,6 +54,11 @@ impl Selection {
 
     /// Extends a drag selection from the anchor to the item the mouse entered.
     pub fn extend_drag_to(&mut self, state: &mut OutlineState, item_id: &str) {
+        // A selection ended in the middle of the drag, as by an edit that began, ends the drag
+        // too (#1838)
+        if self.dragging && !state.item_selection_mode() {
+            self.exit(state);
+        }
         if !self.dragging {
             return;
         }
