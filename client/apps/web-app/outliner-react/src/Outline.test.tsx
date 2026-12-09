@@ -437,6 +437,7 @@ describe('the keys and clicks while items are selected', () => {
     const { wasm } = drawn([row('a')], true);
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
+    overlay.dataset.takesKeys = '';
     const button = document.createElement('button');
     overlay.append(button);
     document.body.append(overlay);
@@ -455,6 +456,7 @@ describe('the keys and clicks while items are selected', () => {
     const { wasm } = drawn([row('a')], true);
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
+    overlay.dataset.takesKeys = '';
     const button = document.createElement('button');
     overlay.append(button);
     document.body.append(overlay);
@@ -502,11 +504,31 @@ describe('the keys and clicks while items are selected', () => {
     button.remove();
   });
 
+  // 選択中、フォーカスのあるチェックボックスのEnterはコアに渡り、Spaceはチェックボックスを押すので渡さない。リンクのEnterはリンクをたどるので渡さない（#1838）。
+  test('Enter on a focused checkbox goes to the core, and Space on it and Enter on a link do not', () => {
+    const { wasm } = drawn([row('a')], true);
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    const link = document.createElement('a');
+    link.href = '#somewhere';
+    document.body.append(checkbox, link);
+
+    fireEvent.keyDown(checkbox, { key: 'Enter' });
+    fireEvent.keyDown(checkbox, { key: ' ' });
+    fireEvent.keyDown(link, { key: 'Enter' });
+
+    expect(
+      wasm.presses.map(p => (p.kind === 'InSelection' ? p.chord.key : null)),
+    ).toEqual([{ kind: 'Enter' }]);
+    checkbox.remove();
+    link.remove();
+  });
+
   // メニューやダイアログが開いている間は、選択のキーをコアに渡さない（#1838）。
   test('no key of the selection goes to the core while a menu is open', () => {
     const { wasm } = drawn([row('a')], true);
     const menu = document.createElement('div');
-    menu.className = 'item-popup-menu';
+    menu.dataset.takesKeys = '';
     document.body.append(menu);
 
     for (const key of ['ArrowDown', 'Enter', 'Escape', 'Delete']) {
@@ -591,6 +613,16 @@ describe('the keys while nothing is selected', () => {
     input.remove();
   });
 
+  // 何も選んでいないページのCtrl+CとCtrl+Xは、クリップボードへの書き込みを始めない。ブラウザのコピーのままである（#1838）。
+  test('Ctrl+C and Ctrl+X on the page with nothing selected begin no write of the clipboard', () => {
+    const { wasm } = drawn([row('a')]);
+
+    fireEvent.keyDown(document.body, { key: 'c', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'x', metaKey: true });
+
+    expect(wasm.copies).toBe(0);
+  });
+
   // 何も選んでいないとき、フォーカスのあるボタンや畳む印からの↓も、ページのキーとしてコアに渡る（#1838）。
   test('Down from a focused button goes to the core as a key of the page', () => {
     const { wasm } = drawn([row('a')]);
@@ -612,7 +644,7 @@ describe('the keys while nothing is selected', () => {
 
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
     const menu = document.createElement('div');
-    menu.className = 'index-sort-menu';
+    menu.dataset.takesKeys = '';
     sort.append(menu);
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
 

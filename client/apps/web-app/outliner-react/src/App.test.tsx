@@ -304,6 +304,25 @@ describe('the page menu', () => {
     expect(screen.queryByText('Delete page')).toBeNull();
   });
 
+  // 開いたメニューは、選択のキーを止める。裏で選んだ項目を、↓やDeleteで動かしたり消したりしない（#1838）。
+  test('the open menu keeps the keys from the selection under it', () => {
+    const { wasm } = app(
+      { kind: 'Screen', value: { kind: 'Page', value: docPage('notes') } },
+      { kind: 'Outline', value: outline({ selection_mode: true }) },
+    );
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' });
+
+    fireEvent.click(button('⋮'));
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+
+    expect(
+      wasm.presses.map(p =>
+        p.kind === 'InSelection' ? p.chord.key.kind : null,
+      ),
+    ).toEqual(['Up']);
+  });
+
   // 文書のページでは、プロパティの編集もある。日誌には、ない。
   test('a document page can also edit its properties, and a journal cannot', () => {
     const { wasm, show } = app({

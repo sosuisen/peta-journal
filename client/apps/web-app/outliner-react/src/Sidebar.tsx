@@ -435,6 +435,7 @@ function PageContextMenu({
   return (
     <div
       className="index-sort-menu sidebar-context-menu"
+      data-takes-keys=""
       style={{ left: `${at.x}px`, top: `${at.y}px` }}
     >
       <button
@@ -504,7 +505,7 @@ function SortMenu({
   // The button is inside too: its own click opens and closes the menu
   useClosesOnOutside('.index-sort', close);
   return (
-    <div className="index-sort-menu">
+    <div className="index-sort-menu" data-takes-keys="">
       {SORTS.map(item => {
         const current = sameSort(sort, item);
         return (

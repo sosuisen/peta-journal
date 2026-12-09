@@ -282,16 +282,29 @@ function inDialog(event: Event): boolean {
 
 /**
  * The boxes that take the keys while they are open: the menus, the properties of an item and
- * the dialogs. A key goes to them, and not to the outline (#1838).
+ * the dialogs. Each box carries the mark `data-takes-keys` on its outer element; a key goes to
+ * it, and not to the outline (#1838).
  */
-const OPEN_BOXES = [
-  '.item-popup-menu',
-  '.item-properties',
-  '.sidebar-context-menu',
-  '.index-sort-menu',
-  '.confirm-overlay',
-  '[role="dialog"]',
-].join(', ');
+const OPEN_BOXES = '[data-takes-keys]';
+
+/** Whether Enter or Space presses `target`, as Enter follows a link and Space ticks a checkbox. */
+function pressedBy(event: KeyboardEvent): boolean {
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (event.key === 'Enter') {
+    return target.matches(
+      'button, a[href], summary, input:is([type=button], [type=submit], [type=reset], [type=image])',
+    );
+  }
+  if (event.key === ' ') {
+    return target.matches(
+      'button, summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio])',
+    );
+  }
+  return false;
+}
 
 /** The fields that a key types into. */
 function isTextField(target: EventTarget | null): boolean {
@@ -311,8 +324,8 @@ function isTextField(target: EventTarget | null): boolean {
  * Whether a key is the outline's, from where it was pressed: of a selection, or of the page with
  * nothing selected or edited (#1838). From the page, and from a button or a checkbox that has
  * the focus, as after a click on it. Not from a field that the key types into, nor from or while
- * a menu or a dialog is open, and not Enter or Space on a button, which presses it. Both the selection
- * and the page ask this one place.
+ * a menu or a dialog is open, and not Enter or Space where it presses what has the focus. Both
+ * the selection and the page ask this one place.
  */
 function isOutlineKey(event: KeyboardEvent): boolean {
   const target = event.target;
@@ -325,8 +338,7 @@ function isOutlineKey(event: KeyboardEvent): boolean {
   if (target === document.body) {
     return true;
   }
-  const pressesIt = event.key === 'Enter' || event.key === ' ';
-  return !isTextField(target) && !pressesIt;
+  return !isTextField(target) && !pressedBy(event);
 }
 
 /**
@@ -349,12 +361,13 @@ function useSelectionKeys(
       if (chord === null) {
         return;
       }
-      if (isCopy(event)) {
-        core.beginCopy();
-      }
       // As the core has it now: a key right after Escape selected the edited item comes
       // before the outline is drawn again
       const selected = core.current().panels.Outline?.selection_mode ?? false;
+      // The copy of a selection; with nothing selected, Ctrl+C is the browser's
+      if (selected && isCopy(event)) {
+        core.beginCopy();
+      }
       const { first, last } = seen();
       const taken = core.press(
         selected
