@@ -147,13 +147,12 @@ mod mode_check_tests {
 
     // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
     #[test]
-    #[should_panic(expected = "DraggedWithoutSelection")]
+    #[should_panic(expected = "SelectedWithoutEnds")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, "")]);
-        h.model.selection.start_drag(&mut h.model.state, "a");
-        h.model.state.clear_selection();
+        h.model.state.set_item_selection_mode(true);
 
-        h.send(Event::SelectionClickOutside);
+        h.send(Event::SelectionMouseUp);
     }
 
     // 出来事のあとのモデルがモードの不変条件を守っていれば、テストは通る。

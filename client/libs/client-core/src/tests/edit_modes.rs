@@ -373,3 +373,57 @@ fn a_drag_ends_with_the_selection_when_an_edit_begins_in_the_middle_of_it() {
     assert!(selected(&h).is_empty());
     assert!(!h.model.selection.is_dragging());
 }
+
+/// Edits `a`, types into it, drags out of it over `b`, and presses Ctrl+Z on the page in the
+/// middle of the drag: the undo edits `a` again.
+fn undone_in_the_middle_of_a_drag() -> Harness {
+    let mut h = outline();
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    h.send(Event::Typed {
+        item_id: "a".into(),
+        body: "body of a!".into(),
+        cursor: 10,
+        now_ms: h.now_ms,
+        told: 0,
+    });
+    h.send(Event::DragBeyondBounds {
+        item_id: "a".into(),
+    });
+    h.send(Event::DragBeyondBounds {
+        item_id: "b".into(),
+    });
+    key(&mut h, SelectionKey::Undo);
+    h
+}
+
+// 今は、ドラッグの途中でCtrl+Zが項目を編集中にすると、選択は解けるが、ドラッグ中の印は残る（知っている穴。#1839、ADR 119）。
+// ADR 119の2つ目のPRで選択をモードの中へ移すと、この印は残らなくなる。そのPRが、このテストを「破らない」に書き換え、ハーネスの検査の見逃しを外す。
+#[test]
+fn an_undo_in_the_middle_of_a_drag_leaves_the_drag_without_the_selection_for_now() {
+    let h = undone_in_the_middle_of_a_drag();
+
+    assert!(h.model.state.is_editing("a"));
+    assert!(!h.model.state.item_selection_mode());
+    assert_eq!(
+        crate::modes::broken_invariants(&h.model),
+        [crate::modes::BrokenInvariant::DraggedWithoutSelection]
+    );
+}
+
+// ドラッグの途中のCtrl+Zで残ったドラッグ中の印は、次に項目へマウスが入ると消え、選択は戻らない（#1838、#1839）。
+#[test]
+fn the_drag_left_by_an_undo_ends_when_the_mouse_enters_an_item() {
+    let mut h = undone_in_the_middle_of_a_drag();
+
+    h.send(Event::ItemMouseEnter {
+        item_id: "d".into(),
+    });
+
+    assert!(h.model.state.is_editing("a"));
+    assert!(!h.model.state.item_selection_mode());
+    assert!(selected(&h).is_empty());
+    assert_eq!(crate::modes::broken_invariants(&h.model), []);
+}
