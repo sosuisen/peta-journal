@@ -450,6 +450,22 @@ describe('the keys and clicks while items are selected', () => {
     overlay.remove();
   });
 
+  // ダイアログがEscapeで閉じてからキーが文書に届いても、そのEscapeはダイアログのもので、選択を解かない。
+  test('Escape that closed the dialog before it reached the page is the dialog’s', () => {
+    const { wasm } = drawn([row('a')], true);
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+    const button = document.createElement('button');
+    overlay.append(button);
+    document.body.append(overlay);
+    // The dialog takes itself away on its own Escape, as React draws it again at once
+    overlay.addEventListener('keydown', () => overlay.remove());
+
+    fireEvent.keyDown(button, { key: 'Escape' });
+
+    expect(wasm.presses).toEqual([]);
+  });
+
   // 選択中でも、検索欄のような文字の入力欄に来たキーは、選択のキーとしてコアに渡さない（#1838）。
   test('a key in a field of text is no key of the selection', () => {
     const { wasm } = drawn([row('a')], true);

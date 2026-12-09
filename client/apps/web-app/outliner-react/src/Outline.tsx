@@ -310,15 +310,18 @@ function isTextField(target: EventTarget | null): boolean {
 /**
  * Whether a key is the outline's, from where it was pressed: of a selection, or of the page with
  * nothing selected or edited (#1838). From the page, and from a button or a checkbox that has
- * the focus, as after a click on it. Not from a field that the key types into, nor while a menu
- * or a dialog is open, and not Enter or Space on a button, which presses it. Both the selection
+ * the focus, as after a click on it. Not from a field that the key types into, nor from or while
+ * a menu or a dialog is open, and not Enter or Space on a button, which presses it. Both the selection
  * and the page ask this one place.
  */
 function isOutlineKey(event: KeyboardEvent): boolean {
-  if (document.querySelector(OPEN_BOXES) !== null) {
+  const target = event.target;
+  // From the box too, when it took itself away on this key before the key reached the page, as
+  // the confirm dialog on Escape
+  const fromBox = target instanceof Element && target.closest(OPEN_BOXES);
+  if (fromBox || document.querySelector(OPEN_BOXES) !== null) {
     return false;
   }
-  const target = event.target;
   if (target === document.body) {
     return true;
   }
