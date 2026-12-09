@@ -16,6 +16,8 @@ React シェル（outliner-react）の、3 つのモード Read、Select、Input
 - Read と Select を合わせて、page browsing と呼ぶ。
 - Read は、キーボードの入力先が項目にないことを表す。「読むだけ」ではない。Read でも、チェックボックス、畳む印、項目の ⋯ のメニュー、Ctrl+Z で、データは変わる。
 - Input には、`Event` の `EditRequested` などで入る。今のコードは、Input の項目を「編集中」（`is_editing`）と呼ぶ。
+- 保存待ちの項目は、利用者が編集を終えたが、その保存の答えがまだサーバーから返っていない項目である。モードとは別に、0 個以上ある。1 つ以上あることを、「保存待ちがある」と言う。今のコードでは、`editing_item_ids` に残っている。
+- 図の矢印のラベルの `[保存待ちがない]` は、ガード条件である。保存待ちがある間、その矢印は効かない。Read の ↓ / ↑、Read の Ctrl+Z / Ctrl+Shift+Z、今日の日誌が新しい日を開くこと、の 3 つである。
 - 選択の始点は、選択を始めた項目である。選択カーソルは、矢印キーで動く側の端である。
 - 選択範囲は、始点から選択カーソルまでである。親を選ぶと、子も選ばれる。
 - 選択カーソルは、画面に出さない。
@@ -32,18 +34,18 @@ stateDiagram-v2
         state "Read" as Read
         state "Select（始点と、選択カーソル1つ）" as Select
 
-        Read --> Read: PageUp / PageDown で1画面スクロール<br/>Shift 付きで半画面<br/>Ctrl+Z / Ctrl+Shift+Z（選択の操作を戻すとき）<br/>畳む印、チェックボックス、項目の ⋯<br/>日付が変わり、今日の日誌が新しい日を開く
-        Read --> Select: ↓ で、一部でも見えている一番上の項目を子ごと選択<br/>↑ で、一部でも見えている一番下の項目を子ごと選択
+        Read --> Read: PageUp / PageDown で1画面スクロール<br/>Shift 付きで半画面<br/>Ctrl+Z / Ctrl+Shift+Z（選択の操作を戻すとき） [保存待ちがない]<br/>畳む印、チェックボックス、項目の ⋯<br/>日付が変わり、今日の日誌が新しい日を開く [保存待ちがない]
+        Read --> Select: ↓ で、一部でも見えている一番上の項目を子ごと選択 [保存待ちがない]<br/>↑ で、一部でも見えている一番下の項目を子ごと選択 [保存待ちがない]
         Read --> Select: 本文からドラッグして項目の外へ<br/>URL が項目を指すページを開く（検索の結果、ページと項目のリンク、戻る・進む）
         Select --> Select: ↑ / ↓ で、選択を1つ（子ごと）に縮めて、前 / 次の行の項目へ
         Select --> Select: Shift+↑ / Shift+↓ で範囲を広げる<br/>Shift+Alt+↑ / ↓ で選択した項目を移動<br/>Tab / Shift+Tab、Shift+Alt+← / → で字下げ / 字上げ<br/>Ctrl+C（copy）でコピー<br/>PageUp / PageDown でスクロール<br/>Ctrl+Z / Ctrl+Shift+Z（選択の操作を戻すとき）<br/>チェックボックス、項目の ⋯、脚注、Ctrl / Shift 付きのリンク<br/>項目の ⋯ のメニューを Esc で閉じる<br/>削除の確認で Cancel、削除の失敗<br/>URL が項目を指すページを開く（選び直し）
-        Select --> Read: Esc<br/>クリック（本文・チェックボックス・⋯・脚注のほか、どこでも）<br/>Delete / Backspace / Ctrl+X（cut）の削除が済む<br/>ページの切り替え<br/>日付が変わり、今日の日誌が新しい日を開く
+        Select --> Read: Esc<br/>クリック（本文・チェックボックス・⋯・脚注のほか、どこでも）<br/>Delete / Backspace / Ctrl+X（cut）の削除が済む<br/>ページの切り替え<br/>日付が変わり、今日の日誌が新しい日を開く [保存待ちがない]
     }
 
     state "Input（項目 x）" as Input
     Input --> Input: 文字を打つ、カーソルを動かす、Shift+Enter で改行<br/>Enter で項目を分ける（新しい項目の編集へ）<br/>↑ / ↓ を端の行で、← / → を端で（上 / 下の項目の編集へ）<br/>先頭の Backspace / 末尾の Delete でつなぐ<br/>ほかの項目の本文を押す（右・中ボタンも）<br/>Tab、Shift+Alt+矢印で x を動かす（日をまたぐと、その日で編集）<br/>Ctrl+Enter、Ctrl+↑ / ↓<br/>Ctrl+V（複数行なら、貼った最後の項目へ）<br/>Ctrl+Z / Ctrl+Shift+Z（戻した場所へ）<br/>PageUp / PageDown でスクロール<br/>ページ名の候補の ↑ / ↓ / Enter / Esc（候補が出ているとき）<br/>IME の変換中のキー（Esc は変換の取り消しだけ）<br/>x がほかのクライアントで消される（前の項目の編集へ）
 
-    Read --> Input: 項目の本文を押す（右・中ボタン、修飾キー付きも）<br/>ウィンドウにフォーカスが戻る（離れる前に編集中だったとき）<br/>Ctrl+Z で戻した場所へ
+    Read --> Input: 項目の本文を押す（右・中ボタン、修飾キー付きも）<br/>ウィンドウにフォーカスが戻る（離れる前に編集中だったとき）<br/>Ctrl+Z で戻した場所へ [保存待ちがない]
     Select --> Input: Enter で、選択カーソルの項目を編集（カーソルは本文の末尾。壊れた写しでは何もしない）
     Select --> Input: 項目の本文を押す（右・中ボタンも）<br/>すべて削除したあとの空の項目<br/>Ctrl+Z で戻した場所へ（選択は解ける）
     Input --> Select: Esc で、打った文を保存し、x に選択カーソルを置いて、子ごと選択
