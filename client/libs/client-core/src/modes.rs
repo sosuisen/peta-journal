@@ -1,47 +1,33 @@
-//! The mode of the outline (Read, Select, Input, `docs/edit-modes-web.md`) as the fields of the
-//! model show it now, and the invariant those fields keep. The harness checks it after every
-//! `update` (ADR 119, the first step). The outline state holds the selection, with its drag
-//! and its ends, as one value while items are selected (the second step), so no drag and no
-//! selection without its ends are there to check. The later steps hold the whole mode as one
-//! type, and replace this module.
+//! The mode of the outline (Read, Select, Input, `docs/edit-modes-web.md`), and the invariant
+//! that the type of the mode does not keep by itself. The harness checks it after every
+//! `update` (ADR 119, the first step). The outline state holds the mode as one value (the third
+//! step), so no item takes the keys while items are selected, and no drag goes on without a
+//! selection: those cannot be written. What is left to check is the items awaiting their save,
+//! which are held apart from the mode.
 
 use crate::app::Model;
-
-/// The mode of the outline, as the fields of the model show it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShownMode {
-    Read,
-    Select,
-    Input,
-}
+use crate::outline::Mode;
 
 /// A combination of the fields that the modes never make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokenInvariant {
-    /// Items are selected while an item is edited. The fields cannot tell an item that takes
-    /// the keys from an item whose save is awaited: both are among the edited ones. So this
-    /// also finds an item awaiting its save in Select.
-    EditedWhileSelected,
+    /// Items are selected while an item awaits its save. Every way into Select either ends
+    /// those marks or waits until none is left.
+    AwaitingSaveWhileSelected,
 }
 
-/// The mode the fields of the model show. An item awaiting its save shows as Input: the
-/// fields do not tell it from an item that takes the keys.
-pub fn shown_mode(model: &Model) -> ShownMode {
-    if model.state.item_selection_mode() {
-        ShownMode::Select
-    } else if !model.state.is_editing_any() {
-        ShownMode::Read
-    } else {
-        ShownMode::Input
-    }
+/// The mode the outline is in. An item awaiting its save does not count: with no item that
+/// takes the keys, it is Read.
+pub fn shown_mode(model: &Model) -> &Mode {
+    model.state.mode()
 }
 
 /// The invariants of the modes that the model breaks; none for a model that keeps them all.
 pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
     let selecting = model.state.item_selection_mode();
-    let edited_while_selected = selecting && model.state.is_editing_any();
-    edited_while_selected
-        .then_some(BrokenInvariant::EditedWhileSelected)
+    let awaiting_while_selected = selecting && !model.state.awaiting_save().is_empty();
+    awaiting_while_selected
+        .then_some(BrokenInvariant::AwaitingSaveWhileSelected)
         .into_iter()
         .collect()
 }
@@ -67,7 +53,7 @@ mod tests {
     fn a_model_with_nothing_selected_or_edited_is_read_and_keeps_the_invariants() {
         let model = model();
 
-        assert_eq!(shown_mode(&model), ShownMode::Read);
+        assert_eq!(shown_mode(&model), &Mode::Read);
         assert_eq!(broken_invariants(&model), []);
     }
 
@@ -77,7 +63,7 @@ mod tests {
         let mut model = model();
         model.state.select_subtree("a");
 
-        assert_eq!(shown_mode(&model), ShownMode::Select);
+        assert!(matches!(shown_mode(&model), Mode::Select(_)));
         assert_eq!(broken_invariants(&model), []);
     }
 
@@ -87,7 +73,23 @@ mod tests {
         let mut model = model();
         model.state.add_editing_item("a");
 
-        assert_eq!(shown_mode(&model), ShownMode::Input);
+        assert_eq!(
+            shown_mode(&model),
+            &Mode::Input {
+                item_id: "a".into()
+            }
+        );
+        assert_eq!(broken_invariants(&model), []);
+    }
+
+    // 保存待ちの項目だけがあるモデルは、Readで、不変条件を破らない。
+    #[test]
+    fn a_model_with_an_item_awaiting_its_save_only_is_read_and_keeps_the_invariants() {
+        let mut model = model();
+        model.state.add_editing_item("a");
+        model.state.await_save("a");
+
+        assert_eq!(shown_mode(&model), &Mode::Read);
         assert_eq!(broken_invariants(&model), []);
     }
 
@@ -100,16 +102,17 @@ mod tests {
         assert_eq!(broken_invariants(&model), []);
     }
 
-    // 項目を選んだまま、別の項目を編集中にしたモデルは、選択中の編集の不変条件を破る。
+    // 保存待ちの項目を残したまま、項目を選んだモデルは、選択中の保存待ちの不変条件を破る。
     #[test]
-    fn a_model_editing_an_item_while_items_are_selected_breaks_an_invariant() {
+    fn a_model_selecting_items_while_an_item_awaits_its_save_breaks_an_invariant() {
         let mut model = model();
         model.state.add_editing_item("b");
+        model.state.await_save("b");
         model.state.select_subtree("a");
 
         assert_eq!(
             broken_invariants(&model),
-            [BrokenInvariant::EditedWhileSelected]
+            [BrokenInvariant::AwaitingSaveWhileSelected]
         );
     }
 }

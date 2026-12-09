@@ -343,7 +343,7 @@ fn an_item_edited_while_the_page_opens_again_stays_edited_as_the_fragment_select
         item_id: "i1".into(),
         place: crate::app::EditPlace::Unplaced,
     });
-    h.lets_through(crate::modes::BrokenInvariant::EditedWhileSelected);
+    h.lets_through(crate::modes::BrokenInvariant::AwaitingSaveWhileSelected);
 
     h.release_held();
 
@@ -351,6 +351,6 @@ fn an_item_edited_while_the_page_opens_again_stays_edited_as_the_fragment_select
     assert!(h.model.state.item_selection_mode());
     assert_eq!(
         crate::modes::broken_invariants(&h.model),
-        [crate::modes::BrokenInvariant::EditedWhileSelected]
+        [crate::modes::BrokenInvariant::AwaitingSaveWhileSelected]
     );
 }

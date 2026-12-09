@@ -147,10 +147,11 @@ mod mode_check_tests {
 
     // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
     #[test]
-    #[should_panic(expected = "EditedWhileSelected")]
+    #[should_panic(expected = "AwaitingSaveWhileSelected")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
         h.model.state.add_editing_item("b");
+        h.model.state.await_save("b");
         h.model.state.select_subtree("a");
 
         h.send(Event::SelectionMouseUp);
