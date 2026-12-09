@@ -501,8 +501,8 @@ describe('the keys and clicks while items are selected', () => {
     menu.remove();
   });
 
-  // 選択をやめると、ページのクリックとコピーはコアに届かない。
-  test('once the selection ends, the clicks and copies of the page do not reach the core', () => {
+  // 選択をやめると、ページのクリックとコピーはコアに届かない。キーは、選択のキーでなく、ページのキーとして渡る（#1838）。
+  test('once the selection ends, the clicks and copies of the page do not reach the core, and a key is one of the page', () => {
     const { wasm } = drawn([row('a')], true);
     act(() =>
       wasm.push(
@@ -516,7 +516,7 @@ describe('the keys and clicks while items are selected', () => {
     fireEvent.keyDown(document.body, { key: 'Delete' });
 
     expect(wasm.events).toEqual([]);
-    expect(wasm.presses).toEqual([]);
+    expect(wasm.presses.map(p => p.kind)).toEqual(['OnPage']);
   });
 });
 
