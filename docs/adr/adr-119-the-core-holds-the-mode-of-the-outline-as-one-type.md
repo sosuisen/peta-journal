@@ -127,7 +127,8 @@ impl Mode {
 - 新しい `Selection` は、今の `Selection`（`Model.selection`）を置き換える。
   今の 3 つの欄と、選択した項目の id の集合を持つ。`cursor` は、今の `extent_item_id` で、文書の「選択カーソル」である。
 - `dragging` は `Selection` の中に置く。選択が終われば、ドラッグも終わるためである。
-- `Model.selection` と `item_selection_mode` は、なくす。
+- `Model.selection` と、`OutlineState` の欄 `item_selection_mode` は、なくす。
+- `OutlineState` の今のメソッド（`add_editing_item`、`item_selection_mode()` など）は、同じ名前で残し、中身を、`Mode` を読み書きする形に置き換える。テストを、ほとんど変えずに済ませるためである。
 - この型では、Input と Select が同時に立つ状態と、Select でないのにドラッグ中である状態を、書けない。
 
 ### 保存待ち
@@ -173,7 +174,7 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<M
 
 `docs/edit-modes-web.md` の状態図の矢印のラベルの行のうち、モードか `Selection` の中身を変える操作に、番号（`T01` から）を振る。番号は、ラベルのその行に書く。
 ガード条件は、ラベルのその行に `[保存待ちがない]` のように書く。ガード条件は、それを書いた行の操作だけに掛かる。mermaid の状態図には、ガード条件の構文がないので、ラベルの文字として書く。
-モードの名前とガード条件を、この ADR に合わせた状態図は、コミット `c2e655314` の `docs/edit-modes-web.md` にある。番号は、まだ振っていない。
+モードの名前とガード条件を、この ADR に合わせた状態図は、コミット `5d3546f33` の `docs/edit-modes-web.md` にある。番号は、まだ振っていない。
 この状態図は、主な遷移だけを描く。ページの切り替えのように、図に描かず注に書いた遷移があり、1 行に 2 つの操作を書いた所もある。番号の表と状態図を 1 対 1 にするために、図をどこまで細かく描くかは、入れる順の 4 の前に決める。
 client-core は、番号、前のモードの種類（Read、Select、Input）、`Trigger` の種類、ガード条件、後のモードの種類の表を持つ。
 テストが、次の 2 つを確かめる。
@@ -231,7 +232,7 @@ view と `Event` は変えない。
 同じ形の `Mode` を、`OutlineState` ではなく `Model` に置き、`transition` を作らずに、`Event` ごとのメソッドの中でモードを `match` する。
 `OutlineState` だけを受け取る関数からは、`Mode` に届かない。
 今の欄を読み書きする所を、テストの中の約 120 か所も含めて、一度に書き換える。変える量は約 1500 行で、1 つの PR では見直せない大きさになる。
-採った案は、今のメソッド（`add_editing_item`、`item_selection_mode` など）を同じ名前で残して中身だけを置き換えるので、テストはほとんど変えずに済む。
+採った案は、`OutlineState` の今のメソッドを同じ名前で残すので、テストはほとんど変えずに済む。
 落ちたときに、原因を絞れない。
 遷移がメソッドに散るので、状態図との突き合わせも書きにくい。
 
