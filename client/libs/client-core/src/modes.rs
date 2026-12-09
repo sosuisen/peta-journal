@@ -12,7 +12,9 @@ use crate::outline::Mode;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokenInvariant {
     /// Items are selected while an item awaits its save. Every way into Select either ends
-    /// those marks or waits until none is left.
+    /// those marks or waits until none is left, but one that is known (#1839): the item that
+    /// the URL of a page or a journal names is selected when the page is read, in Read with an
+    /// item awaiting its save as well (`screens::page::scroll_to_item`).
     AwaitingSaveWhileSelected,
 }
 
