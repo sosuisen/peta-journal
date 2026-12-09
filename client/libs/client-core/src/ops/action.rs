@@ -329,7 +329,7 @@ pub async fn request_delete(api: &Api<Event>, item_ids: Vec<String>) {
 /// Shows a deletion the server made, as one undo entry, and leaves the selection. The empty
 /// item the server made on the shown page, when the deletion emptied it, takes the focus.
 pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) -> Cmd {
-    model.selection.exit(&mut model.state);
+    model.state.clear_selection();
     let deleted: Vec<Item> = item_ids
         .iter()
         .filter_map(|id| model.state.get_item_by_id(id))

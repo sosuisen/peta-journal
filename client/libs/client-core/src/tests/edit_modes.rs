@@ -371,7 +371,7 @@ fn a_drag_ends_with_the_selection_when_an_edit_begins_in_the_middle_of_it() {
 
     assert!(!h.model.state.item_selection_mode());
     assert!(selected(&h).is_empty());
-    assert!(!h.model.selection.is_dragging());
+    assert!(!h.model.state.is_dragging());
 }
 
 /// Edits `a`, types into it, drags out of it over `b`, and presses Ctrl+Z on the page in the

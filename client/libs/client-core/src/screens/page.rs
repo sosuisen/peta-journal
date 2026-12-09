@@ -219,7 +219,7 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     if model.state.get_visible_item(&item_id).is_none() {
         return done();
     }
-    model.selection.select_subtree(&mut model.state, &item_id);
+    model.state.select_subtree(&item_id);
     Command::notify_shell(UiOp::ScrollToItem {
         item_id,
         smooth: false,

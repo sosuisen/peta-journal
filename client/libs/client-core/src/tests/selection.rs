@@ -9,7 +9,7 @@ use crate::testing::item_with;
 /// Selects the items `ids`, and no others, from the first of them, which is where the selection
 /// starts and its cursor, as the core keeps them for every selection (ADR 119).
 fn select(h: &mut Harness, ids: &[&str]) {
-    h.model.selection.select_subtree(&mut h.model.state, ids[0]);
+    h.model.state.select_subtree(ids[0]);
     h.model
         .state
         .set_selected_item_ids(ids.iter().map(|s| s.to_string()).collect());
@@ -371,7 +371,7 @@ fn dragging_out_of_an_editor_selects_the_item_with_its_children_and_follows_the_
     });
     assert_eq!(selected(&h), ["a", "a1"]);
     assert!(!h.model.state.is_editing("a"));
-    assert!(h.model.selection.is_dragging());
+    assert!(h.model.state.is_dragging());
 
     h.send(Event::ItemMouseEnter {
         item_id: "c".into(),
@@ -385,7 +385,7 @@ fn dragging_out_of_an_editor_selects_the_item_with_its_children_and_follows_the_
     );
 
     h.send(Event::SelectionMouseUp);
-    assert!(!h.model.selection.is_dragging());
+    assert!(!h.model.state.is_dragging());
     assert_eq!(selected(&h), ["a", "a1", "b", "c"]);
 }
 
