@@ -42,7 +42,6 @@ pub fn shown_mode(model: &Model) -> ShownMode {
 pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
     let selecting = model.state.item_selection_mode();
     let selection = &model.selection;
-    let has_ends = selection.anchor_item_id().is_some() && selection.extent_item_id().is_some();
     [
         (
             selecting && !model.state.editing_item_ids().is_empty(),
@@ -52,7 +51,10 @@ pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
             selection.is_dragging() && !selecting,
             BrokenInvariant::DraggedWithoutSelection,
         ),
-        (selecting && !has_ends, BrokenInvariant::SelectedWithoutEnds),
+        (
+            selecting && !selection.has_ends(),
+            BrokenInvariant::SelectedWithoutEnds,
+        ),
     ]
     .into_iter()
     .filter_map(|(broken, invariant)| broken.then_some(invariant))
