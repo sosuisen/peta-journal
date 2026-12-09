@@ -80,6 +80,11 @@ impl Selection {
         self.select_range(state, start, end);
     }
 
+    /// The item the selection started from.
+    pub fn anchor_item_id(&self) -> Option<&str> {
+        self.anchor_item_id.as_deref()
+    }
+
     /// The cursor of the selection: the end that the arrows move.
     pub fn extent_item_id(&self) -> Option<&str> {
         self.extent_item_id.as_deref()
