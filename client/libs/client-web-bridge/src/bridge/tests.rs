@@ -768,6 +768,21 @@ fn while_page_names_are_offered_enter_and_escape_close_them() {
     }
 }
 
+// 候補が出ている間のEscapeは、候補を閉じるだけで、項目を選ばない。次のEscapeで、項目が選ばれる（#1838）。
+#[test]
+fn escape_with_page_names_offered_only_closes_them_and_the_next_one_selects_the_item() {
+    let screen = Screen::new();
+    query_in_a(&screen, true);
+
+    let closed = screen.bridge.press(&key_in_a(r#""Escape""#)).unwrap();
+    let selected = screen.bridge.press(&key_in_a(r#""Escape""#)).unwrap();
+
+    let closed = closed.expect("the popup takes the first Escape");
+    let selected = selected.expect("the outline takes the second Escape");
+    assert!(!closed.contains(r#""selection_mode":true"#), "{closed}");
+    assert!(selected.contains(r#""selection_mode":true"#), "{selected}");
+}
+
 // 候補がまだ届いていない間は、下のキーはアウトラインのキーとして次の項目へ移る。
 #[test]
 fn before_page_names_arrive_the_arrow_keys_move_in_the_outline() {
