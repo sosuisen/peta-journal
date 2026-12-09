@@ -186,10 +186,10 @@ test.describe('the keys between the edit of the page and of an item', () => {
   }) => {
     const { items } = await longPage(page);
     const from = await page
-      .locator(`[id="${items[0].id}"] .item-content`)
+      .locator(`[id="${items[0].id}"] app-item-view > .item-content`)
       .boundingBox();
     const to = await page
-      .locator(`[id="${items[2].id}"] .item-content`)
+      .locator(`[id="${items[2].id}"] app-item-view > .item-content`)
       .boundingBox();
     if (from === null || to === null) {
       throw new Error('the items are not drawn');

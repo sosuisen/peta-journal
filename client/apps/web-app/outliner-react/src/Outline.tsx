@@ -288,7 +288,7 @@ const OPEN_BOXES = [
   '.item-popup-menu',
   '.item-properties',
   '.sidebar-context-menu',
-  '.index-sort',
+  '.index-sort-menu',
   '.confirm-overlay',
   '[role="dialog"]',
 ].join(', ');

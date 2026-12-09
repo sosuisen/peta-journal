@@ -587,6 +587,23 @@ describe('the keys while nothing is selected', () => {
     button.remove();
   });
 
+  // サイドバーの並べ替えのボタンは、閉じている間、キーを止めない。開いた並べ替えのメニューは止める（#1838）。
+  test('the closed sort control of the sidebar lets the keys through, and its open menu stops them', () => {
+    const { wasm } = drawn([row('a')]);
+    const sort = document.createElement('div');
+    sort.className = 'index-sort';
+    document.body.append(sort);
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    const menu = document.createElement('div');
+    menu.className = 'index-sort-menu';
+    sort.append(menu);
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+
+    expect(wasm.presses).toHaveLength(1);
+    sort.remove();
+  });
+
   // ページの↓と↑は、画面に一部でも見えている最初と最後の行と一緒に、コアに渡る。スクロールしたあとは、そこで見えている行である（#1838）。
   test('Down and Up on the page go to the core with the first and the last row seen', () => {
     const rows = Array.from({ length: 40 }, (_, i) => row(`r${i}`));
