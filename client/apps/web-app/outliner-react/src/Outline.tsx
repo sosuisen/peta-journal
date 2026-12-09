@@ -220,6 +220,52 @@ function inDialog(event: Event): boolean {
 }
 
 /**
+ * The boxes that take the keys while they are open: the menus, the properties of an item and
+ * the dialogs. A key goes to them, and not to the outline (#1838).
+ */
+const OPEN_BOXES = [
+  '.item-popup-menu',
+  '.item-properties',
+  '.sidebar-context-menu',
+  '.index-sort',
+  '.confirm-overlay',
+  '[role="dialog"]',
+].join(', ');
+
+/** The fields that a key types into. */
+function isTextField(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement) {
+    return !['button', 'checkbox', 'radio', 'reset', 'submit'].includes(
+      target.type,
+    );
+  }
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * Whether a key is the outline's, from where it was pressed: of a selection, or of the page with
+ * nothing selected or edited (#1838). From the page, and from a button or a checkbox that has
+ * the focus, as after a click on it. Not from a field that the key types into, nor while a menu
+ * or a dialog is open, and not Enter or Space on a button, which presses it. Both the selection
+ * and the page ask this one place.
+ */
+function isOutlineKey(event: KeyboardEvent): boolean {
+  if (document.querySelector(OPEN_BOXES) !== null) {
+    return false;
+  }
+  const target = event.target;
+  if (target === document.body) {
+    return true;
+  }
+  const pressesIt = event.key === 'Enter' || event.key === ' ';
+  return !isTextField(target) && !pressesIt;
+}
+
+/**
  * The keys and the clicks of the whole page while items are selected. Undo and Redo also
  * reach the page with no editor and no selection, as right after the selection was deleted, and
  * so do PageDown and PageUp.
@@ -227,7 +273,7 @@ function inDialog(event: Event): boolean {
 function useSelectionKeys(core: Core, selecting: boolean): void {
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
-      if (inDialog(event)) {
+      if (!isOutlineKey(event)) {
         return;
       }
       const onPage = event.target === document.body;
