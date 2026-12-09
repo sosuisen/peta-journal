@@ -64,6 +64,12 @@ pub enum EditPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum SelectionKey {
     Escape,
+    /// Moves the selection, shrunk to one item, to the row above its cursor (#1838).
+    Up,
+    /// Moves the selection, shrunk to one item, to the row below its cursor (#1838).
+    Down,
+    /// Edits the item at the cursor of the selection, from the end of its body (#1838).
+    Edit,
     Delete,
     MoveUp,
     MoveDown,
@@ -647,6 +653,11 @@ pub enum Event {
         order: u64,
     },
     SelectionKey(SelectionKey),
+    /// A key on the page, with nothing selected or edited, selects the item with its children
+    /// (#1838).
+    SelectItem {
+        item_id: String,
+    },
     SelectionClickOutside,
     OutlineScrolled {
         scrolled_from_top: bool,
@@ -1746,6 +1757,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         }
         EditorFocused { item_id, order } => ops::edit::editor_focused(model, item_id, order),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
+        SelectItem { item_id } => ops::outline_events::select_item(model, &item_id),
         SelectionClickOutside => {
             if model.state.item_selection_mode() && !model.selection.is_dragging() {
                 model.selection.exit(&mut model.state);

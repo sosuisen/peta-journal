@@ -72,6 +72,39 @@ impl Selection {
         self.select_range(state, start, end);
     }
 
+    /// The cursor of the selection: the end that the arrows move.
+    pub fn extent_item_id(&self) -> Option<&str> {
+        self.extent_item_id.as_deref()
+    }
+
+    /// Moves the selection, shrunk to one item with its subtree, to the row above (`down`
+    /// false) or below its cursor. The item becomes where the selection starts as well.
+    /// Nothing happens on the first row going up or the last going down. A move is no
+    /// extension, so it is not kept under the parent (ADR 049).
+    pub fn step(&mut self, state: &mut OutlineState, down: bool) {
+        let items = state.visible_items();
+        let Some(idx) = self
+            .extent_item_id
+            .as_deref()
+            .and_then(|id| index_of(items, id))
+        else {
+            return;
+        };
+        let target = if down {
+            idx + 1
+        } else {
+            let Some(above) = idx.checked_sub(1) else {
+                return;
+            };
+            above
+        };
+        let Some(item) = items.get(target) else {
+            return;
+        };
+        let item_id = item.id.clone();
+        self.select_subtree(state, &item_id);
+    }
+
     /// The mouse button was released: the selection stays, the drag ends.
     pub fn end_drag(&mut self) {
         self.dragging = false;

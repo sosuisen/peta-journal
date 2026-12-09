@@ -125,6 +125,8 @@ pub enum EditorKey {
     SelectDown,
     /// Opens the page that the link at the cursor names.
     OpenLink,
+    /// Ends the edit and selects the item with its children, as Escape does on the web (#1838).
+    SelectItem,
 }
 
 /// The editor of an item as a key finds it. The places count UTF-16 units, as the editors of
@@ -172,15 +174,31 @@ pub enum KeyPress {
     },
     /// A key of the keyboard while items are selected. No editor has the cursor then.
     InSelection { chord: Chord },
+    /// A key of the keyboard on the page, with no item selected or edited (#1838). The shell
+    /// tells the first and the last row that the screen shows, at least in part: None on a page
+    /// with no row.
+    OnPage {
+        chord: Chord,
+        first_seen: Option<String>,
+        last_seen: Option<String>,
+    },
 }
 
-/// What the chords of the keyboard mean: in an editor, and while items are selected. A chord
-/// that scrolls the page means the same in both, and with no editor at all.
+/// The row seen on the screen that a key on the page selects (#1838).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeenRow {
+    First,
+    Last,
+}
+
+/// What the chords of the keyboard mean: in an editor, while items are selected, and on the
+/// page with neither. A chord that scrolls the page means the same in all three.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyMap {
     editor: Vec<(Chord, EditorKey)>,
     selection: Vec<(Chord, SelectionKey)>,
     page: Vec<(Chord, PageScroll)>,
+    on_page: Vec<(Chord, SeenRow)>,
 }
 
 impl KeyMap {
@@ -247,6 +265,7 @@ impl KeyMap {
                 (shift(Key::PageUp), PageScroll::HalfUp),
             ]
             .into(),
+            on_page: Vec::new(),
         }
     }
 
@@ -281,22 +300,40 @@ impl KeyMap {
     }
 
     /// The keys of the web frontend. A browser on a Mac also folds with Command and copies
-    /// with it.
+    /// with it. The keys go between the edit of the page and of an item (#1838): Down and Up on
+    /// the page select a row seen, Up and Down move the selection, Enter edits the item at its
+    /// cursor, and Escape selects the item edited.
     pub fn web() -> KeyMap {
         use EditorKey as E;
         use SelectionKey as S;
         let mut map = KeyMap::windows();
-        map.editor
-            .extend([(cmd(Key::Up), E::Fold), (cmd(Key::Down), E::Unfold)]);
-        map.selection
-            .extend([(cmd(letter("c")), S::Copy), (cmd(letter("x")), S::Cut)]);
+        map.editor.extend([
+            (cmd(Key::Up), E::Fold),
+            (cmd(Key::Down), E::Unfold),
+            (plain(Key::Escape), E::SelectItem),
+        ]);
+        map.selection.extend([
+            (cmd(letter("c")), S::Copy),
+            (cmd(letter("x")), S::Cut),
+            (plain(Key::Up), S::Up),
+            (plain(Key::Down), S::Down),
+            (plain(Key::Enter), S::Edit),
+        ]);
+        map.on_page = [
+            (plain(Key::Down), SeenRow::First),
+            (plain(Key::Up), SeenRow::Last),
+        ]
+        .into();
         map
     }
 
     /// The event that a key sends, or None when it means nothing to the outline where it was
     /// pressed. `now_ms` is the time of the clock, for a new item.
     pub fn event_of(&self, press: &KeyPress, now_ms: u64) -> Option<Event> {
-        if let KeyPress::InEditor { chord, .. } | KeyPress::InSelection { chord } = press {
+        if let KeyPress::InEditor { chord, .. }
+        | KeyPress::InSelection { chord }
+        | KeyPress::OnPage { chord, .. } = press
+        {
             if let Some(scroll) = self.page_scroll(chord) {
                 return Some(Event::ScrollPage(scroll));
             }
@@ -313,7 +350,35 @@ impl KeyMap {
                 editor,
             } => event_of(*key, item_id, editor, now_ms),
             KeyPress::InSelection { chord } => self.in_selection(chord).map(Event::SelectionKey),
+            KeyPress::OnPage {
+                chord,
+                first_seen,
+                last_seen,
+            } => self.on_page(chord, first_seen, last_seen),
         }
+    }
+
+    /// The event of a chord on the page with nothing selected or edited: Down and Up select a
+    /// row seen, on the web. Of the keys of a selection, only Undo and Redo mean something
+    /// there, as right after the selection was deleted.
+    fn on_page(
+        &self,
+        chord: &Chord,
+        first_seen: &Option<String>,
+        last_seen: &Option<String>,
+    ) -> Option<Event> {
+        let found = self.on_page.iter().find(|(known, _)| known == chord);
+        if let Some((_, row)) = found {
+            let seen = match row {
+                SeenRow::First => first_seen,
+                SeenRow::Last => last_seen,
+            };
+            let item_id = seen.clone()?;
+            return Some(Event::SelectItem { item_id });
+        }
+        let key = self.in_selection(chord)?;
+        let undoes = matches!(key, SelectionKey::Undo | SelectionKey::Redo);
+        undoes.then_some(Event::SelectionKey(key))
     }
 
     /// What a chord means in the editor of an item. None for a chord that only means
@@ -423,6 +488,7 @@ pub fn event_of(key: EditorKey, item_id: &str, editor: &EditorState, now_ms: u64
         EditorKey::Undo => Event::Undo,
         EditorKey::Redo => Event::Redo,
         EditorKey::OpenLink => Event::OpenLinkAt { item_id, cursor },
+        EditorKey::SelectItem => Event::ShiftSelect { item_id },
         EditorKey::Up
         | EditorKey::Down
         | EditorKey::Left
