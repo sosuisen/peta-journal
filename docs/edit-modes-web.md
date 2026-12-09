@@ -23,7 +23,7 @@ React シェル（outliner-react）の、3 つのモード Read、Select、Input
 - 選択カーソルは、画面に出さない。
 - 項目を編集中にすると、選択は解ける（`OutlineState::add_editing_item`）。Input と Select は、同時に立たない。
 
-## 状態遷移図
+## 主な状態遷移
 
 ```mermaid
 %%{init: {"themeVariables": {"fontSize": "8px"}}}%%
