@@ -44,6 +44,9 @@ impl Selection {
         state.remove_all_editing_items();
         state.set_item_selection_mode(true);
         self.anchor_item_id = Some(item_id.to_string());
+        // Until the mouse enters another item, the cursor of the selection is where it started:
+        // a drag let go over its own item still has one for the keys (#1838)
+        self.extent_item_id = Some(item_id.to_string());
         self.dragging = true;
         let group = state.selection_group(item_id);
         state.set_selected_item_ids(group);
