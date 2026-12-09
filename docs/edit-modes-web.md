@@ -38,7 +38,7 @@ stateDiagram-v2
 
     Read --> Input: 本文を押す<br/>ウィンドウにフォーカスが戻る<br/>Ctrl+Z [保存待ちがない]
     Select --> Input: Enter<br/>本文を押す<br/>Ctrl+Z
-    Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>項目の外へドラッグ（複数の項目を選ぶ）<br/>項目を指す URL を開く
+    Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>項目の外へドラッグ<br/>項目を指す URL を開く
     Input --> Read: 項目の外をクリック<br/>ウィンドウがフォーカスを失う<br/>Ctrl+Z（選択の操作）
     Input --> Input: ほかの項目の編集へ
 ```
