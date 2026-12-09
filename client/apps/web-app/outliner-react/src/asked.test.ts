@@ -395,6 +395,21 @@ describe('the scroll of the page', () => {
   });
 });
 
+// 項目を見せるスクロール
+describe('the scroll that shows an item', () => {
+  // 知らせなので、アウトラインに項目を渡すだけで、答えない（#1838）。
+  test('the outline is given the item, and no answer goes back', () => {
+    const { wasm, asked } = shell();
+    const revealed: string[] = [];
+    asked.revealer = itemId => revealed.push(itemId);
+
+    wasm.ask(1, { kind: 'RevealItem', item_id: 'b' });
+
+    expect(revealed).toEqual(['b']);
+    expect(wasm.answers).toEqual([]);
+  });
+});
+
 // 破壊的な確認
 describe('the confirm of a deletion', () => {
   // 確認が来るとメッセージが出て、答えるとその番号にはいかいいえが返り、メッセージは消える。

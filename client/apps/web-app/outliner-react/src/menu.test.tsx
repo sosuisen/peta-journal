@@ -79,3 +79,19 @@ test('a press inside the box keeps it, and Escape closes it', () => {
   );
   expect(close).toHaveBeenCalledOnce();
 });
+
+// 箱を閉じたEscapeは、箱のものである。あとから聞いている選択のキーには届かず、選択は残る（#1838）。
+test('the Escape that closes the box is the box’s, and reaches no listener after it', () => {
+  const close = vi.fn();
+  flushSync(() => root.render(<Box close={close} />));
+  const later = vi.fn();
+  document.addEventListener('keydown', later);
+
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+
+  document.removeEventListener('keydown', later);
+  expect(close).toHaveBeenCalledOnce();
+  expect(later).not.toHaveBeenCalled();
+});

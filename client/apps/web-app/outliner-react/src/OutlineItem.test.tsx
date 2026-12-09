@@ -1071,6 +1071,21 @@ describe('the keys of the editor', () => {
     expect(wasm.presses).toEqual([]);
   });
 
+  // IMEの変換を取り消すEscapeは、IMEのものであり、編集を終えない。Safariのように、変換が終わったあとにkeyCode 229で届くEscapeも同じである。
+  // 変換を取り消したあとの、もう1度のEscapeは、コアに渡る（#1838）。
+  test('the Escape that cancels a conversion of the IME is the IME’s, and the next one goes to the core', () => {
+    const { wasm, editor } = editing();
+
+    fireEvent.keyDown(editor, { key: 'Escape', isComposing: true });
+    fireEvent.compositionEnd(editor);
+    fireEvent.keyDown(editor, { key: 'Escape', keyCode: 229 });
+    fireEvent.keyDown(editor, { key: 'Escape' });
+
+    expect(
+      wasm.presses.map(p => (p.kind === 'InEditor' ? p.chord.key : null)),
+    ).toEqual([{ kind: 'Escape' }]);
+  });
+
   // Shift+Enterは、本文に改行を入れる。
   test('Shift+Enter puts a line break into the body', () => {
     const { wasm, editor } = editing();

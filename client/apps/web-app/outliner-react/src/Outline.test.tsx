@@ -322,6 +322,51 @@ describe('the outline', () => {
   });
 });
 
+// 選択カーソルの項目を見せるスクロール
+describe('the scroll that shows the item at the cursor of the selection', () => {
+  /** The outline of 40 rows, and the scrolls it asks the list for. */
+  function revealing() {
+    const rows = Array.from({ length: 40 }, (_, i) => row(`r${i}`));
+    const drawnOutline = drawn(rows);
+    const scrolled: ScrollToOptions[] = [];
+    drawnOutline.list.scrollTo = ((options: ScrollToOptions) =>
+      scrolled.push(options)) as typeof drawnOutline.list.scrollTo;
+    return { ...drawnOutline, scrolled };
+  }
+
+  // 全部見えている行には動かず、上に出た行は上の端に、下に出た行は下の端に合うまで、すぐに動く（#1838）。
+  test('a row seen whole stays, and a row out of the screen comes to the nearest edge at once', () => {
+    const { list, asked, scrolled } = revealing();
+    // Row i is from 28 + 28i to 56 + 28i, below the header; the list shows 100 to 700
+    list.scrollTop = 100;
+
+    asked.revealer?.('r5');
+    asked.revealer?.('r1');
+    asked.revealer?.('r30');
+
+    expect(scrolled).toEqual([
+      { top: 56, behavior: 'instant' },
+      { top: 296, behavior: 'instant' },
+    ]);
+  });
+
+  // 画面より高い行は、見えている所を問わず、上の端を画面の上に合わせる（#1838）。
+  test('a row taller than the screen comes to its top', () => {
+    const { list, asked, scrolled } = revealing();
+    Object.defineProperty(list, 'clientHeight', { value: 20 });
+
+    list.scrollTop = 0;
+    asked.revealer?.('r30');
+    list.scrollTop = 870;
+    asked.revealer?.('r30');
+
+    expect(scrolled).toEqual([
+      { top: 868, behavior: 'instant' },
+      { top: 868, behavior: 'instant' },
+    ]);
+  });
+});
+
 // 項目を選んでいる間のキーとクリック
 describe('the keys and clicks while items are selected', () => {
   const chord = (key: string, ctrl = false) => ({
@@ -405,6 +450,57 @@ describe('the keys and clicks while items are selected', () => {
     overlay.remove();
   });
 
+  // 選択中でも、検索欄のような文字の入力欄に来たキーは、選択のキーとしてコアに渡さない（#1838）。
+  test('a key in a field of text is no key of the selection', () => {
+    const { wasm } = drawn([row('a')], true);
+    const input = document.createElement('input');
+    document.body.append(input);
+
+    // The editor of an item too: a key it leaves to its text is no key of the selection
+    const editor = document.createElement('textarea');
+    document.body.append(input, editor);
+
+    for (const key of ['ArrowDown', 'Enter', 'Backspace', 'Escape']) {
+      fireEvent.keyDown(input, { key });
+      fireEvent.keyDown(editor, { key });
+    }
+
+    expect(wasm.presses).toEqual([]);
+    input.remove();
+    editor.remove();
+  });
+
+  // 選択中、フォーカスのあるボタンの矢印はコアに渡るが、EnterとSpaceはボタンを押すので渡さない（#1838）。
+  test('an arrow on a focused button goes to the core, and Enter and Space press the button', () => {
+    const { wasm } = drawn([row('a')], true);
+    const button = document.createElement('button');
+    document.body.append(button);
+
+    fireEvent.keyDown(button, { key: 'Enter' });
+    fireEvent.keyDown(button, { key: ' ' });
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+
+    expect(
+      wasm.presses.map(p => (p.kind === 'InSelection' ? p.chord.key : null)),
+    ).toEqual([{ kind: 'Down' }]);
+    button.remove();
+  });
+
+  // メニューやダイアログが開いている間は、選択のキーをコアに渡さない（#1838）。
+  test('no key of the selection goes to the core while a menu is open', () => {
+    const { wasm } = drawn([row('a')], true);
+    const menu = document.createElement('div');
+    menu.className = 'item-popup-menu';
+    document.body.append(menu);
+
+    for (const key of ['ArrowDown', 'Enter', 'Escape', 'Delete']) {
+      fireEvent.keyDown(document.body, { key });
+    }
+
+    expect(wasm.presses).toEqual([]);
+    menu.remove();
+  });
+
   // 選択をやめると、ページのクリックとコピーはコアに届かない。
   test('once the selection ends, the clicks and copies of the page do not reach the core', () => {
     const { wasm } = drawn([row('a')], true);
@@ -434,7 +530,7 @@ describe('the keys while nothing is selected', () => {
     fireEvent.keyDown(document.body, { key: 'Y', metaKey: true });
 
     expect(
-      wasm.presses.map(p => (p.kind === 'InSelection' ? p.chord.key : null)),
+      wasm.presses.map(p => (p.kind === 'OnPage' ? p.chord.key : null)),
     ).toEqual([
       { kind: 'Letter', value: 'z' },
       { kind: 'Letter', value: 'y' },
@@ -453,7 +549,7 @@ describe('the keys while nothing is selected', () => {
     expect(taken).toEqual([true, true]);
     expect(
       wasm.presses.map(p =>
-        p.kind === 'InSelection' ? [p.chord.key.kind, p.chord.shift] : null,
+        p.kind === 'OnPage' ? [p.chord.key.kind, p.chord.shift] : null,
       ),
     ).toEqual([
       ['PageDown', false],
@@ -461,19 +557,78 @@ describe('the keys while nothing is selected', () => {
     ]);
   });
 
-  // ほかのキーと、ページでなく部品に来たキーは、渡さない。
-  test('other keys, and keys that reach a component, are not sent', () => {
+  // ページのほかのキーもコアに渡り、コアが何もしなければ、ブラウザのものである。入力欄に来たキーは、渡さない（#1838）。
+  test('other keys of the page go to the core and stay the browser’s when left, and keys in a field are not sent', () => {
     const { wasm } = drawn([row('a')]);
     const input = document.createElement('input');
     document.body.append(input);
+    wasm.takesKeys = false;
 
-    fireEvent.keyDown(document.body, { key: 'Delete' });
-    fireEvent.keyDown(document.body, { key: 'z' });
+    const left = !fireEvent.keyDown(document.body, { key: 'Delete' });
     fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
     fireEvent.keyDown(input, { key: 'PageDown' });
 
-    expect(wasm.presses).toEqual([]);
+    expect(left).toBe(false);
+    expect(
+      wasm.presses.map(p => (p.kind === 'OnPage' ? p.chord.key : null)),
+    ).toEqual([{ kind: 'Delete' }]);
     input.remove();
+  });
+
+  // 何も選んでいないとき、フォーカスのあるボタンや畳む印からの↓も、ページのキーとしてコアに渡る（#1838）。
+  test('Down from a focused button goes to the core as a key of the page', () => {
+    const { wasm } = drawn([row('a')]);
+    const button = document.createElement('button');
+    document.body.append(button);
+
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+
+    expect(wasm.presses.map(p => p.kind)).toEqual(['OnPage']);
+    button.remove();
+  });
+
+  // ページの↓と↑は、画面に一部でも見えている最初と最後の行と一緒に、コアに渡る。スクロールしたあとは、そこで見えている行である（#1838）。
+  test('Down and Up on the page go to the core with the first and the last row seen', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => row(`r${i}`));
+    const { wasm, list } = drawn(rows);
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    // The rows begin below the header of 28px; the list shows 600px
+    list.scrollTop = 100;
+    fireEvent.keyDown(document.body, { key: 'ArrowUp' });
+
+    expect(
+      wasm.presses.map(p =>
+        p.kind === 'OnPage'
+          ? [p.chord.key.kind, p.first_seen, p.last_seen]
+          : null,
+      ),
+    ).toEqual([
+      ['Down', 'r0', 'r20'],
+      ['Up', 'r2', 'r23'],
+    ]);
+  });
+
+  // 行のないページでは、見えている行もない（#1838）。
+  test('on a page without rows no row is seen', () => {
+    const { wasm } = drawn([]);
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+
+    expect(wasm.presses).toEqual([
+      {
+        kind: 'OnPage',
+        chord: {
+          key: { kind: 'Down' },
+          shift: false,
+          ctrl: false,
+          alt: false,
+          cmd: false,
+        },
+        first_seen: null,
+        last_seen: null,
+      },
+    ]);
   });
 
   // アウトラインがなくなると、ページのキーは聞かない。
