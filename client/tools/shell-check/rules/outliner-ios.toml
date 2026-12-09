@@ -78,6 +78,7 @@ ScrollPage = "not yet: PageDown and PageUp do not scroll the page by a screen th
 ScrollToItemRequested = "none: no sidebar with the headings of a page"
 SearchDropdown = "none: the list of results shows as a query is typed; the focus of the search box does not open it"
 SearchKey = "none: a touch picks a result, by SearchResultClicked"
+SelectItem = "none: no keys on the page; an item is selected by ShiftSelect"
 SelectionClickOutside = "none: a touch on an item or the Show keyboard tool edits it, and EditRequested ends the selection"
 SelectionMouseUp = "none: no drag selection; an item is selected by ShiftSelect"
 SetAtlasCallout = "none: no atlas"
