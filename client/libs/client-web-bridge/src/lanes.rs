@@ -21,7 +21,10 @@ pub enum Lane {
 /// the dialog of the browser answers OK to Enter.
 pub fn lane_of(op: &UiOp) -> Lane {
     match op {
-        UiOp::FocusEditor { .. } | UiOp::ScrollToItem { .. } | UiOp::ScrollPage(_) => Lane::Shell,
+        UiOp::FocusEditor { .. }
+        | UiOp::ScrollToItem { .. }
+        | UiOp::ScrollPage(_)
+        | UiOp::RevealItem { .. } => Lane::Shell,
         UiOp::ConfirmDestructive(_) => Lane::Question,
         UiOp::LocalNow
         | UiOp::SetTitle(_)
@@ -76,7 +79,7 @@ mod tests {
         assert_eq!(lane_of(&op), Lane::Question);
     }
 
-    // 編集欄へのフォーカス、項目までのスクロール、ページのスクロールは、シェルへ渡す。
+    // 編集欄へのフォーカス、項目までのスクロール、ページのスクロール、項目が見える所までのスクロールは、シェルへ渡す。
     #[test]
     fn the_focus_of_an_editor_and_the_scrolls_go_to_the_shell() {
         let ops = [
@@ -89,6 +92,9 @@ mod tests {
                 smooth: true,
             },
             UiOp::ScrollPage(PageScroll::HalfDown),
+            UiOp::RevealItem {
+                item_id: "i1".into(),
+            },
         ];
 
         for op in ops {
