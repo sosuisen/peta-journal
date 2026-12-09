@@ -33,7 +33,7 @@ stateDiagram-v2
     state "page browsing" as P {
         Read --> Select: ↓ / ↑ [保存待ちがない]<br/>項目を指す URL を開く
         Select --> Read: Esc<br/>クリック<br/>削除が済む
-        Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>移動、字下げ
+        Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>項目の上下移動、インデント
     }
 
     Read --> Input: 本文を押す<br/>ウィンドウに戻る<br/>Ctrl+Z [保存待ちがない]
