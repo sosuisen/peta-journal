@@ -30,12 +30,9 @@ stateDiagram-v2
     direction LR
     [*] --> Read
 
-    state "page browsing" as P {
-        Read --> Select: ↓ / ↑ [保存待ちがない]<br/>項目を指す URL を開く
-        Select --> Read: Esc<br/>クリック<br/>削除が済む
-        Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>項目の上下移動、インデント
-    }
-
+    Read --> Select: ↓ / ↑ [保存待ちがない]<br/>項目を指す URL を開く
+    Select --> Read: Esc<br/>クリック<br/>削除が済む
+    Select --> Select: ↑ / ↓<br/>Shift+↑ / ↓<br/>項目の上下移動、インデント
     Read --> Input: 本文を押す<br/>ウィンドウにフォーカスが戻る<br/>Ctrl+Z [保存待ちがない]
     Select --> Input: Enter<br/>本文を押す<br/>Ctrl+Z
     Input --> Select: Esc<br/>Shift+↑ / ↓（端の行）<br/>項目の外へドラッグ<br/>項目を指す URL を開く
