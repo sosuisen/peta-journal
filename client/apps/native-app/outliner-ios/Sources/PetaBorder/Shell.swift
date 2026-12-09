@@ -564,6 +564,9 @@ public final class Shell: ObservableObject {
         // It waits for no answer, and the list scrolls by itself only to the edited item
         case .scrollToItem:
             break
+        // Never asked for: a touch sends no PageDown or PageUp (#1836)
+        case .scrollPage:
+            break
         // The app has no atlas, so it keeps no page seen as its atlas
         case .saveViews:
             break

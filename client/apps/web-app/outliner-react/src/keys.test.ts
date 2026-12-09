@@ -30,6 +30,15 @@ describe('the chord of a key', () => {
     expect([chord?.shift, chord?.ctrl]).toEqual([true, true]);
   });
 
+  // PageDownとPageUpも、コアの名前になる。ページをどれだけスクロールするかは、コアが決める。
+  test('PageDown and PageUp get the names of the core', () => {
+    const keys = ['PageDown', 'PageUp'].map(
+      name => chordOf(key({ key: name }))?.key,
+    );
+
+    expect(keys).toEqual([{ kind: 'PageDown' }, { kind: 'PageUp' }]);
+  });
+
   // 名前がコアの知らないキー（F1など）は、組み合わせにならない。
   test('a key whose name the core does not know makes no chord', () => {
     expect(chordOf(key({ key: 'F1' }))).toBeNull();

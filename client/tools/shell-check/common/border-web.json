@@ -415,6 +415,10 @@
       "json": "{\"ScrollToItemRequested\":{\"item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}"
     },
     {
+      "id": "ScrollPage",
+      "json": "{\"ScrollPage\":\"Down\"}"
+    },
+    {
       "id": "PageTitleSave",
       "json": "{\"PageTitleSave\":{\"dir_path\":\"\",\"file_name\":\"日本語の文\"}}"
     },
@@ -791,6 +795,10 @@
       "json": "{\"SelectionKey\":\"Delete\"}"
     },
     {
+      "id": "ScrollPage-2",
+      "json": "{\"ScrollPage\":\"Up\"}"
+    },
+    {
       "id": "GoToPage-2",
       "json": "{\"GoToPage\":{\"path\":\"\",\"open_in\":\"Browser\"}}"
     },
@@ -843,6 +851,10 @@
       "json": "{\"SelectionKey\":\"MoveUp\"}"
     },
     {
+      "id": "ScrollPage-3",
+      "json": "{\"ScrollPage\":\"HalfDown\"}"
+    },
+    {
       "id": "GoToJournalPage-3",
       "json": "{\"GoToJournalPage\":{\"date\":\"\",\"unit\":\"Month\",\"open_in\":\"Browser\"}}"
     },
@@ -869,6 +881,10 @@
     {
       "id": "SelectionKey-4",
       "json": "{\"SelectionKey\":\"MoveDown\"}"
+    },
+    {
+      "id": "ScrollPage-4",
+      "json": "{\"ScrollPage\":\"HalfUp\"}"
     },
     {
       "id": "GoToJournalPage-4",

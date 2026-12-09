@@ -339,3 +339,62 @@ fn shift_opens_the_browser_and_ctrl_or_command_a_new_view() {
     assert_eq!(open_in(true, false, false), OpenIn::Browser);
     assert_eq!(open_in(true, true, false), OpenIn::Browser);
 }
+
+/// The event of a key of the keyboard while items are selected, or with no editor, as its
+/// debug text.
+fn pressed_outside_an_editor(platform: KeyPlatform, key: Key, held: &str) -> String {
+    let press = KeyPress::InSelection {
+        chord: chord(key, held),
+    };
+    format!("{:?}", KeyMap::of(platform).event_of(&press, NOW))
+}
+
+const PLATFORMS: [KeyPlatform; 3] = [KeyPlatform::Windows, KeyPlatform::Mac, KeyPlatform::Web];
+
+// PageDownとPageUpは、編集中の項目のどこにカーソルがあっても、ページを1画面ぶん下と上へスクロールする。Shiftと一緒なら、半画面ぶんである（#1836）。
+#[test]
+fn page_down_and_up_scroll_a_screen_or_with_shift_half_from_any_place_in_an_editor() {
+    for platform in PLATFORMS {
+        for editor in [
+            cursor_at("ab", 0),
+            in_the_middle("ab", 1),
+            selecting("ab", 0, 2),
+        ] {
+            let press = |key, held| pressed(platform, key, held, editor.clone());
+            assert_eq!(press(Key::PageDown, ""), "Some(ScrollPage(Down))");
+            assert_eq!(press(Key::PageUp, ""), "Some(ScrollPage(Up))");
+            assert_eq!(press(Key::PageDown, "shift"), "Some(ScrollPage(HalfDown))");
+            assert_eq!(press(Key::PageUp, "shift"), "Some(ScrollPage(HalfUp))");
+        }
+    }
+}
+
+// 項目を選んでいるときも、どの項目も編集していないときも、PageDownとPageUpは編集中と同じだけスクロールする（#1836）。
+#[test]
+fn page_down_and_up_scroll_the_same_outside_an_editor() {
+    for platform in PLATFORMS {
+        let press = |key, held| pressed_outside_an_editor(platform, key, held);
+        assert_eq!(press(Key::PageDown, ""), "Some(ScrollPage(Down))");
+        assert_eq!(press(Key::PageUp, ""), "Some(ScrollPage(Up))");
+        assert_eq!(press(Key::PageDown, "shift"), "Some(ScrollPage(HalfDown))");
+        assert_eq!(press(Key::PageUp, "shift"), "Some(ScrollPage(HalfUp))");
+    }
+}
+
+// Ctrl、Alt、Cmdと一緒に押したPageDownとPageUpは、アウトラインの操作にならず、シェルに任される（#1836）。
+#[test]
+fn page_down_and_up_with_ctrl_alt_or_command_are_left_to_the_shell() {
+    for platform in PLATFORMS {
+        for key in [Key::PageDown, Key::PageUp] {
+            for held in ["ctrl", "alt", "cmd", "shift ctrl", "shift alt", "shift cmd"] {
+                let in_editor = pressed(platform, key.clone(), held, cursor_at("ab", 1));
+                let outside = pressed_outside_an_editor(platform, key.clone(), held);
+                assert_eq!(
+                    (in_editor.as_str(), outside.as_str()),
+                    ("None", "None"),
+                    "{held}"
+                );
+            }
+        }
+    }
+}

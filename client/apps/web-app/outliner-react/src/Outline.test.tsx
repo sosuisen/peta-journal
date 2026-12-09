@@ -215,6 +215,49 @@ describe('the outline', () => {
     }
   });
 
+  // 編集中の行は、一覧がそこから離れてスクロールしても、元の位置に描かれたまま残る。編集欄が消えると、打った文字の行き先がなくなるためである（#1836）。
+  test('the edited row stays drawn at its place while the list scrolls away below it', () => {
+    const rows = Array.from({ length: 100 }, (_, i) =>
+      row(`r${i}`, '', { is_editing: i === 0 }),
+    );
+    const { container, list } = drawn(rows);
+    const wrapper = container.querySelector(
+      '.cdk-virtual-scroll-content-wrapper',
+    ) as HTMLElement;
+
+    list.scrollTop = 1500;
+    fireEvent.scroll(list);
+
+    const kept = container.querySelector<HTMLElement>('[data-row-id="r0"]');
+    expect(kept?.querySelector('textarea')).not.toBeNull();
+    expect([kept?.style.position, kept?.style.top]).toEqual([
+      'absolute',
+      '0px',
+    ]);
+    expect(shown(container)).not.toContain('r1');
+    const flowing = shown(container).length - 1;
+    expect(
+      parseFloat(wrapper.style.paddingTop) +
+        flowing * 28 +
+        parseFloat(wrapper.style.paddingBottom),
+    ).toBe(100 * 28 + 300);
+  });
+
+  // 一覧が編集中の行より上へ離れても、その行は元の位置に描かれたまま残る（#1836）。
+  test('the edited row stays drawn at its place while the list is far above it', () => {
+    const rows = Array.from({ length: 100 }, (_, i) =>
+      row(`r${i}`, '', { is_editing: i === 99 }),
+    );
+    const { container } = drawn(rows);
+
+    const kept = container.querySelector<HTMLElement>('[data-row-id="r99"]');
+    expect([kept?.style.position, kept?.style.top]).toEqual([
+      'absolute',
+      `${99 * 28}px`,
+    ]);
+    expect(shown(container)).not.toContain('r98');
+  });
+
   // 項目までのスクロールは、その項目を一覧の高さの1割だけ下に置く。滑らかにするかは、コアが決める。
   test('a scroll to an item puts it a tenth of the list down, smooth as the core says', () => {
     const { list, asked } = drawn([row('a'), row('b'), row('c'), row('d')]);
@@ -253,6 +296,29 @@ describe('the outline', () => {
     unmount();
 
     expect(asked.scroller).toBeNull();
+    expect(asked.pager).toBeNull();
+  });
+
+  // ページのスクロールは、一覧の見えている高さだけ、半画面ならその半分だけ、すぐに動く。
+  // 行き先は整数の位置で、半画面は上へも下へも同じだけ動く。半画面下げて上げると、元の位置に戻る。
+  test('a scroll of the page moves the list by its shown height, or by half of it, at once, to a whole pixel', () => {
+    const { list, asked } = drawn([row('a')]);
+    const scrolled: ScrollToOptions[] = [];
+    list.scrollTo = ((options: ScrollToOptions) =>
+      scrolled.push(options)) as typeof list.scrollTo;
+    list.scrollTop = 1000;
+    Object.defineProperty(list, 'clientHeight', { value: 571 });
+
+    for (const kind of ['Down', 'Up', 'HalfDown', 'HalfUp'] as const) {
+      asked.pager?.({ kind });
+    }
+
+    expect(scrolled).toEqual([
+      { top: 1571, behavior: 'instant' },
+      { top: 429, behavior: 'instant' },
+      { top: 1286, behavior: 'instant' },
+      { top: 714, behavior: 'instant' },
+    ]);
   });
 });
 
@@ -375,6 +441,26 @@ describe('the keys while nothing is selected', () => {
     ]);
   });
 
+  // ページに来たPageDownとPageUpは、Shiftと一緒でも、コアに渡る。コアが受け取れば、ブラウザには渡さない。
+  test('PageDown and PageUp that reach the page go to the core, with Shift too, and the browser drops them when taken', () => {
+    const { wasm } = drawn([row('a')]);
+
+    const taken = [
+      !fireEvent.keyDown(document.body, { key: 'PageDown' }),
+      !fireEvent.keyDown(document.body, { key: 'PageUp', shiftKey: true }),
+    ];
+
+    expect(taken).toEqual([true, true]);
+    expect(
+      wasm.presses.map(p =>
+        p.kind === 'InSelection' ? [p.chord.key.kind, p.chord.shift] : null,
+      ),
+    ).toEqual([
+      ['PageDown', false],
+      ['PageUp', true],
+    ]);
+  });
+
   // ほかのキーと、ページでなく部品に来たキーは、渡さない。
   test('other keys, and keys that reach a component, are not sent', () => {
     const { wasm } = drawn([row('a')]);
@@ -384,6 +470,7 @@ describe('the keys while nothing is selected', () => {
     fireEvent.keyDown(document.body, { key: 'Delete' });
     fireEvent.keyDown(document.body, { key: 'z' });
     fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'PageDown' });
 
     expect(wasm.presses).toEqual([]);
     input.remove();

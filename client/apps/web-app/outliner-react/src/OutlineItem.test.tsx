@@ -1045,6 +1045,23 @@ describe('the keys of the editor', () => {
     expect(wasm.presses).toHaveLength(1);
   });
 
+  // 編集中のPageDownは、コアに渡り、編集欄の本文もカーソルも変えない。
+  test('PageDown in the editor goes to the core and leaves the text and the cursor as they were', () => {
+    const { wasm, editor } = editing();
+
+    const dropped = !fireEvent.keyDown(editor, { key: 'PageDown' });
+
+    expect(dropped).toBe(true);
+    expect([editor.value, editor.selectionStart, editor.selectionEnd]).toEqual([
+      'one',
+      3,
+      3,
+    ]);
+    expect(
+      wasm.presses.map(p => (p.kind === 'InEditor' ? p.chord.key : null)),
+    ).toEqual([{ kind: 'PageDown' }]);
+  });
+
   // IMEの変換中のキーは、IMEのものである。
   test('a key of the IME is the IME’s', () => {
     const { wasm, editor } = editing();

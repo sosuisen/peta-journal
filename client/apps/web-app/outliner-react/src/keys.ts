@@ -12,6 +12,8 @@ const NAMED: Readonly<Record<string, Key>> = {
   Backspace: { kind: 'Backspace' },
   Delete: { kind: 'Delete' },
   Escape: { kind: 'Escape' },
+  PageUp: { kind: 'PageUp' },
+  PageDown: { kind: 'PageDown' },
 };
 
 /**

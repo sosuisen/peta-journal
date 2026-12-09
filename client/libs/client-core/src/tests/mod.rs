@@ -17,6 +17,7 @@ mod list_change_examples;
 mod list_changes;
 mod merge;
 mod moves;
+mod page_scroll;
 mod race_examples;
 mod split;
 mod typing;

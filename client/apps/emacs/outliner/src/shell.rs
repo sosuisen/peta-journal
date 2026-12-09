@@ -636,8 +636,10 @@ impl<H: Host> Shell<H> {
                 self.resolve(&mut request, UiOutput::Now { local, now_ms });
             }
             UiOp::OpenInBrowser { address } => self.host.emit(Outbound::Browse { address }),
-            // Emacs sends no keys with a click, so the core asks for no new view (ADR 083)
+            // Emacs sends no keys with a click, so the core asks for no new view (ADR 083). Emacs
+            // scrolls its window by its own PageDown and PageUp, and sends neither to the core
             UiOp::OpenNewView { .. }
+            | UiOp::ScrollPage(_)
             | UiOp::SaveViews(_)
             | UiOp::CopyFailed
             | UiOp::Prompt(_)
