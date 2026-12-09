@@ -200,6 +200,49 @@ fn enter_edits_the_item_at_the_cursor_of_the_selection_from_the_end_of_its_body(
     assert!(selected(&h).is_empty());
 }
 
+// 選択カーソルが元の見つからない写しにあるとき、Enterは何もしない。選択はそのまま残る（#1838）。
+#[test]
+fn enter_on_a_transclusion_whose_source_is_gone_does_nothing() {
+    let mut h = Harness::with_items(vec![
+        item("a", 1, ""),
+        item_with("t", 1, |i| i.transclude_item_id = Some("gone".into())),
+    ]);
+    select(&mut h, "t");
+
+    key(&mut h, SelectionKey::Edit);
+
+    assert!(!h.model.state.is_editing("t"));
+    assert_eq!(selected(&h), ["t"]);
+}
+
+/// Drags out of the editor of `b` and lets the button go over `b` itself, so the selection has
+/// moved to no other item.
+fn dragged_and_released_over_b() -> Harness {
+    let mut h = outline();
+    h.model.state.add_editing_item("b");
+    h.send(Event::DragBeyondBounds {
+        item_id: "b".into(),
+    });
+    h.send(Event::SelectionMouseUp);
+    h
+}
+
+// ドラッグを同じ項目の上で離した選択では、選択の始点が選択カーソルになる。↓、Shift+↓、Enterは、そこから動く（#1838）。
+#[test]
+fn a_selection_dragged_and_released_over_its_item_goes_on_from_where_it_started() {
+    let mut h = dragged_and_released_over_b();
+    key(&mut h, SelectionKey::ExtendDown);
+    assert_eq!(selected(&h), ["b", "c", "c1"]);
+
+    let mut h = dragged_and_released_over_b();
+    key(&mut h, SelectionKey::Down);
+    assert_eq!(selected(&h), ["c", "c1"]);
+
+    let mut h = dragged_and_released_over_b();
+    key(&mut h, SelectionKey::Edit);
+    assert!(h.model.state.is_editing("b"));
+}
+
 // 編集中のEscapeは、打った文を保存して編集を終え、その項目を子ごと選ぶ（#1838、#721）。
 #[test]
 fn escape_in_an_editor_saves_the_text_and_selects_the_item_with_its_children() {
