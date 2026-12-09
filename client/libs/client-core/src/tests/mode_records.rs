@@ -1,7 +1,8 @@
 //! The record of how the modes of the outline behave now (ADR 119, the first step): lists of
 //! events sent to a small page, with what the view shows after each event. The later steps of
 //! ADR 119 change how the core holds the modes, not what it does, so the same lists have to make
-//! the same record.
+//! the same record. The record has only what the view shows, not the mode the fields of the
+//! model show (`crate::modes::shown_mode`): those fields are what the later steps change.
 //!
 //! The record is `client/libs/client-core/records/modes.json`. Check it with
 //!
@@ -20,10 +21,11 @@
 //! Most lists are drawn by proptest from a fixed seed, so they are the same at every run. A few
 //! lists are written by hand, for what the drawn lists might miss.
 
-use crate::app::{EditPlace, Event, SelectionKey};
+use crate::app::{EditPlace, Event, Route, SelectionKey};
 use crate::changes::examples::is_current;
+use crate::effects::ApiOutput;
 use crate::harness::{item, Harness};
-use crate::modes::shown_mode;
+use crate::model::{DocPage, Page, PageWithItems};
 use crate::testing::item_with;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -54,22 +56,47 @@ fn page() -> Harness {
     ])
 }
 
-/// What the user, the shell or the server does next.
+/// The page of the harness, as the server has it.
+fn shown_page() -> Page {
+    Page {
+        id: "page1".into(),
+        name: "test-page".into(),
+        page_type: "doc".into(),
+        ..Default::default()
+    }
+}
+
+/// What the user, the shell or the server does next. A step on an item that is not seen, as
+/// one under a folded item, is not sent: the shell sends none.
 #[derive(Debug, Clone)]
 enum Step {
     /// The user presses the body of an item (`EditRequested`).
     Click(&'static str),
-    /// The user types a letter into the field of the item focused now, if there is one.
+    /// The user types a letter at the end of the item edited now, if there is one.
     Type,
     /// The field of an item loses the focus (`EditFinished`).
     Finish(&'static str),
     /// The field of an item loses the focus, with the app focused (`EditorBlurred`).
     Blur(&'static str),
-    /// The server keeps its answers to the saves of the items from now on.
-    HoldSaves,
+    /// The window loses the focus while an item is edited (`EditorBlurred` with the app not
+    /// focused, then `AppLostFocus`).
+    LeaveWindow,
+    /// The window gets the focus again (`AppGotFocus`).
+    BackToWindow,
+    /// Enter at the end of the item edited now splits it (`EnterPressed`, then `SplitDone`).
+    Enter,
+    /// Up or Down out of the item edited now (`NavigateUp`, `NavigateDown`, then
+    /// `EditorSwitched`).
+    Navigate { down: bool },
+    /// Backspace at the start of the item edited now joins it to the item above
+    /// (`BackspaceAtStart`).
+    BackspaceAtStart,
+    /// The server keeps its answers to the requests of the operation from now on: the saves of
+    /// the items (`UpdateItem`), or the batches of a split or a join (`ApplyBatch`).
+    Hold(&'static str),
     /// The server gives the answers it kept, and answers at once from now on. The editors of
-    /// the saved items close then (`EditorClosed`).
-    ReleaseSaves,
+    /// the saved items close then (`EditorClosed`), and a split edits its new item (`SplitDone`).
+    Release,
     /// A key of a selection, or of the page (`SelectionKey`).
     Key(SelectionKey),
     /// Down or Up on the page, with the item at the edge of the screen (`SelectItem`).
@@ -86,6 +113,11 @@ enum Step {
     ClickOutside,
     /// Ctrl+Z in the field of an item (`Event::Undo`).
     UndoInEditor,
+    /// The page is read again, as after a change of its file (`ReloadShownPage`, then
+    /// `PageReplaced`). The server has the items as they are shown.
+    Reload,
+    /// The page is opened again on a URL that names an item (`Route` with a fragment).
+    OpenAt(&'static str),
 }
 
 /// Any step on the page.
@@ -102,13 +134,19 @@ fn any_step() -> impl Strategy<Value = Step> {
         SelectionKey::Redo,
         SelectionKey::Delete,
     ]);
+    let held = proptest::sample::select(vec!["UpdateItem", "ApplyBatch"]);
     prop_oneof![
         3 => id().prop_map(Step::Click),
         3 => Just(Step::Type),
         2 => id().prop_map(Step::Finish),
         1 => id().prop_map(Step::Blur),
-        1 => Just(Step::HoldSaves),
-        1 => Just(Step::ReleaseSaves),
+        1 => Just(Step::LeaveWindow),
+        1 => Just(Step::BackToWindow),
+        2 => Just(Step::Enter),
+        2 => any::<bool>().prop_map(|down| Step::Navigate { down }),
+        1 => Just(Step::BackspaceAtStart),
+        2 => held.prop_map(Step::Hold),
+        2 => Just(Step::Release),
         4 => key.prop_map(Step::Key),
         2 => id().prop_map(Step::SelectSeen),
         1 => id().prop_map(Step::ShiftSelect),
@@ -117,11 +155,13 @@ fn any_step() -> impl Strategy<Value = Step> {
         1 => Just(Step::MouseUp),
         1 => Just(Step::ClickOutside),
         1 => Just(Step::UndoInEditor),
+        1 => Just(Step::Reload),
+        1 => id().prop_map(Step::OpenAt),
     ]
 }
 
 /// The number of lists that proptest draws, and the number of steps in each.
-const DRAWN_LISTS: usize = 60;
+const DRAWN_LISTS: usize = 80;
 const STEPS: usize = 24;
 
 /// The lists of steps that proptest draws from the fixed seed.
@@ -135,7 +175,9 @@ fn drawn_lists() -> Vec<Vec<Step>> {
 }
 
 /// The lists written by hand: an item awaits its save in Read, and Down, Up and Ctrl+Z on the
-/// page do nothing meanwhile; the same keys after the save; a drag into a selection.
+/// page do nothing meanwhile; the same keys after the save; a drag into a selection; a split
+/// whose answer comes in the middle of a drag (ADR 119, "起きた問題" 2); a move to the next
+/// item with the save of the item left kept; the window left and come back to.
 fn written_lists() -> Vec<Vec<Step>> {
     use SelectionKey::*;
     use Step::*;
@@ -143,11 +185,11 @@ fn written_lists() -> Vec<Vec<Step>> {
         vec![
             Click("b"),
             Type,
-            HoldSaves,
+            Hold("UpdateItem"),
             Finish("b"),
             SelectSeen("a"),
             Key(Undo),
-            ReleaseSaves,
+            Release,
             SelectSeen("a"),
             Key(Escape),
             Key(Undo),
@@ -155,10 +197,10 @@ fn written_lists() -> Vec<Vec<Step>> {
         vec![
             Click("a"),
             Type,
-            HoldSaves,
+            Hold("UpdateItem"),
             Click("b"),
             ShiftSelect("b"),
-            ReleaseSaves,
+            Release,
             Key(Edit),
         ],
         vec![
@@ -170,65 +212,179 @@ fn written_lists() -> Vec<Vec<Step>> {
             Key(Down),
             Key(Escape),
         ],
+        vec![
+            Click("a"),
+            Hold("ApplyBatch"),
+            Enter,
+            DragOut("a"),
+            MouseEnter("b"),
+            Release,
+            MouseEnter("a1"),
+            MouseUp,
+        ],
+        vec![
+            Click("a"),
+            Type,
+            Hold("UpdateItem"),
+            Navigate { down: true },
+            SelectSeen("b"),
+            Release,
+            Navigate { down: true },
+        ],
+        vec![
+            Click("b"),
+            Type,
+            LeaveWindow,
+            BackToWindow,
+            Type,
+            Reload,
+            OpenAt("a"),
+        ],
     ]
 }
 
-/// Sends a step to the core of the harness.
-fn send(h: &mut Harness, step: &Step) {
-    let event = match step {
-        Step::Click(id) => Event::EditRequested {
-            item_id: id.to_string(),
+/// The item edited now: the item the view asks to focus, while it is edited.
+fn edited(h: &Harness) -> Option<String> {
+    let id = h.view().outline.focus_request.map(|r| r.item_id)?;
+    h.model.state.is_editing(&id).then_some(id)
+}
+
+/// The text of the item edited now with a letter typed at its end, and where the cursor is then.
+fn typed_into(h: &Harness, id: &str) -> Option<(String, usize)> {
+    let item = h.model.state.get_item_by_id(id)?;
+    let body = format!("{}x", item.body);
+    let cursor = body.chars().count();
+    Some((body, cursor))
+}
+
+/// The server answers the next read of the page with the items as they are shown.
+fn serves_the_shown_items(h: &mut Harness) {
+    let items = h
+        .model
+        .state
+        .items()
+        .iter()
+        .map(|i| (**i).clone())
+        .collect();
+    h.api.answer_next(
+        "GetPageById",
+        Ok(ApiOutput::Page(PageWithItems {
+            page: shown_page(),
+            items,
+            transcluded_trees: Default::default(),
+        })),
+    );
+}
+
+/// The event of a step on an item, or none when the item is not seen.
+fn on_seen(h: &Harness, id: &str, event: impl FnOnce(String) -> Event) -> Option<Event> {
+    h.model
+        .state
+        .get_visible_item(id)
+        .map(|_| event(id.to_string()))
+}
+
+/// The event that a step sends to the core of the harness, after what the step does to the
+/// harness itself. None when the step sends no event.
+fn event_of(h: &mut Harness, step: &Step) -> Option<Event> {
+    match step {
+        Step::Click(id) => on_seen(h, id, |item_id| Event::EditRequested {
+            item_id,
             place: EditPlace::Unplaced,
-        },
+        }),
         Step::Type => {
-            let Some(id) = h.view().outline.focus_request.map(|r| r.item_id) else {
-                return;
-            };
-            let Some(item) = h.model.state.get_item_by_id(&id) else {
-                return;
-            };
-            let body = format!("{}x", item.body);
-            Event::Typed {
+            let id = edited(h)?;
+            let (body, cursor) = typed_into(h, &id)?;
+            Some(Event::Typed {
                 item_id: id,
-                cursor: body.chars().count(),
                 body,
+                cursor,
                 now_ms: h.now_ms,
                 told: 0,
-            }
+            })
         }
-        Step::Finish(id) => Event::EditFinished {
+        Step::Finish(id) => Some(Event::EditFinished {
             item_id: id.to_string(),
-        },
-        Step::Blur(id) => Event::EditorBlurred {
+        }),
+        Step::Blur(id) => Some(Event::EditorBlurred {
             item_id: id.to_string(),
             cursor: 0,
             app_focused: true,
-        },
-        Step::HoldSaves => return h.hold("UpdateItem"),
-        Step::ReleaseSaves => return h.release_held(),
-        Step::Key(key) => Event::SelectionKey(*key),
-        Step::SelectSeen(id) => Event::SelectItem {
-            item_id: id.to_string(),
-        },
-        Step::ShiftSelect(id) => Event::ShiftSelect {
-            item_id: id.to_string(),
-        },
-        Step::DragOut(id) => Event::DragBeyondBounds {
-            item_id: id.to_string(),
-        },
-        Step::MouseEnter(id) => Event::ItemMouseEnter {
-            item_id: id.to_string(),
-        },
-        Step::MouseUp => Event::SelectionMouseUp,
-        Step::ClickOutside => Event::SelectionClickOutside,
-        Step::UndoInEditor => Event::Undo,
-    };
-    h.send(event);
+        }),
+        Step::LeaveWindow => {
+            if let Some(item_id) = edited(h) {
+                h.send(Event::EditorBlurred {
+                    item_id,
+                    cursor: 0,
+                    app_focused: false,
+                });
+            }
+            Some(Event::AppLostFocus)
+        }
+        Step::BackToWindow => Some(Event::AppGotFocus),
+        Step::Enter => {
+            let id = edited(h)?;
+            let cursor = h.model.state.get_item_by_id(&id)?.body.chars().count();
+            Some(Event::EnterPressed {
+                item_id: id,
+                cursor,
+                now_ms: h.now_ms,
+            })
+        }
+        Step::Navigate { down } => {
+            let item_id = edited(h)?;
+            Some(match down {
+                true => Event::NavigateDown { item_id, cursor: 0 },
+                false => Event::NavigateUp { item_id, cursor: 0 },
+            })
+        }
+        Step::BackspaceAtStart => Some(Event::BackspaceAtStart {
+            item_id: edited(h)?,
+        }),
+        Step::Hold(name) => {
+            h.hold(name);
+            None
+        }
+        Step::Release => {
+            h.release_held();
+            None
+        }
+        Step::Key(key) => Some(Event::SelectionKey(*key)),
+        Step::SelectSeen(id) => on_seen(h, id, |item_id| Event::SelectItem { item_id }),
+        Step::ShiftSelect(id) => on_seen(h, id, |item_id| Event::ShiftSelect { item_id }),
+        Step::DragOut(id) => on_seen(h, id, |item_id| Event::DragBeyondBounds { item_id }),
+        Step::MouseEnter(id) => on_seen(h, id, |item_id| Event::ItemMouseEnter { item_id }),
+        Step::MouseUp => Some(Event::SelectionMouseUp),
+        Step::ClickOutside => Some(Event::SelectionClickOutside),
+        Step::UndoInEditor => Some(Event::Undo),
+        Step::Reload => {
+            serves_the_shown_items(h);
+            Some(Event::ReloadShownPage)
+        }
+        Step::OpenAt(id) => {
+            h.api.answer_next(
+                "GetOrCreateDoc",
+                Ok(ApiOutput::DocPage(DocPage {
+                    page: shown_page(),
+                    items: Vec::new(),
+                    created: false,
+                })),
+            );
+            serves_the_shown_items(h);
+            Some(Event::Route {
+                route: Route::Page {
+                    name: "test-page".into(),
+                    fragment: Some(id.to_string()),
+                },
+                today: "2026-02-10".into(),
+            })
+        }
+    }
 }
 
-/// What the view shows now, with the orders to the shell since `ui_seen`, on one line: the mode,
-/// whether the view is in selection mode, each row with `*` when edited and `+` when selected,
-/// the item the view asks to focus, and the orders.
+/// What the view shows now, with the orders to the shell since `ui_seen`, on one line: whether
+/// the view is in selection mode, each row with `*` when edited and `+` when selected, the item
+/// the view asks to focus, and the orders.
 fn shown(h: &Harness, ui_seen: usize) -> String {
     let view = h.view().outline;
     let rows: Vec<String> = view
@@ -243,8 +399,7 @@ fn shown(h: &Harness, ui_seen: usize) -> String {
     let focus = view.focus_request.map_or("-".to_string(), |r| r.item_id);
     let orders: Vec<String> = h.ui[ui_seen..].iter().map(|op| format!("{op:?}")).collect();
     format!(
-        "{:?} selection_mode={} rows=[{}] focus={focus} ui=[{}]",
-        shown_mode(&h.model),
+        "selection_mode={} rows=[{}] focus={focus} ui=[{}]",
         view.selection_mode,
         rows.join(" "),
         orders.join(", ")
@@ -257,7 +412,9 @@ fn record(steps: &[Step]) -> Value {
     let mut lines = vec![format!("start: {}", shown(&h, 0))];
     for step in steps {
         let ui_seen = h.ui.len();
-        send(&mut h, step);
+        if let Some(event) = event_of(&mut h, step) {
+            h.send(event);
+        }
         lines.push(format!("{step:?}: {}", shown(&h, ui_seen)));
     }
     json!(lines)
