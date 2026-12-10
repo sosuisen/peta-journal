@@ -341,8 +341,7 @@ pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) 
         model.undo.push_delete(b);
     }
     model.undo.commit(None, model.clock_ms);
-    let gone = model.state.delete_items(item_ids);
-    crate::ops::steps::take(model, gone);
+    crate::ops::steps::delete_items(model, item_ids);
     show_empty_item(model, created)
 }
 

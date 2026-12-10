@@ -237,8 +237,7 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     };
     let typed_meanwhile = model.edits.pending_saves.contains_key(lost_id);
     let cancel = cancel_save(model, lost_id);
-    let renamed = model.state.rename_item(lost_id, &made.id);
-    crate::ops::steps::take(model, renamed);
+    crate::ops::steps::rename_item(model, lost_id, &made.id);
     model.key_relay.rename(lost_id, &made.id);
     (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
     if let Some(told) = model.edits.told.remove(lost_id) {

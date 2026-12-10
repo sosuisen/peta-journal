@@ -40,6 +40,18 @@ pub fn set_items(model: &mut Model, items: Vec<Item>) {
     take(model, gone);
 }
 
+/// Deletes the items from the outline, and takes the step of the items gone.
+pub fn delete_items(model: &mut Model, item_ids: &[String]) {
+    let gone = model.state.delete_items(item_ids);
+    take(model, gone);
+}
+
+/// Gives the item the new id that the server gave it, and takes the step of the rename.
+pub fn rename_item(model: &mut Model, old_id: &str, new_id: &str) {
+    let renamed = model.state.rename_item(old_id, new_id);
+    take(model, renamed);
+}
+
 /// Takes the step of `trigger` on an outline state of a test, with no model around it.
 #[cfg(test)]
 pub fn take_on(state: &mut crate::outline::OutlineState, trigger: Trigger) -> bool {
