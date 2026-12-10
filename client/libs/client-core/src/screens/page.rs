@@ -218,11 +218,12 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     let Some(item_id) = item_id else {
         return done();
     };
-    let typing = !model.state.mode().is_page_browsing();
-    if typing || model.state.get_visible_item(&item_id).is_none() {
+    let url_item = crate::outline::transition::Trigger::UrlItem {
+        item: item_id.clone(),
+    };
+    if model.state.get_visible_item(&item_id).is_none() || !model.state.apply(url_item) {
         return done();
     }
-    model.state.select_subtree(&item_id);
     Command::notify_shell(UiOp::ScrollToItem {
         item_id,
         smooth: false,

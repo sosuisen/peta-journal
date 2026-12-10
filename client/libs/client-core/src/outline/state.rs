@@ -151,11 +151,6 @@ impl OutlineState {
         self.input_item_id() == Some(item_id) || self.awaiting_save.contains(item_id)
     }
 
-    /// True while an item takes the keys or awaits its save: the page waits for them.
-    pub fn is_editing_any(&self) -> bool {
-        self.input_item_id().is_some() || !self.awaiting_save.is_empty()
-    }
-
     /// The item that takes the keys, while one is edited.
     pub fn input_item_id(&self) -> Option<&str> {
         match &self.mode {
@@ -515,11 +510,6 @@ impl OutlineState {
         self.apply(Trigger::EditOver {
             item: item_id.to_string(),
         });
-    }
-
-    /// No item is edited, and no save is awaited. A selection stays.
-    pub fn remove_all_editing_items(&mut self) {
-        self.apply(Trigger::Replayed { edit: None });
     }
 
     /// The edit of the item ended, and its save went to the server: it no longer takes the

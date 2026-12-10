@@ -11,6 +11,7 @@ use crate::ops::blocks;
 use crate::ops::edit::discard_pending_edit_of_focused_item;
 use crate::ops::edit::{begin_handover, save_target_id, show_parsed};
 use crate::ops::file_reload::read_again_if_out_of_place;
+use crate::outline::transition::Trigger;
 use crate::outline::tree::position_by_index;
 use crate::outline::{CursorState, UndoEntry, UndoOp};
 use crux_core::Command;
@@ -277,17 +278,18 @@ fn moves_an_item(model: &Model, op: &UndoOp) -> bool {
 /// Entries without a recorded cursor, such as body edits, keep editing the first updated item.
 /// When the entry moves an item, the blur of an editor does not end its edit meanwhile.
 fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: bool) -> Cmd {
+    // The selection stays, so that the user can go on with it, as with any other key on it
+    let cursor = match is_of_the_selection(entry) {
+        true => None,
+        false => cursor_of(entry, dir),
+    };
     // The item edited before the replay may be gone now; a mark left on it would hold back
     // every later reload from another client
-    model.state.remove_all_editing_items();
-    // The selection stays, so that the user can go on with it, as with any other key on it
-    if is_of_the_selection(entry) {
-        return done();
-    }
-    let Some(cursor) = cursor_of(entry, dir) else {
+    let edit = cursor.as_ref().map(|c| c.item_id.clone());
+    model.state.apply(Trigger::Replayed { edit });
+    let Some(cursor) = cursor else {
         return done();
     };
-    model.state.add_editing_item(&cursor.item_id);
     model
         .state
         .set_focused_item(&cursor.item_id, Some(cursor.position));
