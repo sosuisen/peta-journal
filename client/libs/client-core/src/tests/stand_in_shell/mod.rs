@@ -11,7 +11,7 @@ mod driver;
 mod reference;
 mod world;
 
-use driver::{by_seed, every_order, seeded, Found, Scenario};
+use driver::{by_seed, every_order, seeded, Found, Run, Scenario};
 use world::Act::{self, *};
 use world::{Bounds, Held, Overtaken};
 
@@ -108,6 +108,31 @@ fn every_order_twice_gives_the_same_orders_and_holes() {
     let again = every_order(&case, 1_000);
     assert_eq!(once.runs, again.runs);
     assert_eq!(once.report(), again.report());
+}
+
+// 種で回した数（決まりが破れた回、穴ごとの回、決まりごとの回）は、種ごとに1回ずつ回して数えた数と等しい。
+#[test]
+fn the_counts_of_seeded_runs_equal_the_counts_of_the_runs_one_by_one() {
+    let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
+    let found = seeded(&case, 1, 50);
+    let runs: Vec<Run> = (1..=50).map(|seed| by_seed(&case, seed)).collect();
+    let runs_where = |broke: &dyn Fn(&Run) -> bool| runs.iter().filter(|run| broke(run)).count();
+    assert!(found.broken_runs > 0);
+    assert_eq!(found.broken_runs, runs_where(&|run| !run.broken.is_empty()));
+    for (cause_of, count) in &found.by_cause {
+        let by_hand = runs_where(&|run| {
+            (run.broken.iter()).any(|(rule, _)| driver::cause(rule, run) == *cause_of)
+        });
+        assert_eq!(*count, by_hand, "{cause_of}");
+    }
+    for (rule, count) in &found.by_rule {
+        let by_hand = runs_where(&|run| run.broken.iter().any(|(broken, _)| broken == rule));
+        assert_eq!(*count, by_hand, "{rule:?}");
+    }
+    assert_eq!(
+        found.by_cause.keys().cloned().collect::<Vec<_>>(),
+        found.causes()
+    );
 }
 
 // 1つの項目に打つだけなら、どの順で届いても、どの決まりも破れない。
