@@ -289,3 +289,31 @@ impl Rng {
         (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as usize % n
     }
 }
+
+mod tests {
+    use super::*;
+
+    fn broken_twice(rule: Broken) -> Run {
+        Run {
+            picks: Vec::new(),
+            offered: Vec::new(),
+            trace: Vec::new(),
+            broken: vec![(rule.clone(), "once".into()), (rule, "again".into())],
+            bodies: Vec::new(),
+        }
+    }
+
+    // 1つの回で同じ決まりが2度破れても、その回は、決まりにも穴にも1回と数える。
+    #[test]
+    fn a_run_that_breaks_a_rule_twice_counts_once() {
+        let run = broken_twice(Broken::Letters);
+        let mut found = Found::default();
+        note(&mut found, &run);
+        found.runs += 1;
+        note(&mut found, &run);
+        assert_eq!(found.broken_runs, 2);
+        assert_eq!(found.by_rule, BTreeMap::from([(Broken::Letters, 2)]));
+        let cause_of = cause(&Broken::Letters, &run);
+        assert_eq!(found.by_cause, BTreeMap::from([(cause_of, 2)]));
+    }
+}

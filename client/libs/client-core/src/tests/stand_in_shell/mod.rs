@@ -12,8 +12,9 @@ mod reference;
 mod world;
 
 use driver::{by_seed, every_order, seeded, Found, Run, Scenario};
+use std::collections::BTreeSet;
 use world::Act::{self, *};
-use world::{Bounds, Held, Overtaken};
+use world::{Bounds, Broken, Held, Overtaken};
 
 const TWO: &[(&str, &str)] = &[("a", "A"), ("b", "B")];
 const THREE: &[(&str, &str)] = &[("a", "A"), ("b", "B"), ("c", "C")];
@@ -127,6 +128,18 @@ fn the_counts_of_seeded_runs_equal_the_counts_of_the_runs_one_by_one() {
         let by_hand = runs_where(&|run| run.broken.iter().any(|(broken, _)| broken == rule));
         assert_eq!(*count, by_hand, "{rule:?}");
     }
+    // Every cause and every rule that broke is counted, not only those the counts name
+    let causes_by_hand: BTreeSet<&str> = (runs.iter())
+        .flat_map(|run| (run.broken.iter()).map(move |(rule, _)| driver::cause(rule, run)))
+        .collect();
+    let rules_by_hand: BTreeSet<&Broken> = (runs.iter())
+        .flat_map(|run| run.broken.iter().map(|(rule, _)| rule))
+        .collect();
+    assert_eq!(
+        found.by_cause.keys().cloned().collect::<BTreeSet<_>>(),
+        causes_by_hand
+    );
+    assert_eq!(found.by_rule.keys().collect::<BTreeSet<_>>(), rules_by_hand);
     assert_eq!(
         found.by_cause.keys().cloned().collect::<Vec<_>>(),
         found.causes()
@@ -176,7 +189,7 @@ fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_
     assert_eq!(found.causes(), UNDO_HOLES, "{}", found.report());
 }
 
-// 同じ筋書きの、すべての順を並べる。
+// 打った項目を出て、その保存が届く前に取り消しても、どの順で届いても、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる）。
 #[test]
 #[ignore = "long: about 30s; run with --ignored"]
 fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_any_order(
@@ -234,9 +247,9 @@ fn no_item_stays_edited_after_a_click_outside_in_seeded_orders() {
     assert_eq!(found.causes(), CLICK_OUTSIDE_HOLES, "{}", found.report());
 }
 
-// 同じ筋書きの、すべての順を並べる。
+// 打った項目を出て、戻り、入力欄の外をクリックすると、どの順で届いても、どの項目も編集中のまま残らない（mainでは遅れたviewで落ちる）。
 #[test]
-#[ignore = "long: about 15s; run with --ignored"]
+#[ignore = "long: about 30s; run with --ignored"]
 fn no_item_stays_edited_after_a_click_outside_in_any_order() {
     every_order_finds(&click_back_and_outside(), 20_000, CLICK_OUTSIDE_HOLES);
 }
