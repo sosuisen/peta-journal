@@ -38,4 +38,17 @@ public sealed class RowsChangingTests
 
         Assert.False(kept);
     }
+
+    // 行の変化の途中で例外が出ても、当て終えたあとのフォーカスの移動は、止めない。止め続けると、利用者がどこにもカーソルを動かせなくなる。
+    [Fact]
+    public void A_move_of_the_focus_after_a_change_that_failed_is_not_stopped()
+    {
+        var changing = new RowsChanging();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            changing.During(() => throw new InvalidOperationException())
+        );
+
+        Assert.False(changing.KeepsFocus(editorStays: true));
+    }
 }
