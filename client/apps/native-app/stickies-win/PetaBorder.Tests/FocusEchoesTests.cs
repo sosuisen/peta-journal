@@ -89,4 +89,16 @@ public sealed class FocusEchoesTests
 
         Assert.True(echoes.LostFocus(hasFocus: false));
     }
+
+    // カーソルが離れた LostFocus のあとは、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
+    [Fact]
+    public void No_echo_is_waited_for_after_a_LostFocus_that_means_the_cursor_left()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+
+        echoes.LostFocus(hasFocus: false);
+
+        Assert.False(echoes.GotFocus());
+    }
 }
