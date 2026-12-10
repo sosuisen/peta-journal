@@ -970,6 +970,100 @@ fn an_undo_of_a_change_to_another_item_keeps_the_pending_save_of_the_typed_text(
     );
 }
 
+/// Items a and b, with "typed" typed into a, and a move of a down that the server refuses
+/// after `meanwhile` happened.
+fn harness_after_a_refused_move_of_a_typed_item(meanwhile: Event) -> Harness {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "body of b")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Unplaced,
+    });
+    h.send(Event::BodyChanged {
+        item_id: "a".into(),
+        body: "typed".into(),
+        now_ms: h.now_ms,
+        told: 1,
+    });
+    h.api.fail_next("MoveItems", "offline");
+    h.hold("MoveItems");
+    h.send(Event::MoveDown {
+        item_id: "a".into(),
+    });
+    h.send(meanwhile);
+    h.release_held();
+    h
+}
+
+/// The bodies of the items saved as `UpdateItem`, for the item `id`.
+fn saves_of(h: &Harness, id: &str) -> Vec<Option<String>> {
+    (update_calls(&h.api).into_iter())
+        .filter(|(saved, _)| saved == id)
+        .map(|(_, body)| body)
+        .collect()
+}
+
+// 打った項目を動かし、答えの前に入力欄の外をクリックしてから移動を断られると、打った文はもう一度自動保存にかかる。そのあとの undo は、その自動保存を取り消し、戻した本文が上書きされることはない。
+#[test]
+fn an_undo_after_a_refused_move_and_a_click_outside_drops_the_pending_save_of_the_typed_text() {
+    let mut h = harness_after_a_refused_move_of_a_typed_item(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::Undo);
+    h.fire_timers();
+
+    assert_eq!(h.bodies(), ["a=hello", "b=body of b"]);
+    assert_eq!(saves_of(&h, "a"), Vec::<Option<String>>::new());
+}
+
+// 打った項目を動かし、答えの前に Esc で項目の選択に移ってから移動を断られても、そのあとの undo は、打った文の自動保存を取り消す。
+#[test]
+fn an_undo_after_a_refused_move_and_a_selection_drops_the_pending_save_of_the_typed_text() {
+    let mut h = harness_after_a_refused_move_of_a_typed_item(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::Undo);
+    h.fire_timers();
+
+    assert_eq!(h.bodies(), ["a=hello", "b=body of b"]);
+    assert_eq!(saves_of(&h, "a"), Vec::<Option<String>>::new());
+}
+
+// 同じ元の項目を見せる 2 つのトランスクルージョンのルートの一方に打ち、もう一方のタスク状態を切り替えてから undo すると、打った文の自動保存は取り消される。自動保存は元の項目に付き、undo はその元の項目を書き換えるためである。
+#[test]
+fn an_undo_on_another_root_of_the_same_source_drops_the_pending_save_of_the_typed_text() {
+    let root = |id: &str| {
+        item_with(id, 1, |i| {
+            i.body = "hello".into();
+            i.transclude_item_id = Some("s".into());
+        })
+    };
+    let mut h = Harness::with_items(vec![root("r1"), root("r2")]);
+    let mut trees = TranscludedTrees::new();
+    trees.insert("s".into(), vec![item("s", 1, "hello")]);
+    h.model.state.set_transcluded_trees(trees);
+    h.send(Event::EditRequested {
+        item_id: "r1".into(),
+        place: EditPlace::Unplaced,
+    });
+    h.send(Event::BodyChanged {
+        item_id: "r1".into(),
+        body: "typed".into(),
+        now_ms: h.now_ms,
+        told: 1,
+    });
+    h.now_ms += 5_000;
+    h.send(Event::TaskCycle {
+        item_id: "r2".into(),
+    });
+
+    h.send(Event::Undo);
+    h.fire_timers();
+
+    assert_eq!(saves_of(&h, "s"), Vec::<Option<String>>::new());
+}
+
 fn enter(h: &mut Harness, item_id: &str, cursor: usize) {
     let now = h.now_ms;
     h.send(Event::EnterPressed {
