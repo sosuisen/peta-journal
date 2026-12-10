@@ -666,7 +666,6 @@ fn outline<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> OutlineView<B> {
         .map(|j| j.current_date.clone())
         .unwrap_or_default();
     let selected = state.selected_item_ids();
-    let editing = state.editing_item_ids();
 
     // Cumulative zoom: the product of the zooms of the item and its ancestors
     let mut stack: Vec<(i32, f64)> = Vec::new();
@@ -685,7 +684,7 @@ fn outline<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> OutlineView<B> {
         let effective_zoom = parent_zoom * item.zoom();
         stack.push((item.level, effective_zoom));
 
-        let is_editing = editing.contains(&item.id);
+        let is_editing = state.is_editing(&item.id);
         let heading_level = item.heading_level_of_body();
         let heading_line = heading_level > 0 && !item.body.contains('\n');
         let is_broken = state.is_broken_transclusion(&item.id);

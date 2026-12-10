@@ -211,12 +211,15 @@ pub fn backlink_groups(entries: &[BacklinkEntry]) -> Vec<(Page, Vec<crate::model
     groups
 }
 
-/// Selects and scrolls to the item the URL fragment names, when the outline has it.
+/// Selects and scrolls to the item the URL fragment names, when the outline has it. An item
+/// that the user began to edit while the page loaded stays edited, and the screen stays where
+/// it is: the keys go on into that item (#1839).
 pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     let Some(item_id) = item_id else {
         return done();
     };
-    if model.state.get_visible_item(&item_id).is_none() {
+    let typing = !model.state.mode().is_page_browsing();
+    if typing || model.state.get_visible_item(&item_id).is_none() {
         return done();
     }
     model.state.select_subtree(&item_id);

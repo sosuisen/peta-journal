@@ -1,8 +1,8 @@
 //! The record of how the modes of the outline behave now (ADR 119, the first step): lists of
 //! events sent to a small page, with what the view shows after each event. The later steps of
 //! ADR 119 change how the core holds the modes, not what it does, so the same lists have to make
-//! the same record. The record has only what the view shows, not the mode the fields of the
-//! model show (`crate::modes::shown_mode`): those fields are what the later steps change.
+//! the same record. The record has only what the view shows, not the mode the model holds
+//! (`crate::modes::shown_mode`): how the model holds it is what the later steps change.
 //!
 //! The record is `client/libs/client-core/records/modes.json`. Check it with
 //!

@@ -147,10 +147,11 @@ mod mode_check_tests {
 
     // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
     #[test]
-    #[should_panic(expected = "EditedWhileSelected")]
+    #[should_panic(expected = "AwaitingSaveWhileSelected")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
         h.model.state.add_editing_item("b");
+        h.model.state.await_save("b");
         h.model.state.select_subtree("a");
 
         h.send(Event::SelectionMouseUp);
@@ -660,9 +661,6 @@ pub struct Harness {
     /// once, as on iOS, where the field takes the keyboard a moment after it is drawn.
     pub focus_takes_time: bool,
     held_focus: Vec<Request<UiOp>>,
-    /// The invariants of the modes that this test lets the model break, to pin a hole that is
-    /// known (`lets_through`).
-    let_through: Vec<crate::modes::BrokenInvariant>,
 }
 
 impl Default for Harness {
@@ -700,14 +698,7 @@ impl Harness {
             held: Vec::new(),
             focus_takes_time: false,
             held_focus: Vec::new(),
-            let_through: Vec::new(),
         }
-    }
-
-    /// Lets the model break the invariant of the modes in this test from now on, for a test that
-    /// pins a hole that is known (#1839). Every other test still fails on it.
-    pub fn lets_through(&mut self, invariant: crate::modes::BrokenInvariant) {
-        self.let_through.push(invariant);
     }
 
     /// Holds the requests of an operation until `release_held`, as a slow server does.
@@ -798,10 +789,7 @@ impl Harness {
         self.model.clock_ms = self.now_ms;
         let cmd = self.app.update(event, &mut self.model);
         self.root.spawn(|ctx| cmd.into_future(ctx));
-        let broken: Vec<_> = crate::modes::broken_invariants(&self.model)
-            .into_iter()
-            .filter(|broken| !self.let_through.contains(broken))
-            .collect();
+        let broken = crate::modes::broken_invariants(&self.model);
         assert!(
             broken.is_empty(),
             "the event {told} leaves the invariants of the modes {broken:?} broken"

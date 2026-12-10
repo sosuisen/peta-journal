@@ -416,6 +416,7 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
     let close_wiki = close_wiki_of(model, item_id);
     if model.edits.dirty_item_ids.contains(item_id) {
         let discard = discard_pending_edit(model, &item);
+        model.state.await_save(item_id);
         let save = save_and_close(model, item);
         return Command::all([close_wiki, discard, save]);
     }
@@ -462,6 +463,7 @@ fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
     if flatmarkdown::has_unclosed_block(&item.body)
         || crate::file_body::has_two_blocks_or_more(&item.body)
     {
+        model.state.await_save(&item.id);
         return save_and_close(model, item);
     }
     model.state.remove_editing_item(&item.id);

@@ -326,10 +326,10 @@ fn only_the_index_of_the_root_is_the_top_index_and_a_folder_index_is_titled_by_i
     assert_eq!(page_title(&doc("a/b/", "index")), "b/");
 }
 
-// 今は、ページを開き直す間、前の項目が画面に残っている間に項目を編集すると、フラグメントの項目が選ばれたとき、編集中のまま選択中になる（知っている穴。#1839）。
-// どのPRで消すかは、まだ決めていない。消したPRが、このテストを「破らない」に書き換え、このテストの見逃しを外す。
+// ページを開き直す間、前の項目が画面に残っている間に項目を編集し始めると、読み込みが返っても編集が続き、フラグメントの項目は選ばれず、画面もそこへ動かない（#1839）。
 #[test]
-fn an_item_edited_while_the_page_opens_again_stays_edited_as_the_fragment_selects_for_now() {
+fn an_item_edited_while_the_page_opens_again_stays_edited_and_the_fragment_neither_selects_nor_scrolls(
+) {
     let mut h = Harness::new();
     let items = || vec![item("i1", 1, ""), item("i2", 1, "")];
     served(&mut h, doc("", "Idea"), false);
@@ -343,14 +343,14 @@ fn an_item_edited_while_the_page_opens_again_stays_edited_as_the_fragment_select
         item_id: "i1".into(),
         place: crate::app::EditPlace::Unplaced,
     });
-    h.lets_through(crate::modes::BrokenInvariant::EditedWhileSelected);
+    h.ui.clear();
 
     h.release_held();
 
-    assert!(h.model.state.is_editing("i1"));
-    assert!(h.model.state.item_selection_mode());
-    assert_eq!(
-        crate::modes::broken_invariants(&h.model),
-        [crate::modes::BrokenInvariant::EditedWhileSelected]
-    );
+    assert_eq!(h.model.state.input_item_id(), Some("i1"));
+    assert!(!h.model.state.item_selection_mode());
+    assert!(!h
+        .ui
+        .iter()
+        .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
 }
