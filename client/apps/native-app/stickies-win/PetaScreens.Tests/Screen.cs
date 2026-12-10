@@ -633,9 +633,14 @@ internal sealed class Screen : IAsyncDisposable
             window.AddHandler(UIElement.PointerEnteredEvent, inWindow, true);
             window.AddHandler(UIElement.PointerMovedEvent, inWindow, true);
         }
+        // PROBE (#1301, not for main): what the thread of the windows got of the moves
+        using var probe = new InputProbe(clock);
+        var stickyWindow = WinRT.Interop.WindowNative.GetWindowHandle(sticky);
+        probe.NoteWindowAt(target.X, target.Y, stickyWindow);
         var after = new List<string>();
         void MoveTo(int x, int y)
         {
+            probe.Note($"move {x},{y}");
             current?.Note($"moved to {x},{y}");
             UserInput.MoveTo(x, y);
             GetCursorPos(out var mouse);
@@ -671,14 +676,19 @@ internal sealed class Screen : IAsyncDisposable
                     again = "heard";
                 }
                 catch (AssertFailedException) { }
+                probe.NoteWindowAt(target.X, target.Y, stickyWindow);
                 throw new AssertFailedException(
-                    $"{failed.Message}\na move sent again after the wait: {again}; the sticky then heard=[{string.Join(", ", under)}] its tree then heard=[{string.Join(", ", tree)}]",
+                    $"{failed.Message}\na move sent again after the wait: {again}; the sticky then heard=[{string.Join(", ", under)}] its tree then heard=[{string.Join(", ", tree)}]\nPROBE thread got=[{probe}]",
                     failed
                 );
             }
         }
         finally
         {
+            System.IO.File.AppendAllText(
+                Path.Combine(Path.GetTempPath(), "hover-probe.txt"),
+                $"{element.GetType().Name} heard={heard}@{clock.ElapsedMilliseconds}ms{(heard && Environment.GetEnvironmentVariable("HOVER_PROBE_ALL") is null ? "" : $" :: {probe}")}\n"
+            );
             element.RemoveHandler(UIElement.PointerEnteredEvent, handler);
             element.RemoveHandler(UIElement.PointerMovedEvent, handler);
             root.RemoveHandler(UIElement.PointerEnteredEvent, inTree);

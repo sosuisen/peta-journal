@@ -1,0 +1,42 @@
+# Runs the screen tests that a filter picks, many times, each time in a new process, and counts
+# the runs that failed: a test that fails now and then in the CI can be measured where it fails.
+# The CI runs it by hand only (the repeat input of workflow_dispatch), after the checks of
+# stickies-win built the tests and the journal server.
+#   pwsh -NoProfile -File repeat.ps1 -Filter "FullyQualifiedName~Keep_on_top" -Times 100 [-Covered]
+# -Covered runs each under coverlet, as the Coverage target of the CI does: the measured code is
+# slower then.
+param(
+    [Parameter(Mandatory)] [string] $Filter,
+    [int] $Times = 100,
+    [switch] $Covered
+)
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+$tests = Get-ChildItem "$here/PetaScreens.Tests/bin/Debug/*/win-x64/PetaScreens.Tests.exe" | Select-Object -First 1
+if (-not $tests) { throw 'The screen tests are not built: run the checks of stickies-win first' }
+$dll = [IO.Path]::ChangeExtension($tests.FullName, '.dll')
+$probe = Join-Path ([IO.Path]::GetTempPath()) 'hover-probe.txt'
+Remove-Item $probe -ErrorAction SilentlyContinue
+$failed = 0
+Push-Location $here
+try {
+    for ($n = 1; $n -le $Times; $n++) {
+        if ($Covered) {
+            $out = & dotnet coverlet $dll --target $tests.FullName --targetargs "--filter `"$Filter`"" --include '[PetaBorder]*' --include '[PetaScreens]*' --format json --output "$env:TEMP/repeat-coverage/" 2>&1
+        } else {
+            $out = & $tests.FullName --filter $Filter 2>&1
+        }
+        if ($LASTEXITCODE -ne 0) {
+            $failed++
+            Write-Host "run $n FAILED"
+            $out | Select-String -Pattern 'failed |never happened|PROBE|Assertion|heard|place=|timeline=' | ForEach-Object { Write-Host "  $($_.Line)" }
+        }
+    }
+} finally {
+    Pop-Location
+}
+$hovers = if (Test-Path $probe) { @(Get-Content $probe) } else { @() }
+$lost = @($hovers | Where-Object { $_ -match 'heard=False' })
+Write-Host "runs=$Times failed=$failed hovers=$($hovers.Count) not heard=$($lost.Count)"
+$lost | ForEach-Object { Write-Host "  $_" }
+if ($failed -gt 0) { exit 1 }

@@ -48,6 +48,18 @@ on:
         description: Run only the outliner-ios job and the jobs it needs on macOS, and the guard
         type: boolean
         default: false
+      repeat:
+        description: A filter of screen tests of stickies-win to run many times after its checks (repeat.ps1)
+        type: string
+        default: ''
+      repeat_times:
+        description: How many times to run them
+        type: number
+        default: 100
+      repeat_covered:
+        description: Run them under coverlet, as the checks do
+        type: boolean
+        default: true
   pull_request:
   push:
     branches: [main]
@@ -455,6 +467,14 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: node scripts/checks.mjs run stickies-win
+      # By hand only: runs the screen tests that the repeat input picks, many times (repeat.ps1)
+      - if: github.event_name == 'workflow_dispatch' && inputs.repeat != ''
+        working-directory: client/apps/native-app/stickies-win
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          REPEAT_TIMES: ${{ inputs.repeat_times }}
+          REPEAT_COVERED: ${{ inputs.repeat_covered }}
+        run: pwsh -NoProfile -Command '$c = $env:REPEAT_COVERED -eq "true"; ./repeat.ps1 -Filter $env:REPEAT -Times $env:REPEAT_TIMES -Covered:$c'
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
   # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made
