@@ -1,0 +1,183 @@
+//! The entry actions of the Input mode (ADR 120, 4): a step into the Input mode asks the shell
+//! to focus the editor of its item, and only the item of the Input mode is the one edited
+//! (ADR 120, 1 and 11).
+
+use crate::app::{EditPlace, Event};
+use crate::effects::{ApiOutput, SseEvent};
+use crate::harness::{item, typed, Harness};
+use crate::model::PageWithItems;
+use crate::outline::transition::Trigger;
+
+fn click(h: &mut Harness, item_id: &str) {
+    h.send(Event::EditRequested {
+        item_id: item_id.into(),
+        place: EditPlace::Unplaced,
+    });
+}
+
+fn blur(h: &mut Harness, item_id: &str) {
+    h.send(Event::EditFinished {
+        item_id: item_id.into(),
+    });
+}
+
+/// The item and the cursor that the view asks the shell to focus, and the number of the
+/// request.
+fn asked(h: &Harness) -> Option<(String, Option<usize>, u64)> {
+    (h.view().outline.focus_request).map(|r| (r.item_id, r.cursor, r.seq))
+}
+
+/// The page is read again after a change in its file, and the server has `items` only.
+fn read_again(h: &mut Harness, items: Vec<crate::model::Item>) {
+    h.api.answer_next(
+        "GetPageById",
+        Ok(ApiOutput::Page(PageWithItems {
+            items,
+            ..Default::default()
+        })),
+    );
+    h.send(Event::Sse(SseEvent::Message(
+        r#"{"type":"pagesUpdated","pageId":"page1","source":"file"}"#.into(),
+    )));
+}
+
+// viewのfocused_item_idは、Inputの項目である。編集を終えてReadになると、Noneになる（ADR 120、決定11）。
+#[test]
+fn the_view_names_the_item_of_the_input_mode_and_none_in_read() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "")]);
+    click(&mut h, "a");
+    assert_eq!(h.view().outline.focused_item_id.as_deref(), Some("a"));
+
+    blur(&mut h, "a");
+
+    assert_eq!(h.view().outline.focused_item_id, None);
+}
+
+// 打った項目の入力欄が外れ、保存の答えを待つ間も、viewのfocused_item_idはNoneである。保存待ちの項目は、編集中の項目ではない（ADR 120、決定11）。
+#[test]
+fn the_view_names_no_item_while_the_item_left_awaits_its_save() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "")]);
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+
+    blur(&mut h, "a");
+
+    assert!(h.model.state.is_editing("a"));
+    assert_eq!(h.view().outline.focused_item_id, None);
+}
+
+// Inputに入る遷移は、カーソルがなくても、入った項目の入力欄へのフォーカスを求める（ADR 120、決定4）。
+#[test]
+fn a_step_into_the_input_mode_asks_for_the_focus_without_a_cursor() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello")]);
+
+    h.take(Trigger::Edit { item: "a".into() });
+
+    assert_eq!(
+        asked(&h).map(|(id, cursor, _)| (id, cursor)),
+        Some(("a".into(), None))
+    );
+}
+
+// Inputの項目をクリックし直すと、入った回は変わらず、カーソルだけが押した所へ動く。
+#[test]
+fn a_click_on_the_item_of_the_input_mode_moves_only_the_cursor() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello")]);
+    click(&mut h, "a");
+    let entered = h.model.state.mode().clone();
+    let before = asked(&h).unwrap().2;
+
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Markdown(2),
+    });
+
+    assert_eq!(h.model.state.mode(), &entered);
+    let (id, cursor, seq) = asked(&h).unwrap();
+    assert_eq!((id.as_str(), cursor), ("a", Some(2)));
+    assert!(seq > before);
+}
+
+// 閉じていないブロックの中のEnterは、Inputの項目なら、改行の後ろへカーソルを動かす。
+#[test]
+fn enter_in_an_open_block_of_the_item_of_the_input_mode_moves_the_cursor() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```\ncode")]);
+    click(&mut h, "a");
+    let now_ms = h.now_ms;
+
+    h.send(Event::EnterPressed {
+        item_id: "a".into(),
+        cursor: 8,
+        now_ms,
+    });
+
+    assert_eq!(h.bodies(), ["a=```\ncode\n"]);
+    let (id, cursor, _) = asked(&h).unwrap();
+    assert_eq!((id.as_str(), cursor), ("a", Some(9)));
+}
+
+// 閉じていないブロックの中のEnterが、Inputでない項目に届いても、本文は変わるが、その項目へのフォーカスは求めない（ADR 120、決定4）。
+#[test]
+fn enter_in_an_open_block_of_an_item_out_of_the_input_mode_asks_for_no_focus() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```\ncode"), item("b", 1, "")]);
+    click(&mut h, "b");
+    let before = asked(&h);
+    let now_ms = h.now_ms;
+
+    h.send(Event::EnterPressed {
+        item_id: "a".into(),
+        cursor: 8,
+        now_ms,
+    });
+
+    assert_eq!(h.bodies(), ["a=```\ncode\n", "b="]);
+    assert_eq!(asked(&h), before);
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+}
+
+// 保存待ちの項目aがあるReadで、ほかの項目bをクリックしても、aは、保存の答えが届くまで保存待ちのままである。aは、編集中の項目ではないので、bの編集はaを離れない。
+#[test]
+fn a_click_in_read_leaves_the_item_awaiting_its_save_until_the_answer() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "")]);
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+    blur(&mut h, "a");
+
+    click(&mut h, "b");
+
+    assert!(h.model.state.awaiting_save().contains("a"));
+    h.release_held();
+    assert!(!h.model.state.is_editing("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+}
+
+// Readで、保存を待つ項目が、ファイルの変更で消えても、その上の項目の編集は始まらない。Inputでない間は、編集中の項目はない（ADR 120、決定1）。
+#[test]
+fn an_item_awaiting_its_save_gone_in_read_opens_no_editor() {
+    let mut h = Harness::with_items(vec![item("b", 1, "above"), item("a", 1, "hello")]);
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+    blur(&mut h, "a");
+    let before = asked(&h);
+
+    read_again(&mut h, vec![item("b", 1, "above")]);
+
+    assert_eq!(h.model.state.input_item_id(), None);
+    assert_eq!(asked(&h), before);
+}
+
+// Inputの項目が、ファイルの変更で消えると、その上の項目の編集が始まり、カーソルは本文の末尾に置かれる。
+#[test]
+fn the_item_of_the_input_mode_gone_moves_the_edit_to_the_item_above() {
+    let mut h = Harness::with_items(vec![item("b", 1, "above"), item("a", 1, "hello")]);
+    click(&mut h, "a");
+
+    read_again(&mut h, vec![item("b", 1, "above")]);
+
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+    let (id, cursor, _) = asked(&h).unwrap();
+    assert_eq!((id.as_str(), cursor), ("b", Some(5)));
+}

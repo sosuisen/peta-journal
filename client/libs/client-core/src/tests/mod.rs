@@ -9,6 +9,7 @@ mod collapse;
 mod edit;
 mod edit_modes;
 mod editor_closed;
+mod entry_actions;
 mod focus_orders;
 mod home;
 mod key_relay;
