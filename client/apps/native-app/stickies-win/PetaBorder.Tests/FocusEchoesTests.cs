@@ -113,4 +113,13 @@ public sealed class FocusEchoesTests
 
         Assert.True(echoes.GotFocus());
     }
+
+    // 欄がもうフォーカスを持たないときに来た GotFocus は、前の移動の古い知らせである。コアに伝えない（#1301）。
+    [Fact]
+    public void A_GotFocus_that_comes_when_the_field_has_lost_the_focus_again_is_old()
+    {
+        var echoes = new FocusEchoes();
+
+        Assert.Equal(GotFocusIs.Old, echoes.GotFocus(hasFocus: false));
+    }
 }
