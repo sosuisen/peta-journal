@@ -1092,11 +1092,17 @@ A saved edit must stay closed, and a page being left has nothing more to edit.")
   ;; The selected items are not edited: the core ended the edit when the selection began
   (unless (or peta-journal-selection-mode
               (memq this-command peta-journal--commands-that-end-the-edit))
-    (when-let* ((id (peta-journal--id-at (point))))
-      (if (equal id peta-journal--markdown-item)
-          (peta-journal--start-edit id)
-        (peta-journal--enter-row id))))
+    (peta-journal--edit-at-point))
   (setq peta-journal--last-point (point)))
+
+(defun peta-journal--edit-at-point ()
+  "Start the edit of the item at the point, unless it is under way.
+Its id, or nil when the point is in no item."
+  (when-let* ((id (peta-journal--id-at (point))))
+    (if (equal id peta-journal--markdown-item)
+        (peta-journal--start-edit id)
+      (peta-journal--enter-row id))
+    id))
 
 (defun peta-journal--enter-row (id)
   "Show the Markdown of the item ID that the point has come into, and edit it.
@@ -1158,6 +1164,15 @@ every key counts on a line that starts with `<'."
   "The id of the item at the point.  Signals an error when there is none."
   (or (peta-journal--id-at (point)) (user-error "No item here")))
 
+(defun peta-journal--edited-item ()
+  "The id of the item at the point, whose edit has started.
+Signals an error when there is none.  Each command that sends the core a key
+of the item takes its id here: the core lets the keys act only on the item
+being edited (ADR 120).
+After an idle moment or a save the point stays in an item whose edit has ended,
+and the next command would start the edit only after the key."
+  (or (peta-journal--edit-at-point) (user-error "No item here")))
+
 (defun peta-journal--at-body-start-p ()
   "Non-nil when the point is at the start of its body."
   (= (point) (peta-journal--body-start (peta-journal--row-start (point)))))
@@ -1171,7 +1186,7 @@ every key counts on a line that starts with `<'."
 (defun peta-journal-enter ()
   "Split the item at the point, or add an item below it."
   (interactive)
-  (peta-journal--send-and-wait "enter" :id (peta-journal--item) :cursor (peta-journal--cursor)))
+  (peta-journal--send-and-wait "enter" :id (peta-journal--edited-item) :cursor (peta-journal--cursor)))
 
 (defun peta-journal-newline ()
   "Add a line to the item at the point, without splitting it."
@@ -1182,21 +1197,21 @@ every key counts on a line that starts with `<'."
   "Delete N characters back.  At the start of a body, join it to the item above."
   (interactive "p")
   (if (and (not (use-region-p)) (peta-journal--at-body-start-p))
-      (peta-journal--send-and-wait "backspace_at_start" :id (peta-journal--item))
+      (peta-journal--send-and-wait "backspace_at_start" :id (peta-journal--edited-item))
     (delete-char (- (or n 1)))))
 
 (defun peta-journal-delete (&optional n)
   "Delete N characters ahead.  At the end of a body, join the item below to it."
   (interactive "p")
   (if (and (not (use-region-p)) (peta-journal--at-body-end-p))
-      (peta-journal--send-and-wait "delete_at_end" :id (peta-journal--item))
+      (peta-journal--send-and-wait "delete_at_end" :id (peta-journal--edited-item))
     (delete-char (or n 1))))
 
 (defun peta-journal-kill-line ()
   "Kill the rest of the line.  At the end of a body, join the item below to it."
   (interactive)
   (if (peta-journal--at-body-end-p)
-      (peta-journal--send-and-wait "delete_at_end" :id (peta-journal--item))
+      (peta-journal--send-and-wait "delete_at_end" :id (peta-journal--edited-item))
     (kill-line)))
 
 (defun peta-journal-beginning-of-line ()
@@ -1210,39 +1225,39 @@ every key counts on a line that starts with `<'."
 (defun peta-journal-indent ()
   "Indent the item at the point, with its children."
   (interactive)
-  (peta-journal--send-and-wait "indent" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "indent" :id (peta-journal--edited-item)))
 
 (defun peta-journal-outdent ()
   "Outdent the item at the point, with its children."
   (interactive)
-  (peta-journal--send-and-wait "outdent" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "outdent" :id (peta-journal--edited-item)))
 
 (defun peta-journal-move-up ()
   "Move the item at the point up, with its children."
   (interactive)
-  (peta-journal--send-and-wait "move_up" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "move_up" :id (peta-journal--edited-item)))
 
 (defun peta-journal-move-down ()
   "Move the item at the point down, with its children."
   (interactive)
-  (peta-journal--send-and-wait "move_down" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "move_down" :id (peta-journal--edited-item)))
 
 (defun peta-journal-task-cycle ()
   "Make the item at the point a task, or take its task to the next state."
   (interactive)
-  (peta-journal--send-and-wait "task_cycle" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "task_cycle" :id (peta-journal--edited-item)))
 
 (defun peta-journal-collapse-toggle ()
   "Hide or show the children of the item at the point."
   (interactive)
-  (peta-journal--send-and-wait "collapse_toggle" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "collapse_toggle" :id (peta-journal--edited-item)))
 
 (defun peta-journal-delete-item ()
   "Delete the item at the point, with its children.
 The edit of the item goes on until the rows without it arrive: the user or the
 server may still say no."
   (interactive)
-  (peta-journal--send-and-wait "delete_item" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "delete_item" :id (peta-journal--edited-item)))
 
 (defun peta-journal-select ()
   "Select the item at the point, with its children.
@@ -1344,12 +1359,12 @@ of the web app through the clipboard.  Text that is not an item id does nothing.
     (unless text
       (user-error "Nothing to paste: copy the reference of an item first"))
     (peta-journal--send-and-wait "paste_as_transclusion"
-                                 :id (peta-journal--item) :text text)))
+                                 :id (peta-journal--edited-item) :text text)))
 
 (defun peta-journal-remove-transclusion ()
   "Make the transclusion at the point a plain item again."
   (interactive)
-  (let ((id (peta-journal--item)))
+  (let ((id (peta-journal--edited-item)))
     (unless (member (plist-get (peta-journal--row-of id) :bullet) '("transclusion" "broken"))
       (user-error "The item is not a transclusion"))
     (peta-journal--send-and-wait "remove_transclusion" :id id)))
@@ -1359,7 +1374,7 @@ of the web app through the clipboard.  Text that is not an item id does nothing.
 The stash is the `# Stash' heading at the end of the page, which the server
 makes when there is none.  The text typed into the item goes with it."
   (interactive)
-  (peta-journal--send-and-wait "send_to_stash" :id (peta-journal--item)))
+  (peta-journal--send-and-wait "send_to_stash" :id (peta-journal--edited-item)))
 
 (defun peta-journal--clipboard-image ()
   "The image in the clipboard of the OS as the bytes of a PNG file, or nil.
@@ -1392,7 +1407,7 @@ put a link to it at the point."
   (if-let* ((image (peta-journal--clipboard-image)))
       (peta-journal--paste-image image)
     (peta-journal--send-and-wait "paste"
-                                 :id (peta-journal--item)
+                                 :id (peta-journal--edited-item)
                                  :text (substring-no-properties (current-kill 0))
                                  :cursor (peta-journal--cursor))))
 
@@ -1421,7 +1436,7 @@ put a link to it at the point."
   (unless (peta-journal--image-file-p file)
     (user-error "Not an image file: %s" file))
   (peta-journal--send-and-wait "insert_image"
-                               :id (peta-journal--item)
+                               :id (peta-journal--edited-item)
                                :path (expand-file-name file)
                                :cursor (peta-journal--cursor)))
 
