@@ -80,4 +80,13 @@ public sealed class FocusEchoesTests
 
         Assert.False(echoes.LostFocus(hasFocus: true));
     }
+
+    // 欄がフォーカスを持たないときの LostFocus は、カーソルが欄を離れたことである。
+    [Fact]
+    public void A_LostFocus_that_comes_when_the_field_has_no_focus_means_the_cursor_left()
+    {
+        var echoes = new FocusEchoes();
+
+        Assert.True(echoes.LostFocus(hasFocus: false));
+    }
 }
