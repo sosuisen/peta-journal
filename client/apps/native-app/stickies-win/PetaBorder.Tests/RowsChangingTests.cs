@@ -2,7 +2,7 @@ namespace PetaBorder.Tests;
 
 /// <summary>
 /// The focus stays in the editor of a row that stays, while the window applies a change of the
-/// rows: the list of WinUI moves it then by what it knows of the focus, which may be old (#1301).
+/// rows: the list of WinUI may move it then, by itself (#1301).
 /// </summary>
 public sealed class RowsChangingTests
 {
