@@ -934,6 +934,42 @@ fn an_undo_right_after_typing_drops_the_pending_save_of_the_typed_text() {
     assert!(update_calls(&h.api).is_empty());
 }
 
+// 項目に打ち、編集を終えずに別の項目を折りたたんでから undo しても、打った文の自動保存は残り、保存される。undo が書き換えるのは、折りたたんだ項目だけだからである（ADR 120、決定9）。
+#[test]
+fn an_undo_of_a_change_to_another_item_keeps_the_pending_save_of_the_typed_text() {
+    let mut h = Harness::with_items(vec![
+        item("a", 1, "hello"),
+        item("b", 1, "body of b"),
+        item("c", 2, "child of b"),
+    ]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Unplaced,
+    });
+    h.send(Event::BodyChanged {
+        item_id: "a".into(),
+        body: "hello typed".into(),
+        now_ms: h.now_ms,
+        told: 1,
+    });
+    h.now_ms += 5_000;
+    h.send(Event::CollapseToggle {
+        item_id: "b".into(),
+    });
+
+    h.send(Event::Undo);
+    h.fire_timers();
+
+    assert!(!h.model.state.is_collapsed("b"));
+    let saves_of_a: Vec<_> = (update_calls(&h.api).into_iter())
+        .filter(|(id, _)| id == "a")
+        .collect();
+    assert_eq!(
+        saves_of_a,
+        [("a".to_string(), Some("hello typed".to_string()))]
+    );
+}
+
 fn enter(h: &mut Harness, item_id: &str, cursor: usize) {
     let now = h.now_ms;
     h.send(Event::EnterPressed {
