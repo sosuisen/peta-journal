@@ -26,7 +26,7 @@ public sealed class FocusEchoes
     public void Forget() => waiting = false;
 
     /// <summary>A LostFocus came.</summary>
-    public bool LostFocus(bool hasFocus) => false;
+    public bool LostFocus(bool hasFocus) => !hasFocus;
 
     /// <summary>A GotFocus came. True when it only echoes the focus the shell gave.</summary>
     public bool GotFocus()
