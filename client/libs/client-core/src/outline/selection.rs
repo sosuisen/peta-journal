@@ -43,6 +43,12 @@ impl Selection {
         &self.cursor
     }
 
+    /// The item the selection started from.
+    #[cfg(test)]
+    pub(super) fn anchor(&self) -> &str {
+        &self.anchor
+    }
+
     pub fn selected(&self) -> &HashSet<String> {
         &self.selected
     }

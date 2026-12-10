@@ -1755,9 +1755,9 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectItem { item_id } => ops::outline_events::select_item(model, &item_id),
         SelectionClickOutside => {
-            if model.state.item_selection_mode() && !model.state.is_dragging() {
-                model.state.clear_selection();
-            }
+            model
+                .state
+                .apply(crate::outline::transition::Trigger::ClickOutside);
             done()
         }
         OutlineScrolled {

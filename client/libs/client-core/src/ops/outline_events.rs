@@ -6,6 +6,7 @@ use crate::effects::UiOp;
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
 use crate::ops::{action, draft, level, moves, undo_replay};
+use crate::outline::transition::Trigger;
 use crate::outline::tree::{index_of, transclusion_context_of};
 use crate::util::auto_close;
 use crux_core::Command;
@@ -165,8 +166,8 @@ fn ordered_selected_ids(model: &Model) -> Vec<String> {
 /// selected or edited, as right after the selection was deleted: no editor is there to take
 /// them then.
 pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
-    let page_undo =
-        matches!(key, SelectionKey::Undo | SelectionKey::Redo) && !model.state.is_editing_any();
+    let page_undo = matches!(key, SelectionKey::Undo | SelectionKey::Redo)
+        && model.state.allows(&Trigger::PageUndo);
     if !model.state.item_selection_mode() && !page_undo {
         return done();
     }
@@ -219,10 +220,12 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
 /// gone from the page by now.
 pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
     let gone = model.state.get_visible_item(item_id).is_none();
-    if gone || model.state.is_editing_any() {
+    let seen_row = Trigger::SeenRow {
+        item: item_id.to_string(),
+    };
+    if gone || !model.state.apply(seen_row) {
         return done();
     }
-    model.state.select_subtree(item_id);
     reveal_the_cursor(model)
 }
 
