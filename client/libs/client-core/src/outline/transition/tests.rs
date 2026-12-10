@@ -2,6 +2,8 @@ use super::*;
 use crate::outline::state::OutlineState;
 use crate::testing::{item_with, plain_item};
 
+mod record;
+
 /// The ids of the items of the page.
 const IDS: [&str; 6] = ["a", "a1", "a2", "b", "c", "c1"];
 
@@ -194,6 +196,36 @@ fn every_step_is_one_row_of_the_table_and_every_row_is_taken() {
     assert!(untaken.is_empty(), "{untaken:?}");
 }
 
+// 保存待ちがあると止まる遷移は、表のガードがNoSaveAwaitedの行であり、保存待ちがあってもなくても起きる遷移は、Alwaysの行である。保存待ちがないと止まる遷移はない。
+#[test]
+fn the_guard_of_a_row_is_whether_a_save_awaited_holds_the_step_back() {
+    let state = page();
+    let (free, held) = (context_of(&state, false), context_of(&state, true));
+    let mut wrong = Vec::new();
+    for mode in reachable_modes(&state) {
+        for trigger in all_triggers() {
+            let with_none = transition(&mode, &trigger, &free);
+            let with_some = transition(&mode, &trigger, &held);
+            let expected = match (&with_none, &with_some) {
+                (None, None) => continue,
+                (None, Some(_)) => {
+                    wrong.push(format!("{mode:?} {trigger:?}: only with a save awaited"));
+                    continue;
+                }
+                (Some(step), None) => (step, Guard::NoSaveAwaited),
+                (Some(step), Some(_)) => (step, Guard::Always),
+            };
+            let (step, guard) = expected;
+            let rows = rows_of(&mode, &trigger, false, step);
+            let guards: Vec<Guard> = rows.iter().map(|row| row.guard).collect();
+            if guards != [guard] {
+                wrong.push(format!("{mode:?} {trigger:?}: {guard:?} {guards:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 // 試すモードには、Read、各項目のInputのほか、ドラッグ中のものとそうでないもの、範囲を広げたもののSelectが入る。
 #[test]
 fn the_modes_tried_take_in_drags_and_extended_selections() {
@@ -223,12 +255,18 @@ fn diagram() -> String {
     text[start..end].to_string()
 }
 
-/// An arrow of the diagram: the modes before and after, and the numbers on its label. The
-/// numbers of transitions taken one after the other, as `T11+T08`, are one entry.
+/// The lines of the labels that have no number, as they change none of the mode, the
+/// selection and the items awaiting their save.
+const LINES_WITHOUT_A_NUMBER: [&str; 1] = ["項目の上下移動、インデント"];
+
+/// How a label writes the guard of a line.
+const GUARD_WRITTEN: &str = "[保存待ちがない]";
+
+/// An arrow of the diagram: the modes before and after, and the lines of its label.
 struct Arrow {
     from: ModeKind,
     to: ModeKind,
-    numbers: Vec<Vec<String>>,
+    lines: Vec<String>,
 }
 
 fn kind_named(name: &str) -> ModeKind {
@@ -241,7 +279,7 @@ fn kind_named(name: &str) -> ModeKind {
 }
 
 /// The numbers in a line of a label: `T` and two digits, joined by `+` when the transitions
-/// come one after the other.
+/// come one after the other. Each entry is one way that the line goes.
 fn numbers_in(line: &str) -> Vec<Vec<String>> {
     let is_number =
         |n: &str| n.len() == 3 && n.starts_with('T') && n[1..].chars().all(|c| c.is_ascii_digit());
@@ -259,11 +297,10 @@ fn arrows(diagram: &str) -> Vec<Arrow> {
         .filter_map(|line| {
             let (modes, label) = line.trim().split_once(": ")?;
             let (from, to) = modes.split_once(" --> ")?;
-            let numbers = label.split("<br/>").flat_map(numbers_in).collect();
             Some(Arrow {
                 from: kind_named(from),
                 to: kind_named(to),
-                numbers,
+                lines: label.split("<br/>").map(str::to_string).collect(),
             })
         })
         .collect()
@@ -279,21 +316,47 @@ fn leads(numbers: &[String], from: ModeKind, to: ModeKind) -> bool {
         .any(|row| leads(rest, row.to, to))
 }
 
-// 状態図の矢印のラベルにある番号は、どれも表にあり、矢印の前のモードから後のモードへ行く遷移である。+でつないだ番号は、続けて通ると前から後へ行く。番号はモードの間の8本の矢印のすべてにある。
+/// The guard of the transition `number` from `from`, if the table has it.
+fn guard_of(number: &str, from: ModeKind) -> Option<Guard> {
+    (TRANSITIONS.iter())
+        .find(|row| row.number == number && row.from == from)
+        .map(|row| row.guard)
+}
+
+/// What is wrong with a line of the label of an arrow: a way that does not lead from the mode
+/// before to the mode after, a guard written that the table does not have or the other way
+/// round, or no number.
+fn faults_of(arrow: &Arrow, line: &str) -> Vec<String> {
+    let ways = numbers_in(line);
+    if ways.is_empty() && !LINES_WITHOUT_A_NUMBER.contains(&line) {
+        return vec![format!("{line}: no number")];
+    }
+    let written = line.contains(GUARD_WRITTEN);
+    let mut faults = Vec::new();
+    for numbers in &ways {
+        if !leads(numbers, arrow.from, arrow.to) {
+            faults.push(format!("{line}: {numbers:?} does not lead there"));
+        }
+        let guarded = guard_of(&numbers[0], arrow.from) == Some(Guard::NoSaveAwaited);
+        if guarded != written {
+            faults.push(format!(
+                "{line}: the guard of {} is not as written",
+                numbers[0]
+            ));
+        }
+    }
+    faults
+}
+
+// 状態図の矢印のラベルの行には、どれも番号があり（名前を挙げた、モードを変えない行を除く）、番号は表にあって、矢印の前のモードから後のモードへ行く遷移である。+でつないだ番号は、続けて通ると前から後へ行く。行に書いたガード条件は、1つ目の番号の表のガードと同じである。
 #[test]
 fn the_numbers_of_the_state_diagram_lead_from_the_mode_before_to_the_mode_after() {
     let arrows = arrows(&diagram());
-    let mut wrong = Vec::new();
-    for arrow in &arrows {
-        for numbers in &arrow.numbers {
-            if !leads(numbers, arrow.from, arrow.to) {
-                wrong.push(format!("{:?} --> {:?}: {numbers:?}", arrow.from, arrow.to));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    let numbered = arrows.iter().filter(|a| !a.numbers.is_empty()).count();
-    assert_eq!(numbered, 8);
+    let faults: Vec<String> = (arrows.iter())
+        .flat_map(|arrow| arrow.lines.iter().flat_map(|line| faults_of(arrow, line)))
+        .collect();
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    assert!(!arrows.is_empty());
 }
 
 // ラベルの行からは、番号と、+でつないだ番号だけが読まれ、ほかの語は読まれない。
@@ -301,4 +364,22 @@ fn the_numbers_of_the_state_diagram_lead_from_the_mode_before_to_the_mode_after(
 fn the_numbers_are_read_from_a_line_of_a_label() {
     let read = numbers_in("Ctrl+Z [保存待ちがない] T11+T08, T05 / T07 T1 TAB");
     assert_eq!(read, [vec!["T11", "T08"], vec!["T05"], vec!["T07"]]);
+}
+
+// 番号のない行、書いたガード条件が表と違う行、矢印の前後へ行かない番号は、誤りとして見つかる。
+#[test]
+fn a_line_without_a_number_or_with_a_wrong_guard_or_mode_is_found() {
+    let arrow = Arrow {
+        from: ModeKind::Read,
+        to: ModeKind::Select,
+        lines: Vec::new(),
+    };
+    assert_eq!(
+        faults_of(&arrow, "↓ / ↑ [保存待ちがない] T12"),
+        Vec::<String>::new()
+    );
+    assert_eq!(faults_of(&arrow, "↓ / ↑").len(), 1);
+    assert_eq!(faults_of(&arrow, "↓ / ↑ T12").len(), 1);
+    assert_eq!(faults_of(&arrow, "URL [保存待ちがない] T14").len(), 1);
+    assert_eq!(faults_of(&arrow, "本文を押す T01").len(), 1);
 }
