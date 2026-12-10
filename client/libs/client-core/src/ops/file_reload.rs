@@ -112,7 +112,7 @@ impl AskedAt {
 /// With no editor focused, the keys go back where the hold started, or go when that item is gone
 /// too (ADR 104, 3a): an order to no item would put them into the first field of the page.
 pub fn leave_the_edit(model: &mut Model) -> Cmd {
-    let Some(focused) = model.state.focused_item_id().map(str::to_string) else {
+    let Some(focused) = model.state.input_item_id().map(str::to_string) else {
         return keys_back_where_the_hold_started(model);
     };
     let keys = model.key_relay.hand_over();
@@ -268,8 +268,9 @@ fn save_typed_after(model: &mut Model, id: &str) -> Cmd {
 }
 
 /// Ends the edits of the items that the page read again does not have any more. When the
-/// focused item went, the item before it takes the focus.
+/// item of the Input mode went, the item before it is edited.
 fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
+    let edited = model.state.input_item_id().map(str::to_string);
     let lost: Vec<String> = model
         .state
         .editing_item_ids()
@@ -281,7 +282,7 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
         let ids = std::collections::HashSet::from([id.clone()]);
         crate::ops::steps::take(model, Trigger::ItemsGone { ids });
     }
-    let focused = model.state.focused_item_id()?.to_string();
+    let focused = edited?;
     if !lost.contains(&focused) {
         return None;
     }
@@ -302,8 +303,7 @@ fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
     let edit = Trigger::Edit {
         item: id.to_string(),
     };
-    crate::ops::steps::take(model, edit);
-    model.state.set_focused_item(id, Some(cursor));
+    crate::ops::steps::take_at(model, edit, Some(cursor));
     let order = model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());
     run(move |api| async move { api.focus_editor(Some(id), keys, order).await })

@@ -89,7 +89,7 @@ fn a_broken_transclusion_root_does_not_open_an_editor_when_clicked() {
         place: EditPlace::Markdown(0),
     });
     assert!(!h.model.state.is_editing("t"));
-    assert_eq!(h.model.state.focused_item_id(), None);
+    assert_eq!(h.model.state.input_item_id(), None);
 }
 
 // 矢印キーでの移動は、壊れたルートを飛ばして次の項目へ移る。その先に項目がなければ、今の項目にとどまる。

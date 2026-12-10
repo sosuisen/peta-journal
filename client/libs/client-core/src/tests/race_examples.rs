@@ -585,10 +585,12 @@ impl MoveShell {
         h.edit_item(editing);
         h.focus_takes_time = true;
         let field = items.iter().find(|(id, _)| *id == editing).unwrap().1;
+        // The field took the keyboard as the edit began: the shell carried out that request
+        let seq = h.view().outline.focus_request.map(|request| request.seq);
         MoveShell {
             h,
             orders: 0,
-            seq: None,
+            seq,
             item: editing.into(),
             field: field.into(),
             cursor,

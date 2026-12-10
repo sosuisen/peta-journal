@@ -46,8 +46,7 @@ fn a_file_change_while_editing_shows_the_other_items_as_the_server_has_them() {
 #[test]
 fn a_changed_body_of_an_untouched_edit_comes_as_a_row_and_no_order() {
     let mut h = Harness::with_items(vec![item("a", 1, "0123456789")]);
-    h.edit_item("a");
-    h.model.state.set_focused_item("a", Some(1));
+    h.edit_item_at("a", 1);
     let before = h.model.state.focus_request().cloned();
     server_has(&mut h, vec![item("a", 1, "abc")]);
 
@@ -90,15 +89,14 @@ fn an_item_left_with_unsaved_typing_keeps_its_typed_body() {
 #[test]
 fn an_edited_item_not_typed_into_that_the_server_lost_goes_and_the_focus_moves_up() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
-    h.edit_item("b");
-    h.model.state.set_focused_item("b", Some(1));
+    h.edit_item_at("b", 1);
     server_has(&mut h, vec![item("a", 1, "a")]);
 
     file_changed(&mut h);
 
     assert_eq!(h.bodies(), ["a=a"]);
     assert!(!h.model.state.is_editing("b"));
-    assert_eq!(h.model.state.focused_item_id(), Some("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("a"));
 }
 
 // 打っている編集中の項目がサーバーの版で消えていたら、idを渡さずに、手元の並びの前の項目の後に新しい項目として作られる。別の端末が消した項目を、同じidで生き返らせない（ADR 098）。
@@ -129,7 +127,7 @@ fn the_new_item_takes_the_new_id_in_the_same_place_with_the_typing_and_the_curso
     assert_eq!(h.outline(), ["a:1=a", "new1:2=typed here", "c:1=c"]);
     assert!(h.model.state.is_editing("new1"));
     assert!(!h.model.state.is_editing("b"));
-    assert_eq!(h.model.state.focused_item_id(), Some("new1"));
+    assert_eq!(h.model.state.input_item_id(), Some("new1"));
     let request = h.model.state.focus_request().unwrap();
     assert_eq!(
         (request.item_id.as_str(), request.cursor),
@@ -467,7 +465,7 @@ fn an_undo_of_the_typing_before_the_reload_goes_to_the_new_id() {
     assert!(
         matches!(&undone[0], BatchOpInput::Update { id, body: Some(body), .. } if id == "new1" && body.is_empty())
     );
-    assert_eq!(h.model.state.focused_item_id(), Some("new1"));
+    assert_eq!(h.model.state.input_item_id(), Some("new1"));
 }
 
 // 手元の並びで前にあった項目もサーバーの版になければ、打っている項目はページの最初に新しい項目として作られる。
@@ -489,7 +487,7 @@ fn a_lost_typed_item_whose_item_before_went_too_is_made_first() {
 fn lost_while_typed(body: &str) -> Harness {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 2, ""), item("c", 1, "c")]);
     typed(&mut h, "b", body);
-    h.model.state.set_focused_item("b", Some(4));
+    h.edit_item_at("b", 4);
     server_has(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);
     h
 }
@@ -510,25 +508,27 @@ fn a_typed_item_takes_its_level_and_place_from_the_server() {
     assert!(create_calls(&h.api).is_empty());
 }
 
-// 編集していない項目の本文が読み直しで変わっても、エディタは開かない。フォーカスの印が残っていても、カーソルを奪わない。
+// 編集していない項目の本文が読み直しで変わっても、エディタは開かない。前に編集を終えた項目でも、カーソルを奪わない。
 #[test]
 fn a_changed_body_of_an_item_not_edited_opens_no_editor() {
     let mut h = Harness::with_items(vec![item("a", 1, "a")]);
-    h.model.state.set_focused_item("a", Some(1));
+    h.edit_item_at("a", 1);
+    h.take(crate::outline::transition::Trigger::EditEnded { item: "a".into() });
+    let asked = h.model.state.focus_request().cloned();
     server_has(&mut h, vec![item("a", 1, "from the file")]);
 
     file_changed(&mut h);
 
     assert_eq!(h.bodies(), ["a=from the file"]);
     assert!(h.focused_editor_requests().is_empty());
+    assert_eq!(h.model.state.focus_request().cloned(), asked);
 }
 
 // 打っていない編集中の項目が最初の項目で、サーバーの版で消えていたら、編集は終わり、どのエディタも開かない。
 #[test]
 fn a_lost_first_item_not_typed_into_ends_the_edit_and_opens_no_editor() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
-    h.edit_item("a");
-    h.model.state.set_focused_item("a", Some(1));
+    h.edit_item_at("a", 1);
     server_has(&mut h, vec![item("b", 1, "b")]);
 
     file_changed(&mut h);

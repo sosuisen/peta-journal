@@ -428,7 +428,7 @@ fn the_number_of_the_press_starts_at_zero_and_never_goes_down() {
 /// The item that the core edits, and the item of its last request to put the cursor.
 fn edited(h: &Harness) -> (Option<String>, Option<String>) {
     (
-        h.model.state.focused_item_id().map(str::to_string),
+        h.model.state.input_item_id().map(str::to_string),
         h.model.state.focus_request().map(|r| r.item_id.clone()),
     )
 }
@@ -579,7 +579,7 @@ fn a_late_answer_to_an_order_before_a_click_sends_no_key_to_the_item_of_that_ord
         replayed(&h).last(),
         Some(&(b.clone(), vec!["q".to_string()]))
     );
-    assert_eq!(h.model.state.focused_item_id(), Some("b"));
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
 }
 
 /// Items `a` and `b`, with the hold of an Enter in `a` given back to `b` by a click on `b`
@@ -646,7 +646,6 @@ fn harness_with_an_item_above() -> Harness {
         item("b", 1, "body of b"),
     ]);
     h.edit_item("a");
-    h.model.state.set_focused_item("a", None);
     h.focus_takes_time = true;
     h.hold("ApplyBatch");
     h
@@ -677,7 +676,7 @@ fn keys_held_for_a_split_of_an_item_a_reload_removed_go_back_to_the_item_edited_
         &mut h,
         vec![item("p", 1, "above"), item("b", 1, "body of b")],
     );
-    assert_eq!(h.model.state.focused_item_id(), Some("p"));
+    assert_eq!(h.model.state.input_item_id(), Some("p"));
     h.send(Event::KeyHeld(key("x")));
 
     h.release_held();
@@ -696,7 +695,6 @@ fn keys_held_for_a_split_of_an_item_a_reload_removed_go_back_to_the_item_edited_
 fn keys_held_for_a_join_of_an_item_a_reload_removed_go_back_to_the_item_edited_now() {
     let mut h = harness_with_an_item_above();
     h.edit_item("b");
-    h.model.state.set_focused_item("b", None);
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
@@ -704,7 +702,7 @@ fn keys_held_for_a_join_of_an_item_a_reload_removed_go_back_to_the_item_edited_n
         &mut h,
         vec![item("p", 1, "above"), item("a", 1, "hello world")],
     );
-    assert_eq!(h.model.state.focused_item_id(), Some("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("a"));
     h.send(Event::KeyHeld(key("x")));
 
     h.release_held();
@@ -756,7 +754,7 @@ fn keys_held_for_a_move_of_an_item_a_reload_removed_go_back_to_the_item_edited_n
         &mut h,
         vec![item("p", 1, "above"), item("b", 1, "body of b")],
     );
-    assert_eq!(h.model.state.focused_item_id(), Some("p"));
+    assert_eq!(h.model.state.input_item_id(), Some("p"));
     h.send(Event::KeyHeld(key("x")));
 
     h.release_held();
@@ -773,7 +771,6 @@ fn keys_held_for_a_move_of_an_item_a_reload_removed_go_back_to_the_item_edited_n
 fn keys_held_for_a_move_inside_a_transclusion_no_longer_shown_go_back_to_the_item_edited_now() {
     let mut h = Harness::with_items(vec![item("o", 1, "other page")]);
     h.edit_item("o");
-    h.model.state.set_focused_item("o", None);
     h.model
         .key_relay
         .hold_until_focus(crate::outline::KeyTarget::new("c2", None));
@@ -848,7 +845,7 @@ fn keys_held_when_an_overtaken_reading_finds_no_edit_and_no_origin_go_nowhere() 
 fn keys_held_for_a_refused_split_of_an_item_given_a_new_id_come_back_where_enter_was_pressed() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, ""), item("c", 1, "c")]);
     crate::harness::typed(&mut h, "b", "typed here");
-    h.model.state.set_focused_item("b", Some(4));
+    h.edit_item_at("b", 4);
     h.focus_takes_time = true;
     h.hold("CreateItem");
     read_again(&mut h, vec![item("a", 1, "a"), item("c", 1, "c")]);

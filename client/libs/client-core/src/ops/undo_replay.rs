@@ -298,13 +298,11 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
     // The item edited before the replay may be gone now; a mark left on it would hold back
     // every later reload from another client
     let edit = cursor.as_ref().map(|c| c.item_id.clone());
-    crate::ops::steps::take(model, Trigger::Replayed { edit });
+    let at = cursor.as_ref().map(|c| c.position);
+    crate::ops::steps::take_at(model, Trigger::Replayed { edit }, at);
     let Some(cursor) = cursor else {
         return done();
     };
-    model
-        .state
-        .set_focused_item(&cursor.item_id, Some(cursor.position));
     let id = cursor.item_id.clone();
     let order = model.state.order_focus(Some(&id));
     let keys = model.key_relay.hand_over();

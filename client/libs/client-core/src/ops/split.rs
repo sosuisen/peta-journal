@@ -45,9 +45,7 @@ pub fn handle_enter(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
     if flatmarkdown::has_unclosed_block(before) {
         // Not an edit that moves to another editor, so no keys are held
         let body = format!("{before}\n{after}");
-        model
-            .state
-            .set_focused_item(item_id, Some(char_len(before) + 1));
+        crate::ops::steps::move_cursor(model, item_id, char_len(before) + 1);
         return body_changed(model, item_id, body);
     }
     // The next editor is focused after the next render; keys pressed before that are kept for it
@@ -438,10 +436,9 @@ pub fn show_split(
         .commit(Some(CursorState::new(focus_id, 0)), model.clock_ms);
 
     let (edit, over) = edit_moved(focus_id, item_id);
-    crate::ops::steps::take(model, edit);
-    crate::ops::steps::take(model, over);
     // The caret stays where the text was cut
-    model.state.set_focused_item(focus_id, Some(0));
+    crate::ops::steps::take_at(model, edit, Some(0));
+    crate::ops::steps::take(model, over);
     let order = model.state.order_focus(Some(focus_id));
     let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     let reread = read_again_if_out_of_place(model, &ids);
@@ -550,11 +547,10 @@ pub fn focus_after_split(
     };
     let keys = model.key_relay.hand_over();
     let (edit, over) = edit_moved(&target, item_id);
-    crate::ops::steps::take(model, edit);
+    crate::ops::steps::take_at(model, edit, Some(cursor));
     if target != item_id {
         crate::ops::steps::take(model, over);
     }
-    model.state.set_focused_item(&target, Some(cursor));
     let order = model.state.order_focus(Some(&target));
     run(move |api| async move { api.focus_editor(Some(target), keys, order).await })
 }

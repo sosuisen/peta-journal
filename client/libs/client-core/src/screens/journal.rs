@@ -348,7 +348,6 @@ pub fn edit_moved_item(model: &mut Model, item_id: &str) -> Cmd {
         item: item_id.to_string(),
     };
     crate::ops::steps::take(model, edit);
-    model.state.set_focused_item(item_id, None);
     focus_editor(model, Some(item_id.to_string()))
 }
 

@@ -726,7 +726,7 @@ fn outline<B: BodyModel>(model: &Model, bodies: &Bodies<B>) -> OutlineView<B> {
         selection_mode: state.item_selection_mode(),
         focus_request: state.focus_request().cloned(),
         focus_order: state.focus_order().cloned(),
-        focused_item_id: state.focused_item_id().map(str::to_string),
+        focused_item_id: state.input_item_id().map(str::to_string),
         key_relay_holding: model.key_relay.is_holding(),
         pressed: model.pressed,
         wiki: WikiView {

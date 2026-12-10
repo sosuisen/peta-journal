@@ -793,11 +793,19 @@ impl Harness {
         crate::ops::steps::take(&mut self.model, trigger);
     }
 
-    /// The edit of the item begins: it takes the keys, as after a press on its body, but no
-    /// editor is asked for the focus.
+    /// The edit of the item begins: it takes the keys, as after a press on its body, and its
+    /// editor is asked for the focus with no cursor.
     pub fn edit_item(&mut self, item_id: &str) {
         let item = item_id.to_string();
         self.take(crate::outline::transition::Trigger::Edit { item });
+    }
+
+    /// The edit of the item begins, or goes on, with the cursor `cursor` characters into it, as
+    /// after a press on its body there.
+    pub fn edit_item_at(&mut self, item_id: &str, cursor: usize) {
+        let item = item_id.to_string();
+        let edit = crate::outline::transition::Trigger::Edit { item };
+        crate::ops::steps::take_at(&mut self.model, edit, Some(cursor));
     }
 
     /// The item is edited no more and awaits no save: its save was answered while it took the

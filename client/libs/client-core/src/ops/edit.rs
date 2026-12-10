@@ -346,7 +346,7 @@ pub struct DirtyEdit {
     body: String,
     /// The split of a body of two blocks or more into items (ADR 098).
     split: Option<blocks::BlockSplit>,
-    /// The number of the last focus request when the edit was taken.
+    /// The number of the last time the Input mode was entered, when the edit was taken.
     since: u64,
 }
 
@@ -362,7 +362,7 @@ pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
         item: item.clone(),
         split: blocks::plan(model, item, &body),
         body,
-        since: model.state.focus_seq(),
+        since: model.state.entered_so_far(),
     };
     Some((edit, discard))
 }
@@ -408,7 +408,7 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    let focused = model.state.focused_item_id() == Some(item_id);
+    let focused = model.state.input_item_id() == Some(item_id);
     if model.edits.edit_handovers > 0 && (!focused || model.edits.redraw_handovers > 0) {
         return done();
     }
@@ -516,7 +516,7 @@ fn gone(item_id: &str) -> Trigger {
 fn save_and_close(model: &Model, item: Item) -> Cmd {
     let body = left_text(model, &item);
     let split = blocks::plan(model, &item, &body);
-    let since = model.state.focus_seq();
+    let since = model.state.entered_so_far();
     run(move |api| async move {
         if let Err(e) = save_left_text(&api, &item, &body, split).await {
             log_error(format!("Failed to save item: {e}"));
@@ -526,7 +526,7 @@ fn save_and_close(model: &Model, item: Item) -> Cmd {
 }
 
 /// Switches an item to view mode from inside an async command, unless an edit of it began
-/// after the focus request `since`.
+/// after the time `since` that the Input mode was entered.
 pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
     api.send_event(Event::EditorClosed { item_id, since });
 }
@@ -628,13 +628,10 @@ fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
     let Some(target) = model.key_relay.release(target) else {
         return done();
     };
-    if let Some(cursor) = target.cursor {
-        model.state.set_focused_item(&target.item_id, Some(cursor));
-    }
     let edit = Trigger::Edit {
         item: target.item_id.clone(),
     };
-    steps::take(model, edit);
+    steps::take_at(model, edit, target.cursor);
     focus_editor(model, Some(target.item_id))
 }
 

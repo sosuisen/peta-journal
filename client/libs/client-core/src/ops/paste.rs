@@ -287,9 +287,7 @@ pub fn place_cursor(model: &mut Model, cursor: PasteCursor, fallback: PasteCurso
         Some(_) => cursor,
         None => fallback,
     };
-    model
-        .state
-        .set_focused_item(&cursor.item_id, Some(cursor.position));
+    crate::ops::steps::focus_off_input(model, &cursor.item_id, cursor.position);
     focus_editor(model, Some(cursor.item_id))
 }
 
