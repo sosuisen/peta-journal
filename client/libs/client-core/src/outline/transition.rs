@@ -229,5 +229,132 @@ fn row_next_to<'a>(rows: &'a [ItemRef], item: &str, down: bool) -> Option<&'a st
     rows.get(next).map(|row| row.id.as_str())
 }
 
+/// The kind of a mode, without what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModeKind {
+    Read,
+    Select,
+    Input,
+}
+
+/// When a transition happens, besides its mode and its trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Guard {
+    /// Whether an item awaits its save or not.
+    Always,
+    /// Only while no item awaits its save.
+    NoSaveAwaited,
+}
+
+/// A row of the table of the transitions: the transition `number` takes the mode `from`, on
+/// the trigger named `trigger`, to the mode `to`, and does to the items awaiting their save
+/// what the variant of `Saves` named `saves` does. A number has a row for each mode it starts
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Transition {
+    pub number: &'static str,
+    pub from: ModeKind,
+    pub trigger: &'static str,
+    pub guard: Guard,
+    pub to: ModeKind,
+    pub saves: &'static str,
+}
+
+const fn row(
+    number: &'static str,
+    from: ModeKind,
+    trigger: &'static str,
+    guard: Guard,
+    to: ModeKind,
+    saves: &'static str,
+) -> Transition {
+    Transition {
+        number,
+        from,
+        trigger,
+        guard,
+        to,
+        saves,
+    }
+}
+
+/// Every transition that `transition` takes, numbered. The state diagram of
+/// `docs/edit-modes-web.md` names its arrows by these numbers (ADR 119). A test tries every
+/// trigger of a page on every mode, and finds each step here.
+pub const TRANSITIONS: &[Transition] = {
+    use Guard::*;
+    use ModeKind::*;
+    &[
+        // The edit of an item begins
+        row("T01", Read, "Edit", Always, Input, "Release"),
+        row("T02", Select, "Edit", Always, Input, "Release"),
+        // The item edited before awaits the end of its edit
+        row("T03", Input, "Edit", Always, Input, "ParkAndRelease"),
+        // The item edited already
+        row("T04", Input, "Edit", Always, Input, "Release"),
+        // The edit of the item that takes the keys is over
+        row("T05", Input, "EditOver", Always, Read, "Release"),
+        // The edit of an item awaiting its save is over
+        row("T06", Read, "EditOver", Always, Read, "Release"),
+        row("T06", Select, "EditOver", Always, Select, "Release"),
+        row("T06", Input, "EditOver", Always, Input, "Release"),
+        row("T07", Input, "SaveStarted", Always, Read, "Park"),
+        // An undo or a redo puts the cursor back into an item
+        row("T08", Read, "Replayed", Always, Input, "ReleaseAll"),
+        row("T08", Select, "Replayed", Always, Input, "ReleaseAll"),
+        row("T08", Input, "Replayed", Always, Input, "ReleaseAll"),
+        // An undo or a redo of the selection, or with no cursor
+        row("T09", Read, "Replayed", Always, Read, "ReleaseAll"),
+        row("T09", Input, "Replayed", Always, Read, "ReleaseAll"),
+        row("T10", Select, "Replayed", Always, Select, "ReleaseAll"),
+        row("T11", Read, "PageUndo", NoSaveAwaited, Read, "Keep"),
+        row("T12", Read, "SeenRow", NoSaveAwaited, Select, "Keep"),
+        row("T13", Select, "SeenRow", NoSaveAwaited, Select, "Keep"),
+        row("T14", Read, "UrlItem", Always, Select, "Keep"),
+        row("T15", Select, "UrlItem", Always, Select, "Keep"),
+        row("T16", Read, "StartFromEditor", Always, Select, "ReleaseAll"),
+        row(
+            "T16",
+            Input,
+            "StartFromEditor",
+            Always,
+            Select,
+            "ReleaseAll",
+        ),
+        // A drag that goes on keeps going
+        row(
+            "T17",
+            Select,
+            "StartFromEditor",
+            Always,
+            Select,
+            "ReleaseAll",
+        ),
+        row("T18", Read, "StartDrag", Always, Select, "ReleaseAll"),
+        row("T18", Select, "StartDrag", Always, Select, "ReleaseAll"),
+        row("T18", Input, "StartDrag", Always, Select, "ReleaseAll"),
+        row("T19", Select, "DragTo", Always, Select, "Keep"),
+        row("T20", Select, "DragEnd", Always, Select, "Keep"),
+        row("T21", Select, "StepSelection", Always, Select, "Keep"),
+        row("T22", Select, "ExtendSelection", Always, Select, "Keep"),
+        row("T23", Select, "EndSelection", Always, Read, "Keep"),
+        row("T24", Select, "ClickOutside", Always, Read, "Keep"),
+        row("T25", Read, "PageOpened", Always, Read, "ReleaseAll"),
+        row("T25", Select, "PageOpened", Always, Read, "ReleaseAll"),
+        row("T25", Input, "PageOpened", Always, Read, "ReleaseAll"),
+        // The page that opens then is T25
+        row("T26", Read, "NewDay", NoSaveAwaited, Read, "Keep"),
+        row("T26", Select, "NewDay", NoSaveAwaited, Select, "Keep"),
+        // The item that takes the keys is gone
+        row("T27", Input, "ItemsGone", Always, Read, "Release"),
+        row("T28", Read, "ItemsGone", Always, Read, "Release"),
+        row("T28", Select, "ItemsGone", Always, Select, "Release"),
+        row("T28", Input, "ItemsGone", Always, Input, "Release"),
+        row("T29", Read, "Renamed", Always, Read, "Rename"),
+        row("T29", Select, "Renamed", Always, Select, "Rename"),
+        row("T29", Input, "Renamed", Always, Input, "Rename"),
+    ]
+};
+
 #[cfg(test)]
 mod tests;

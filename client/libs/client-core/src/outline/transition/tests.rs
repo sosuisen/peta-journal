@@ -2,8 +2,6 @@ use super::*;
 use crate::outline::state::OutlineState;
 use crate::testing::{item_with, plain_item};
 
-mod legacy;
-
 /// The ids of the items of the page.
 const IDS: [&str; 6] = ["a", "a1", "a2", "b", "c", "c1"];
 
@@ -82,14 +80,6 @@ fn all_triggers() -> Vec<Trigger> {
     triggers
 }
 
-/// The sets of items awaiting their save that the modes are tried with.
-fn awaiting_sets() -> Vec<HashSet<String>> {
-    [vec![], vec!["b"], vec!["a1", "c1"], vec![GONE]]
-        .into_iter()
-        .map(|ids| ids.into_iter().map(str::to_string).collect())
-        .collect()
-}
-
 /// Read, Input on each item of the page, and every Select that triggers reach from them.
 fn reachable_modes(state: &OutlineState) -> Vec<Mode> {
     let mut modes = vec![Mode::Read];
@@ -124,60 +114,84 @@ fn context_of(state: &OutlineState, awaiting_save: bool) -> Context<'_> {
     }
 }
 
-/// Every mode, set of items awaiting their save and trigger to try: an item that takes the keys
-/// never awaits its save as well.
-fn all_cases(state: &OutlineState) -> Vec<(Mode, HashSet<String>, Trigger)> {
-    let triggers = all_triggers();
-    let mut cases = Vec::new();
-    for mode in reachable_modes(state) {
-        for awaiting in awaiting_sets() {
-            let input = match &mode {
-                Mode::Input { item_id } => Some(item_id),
-                _ => None,
-            };
-            if input.is_some_and(|id| awaiting.contains(id)) {
-                continue;
-            }
-            for trigger in &triggers {
-                cases.push((mode.clone(), awaiting.clone(), trigger.clone()));
-            }
-        }
+fn mode_kind(mode: &Mode) -> ModeKind {
+    match mode {
+        Mode::Read => ModeKind::Read,
+        Mode::Select(_) => ModeKind::Select,
+        Mode::Input { .. } => ModeKind::Input,
     }
-    cases
 }
 
-// どのモードと保存待ちの項目とTriggerの組でも、transitionの結果を当てたモードと保存待ちの項目は、前のメソッドとその呼び出し元のガードが作ったものと同じである。ガードだけのTriggerでは、起きるかどうかも同じである。
+fn trigger_name(trigger: &Trigger) -> &'static str {
+    match trigger {
+        Trigger::Edit { .. } => "Edit",
+        Trigger::EditOver { .. } => "EditOver",
+        Trigger::SaveStarted { .. } => "SaveStarted",
+        Trigger::Replayed { .. } => "Replayed",
+        Trigger::PageUndo => "PageUndo",
+        Trigger::SeenRow { .. } => "SeenRow",
+        Trigger::UrlItem { .. } => "UrlItem",
+        Trigger::StartFromEditor { .. } => "StartFromEditor",
+        Trigger::StartDrag { .. } => "StartDrag",
+        Trigger::DragTo { .. } => "DragTo",
+        Trigger::DragEnd => "DragEnd",
+        Trigger::StepSelection { .. } => "StepSelection",
+        Trigger::ExtendSelection { .. } => "ExtendSelection",
+        Trigger::EndSelection => "EndSelection",
+        Trigger::ClickOutside => "ClickOutside",
+        Trigger::PageOpened => "PageOpened",
+        Trigger::NewDay => "NewDay",
+        Trigger::ItemsGone { .. } => "ItemsGone",
+        Trigger::Renamed { .. } => "Renamed",
+    }
+}
+
+fn saves_name(saves: &Saves) -> &'static str {
+    match saves {
+        Saves::Keep => "Keep",
+        Saves::Park(_) => "Park",
+        Saves::Release(_) => "Release",
+        Saves::ParkAndRelease { .. } => "ParkAndRelease",
+        Saves::ReleaseAll => "ReleaseAll",
+        Saves::Rename { .. } => "Rename",
+    }
+}
+
+/// The rows of the table that the step of `trigger` from `mode` is.
+fn rows_of(mode: &Mode, trigger: &Trigger, awaiting_save: bool, step: &Step) -> Vec<Transition> {
+    let guard_holds = |guard: Guard| guard == Guard::Always || !awaiting_save;
+    (TRANSITIONS.iter().copied())
+        .filter(|row| row.from == mode_kind(mode) && row.trigger == trigger_name(trigger))
+        .filter(|row| row.to == mode_kind(&step.mode) && row.saves == saves_name(&step.saves))
+        .filter(|row| guard_holds(row.guard))
+        .collect()
+}
+
+// どのモードとTriggerと保存待ちのあるなしの組でも、transitionが取る遷移は、番号の表のちょうど1行に当たる。表のどの行にも、当たる組がある。
 #[test]
-fn transition_does_what_the_methods_did() {
+fn every_step_is_one_row_of_the_table_and_every_row_is_taken() {
     let state = page();
-    let mut differences = Vec::new();
-    for (mode, awaiting, trigger) in all_cases(&state) {
-        let mut legacy = legacy::Legacy {
-            mode: mode.clone(),
-            awaiting_save: awaiting.clone(),
-            rows: state.visible_items(),
-            items: state.items(),
-        };
-        let went_on = legacy.run(&trigger);
-        let context = context_of(&state, !awaiting.is_empty());
-        let step = transition(&mode, &trigger, &context);
-        let guard_only = matches!(trigger, Trigger::PageUndo | Trigger::NewDay);
-        let mut new_awaiting = awaiting.clone();
-        let new_mode = match step.clone() {
-            Some(step) => {
-                step.saves.apply_to(&mut new_awaiting);
-                step.mode
+    let mut missing = Vec::new();
+    let mut taken = HashSet::new();
+    for mode in reachable_modes(&state) {
+        for awaiting_save in [false, true] {
+            let context = context_of(&state, awaiting_save);
+            for trigger in all_triggers() {
+                let Some(step) = transition(&mode, &trigger, &context) else {
+                    continue;
+                };
+                match rows_of(&mode, &trigger, awaiting_save, &step)[..] {
+                    [row] => {
+                        taken.insert(row);
+                    }
+                    _ => missing.push(format!("{mode:?} {awaiting_save} {trigger:?}: {step:?}")),
+                }
             }
-            None => mode.clone(),
-        };
-        let same = new_mode == legacy.mode
-            && new_awaiting == legacy.awaiting_save
-            && (!guard_only || went_on == step.is_some());
-        if !same {
-            differences.push(format!("{mode:?} {awaiting:?} {trigger:?}: {step:?}"));
         }
     }
-    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+    let untaken: Vec<&Transition> = TRANSITIONS.iter().filter(|r| !taken.contains(r)).collect();
+    assert!(untaken.is_empty(), "{untaken:?}");
 }
 
 // 試すモードには、Read、各項目のInputのほか、ドラッグ中のものとそうでないもの、範囲を広げたもののSelectが入る。
@@ -195,4 +209,96 @@ fn the_modes_tried_take_in_drags_and_extended_selections() {
     assert!(selections.iter().any(|s| s.is_dragging()));
     assert!(selections.iter().any(|s| !s.is_dragging()));
     assert!(selections.iter().any(|s| s.selected().len() > 3));
+}
+
+/// The state diagram of `docs/edit-modes-web.md`.
+fn diagram() -> String {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/edit-modes-web.md"
+    );
+    let text = std::fs::read_to_string(file).unwrap();
+    let start = text.find("```mermaid").unwrap();
+    let end = start + text[start..].find("\n```\n").unwrap();
+    text[start..end].to_string()
+}
+
+/// An arrow of the diagram: the modes before and after, and the numbers on its label. The
+/// numbers of transitions taken one after the other, as `T11+T08`, are one entry.
+struct Arrow {
+    from: ModeKind,
+    to: ModeKind,
+    numbers: Vec<Vec<String>>,
+}
+
+fn kind_named(name: &str) -> ModeKind {
+    match name {
+        "Read" => ModeKind::Read,
+        "Select" => ModeKind::Select,
+        "Input" => ModeKind::Input,
+        _ => panic!("no mode {name}"),
+    }
+}
+
+/// The numbers in a line of a label: `T` and two digits, joined by `+` when the transitions
+/// come one after the other.
+fn numbers_in(line: &str) -> Vec<Vec<String>> {
+    let is_number =
+        |n: &str| n.len() == 3 && n.starts_with('T') && n[1..].chars().all(|c| c.is_ascii_digit());
+    line.split_whitespace()
+        .map(|word| word.trim_end_matches(','))
+        .filter(|word| word.split('+').all(is_number))
+        .map(|word| word.split('+').map(str::to_string).collect())
+        .collect()
+}
+
+/// The arrows between two modes, with a label.
+fn arrows(diagram: &str) -> Vec<Arrow> {
+    diagram
+        .lines()
+        .filter_map(|line| {
+            let (modes, label) = line.trim().split_once(": ")?;
+            let (from, to) = modes.split_once(" --> ")?;
+            let numbers = label.split("<br/>").flat_map(numbers_in).collect();
+            Some(Arrow {
+                from: kind_named(from),
+                to: kind_named(to),
+                numbers,
+            })
+        })
+        .collect()
+}
+
+/// True when the transitions `numbers`, one after the other, can take `from` to `to`.
+fn leads(numbers: &[String], from: ModeKind, to: ModeKind) -> bool {
+    let Some((first, rest)) = numbers.split_first() else {
+        return from == to;
+    };
+    (TRANSITIONS.iter())
+        .filter(|row| row.number == first && row.from == from)
+        .any(|row| leads(rest, row.to, to))
+}
+
+// 状態図の矢印のラベルにある番号は、どれも表にあり、矢印の前のモードから後のモードへ行く遷移である。+でつないだ番号は、続けて通ると前から後へ行く。番号はモードの間の8本の矢印のすべてにある。
+#[test]
+fn the_numbers_of_the_state_diagram_lead_from_the_mode_before_to_the_mode_after() {
+    let arrows = arrows(&diagram());
+    let mut wrong = Vec::new();
+    for arrow in &arrows {
+        for numbers in &arrow.numbers {
+            if !leads(numbers, arrow.from, arrow.to) {
+                wrong.push(format!("{:?} --> {:?}: {numbers:?}", arrow.from, arrow.to));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let numbered = arrows.iter().filter(|a| !a.numbers.is_empty()).count();
+    assert_eq!(numbered, 8);
+}
+
+// ラベルの行からは、番号と、+でつないだ番号だけが読まれ、ほかの語は読まれない。
+#[test]
+fn the_numbers_are_read_from_a_line_of_a_label() {
+    let read = numbers_in("Ctrl+Z [保存待ちがない] T11+T08, T05 / T07 T1 TAB");
+    assert_eq!(read, [vec!["T11", "T08"], vec!["T05"], vec!["T07"]]);
 }
