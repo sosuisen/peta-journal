@@ -169,6 +169,46 @@ fn a_key_held_with_no_item_edited_goes_nowhere() {
     assert!(replayed(&h).is_empty());
 }
 
+/// Items `a` and `b`, with `a` clicked, so that the edit started as it does in a shell.
+fn clicked_a() -> Harness {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    h
+}
+
+// 編集を終えたあとの読む画面に預けたキーは、最後に編集した項目にも渡らず、コアは預からない。返す先がないためである（ADR 104、3a。ADR 120、決定8）。
+#[test]
+fn a_key_held_after_the_edit_ended_goes_nowhere_not_even_to_the_item_edited_last() {
+    let mut h = clicked_a();
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(!h.view().outline.key_relay_holding);
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert!(h.model.state.input_item_id().is_none());
+}
+
+// 項目の選択の画面に預けたキーは、選択に移る前に編集した項目にも渡らず、コアは預からない。返す先がないためである（ADR 104、3a「選択の画面に移ったとき」。ADR 120、決定8）。
+#[test]
+fn a_key_held_while_items_are_selected_goes_nowhere_not_even_to_the_item_edited_last() {
+    let mut h = clicked_a();
+    h.send(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(!h.view().outline.key_relay_holding);
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert!(h.model.state.item_selection_mode());
+}
+
 /// The cursor of the last request to put the cursor in an editor, with its item.
 fn cursor_asked(h: &Harness) -> Option<(String, Option<usize>)> {
     h.model
