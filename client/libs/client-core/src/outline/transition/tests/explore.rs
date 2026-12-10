@@ -12,7 +12,9 @@
 //!
 //! The rules:
 //! - Every step is one row of the table `TRANSITIONS`.
-//! - The four rules of the exit and entry actions (ADR 120, 2).
+//! - The four rules of the exit and entry actions (ADR 120, 2), and those of the number of the
+//!   time the Input mode was entered (ADR 120, 1): a step into the Input mode takes the next
+//!   number, and the item of the Input mode changes only with it, or by a new id.
 //! - The invariants of the modes that the harness checks after every event
 //!   (`modes::broken_invariants_of`).
 //! - The item of the Input mode never awaits its save at the same time: so it is on main
@@ -24,6 +26,11 @@
 //! code does not do so yet (D1, D2, D4 of the pull request of the second step of ADR 120), and
 //! the fourth step of ADR 120 makes it so.
 //!
+//! A state holds the Input mode with one number entered (`ENTERED`), and a step into the
+//! Input mode takes `NEXT_ENTERED`: the rules check the number of the step, and the state after
+//! it holds `ENTERED` again. So the states stay finite, as `transition` reads only whether the
+//! number stays or changes.
+//!
 //! It runs with the other tests of the transitions:
 //!
 //! ```text
@@ -33,7 +40,7 @@
 //! `--nocapture` shows how many states and steps it went through.
 
 use super::record::mode_text;
-use super::{broken_action_rules, rows_of};
+use super::{broken_action_rules, input, rows_of, NEXT_ENTERED};
 use crate::modes::broken_invariants_of;
 use crate::outline::mode::Mode;
 use crate::outline::state::OutlineState;
@@ -76,18 +83,22 @@ impl State {
     fn holds(&self, id: &str) -> bool {
         let in_mode = match &self.mode {
             Mode::Read => false,
-            Mode::Input { item_id } => item_id == id,
+            Mode::Input { item_id, .. } => item_id == id,
             Mode::Select(s) => s.anchor() == id || s.cursor() == id || s.selected().contains(id),
         };
         in_mode || self.awaiting.contains(id)
     }
 
-    /// The state after `step`.
+    /// The state after `step`, with the Input mode of the number `ENTERED`.
     fn after(&self, step: &Step) -> State {
         let mut awaiting: HashSet<String> = self.awaiting.iter().cloned().collect();
         step.saves.clone().apply_to(&mut awaiting);
+        let mode = match &step.mode {
+            Mode::Input { item_id, .. } => input(item_id),
+            mode => mode.clone(),
+        };
         State {
-            mode: step.mode.clone(),
+            mode,
             awaiting: awaiting.into_iter().collect(),
         }
     }
@@ -110,6 +121,7 @@ fn triggers_on(state: &State) -> Vec<Trigger> {
         ClickOutside,
         PageOpened,
         NewDay,
+        Cursor,
         Replayed { edit: None },
         StepSelection { down: false },
         StepSelection { down: true },
@@ -207,7 +219,7 @@ fn check_step(search: &mut Search, at: usize, taken: &Taken, step: &Step, after:
     if rows_of(&before.mode, trigger, awaiting, step).len() != 1 {
         search.break_at(at, what("the step is not one row of the table"));
     }
-    for rule in broken_action_rules(&before.mode, trigger, step) {
+    for rule in broken_action_rules(&before.mode, trigger, step, NEXT_ENTERED) {
         search.break_at(at, what(&rule));
     }
     let awaiting_set: HashSet<String> = after.awaiting.iter().cloned().collect();
@@ -272,6 +284,7 @@ fn search() -> Search {
             items: page.items(),
             awaiting_save: !state.awaiting.is_empty(),
             unsaved,
+            next_entered: NEXT_ENTERED,
         };
         check_ways_out(&mut search, at, &context(false), transition);
         for &unsaved in unsaved_values(&state) {
@@ -334,9 +347,7 @@ fn a_broken_rule_is_written_with_the_way_to_it() {
         unsaved: false,
     };
     let input = State {
-        mode: Mode::Input {
-            item_id: "a".into(),
-        },
+        mode: input("a"),
         awaiting: BTreeSet::new(),
     };
     search.states.push(input);
@@ -346,7 +357,7 @@ fn a_broken_rule_is_written_with_the_way_to_it() {
     search.break_at(at, "a rule".into());
 
     let written = search.broken.last().unwrap();
-    assert!(written.starts_with("a rule\n  at Input(a) | \n  by [Edit { item: \"a\" }]"));
+    assert!(written.starts_with("a rule\n  at Input(a #1) | \n  by [Edit { item: \"a\" }]"));
 }
 
 // 表にない遷移、入口の動作のない入る遷移、保存待ちのInputの項目は、遷移の確かめで破れとして見つかる。
@@ -362,6 +373,7 @@ fn a_step_out_of_the_table_into_an_awaited_input_item_is_found_broken() {
     };
     let input_a = Mode::Input {
         item_id: "a".into(),
+        entered: NEXT_ENTERED,
     };
     let step = Step {
         mode: input_a.clone(),
@@ -370,7 +382,7 @@ fn a_step_out_of_the_table_into_an_awaited_input_item_is_found_broken() {
         entry: Entry::None,
     };
     let after = State {
-        mode: input_a,
+        mode: input("a"),
         awaiting: BTreeSet::from(["a".to_string()]),
     };
 
@@ -391,6 +403,7 @@ fn a_wait_that_a_way_out_keeps_is_found_broken() {
         items: page.items(),
         awaiting_save: true,
         unsaved: false,
+        next_entered: NEXT_ENTERED,
     };
     let mut search = search_from(State {
         mode: Mode::Read,
