@@ -1,8 +1,8 @@
 //! The record of every step that `transition` takes on the page of the tests: the mode before,
 //! whether an item awaits its save, the trigger, and all of the step. The test of the table
 //! compares kinds only; this record holds what the step holds as well: the ends and the items
-//! of a selection, whether a drag goes on, and the ids that the items awaiting their save gain
-//! and lose.
+//! of a selection, whether a drag goes on, the ids that the items awaiting their save gain and
+//! lose, and the exit and entry actions (ADR 120, 2).
 //!
 //! The record is `client/libs/client-core/records/transitions.json`. Check it with
 //!
@@ -81,11 +81,13 @@ fn the_record_of_the_transitions_is_current() {
                     "none awaiting"
                 };
                 steps.push(format!(
-                    "{} | {awaiting} | {} -> {} | {}",
+                    "{} | {awaiting} | {} -> {} | {} | exit {:?} | entry {:?}",
                     mode_text(&mode),
                     trigger_text(&trigger),
                     mode_text(&step.mode),
-                    saves_text(&step.saves)
+                    saves_text(&step.saves),
+                    step.exit,
+                    step.entry
                 ));
             }
         }

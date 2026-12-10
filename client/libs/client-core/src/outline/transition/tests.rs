@@ -165,6 +165,7 @@ fn rows_of(mode: &Mode, trigger: &Trigger, awaiting_save: bool, step: &Step) -> 
     (TRANSITIONS.iter().copied())
         .filter(|row| row.from == mode_kind(mode) && row.trigger == trigger_name(trigger))
         .filter(|row| row.to == mode_kind(&step.mode) && row.saves == saves_name(&step.saves))
+        .filter(|row| row.exit == step.exit && row.entry == step.entry)
         .filter(|row| guard_holds(row.guard))
         .collect()
 }
@@ -224,6 +225,124 @@ fn the_guard_of_a_row_is_whether_a_save_awaited_holds_the_step_back() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// True when the step from `before` to `after` on `trigger` leaves the item of the Input mode
+/// `before`: the mode after is no Input, or the Input of another item. An item that the server
+/// gave a new id is the same item (ADR 120, 1).
+pub(super) fn leaves_input(before: &Mode, trigger: &Trigger, after: &Mode) -> bool {
+    let Mode::Input { item_id: left } = before else {
+        return false;
+    };
+    match after {
+        Mode::Input { item_id } => {
+            let renamed =
+                matches!(trigger, Trigger::Renamed { old, new } if old == left && new == item_id);
+            item_id != left && !renamed
+        }
+        _ => true,
+    }
+}
+
+/// True when the step from `before` to `after` on `trigger` enters the Input mode: it ends in
+/// the Input mode, and starts out of it or leaves it.
+pub(super) fn enters_input(before: &Mode, trigger: &Trigger, after: &Mode) -> bool {
+    let into_input = matches!(after, Mode::Input { .. });
+    let from_input = matches!(before, Mode::Input { .. });
+    into_input && (!from_input || leaves_input(before, trigger, after))
+}
+
+/// What is wrong with the exit action and the entry action of the step from `before` on
+/// `trigger`, by the four rules of ADR 120, 2. Empty for a step that keeps them.
+pub(super) fn broken_action_rules(before: &Mode, trigger: &Trigger, step: &Step) -> Vec<String> {
+    let after = &step.mode;
+    let mut broken = Vec::new();
+    let leaves = leaves_input(before, trigger, after);
+    if leaves && step.exit == Exit::None {
+        broken.push("a step out of the Input mode has no exit action".to_string());
+    }
+    if !leaves && step.exit != Exit::None {
+        broken.push("a step that stays in or out of the Input mode has an exit action".into());
+    }
+    let enters = enters_input(before, trigger, after);
+    if enters && step.entry != Entry::Focus {
+        broken.push("a step into the Input mode does not ask for the focus".into());
+    }
+    if !enters && step.entry == Entry::Focus {
+        broken.push("a step that does not enter the Input mode asks for the focus".into());
+    }
+    if !matches!(after, Mode::Input { .. }) && step.entry != Entry::None {
+        broken.push("a step out of the Input mode has an entry action".into());
+    }
+    broken
+}
+
+// どのモードとTriggerと保存待ちのあるなしの組でも、transitionの遷移は、ADR 120の決定2の4つの決まりを守る。Inputを出る遷移は、出口の動作（SaveかDiscard）を返し、出ない遷移は返さない。Inputに入る遷移はFocusを返し、入らない遷移は、後がInputならNoneかCursorを、ReadかSelectならNoneを返す。
+#[test]
+fn every_step_out_of_the_input_mode_exits_and_every_step_into_it_asks_for_the_focus() {
+    let state = page();
+    let mut broken = Vec::new();
+    for mode in reachable_modes(&state) {
+        for awaiting_save in [false, true] {
+            let context = context_of(&state, awaiting_save);
+            for trigger in all_triggers() {
+                let Some(step) = transition(&mode, &trigger, &context) else {
+                    continue;
+                };
+                for rule in broken_action_rules(&mode, &trigger, &step) {
+                    broken.push(format!("{mode:?} {trigger:?}: {rule}: {step:?}"));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+// 決定2の決まりを破る遷移は、破れとして見つかる。Inputを出て出口の動作がない、出ないのに出口の動作がある、Inputに入ってFocusがない、ReadでCursorがある。
+#[test]
+fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
+    let input = |id: &str| Mode::Input {
+        item_id: id.to_string(),
+    };
+    let edit_b = Trigger::Edit { item: "b".into() };
+    let step = |mode: Mode, exit: Exit, entry: Entry| Step {
+        mode,
+        saves: Saves::Keep,
+        exit,
+        entry,
+    };
+    let kept = step(input("b"), Exit::Save, Entry::Focus);
+    assert_eq!(
+        broken_action_rules(&input("a"), &edit_b, &kept),
+        Vec::<String>::new()
+    );
+    let no_exit = step(input("b"), Exit::None, Entry::Focus);
+    assert_eq!(broken_action_rules(&input("a"), &edit_b, &no_exit).len(), 1);
+    let exit_kept = step(input("a"), Exit::Save, Entry::None);
+    let edit_a = Trigger::Edit { item: "a".into() };
+    assert_eq!(
+        broken_action_rules(&input("a"), &edit_a, &exit_kept).len(),
+        1
+    );
+    let no_focus = step(input("b"), Exit::None, Entry::Cursor);
+    assert_eq!(
+        broken_action_rules(&Mode::Read, &edit_b, &no_focus).len(),
+        1
+    );
+    let cursor_in_read = step(Mode::Read, Exit::None, Entry::Cursor);
+    assert_eq!(
+        broken_action_rules(&Mode::Read, &Trigger::PageUndo, &cursor_in_read).len(),
+        1
+    );
+    let renamed = Trigger::Renamed {
+        old: "a".into(),
+        new: "b".into(),
+    };
+    let same_item = step(input("b"), Exit::None, Entry::None);
+    assert_eq!(
+        broken_action_rules(&input("a"), &renamed, &same_item),
+        Vec::<String>::new()
+    );
 }
 
 // 試すモードには、Read、各項目のInputのほか、ドラッグ中のものとそうでないもの、範囲を広げたもののSelectが入る。
