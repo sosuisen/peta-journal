@@ -91,7 +91,10 @@ internal sealed partial class RowView : Grid
     /// <summary>The editor has the cursor.</summary>
     private bool hasCursor;
 
-    /// <summary>Tells the GotFocus that only echoes the focus <see cref="TakeCursor"/> gave.</summary>
+    /// <summary>
+    /// Tells the GotFocus that only echoes the focus <see cref="TakeCursor"/> gave, and the GotFocus
+    /// and the LostFocus that come after the field has gained or lost the focus again (#1301).
+    /// </summary>
     private readonly FocusEchoes echoes = new();
 
     /// <summary>The input method is composing text in the editor.</summary>
@@ -171,17 +174,29 @@ internal sealed partial class RowView : Grid
             // What was composed is in the text now
             Typed();
         };
+        // WinUI raises both later, on their own turn of the main thread. The core may have moved
+        // the cursor again before: then the field tells what is true now, and not the event (#1301)
         editor.GotFocus += (_, _) =>
         {
-            if (echoes.GotFocus())
-                EchoedCursor();
-            else
-                GotCursor();
+            switch (echoes.GotFocus(hasFocus: editor.FocusState != FocusState.Unfocused))
+            {
+                case GotFocusIs.Users:
+                    GotCursor();
+                    break;
+                case GotFocusIs.Echo:
+                    EchoedCursor();
+                    break;
+            }
         };
         editor.LostFocus += (_, _) =>
         {
-            echoes.Forget();
-            LostCursor();
+            if (
+                echoes.LostFocus(
+                    hasFocus: editor.FocusState != FocusState.Unfocused,
+                    windowActive: window.Active
+                )
+            )
+                LostCursor();
         };
         // Also when the text box took them: it takes a drag of text, and turns files away
         editor.AddHandler(DragOverEvent, new DragEventHandler(DraggedOver), true);
@@ -265,7 +280,8 @@ internal sealed partial class RowView : Grid
             return;
         var left = model;
         model = null;
-        // A GotFocus after the row comes back, or for another row, is the user's
+        // A GotFocus after the row comes back, or for another row, is not the echo: it is the
+        // user's while the field has the focus, and old when it has not
         echoes.Forget();
         if (left.View == this)
             left.View = null;

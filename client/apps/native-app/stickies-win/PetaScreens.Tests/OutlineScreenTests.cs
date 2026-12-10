@@ -755,14 +755,17 @@ public sealed class OutlineScreenTests
         );
     }
 
-    // 窓がフォーカスを与えたあと、GotFocus が届く前に、行が別の項目に使い回されたら、その GotFocus は、使い回した先の項目の編集の始まりとして、コアに伝わる（#1688、#1710 の見直し）。
+    // 窓がフォーカスを与えたあと、GotFocus が届く前に、行が別の項目に使い回され、入力欄がフォーカスを持ったままなら、その GotFocus は、使い回した先の項目の編集の始まりとして、コアに伝わる。こだまの印は、使い回しで忘れる（#1688、#1710 の見直し M2(a)。2026-12-10 に開発者が決めた形、#1301）。
     [UITestMethod]
     public async Task The_GotFocus_of_a_row_used_again_for_another_item_reaches_the_core()
     {
         await using var screen = await Screen.OpenWritten(Port, "first", "second");
         var view = screen.Items()[1];
         var editor = Screen.EditorOf(view);
-        var first = screen.Rows[0];
+        // The item it is used again for shows its editor, so the field keeps the focus. A row
+        // made here: the core does not edit the item
+        var first = Row.BincodeDeserialize(screen.Rows[0].BincodeSerialize());
+        first.IsEditing = true;
         var gotFocus = false;
         editor.GotFocus += (_, _) => gotFocus = true;
         // In one turn of the UI thread: the window gives the field the focus, and the list
@@ -775,7 +778,78 @@ public sealed class OutlineScreenTests
         await Screen.Until("the GotFocus came", () => gotFocus);
         await Screen.Settled();
 
+        Assert.AreNotEqual(FocusState.Unfocused, editor.FocusState, "the field lost the focus");
         Assert.AreEqual(first.Item.Id, screen.Shell.View.Outline.FocusedItemId, screen.Looks);
+    }
+
+    // 入力欄がまたフォーカスを持っているときに届いた、前の移動の LostFocus は、コアの編集を終えない（#1301、#1852 の見直し）。
+    [UITestMethod]
+    public async Task A_late_LostFocus_of_a_field_that_has_the_focus_again_does_not_end_the_edit()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second", "third");
+        await screen.Edit(1);
+        var second = screen.Items()[1];
+        var third = screen.Items()[2];
+        var secondId = second.ItemId;
+        bool EditsSecond() =>
+            screen.Shell.View.Outline.FocusedItemId == secondId
+            && screen.Shell.View.Outline.Rows.Any(row => row.Item.Id == secondId && row.IsEditing);
+        await Screen.Until("the core edits the second item", EditsSecond);
+        var lost = false;
+        Screen.EditorOf(second).LostFocus += (_, _) => lost = true;
+        // In one turn of the UI thread the focus goes to the third item and back. WinUI sends
+        // the LostFocus of the second item in a later turn, when it has the focus again
+        Assert.IsTrue(third.TakeCursor(int.MaxValue));
+        Assert.IsTrue(second.TakeCursor(int.MaxValue));
+        Assert.IsFalse(lost, "the LostFocus came in the same turn");
+
+        await Screen.Until("the LostFocus came", () => lost);
+        await Screen.Settled();
+
+        Assert.IsTrue(EditsSecond(), screen.Looks);
+    }
+
+    // 編集中に別の付箋の窓へ移ると、編集が終わる。入力欄は、窓を離れてもフォーカスを持つと見えるが、窓が非アクティブのときの LostFocus は、カーソルが離れたことである（#1301、#1852 の見直し）。
+    [UITestMethod]
+    public async Task Going_to_another_sticky_ends_the_edit()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        await screen.Edit(0);
+        var id = screen.Items()[0].ItemId;
+        bool Edits() =>
+            screen.Shell.View.Outline.Rows.Any(row => row.Item.Id == id && row.IsEditing);
+        await Screen.Until("the core edits the first item", Edits);
+        var lost = false;
+        Screen.EditorOf(screen.Items()[0]).LostFocus += (_, _) => lost = true;
+
+        Screen.Press(VirtualKey.N, Held.Control);
+        await Screen.Until("a second sticky is open", () => screen.Desk.Stickies.Count == 2);
+        await Screen.Until("the LostFocus came", () => lost);
+        await Screen.Settled();
+
+        Assert.IsFalse(Edits(), screen.Looks);
+    }
+
+    // 行が別の項目に使い回されて入力欄が隠れ、フォーカスを失ったあとに届いた遅れた GotFocus は、コアに伝えない。使い回した先は、利用者が触れた項目でも、コアが命じた項目でもない（2026-12-10 に開発者が決めた、#1301）。
+    [UITestMethod]
+    public async Task A_late_GotFocus_of_a_field_that_lost_the_focus_again_does_not_reach_the_core()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        var view = screen.Items()[1];
+        var editor = Screen.EditorOf(view);
+        var gotFocus = false;
+        editor.GotFocus += (_, _) => gotFocus = true;
+        // The item it is used again for is not edited: its editor hides, and WinUI takes the
+        // focus away from it before the GotFocus comes
+        Assert.IsTrue(view.TakeCursor(int.MaxValue));
+        view.Show(new RowModel(screen.Rows[0]));
+        Assert.IsFalse(gotFocus, "the GotFocus came before the row was used again");
+
+        await Screen.Until("the GotFocus came", () => gotFocus);
+        await Screen.Settled();
+
+        Assert.AreEqual(FocusState.Unfocused, editor.FocusState, "the field kept the focus");
+        Assert.IsNull(screen.Shell.View.Outline.FocusedItemId, screen.Looks);
     }
 
     // ほかの項目に映されている項目を消すときは、先に確かめる。OKで消える。
