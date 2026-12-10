@@ -213,7 +213,8 @@ pub fn backlink_groups(entries: &[BacklinkEntry]) -> Vec<(Page, Vec<crate::model
 
 /// Selects and scrolls to the item the URL fragment names, when the outline has it. An item
 /// that the user began to edit while the page loaded stays edited, and the screen stays where
-/// it is: the keys go on into that item (#1839).
+/// it is: the keys go on into that item (#1839). So it is while an item awaits its save, and
+/// the item of the URL is not selected later, when the answer to the save comes (#1853).
 pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     let Some(item_id) = item_id else {
         return done();

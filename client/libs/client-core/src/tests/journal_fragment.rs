@@ -2,7 +2,7 @@
 
 use crate::app::{Event, Route};
 use crate::effects::UiOp;
-use crate::harness::Harness;
+use crate::harness::{typed, Harness};
 use crate::model::{JournalPage, Page};
 use crate::testing::item_with;
 
@@ -65,7 +65,55 @@ fn a_journal_read_again_while_an_item_is_edited_neither_selects_nor_scrolls_to_t
     });
     h.ui.clear();
 
-    h.send(Event::JournalLoaded {
+    h.send(journal_read_again());
+
+    assert_eq!(h.model.state.input_item_id(), Some("item-2031-01-02"));
+    assert!(!h.model.state.item_selection_mode());
+    assert!(!h
+        .ui
+        .iter()
+        .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
+}
+
+// 項目をフラグメントに持つジャーナルを読み直す間に項目を編集して終え、その保存の答えより先に読み直しの答えが返ると、フラグメントの項目は選ばれず、画面もそこへ動かず、項目は保存を待ち続ける。保存の答えが返っても、選び直さない（#1853）。
+#[test]
+fn a_journal_read_again_while_an_item_awaits_its_save_neither_selects_nor_scrolls_to_the_fragment()
+{
+    let mut h = Harness::new();
+    h.send(Event::Route {
+        route: Route::Page {
+            name: "2031-01-02".into(),
+            fragment: Some("item-2031-01-02".into()),
+        },
+        today: "2031-01-05".into(),
+    });
+    h.send(Event::EditRequested {
+        item_id: "item-2031-01-02".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    typed(&mut h, "item-2031-01-02", "hello");
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "item-2031-01-02".into(),
+    });
+    h.ui.clear();
+
+    h.send(journal_read_again());
+
+    assert!(!h.model.state.item_selection_mode());
+    assert!(h.model.state.awaiting_save().contains("item-2031-01-02"));
+    assert!(!h
+        .ui
+        .iter()
+        .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
+    h.release_held();
+    assert!(!h.model.state.item_selection_mode());
+    assert!(h.model.state.awaiting_save().is_empty());
+}
+
+/// The answer of the journal of 2031-01-02 read again, with its one item.
+fn journal_read_again() -> Event {
+    Event::JournalLoaded {
         date: "2031-01-02".into(),
         title: "2031年1月2日".into(),
         loaded: Box::new(JournalPage {
@@ -82,12 +130,5 @@ fn a_journal_read_again_while_an_item_is_edited_neither_selects_nor_scrolls_to_t
             })],
             ..Default::default()
         }),
-    });
-
-    assert_eq!(h.model.state.input_item_id(), Some("item-2031-01-02"));
-    assert!(!h.model.state.item_selection_mode());
-    assert!(!h
-        .ui
-        .iter()
-        .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
+    }
 }

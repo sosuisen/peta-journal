@@ -521,6 +521,13 @@ impl OutlineState {
         });
     }
 
+    /// Marks the item as awaiting its save in any mode, past `transition`: a state that no
+    /// transition makes, for the tests of the check of the invariants of the modes.
+    #[cfg(test)]
+    pub fn force_await_save(&mut self, item_id: &str) {
+        self.awaiting_save.insert(item_id.to_string());
+    }
+
     /// Focuses an item and records the cursor the next editor of it opens with.
     pub fn set_focused_item(&mut self, item_id: &str, cursor: Option<usize>) {
         self.focused_item_id = Some(item_id.to_string());
@@ -569,7 +576,7 @@ impl OutlineState {
 
     /// Selects an item together with its subtree, as the item that the URL of the page names
     /// is. A drag that goes on keeps going, from the item. Nothing happens while an item takes
-    /// the keys. The core applies `Trigger::UrlItem` itself (`screens::page::scroll_to_item`).
+    /// the keys or awaits its save. The core applies `Trigger::UrlItem` itself (`screens::page::scroll_to_item`).
     #[cfg(test)]
     pub fn select_subtree(&mut self, item_id: &str) {
         self.apply(Trigger::UrlItem {
