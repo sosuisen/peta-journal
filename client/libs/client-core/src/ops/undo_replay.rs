@@ -298,7 +298,7 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
     // The item edited before the replay may be gone now; a mark left on it would hold back
     // every later reload from another client
     let edit = cursor.as_ref().map(|c| c.item_id.clone());
-    model.state.apply(Trigger::Replayed { edit });
+    crate::ops::steps::take(model, Trigger::Replayed { edit });
     let Some(cursor) = cursor else {
         return done();
     };

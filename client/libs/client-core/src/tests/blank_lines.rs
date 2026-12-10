@@ -59,7 +59,7 @@ fn a_backslash_line_of_a_loaded_body_is_shown_as_a_blank_line() {
 #[test]
 fn the_auto_save_sends_a_blank_line_as_a_backslash_line() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "a\n\nb");
 
     h.fire_timers();
@@ -74,7 +74,7 @@ fn the_auto_save_sends_a_blank_line_as_a_backslash_line() {
 #[test]
 fn a_line_of_backslashes_is_sent_with_one_more() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "a\n\\");
 
     h.fire_timers();
@@ -84,7 +84,7 @@ fn a_line_of_backslashes_is_sent_with_one_more() {
 
 /// Presses Enter in the item "a" at `cursor`.
 fn enter_in_a(h: &mut Harness, cursor: usize) {
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     let now_ms = h.now_ms;
     h.send(Event::EnterPressed {
         item_id: "a".into(),

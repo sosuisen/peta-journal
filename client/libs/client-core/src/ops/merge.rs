@@ -385,8 +385,9 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         .undo
         .commit(Some(CursorState::new(&focused, cursor)), model.clock_ms);
 
-    model.state.add_editing_item(&focused);
-    model.state.remove_editing_item(item_id);
+    let (edit, over) = crate::ops::split::edit_moved(&focused, item_id);
+    crate::ops::steps::take(model, edit);
+    crate::ops::steps::take(model, over);
     model.state.set_focused_item(&focused, Some(cursor));
     let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {

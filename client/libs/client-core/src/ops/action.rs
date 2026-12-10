@@ -9,6 +9,7 @@ use crate::ops::blocks::take_carried;
 use crate::ops::edit::{auto_save_again, focus_editor, save_target_id};
 use crate::ops::file_reload::reload_shown_page;
 use crate::ops::undo_replay::replay_held;
+use crate::outline::transition::Trigger;
 use crux_core::Command;
 
 /// Cycles the task state: normal → task → running → done → normal. One request: the server
@@ -329,7 +330,7 @@ pub async fn request_delete(api: &Api<Event>, item_ids: Vec<String>) {
 /// Shows a deletion the server made, as one undo entry, and leaves the selection. The empty
 /// item the server made on the shown page, when the deletion emptied it, takes the focus.
 pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) -> Cmd {
-    model.state.clear_selection();
+    crate::ops::steps::take(model, Trigger::EndSelection);
     let deleted: Vec<Item> = item_ids
         .iter()
         .filter_map(|id| model.state.get_item_by_id(id))
@@ -340,7 +341,8 @@ pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) 
         model.undo.push_delete(b);
     }
     model.undo.commit(None, model.clock_ms);
-    model.state.delete_items(item_ids);
+    let gone = model.state.delete_items(item_ids);
+    crate::ops::steps::take(model, gone);
     show_empty_item(model, created)
 }
 
@@ -357,7 +359,7 @@ pub fn show_empty_item(model: &mut Model, created: Vec<Item>) -> Cmd {
     };
     let id = empty.id.clone();
     model.state.add_item(empty, &ItemPosition::First);
-    model.state.add_editing_item(&id);
+    crate::ops::steps::take(model, Trigger::Edit { item: id.clone() });
     model.state.set_focused_item(&id, None);
     focus_editor(model, Some(id))
 }

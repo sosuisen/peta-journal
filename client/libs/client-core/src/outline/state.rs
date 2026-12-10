@@ -4,9 +4,10 @@
 
 use super::mode::Mode;
 use super::selection::Selection;
-use super::transition::{transition, Context, Trigger};
+use super::transition::{transition, Context, Step, Trigger};
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, TranscludedTrees};
+use crate::ops::steps::StepKey;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
@@ -318,10 +319,12 @@ impl OutlineState {
 
     // ---- Items ----
 
-    /// Replaces all items and rebuilds the collapsed set from their collapsed flags.
-    /// An edit mark on an item that is not among them is dropped: nothing shown could end
-    /// that edit, and a mark left behind holds back every later reload.
-    pub fn set_items(&mut self, items: Vec<Item>) {
+    /// Replaces all items and rebuilds the collapsed set from their collapsed flags. Returns
+    /// the trigger that drops the edit marks on the items that are not among them, for
+    /// `ops::steps` to take (ADR 120, 3): nothing shown could end those edits, and a mark left
+    /// behind holds back every later reload.
+    #[must_use]
+    pub fn set_items(&mut self, items: Vec<Item>) -> Trigger {
         self.items = items.into_iter().map(Arc::new).collect();
         self.collapsed_item_ids = self
             .items
@@ -332,8 +335,8 @@ impl OutlineState {
         let shown = |id: &str| self.items.iter().any(|i| i.id == id);
         let gone = self.editing_item_ids().into_iter().filter(|id| !shown(id));
         let ids = gone.collect();
-        self.apply(Trigger::ItemsGone { ids });
         self.refresh();
+        Trigger::ItemsGone { ids }
     }
 
     /// Replaces all items, keeping the collapsed set as it is; for lists built from the
@@ -409,7 +412,10 @@ impl OutlineState {
         self.refresh();
     }
 
-    pub fn delete_items(&mut self, item_ids: &[String]) {
+    /// Deletes the items. Returns the trigger that drops their edit marks, for `ops::steps` to
+    /// take (ADR 120, 3).
+    #[must_use]
+    pub fn delete_items(&mut self, item_ids: &[String]) -> Trigger {
         let ids: HashSet<&String> = item_ids.iter().collect();
         self.items.retain(|b| !ids.contains(&b.id));
         // An item of a source page that a transclusion shows is deleted on its page
@@ -417,8 +423,8 @@ impl OutlineState {
             tree.retain(|b| !ids.contains(&b.id));
         }
         let ids = ids.into_iter().cloned().collect();
-        self.apply(Trigger::ItemsGone { ids });
         self.refresh();
+        Trigger::ItemsGone { ids }
     }
 
     /// Atomically removes old items and inserts new items at the target position.
@@ -441,9 +447,11 @@ impl OutlineState {
         self.refresh();
     }
 
-    /// Gives the item `old_id` the id `new_id`, with its edit mark and its focus, as the server
-    /// made it again under a new id (ADR 098). It keeps its place and its body.
-    pub fn rename_item(&mut self, old_id: &str, new_id: &str) {
+    /// Gives the item `old_id` the id `new_id`, with its focus, as the server made it again
+    /// under a new id (ADR 098). It keeps its place and its body. Returns the trigger that moves
+    /// its edit mark, for `ops::steps` to take (ADR 120, 3).
+    #[must_use]
+    pub fn rename_item(&mut self, old_id: &str, new_id: &str) -> Trigger {
         let trees = self.transcluded_trees.values_mut().flatten();
         for slot in self.items.iter_mut().chain(trees) {
             if slot.id == old_id {
@@ -452,10 +460,6 @@ impl OutlineState {
                 *slot = Arc::new(item);
             }
         }
-        self.apply(Trigger::Renamed {
-            old: old_id.to_string(),
-            new: new_id.to_string(),
-        });
         if self.focused_item_id.as_deref() == Some(old_id) {
             self.focused_item_id = Some(new_id.to_string());
         }
@@ -467,6 +471,10 @@ impl OutlineState {
             order.item_id = Some(new_id.to_string());
         }
         self.refresh();
+        Trigger::Renamed {
+            old: old_id.to_string(),
+            new: new_id.to_string(),
+        }
     }
 
     // ---- Transclusion ----
@@ -494,32 +502,6 @@ impl OutlineState {
     }
 
     // ---- Editing, focus, selection ----
-
-    /// Marks an item as edited: it takes the keys. A selection ends then: an item is either
-    /// edited or selected, never both, or the keys of the selection would reach the editor
-    /// (#1838). The item that took the keys before keeps its mark until its edit ends, as it
-    /// awaits its save.
-    pub fn add_editing_item(&mut self, item_id: &str) {
-        self.apply(Trigger::Edit {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// The edit of the item is over, and so is the wait for its save.
-    pub fn remove_editing_item(&mut self, item_id: &str) {
-        self.apply(Trigger::EditOver {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// The edit of the item ended, and its save went to the server: it no longer takes the
-    /// keys, but keeps its mark until the answer. Nothing changes for an item that does not
-    /// take the keys.
-    pub fn await_save(&mut self, item_id: &str) {
-        self.apply(Trigger::SaveStarted {
-            item: item_id.to_string(),
-        });
-    }
 
     /// Marks the item as awaiting its save in any mode, past `transition`: a state that no
     /// transition makes, for the tests of the check of the invariants of the modes.
@@ -574,63 +556,6 @@ impl OutlineState {
         self.refresh();
     }
 
-    /// Selects an item together with its subtree, as the item that the URL of the page names
-    /// is. A drag that goes on keeps going, from the item. Nothing happens while an item takes
-    /// the keys or awaits its save. The core applies `Trigger::UrlItem` itself (`screens::page::scroll_to_item`).
-    #[cfg(test)]
-    pub fn select_subtree(&mut self, item_id: &str) {
-        self.apply(Trigger::UrlItem {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// Starts a keyboard selection from an editor: the item with everything under it, as a
-    /// selected item always comes with its descendants.
-    pub fn start_from_editor(&mut self, item_id: &str) {
-        self.apply(Trigger::StartFromEditor {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// Starts a mouse-drag selection from an editor: the item and its children are selected,
-    /// and the selection follows the mouse until the button is released.
-    pub fn start_drag(&mut self, item_id: &str) {
-        self.apply(Trigger::StartDrag {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// Extends a drag selection from where it started to the item the mouse entered. Nothing
-    /// happens without a drag.
-    pub fn extend_drag_to(&mut self, item_id: &str) {
-        self.apply(Trigger::DragTo {
-            item: item_id.to_string(),
-        });
-    }
-
-    /// The mouse button was released: the selection stays, the drag ends.
-    pub fn end_drag(&mut self) {
-        self.apply(Trigger::DragEnd);
-    }
-
-    /// Moves the cursor of the selection one row up, and selects from where it started to it.
-    pub fn extend_selection_up(&mut self) {
-        self.apply(Trigger::ExtendSelection { down: false });
-    }
-
-    /// Moves the cursor of the selection one row down, and selects from where it started to it.
-    pub fn extend_selection_down(&mut self) {
-        self.apply(Trigger::ExtendSelection { down: true });
-    }
-
-    /// Moves the selection, shrunk to one item with its subtree, to the row above (`down`
-    /// false) or below its cursor. The item becomes where the selection starts as well.
-    /// Nothing happens on the first row going up or the last going down. A move is no
-    /// extension, so it is not kept under the parent (ADR 049).
-    pub fn step_selection(&mut self, down: bool) {
-        self.apply(Trigger::StepSelection { down });
-    }
-
     /// Replaces the selected items, and keeps where the selection starts and its cursor.
     /// Nothing happens while none are selected. Only a test writes the mode other than by
     /// `apply`: no trigger selects items that are no range.
@@ -641,22 +566,17 @@ impl OutlineState {
         }
     }
 
-    /// Ends the selection, and a drag with it.
-    pub fn clear_selection(&mut self) {
-        self.apply(Trigger::EndSelection);
-    }
-
     // ---- Transitions ----
 
     /// Takes the step of `trigger` (ADR 119): the only place that writes the mode and the items
-    /// awaiting their save. False when the step does not happen, and nothing changed.
-    pub fn apply(&mut self, trigger: Trigger) -> bool {
-        let Some(step) = transition(&self.mode, &trigger, &self.context()) else {
-            return false;
-        };
-        self.mode = step.mode;
-        step.saves.apply_to(&mut self.awaiting_save);
-        true
+    /// awaiting their save. Returns the step taken; None when the step does not happen, and
+    /// nothing changed. Only `ops::steps` has the key, so it is the one place that takes steps
+    /// (ADR 120, 3).
+    pub fn apply(&mut self, _key: &StepKey, trigger: Trigger) -> Option<Step> {
+        let step = transition(&self.mode, &trigger, &self.context())?;
+        self.mode = step.mode.clone();
+        step.saves.clone().apply_to(&mut self.awaiting_save);
+        Some(step)
     }
 
     /// True when `trigger` would take a step now. Nothing changes.
@@ -767,22 +687,25 @@ fn compute_visible(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::steps::take_on;
+    use crate::outline::transition::Trigger;
     use crate::testing::{item_with, plain_item};
 
     // idの付け替えは、項目の並びと本文を保ち、編集中の印、フォーカス、カーソルの頼み、エディタを開く指示、トランスクルージョンの木の写しを新しいidに移す。ほかの項目には触れない。
     #[test]
     fn a_rename_moves_the_item_and_its_marks_to_the_new_id() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 2, "typed")]);
+        let _ = state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 2, "typed")]);
         let mut trees = TranscludedTrees::new();
         trees.insert("old".into(), vec![plain_item("old", 1, "typed")]);
         state.set_transcluded_trees(trees);
-        state.add_editing_item("old");
-        state.add_editing_item("a");
+        take_on(&mut state, Trigger::Edit { item: "old".into() });
+        take_on(&mut state, Trigger::Edit { item: "a".into() });
         state.set_focused_item("old", Some(3));
         state.order_focus(Some("old"));
 
-        state.rename_item("old", "new");
+        let renamed = state.rename_item("old", "new");
+        take_on(&mut state, renamed);
 
         let ids: Vec<(&str, &str)> = (state.items().iter())
             .map(|i| (i.id.as_str(), i.body.as_str()))
@@ -800,12 +723,13 @@ mod tests {
     #[test]
     fn new_items_drop_the_marks_of_the_saves_awaited_for_items_gone_only() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
-        state.add_editing_item("a");
-        state.add_editing_item("b");
-        state.await_save("b");
+        let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        take_on(&mut state, Trigger::Edit { item: "a".into() });
+        take_on(&mut state, Trigger::Edit { item: "b".into() });
+        take_on(&mut state, Trigger::SaveStarted { item: "b".into() });
 
-        state.set_items(vec![plain_item("b", 1, "")]);
+        let gone = state.set_items(vec![plain_item("b", 1, "")]);
+        take_on(&mut state, gone);
 
         assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
     }
@@ -814,12 +738,13 @@ mod tests {
     #[test]
     fn deleted_items_lose_the_marks_of_their_saves_awaited_and_others_keep_theirs() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
-        state.add_editing_item("a");
-        state.add_editing_item("b");
-        state.await_save("b");
+        let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        take_on(&mut state, Trigger::Edit { item: "a".into() });
+        take_on(&mut state, Trigger::Edit { item: "b".into() });
+        take_on(&mut state, Trigger::SaveStarted { item: "b".into() });
 
-        state.delete_items(&["a".to_string()]);
+        let gone = state.delete_items(&["a".to_string()]);
+        take_on(&mut state, gone);
 
         assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
     }
@@ -828,11 +753,12 @@ mod tests {
     #[test]
     fn a_rename_leaves_the_focus_on_another_item() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 1, "")]);
+        let _ = state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 1, "")]);
         state.set_focused_item("a", Some(1));
         state.order_focus(Some("a"));
 
-        state.rename_item("old", "new");
+        let renamed = state.rename_item("old", "new");
+        take_on(&mut state, renamed);
 
         assert_eq!(state.focused_item_id(), Some("a"));
         assert_eq!(state.focus_request().unwrap().item_id, "a");
@@ -843,7 +769,7 @@ mod tests {
     #[test]
     fn collapsed_subtrees_are_hidden() {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             item_with("a", 1, |i| i.collapsed = true),
             plain_item("b", 2, ""),
             plain_item("c", 3, ""),
@@ -865,7 +791,7 @@ mod tests {
     #[test]
     fn transclusions_show_the_source_tree() {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             item_with("root", 2, |i| i.transclude_item_id = Some("src".into())),
             plain_item("after", 1, ""),
         ]);
@@ -902,7 +828,7 @@ mod tests {
     #[test]
     fn insertion_positions() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
         state.add_item(plain_item("x", 1, ""), &ItemPosition::after("a"));
         state.add_item(plain_item("y", 1, ""), &ItemPosition::First);
         state.add_item(plain_item("z", 1, ""), &ItemPosition::Last);

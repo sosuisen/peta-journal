@@ -21,7 +21,7 @@ fn key(k: &str) -> DeferredKey {
 /// keyboard only at `take_focus`.
 fn harness() -> Harness {
     let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.focus_takes_time = true;
     h
 }
@@ -241,7 +241,7 @@ fn the_keys_held_for_a_split_the_server_refused_come_back_where_enter_was_presse
 #[test]
 fn the_keys_held_for_a_join_the_server_refused_come_back_where_backspace_was_pressed() {
     let mut h = harness();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.hold("ApplyBatch");
     h.api.fail_next("ApplyBatch", "offline");
     h.send(Event::BackspaceAtStart {
@@ -281,7 +281,7 @@ fn the_keys_held_for_a_move_the_server_refused_come_back_to_the_item() {
 #[test]
 fn the_keys_held_while_the_join_is_asked_come_back_at_a_no() {
     let mut h = harness();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.confirm = false;
     h.api.answer_next(
         "TranscludedItems",
@@ -306,7 +306,7 @@ fn the_keys_held_while_the_join_is_asked_come_back_at_a_no() {
 #[test]
 fn the_keys_held_for_a_join_into_an_unclosed_block_come_back_where_backspace_was_pressed() {
     let mut h = Harness::with_items(vec![item("a", 1, "```"), item("b", 1, "code")]);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.focus_takes_time = true;
     h.hold("TranscludedItems");
     h.send(Event::BackspaceAtStart {
@@ -346,7 +346,7 @@ fn the_keys_held_when_the_edit_of_the_ordered_item_ends_come_back_where_the_hold
 #[test]
 fn the_keys_held_for_a_join_whose_other_item_went_come_back_where_backspace_was_pressed() {
     let mut h = harness();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.hold("TranscludedItems");
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
@@ -645,7 +645,7 @@ fn harness_with_an_item_above() -> Harness {
         item("a", 1, "hello world"),
         item("b", 1, "body of b"),
     ]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.state.set_focused_item("a", None);
     h.focus_takes_time = true;
     h.hold("ApplyBatch");
@@ -695,7 +695,7 @@ fn keys_held_for_a_split_of_an_item_a_reload_removed_go_back_to_the_item_edited_
 #[test]
 fn keys_held_for_a_join_of_an_item_a_reload_removed_go_back_to_the_item_edited_now() {
     let mut h = harness_with_an_item_above();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.model.state.set_focused_item("b", None);
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
@@ -772,7 +772,7 @@ fn keys_held_for_a_move_of_an_item_a_reload_removed_go_back_to_the_item_edited_n
 #[test]
 fn keys_held_for_a_move_inside_a_transclusion_no_longer_shown_go_back_to_the_item_edited_now() {
     let mut h = Harness::with_items(vec![item("o", 1, "other page")]);
-    h.model.state.add_editing_item("o");
+    h.edit_item("o");
     h.model.state.set_focused_item("o", None);
     h.model
         .key_relay

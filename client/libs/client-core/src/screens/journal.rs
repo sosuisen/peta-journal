@@ -96,7 +96,7 @@ fn show_journal(model: &mut Model, date: String, title: String, loaded: JournalP
     j.loaded_dates.clear();
     j.loaded_dates.insert(date);
     let focus_item_id = j.focus_item_id.clone();
-    model.state.set_items(loaded.items);
+    crate::ops::steps::set_items(model, loaded.items);
     model.state.set_transcluded_trees(loaded.transcluded_trees);
     model.headings_state = LoadState::Loaded;
     let mut cmds = vec![
@@ -344,7 +344,10 @@ fn show_cross_day_move(model: &mut Model, moved: CrossDayMove) -> Cmd {
 
 /// The day an item moved to is shown: the item is edited there.
 pub fn edit_moved_item(model: &mut Model, item_id: &str) -> Cmd {
-    model.state.add_editing_item(item_id);
+    let edit = crate::outline::transition::Trigger::Edit {
+        item: item_id.to_string(),
+    };
+    crate::ops::steps::take(model, edit);
     model.state.set_focused_item(item_id, None);
     focus_editor(model, Some(item_id.to_string()))
 }

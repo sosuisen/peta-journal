@@ -150,7 +150,7 @@ mod mode_check_tests {
     #[should_panic(expected = "AwaitingSaveWhileSelected")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-        h.model.state.select_subtree("a");
+        h.take(crate::outline::transition::Trigger::UrlItem { item: "a".into() });
         h.model.state.force_await_save("b");
 
         h.send(Event::SelectionMouseUp);
@@ -774,7 +774,7 @@ impl Harness {
     /// A harness with items on a doc page, like most Angular specs start.
     pub fn with_items(items: Vec<Item>) -> Harness {
         let mut h = Harness::new();
-        h.model.state.set_items(items);
+        crate::ops::steps::set_items(&mut h.model, items);
         h.model.screen = crate::app::Screen::Page(crate::app::PageState {
             page_name: "test-page".into(),
             page: Some(Page {
@@ -786,6 +786,18 @@ impl Harness {
             ..Default::default()
         });
         h
+    }
+
+    /// Takes the step of `trigger` on the outline, as the handler of an event does (ADR 120, 3).
+    pub fn take(&mut self, trigger: crate::outline::transition::Trigger) {
+        crate::ops::steps::take(&mut self.model, trigger);
+    }
+
+    /// The edit of the item begins: it takes the keys, as after a press on its body, but no
+    /// editor is asked for the focus.
+    pub fn edit_item(&mut self, item_id: &str) {
+        let item = item_id.to_string();
+        self.take(crate::outline::transition::Trigger::Edit { item });
     }
 
     /// The view model as the shell would get it now.
@@ -1014,7 +1026,7 @@ pub fn create_calls(api: &FakeApi) -> Vec<(String, String, i32, String)> {
 /// Types `body` into the editor of the item, as a key press does: the editor is open and
 /// the text is shown at once, with its auto-save pending.
 pub fn typed(h: &mut Harness, item_id: &str, body: &str) {
-    h.model.state.add_editing_item(item_id);
+    h.edit_item(item_id);
     let now = h.now_ms;
     h.send(Event::BodyChanged {
         item_id: item_id.into(),

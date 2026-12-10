@@ -15,5 +15,6 @@ pub mod paste_plan;
 pub mod renamed_ids;
 pub mod split;
 pub mod split_plan;
+pub mod steps;
 pub mod undo_replay;
 pub mod wiki;

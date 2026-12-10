@@ -208,7 +208,7 @@ fn the_answer_to_a_move_of_items_no_longer_shown_changes_nothing() {
 #[test]
 fn the_edit_goes_on_in_the_moved_item_though_its_editor_blurs_when_it_is_drawn_again() {
     let mut h = page_harness();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.blurs_when_drawn = Some("b".into());
     h.send(Event::MoveUp {
         item_id: "b".into(),

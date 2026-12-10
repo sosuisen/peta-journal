@@ -194,7 +194,7 @@ fn clicking_another_item_splits_the_body_of_the_one_left() {
 #[test]
 fn finishing_the_edit_of_a_stored_body_of_two_blocks_splits_it_without_typing() {
     let mut h = Harness::with_items(vec![item("a", 1, "para\n- item"), item("d", 1, "d")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     finish(&mut h, "a");
     assert_eq!(
         batch_calls(&h.api),
@@ -235,7 +235,7 @@ fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
 fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "para\n- item");
-    h.model.state.remove_editing_item("a");
+    h.take(crate::outline::transition::Trigger::EditOver { item: "a".into() });
     h.send(Event::Closing);
     assert_eq!(
         batch_calls(&h.api),

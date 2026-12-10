@@ -277,9 +277,8 @@ impl World {
         may_fail: &[&'static str],
     ) -> World {
         let mut model = Model::default();
-        model
-            .state
-            .set_items(items.iter().map(|(id, body)| item(id, 1, body)).collect());
+        let shown = items.iter().map(|(id, body)| item(id, 1, body)).collect();
+        crate::ops::steps::set_items(&mut model, shown);
         model.screen = crate::app::Screen::Page(crate::app::PageState {
             page_name: "test-page".into(),
             page: Some(Page {

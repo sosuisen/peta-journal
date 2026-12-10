@@ -97,7 +97,7 @@ fn a_broken_transclusion_root_does_not_open_an_editor_when_clicked() {
 fn arrow_navigation_skips_a_broken_transclusion_root() {
     let transclusion = item_with("t", 1, |i| i.transclude_item_id = Some("gone".into()));
     let mut h = Harness::with_items(vec![item("a", 1, ""), transclusion, item("b", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::NavigateDown {
         item_id: "a".into(),
         cursor: 0,
@@ -113,7 +113,7 @@ fn arrow_navigation_skips_a_broken_transclusion_root() {
 
     let transclusion = item_with("t", 1, |i| i.transclude_item_id = Some("gone".into()));
     let mut h = Harness::with_items(vec![item("a", 1, ""), transclusion]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::NavigateDown {
         item_id: "a".into(),
         cursor: 0,

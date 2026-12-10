@@ -851,7 +851,7 @@ fn undo_of_a_move_keeps_the_editor_of_the_moved_item_open() {
     h.model
         .undo
         .record_updates("move", [(&at("a", "a", 1), &at("a", "c", 1))], 0);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.blurs_when_drawn = Some("a".into());
 
     h.send(Event::Undo);
@@ -918,7 +918,7 @@ fn a_collapse_change_also_flips_the_collapsed_set() {
 #[test]
 fn an_undo_right_after_typing_drops_the_pending_save_of_the_typed_text() {
     let mut h = Harness::with_items(vec![item("a", 1, "old")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.state.set_focused_item("a", None);
     h.send(Event::BodyChanged {
         item_id: "a".into(),
@@ -1077,7 +1077,7 @@ fn enter(h: &mut Harness, item_id: &str, cursor: usize) {
 #[test]
 fn undoing_an_enter_leaves_only_the_returned_item_being_edited() {
     let mut h = Harness::with_items(vec![item("a", 1, "abc")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 3);
     assert!(h.model.state.is_editing("inserted1"));
 
@@ -1091,7 +1091,7 @@ fn undoing_an_enter_leaves_only_the_returned_item_being_edited() {
 #[test]
 fn redoing_an_enter_leaves_only_the_new_item_being_edited() {
     let mut h = Harness::with_items(vec![item("a", 1, "abc")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 3);
     h.send(Event::Undo);
 

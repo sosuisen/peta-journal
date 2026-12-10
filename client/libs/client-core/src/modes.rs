@@ -36,16 +36,19 @@ pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::steps::take;
+    use crate::outline::transition::Trigger;
     use crate::testing::plain_item;
 
     /// A model with the items `a`, its child `a1`, and `b`.
     fn model() -> Model {
         let mut model = Model::default();
-        model.state.set_items(vec![
+        let items = vec![
             plain_item("a", 1, ""),
             plain_item("a1", 2, ""),
             plain_item("b", 1, ""),
-        ]);
+        ];
+        crate::ops::steps::set_items(&mut model, items);
         model
     }
 
@@ -62,7 +65,7 @@ mod tests {
     #[test]
     fn a_model_with_an_item_selected_is_select_and_keeps_the_invariants() {
         let mut model = model();
-        model.state.select_subtree("a");
+        take(&mut model, Trigger::UrlItem { item: "a".into() });
 
         assert!(matches!(shown_mode(&model), Mode::Select(_)));
         assert_eq!(broken_invariants(&model), []);
@@ -72,7 +75,7 @@ mod tests {
     #[test]
     fn a_model_with_an_item_edited_is_input_and_keeps_the_invariants() {
         let mut model = model();
-        model.state.add_editing_item("a");
+        take(&mut model, Trigger::Edit { item: "a".into() });
 
         assert_eq!(
             shown_mode(&model),
@@ -87,8 +90,8 @@ mod tests {
     #[test]
     fn a_model_with_an_item_awaiting_its_save_only_is_read_and_keeps_the_invariants() {
         let mut model = model();
-        model.state.add_editing_item("a");
-        model.state.await_save("a");
+        take(&mut model, Trigger::Edit { item: "a".into() });
+        take(&mut model, Trigger::SaveStarted { item: "a".into() });
 
         assert_eq!(shown_mode(&model), &Mode::Read);
         assert_eq!(broken_invariants(&model), []);
@@ -98,7 +101,7 @@ mod tests {
     #[test]
     fn a_model_selecting_by_a_drag_keeps_the_invariants() {
         let mut model = model();
-        model.state.start_drag("a");
+        take(&mut model, Trigger::StartDrag { item: "a".into() });
 
         assert_eq!(broken_invariants(&model), []);
     }
@@ -107,7 +110,7 @@ mod tests {
     #[test]
     fn a_model_selecting_items_while_an_item_awaits_its_save_breaks_an_invariant() {
         let mut model = model();
-        model.state.select_subtree("a");
+        take(&mut model, Trigger::UrlItem { item: "a".into() });
         model.state.force_await_save("b");
 
         assert_eq!(

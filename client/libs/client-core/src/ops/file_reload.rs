@@ -10,6 +10,7 @@ use crate::model::{Item, ItemPosition, PageWithItems};
 use crate::ops::edit::{
     cancel_save, keys_back_where_the_hold_started, record_typing, show_parsed, typed_body,
 };
+use crate::outline::transition::Trigger;
 use crate::outline::tree::is_out_of_place;
 use crux_core::Command;
 
@@ -236,7 +237,8 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     };
     let typed_meanwhile = model.edits.pending_saves.contains_key(lost_id);
     let cancel = cancel_save(model, lost_id);
-    model.state.rename_item(lost_id, &made.id);
+    let renamed = model.state.rename_item(lost_id, &made.id);
+    crate::ops::steps::take(model, renamed);
     model.key_relay.rename(lost_id, &made.id);
     (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
     if let Some(told) = model.edits.told.remove(lost_id) {
@@ -277,7 +279,8 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
         .cloned()
         .collect();
     for id in &lost {
-        model.state.remove_editing_item(id);
+        let ids = std::collections::HashSet::from([id.clone()]);
+        crate::ops::steps::take(model, Trigger::ItemsGone { ids });
     }
     let focused = model.state.focused_item_id()?.to_string();
     if !lost.contains(&focused) {
@@ -297,7 +300,10 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
 
 /// Puts the cursor into the editor of an item, `cursor` characters into its body.
 fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
-    model.state.add_editing_item(id);
+    let edit = Trigger::Edit {
+        item: id.to_string(),
+    };
+    crate::ops::steps::take(model, edit);
     model.state.set_focused_item(id, Some(cursor));
     let order = model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());

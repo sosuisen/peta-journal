@@ -8,7 +8,7 @@ use crate::testing::item_with;
 
 fn harness() -> Harness {
     let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h
 }
 
@@ -102,7 +102,7 @@ fn enter_in_the_middle_keeps_the_text_before_the_cursor_and_moves_the_rest_below
 #[test]
 fn enter_at_the_start_of_a_later_line_leaves_no_newline_at_the_end_of_the_item_above() {
     let mut h = Harness::with_items(vec![item("a", 1, "abc\ndef")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 4);
     assert_eq!(h.bodies(), ["a=abc", "inserted1=def"]);
 }
@@ -111,7 +111,7 @@ fn enter_at_the_start_of_a_later_line_leaves_no_newline_at_the_end_of_the_item_a
 #[test]
 fn enter_inside_an_open_code_fence_adds_a_line_instead_of_an_item() {
     let mut h = Harness::with_items(vec![item("a", 1, "```\n日本語\n```")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 7);
     assert_eq!(h.bodies(), ["a=```\n日本語\n\n```"]);
     assert_eq!(h.focus_cursor(), Some(8));
@@ -131,7 +131,7 @@ fn enter_inside_an_open_code_fence_adds_a_line_instead_of_an_item() {
 fn enter_inside_any_open_block_adds_a_line_instead_of_an_item() {
     for body in ["```math\nx\n```", ">>>\nab\n>>>", "<!--\nab\n-->"] {
         let mut h = Harness::with_items(vec![item("a", 1, body)]);
-        h.model.state.add_editing_item("a");
+        h.edit_item("a");
         let cursor = body.find('\n').unwrap() + 2;
         enter(&mut h, "a", cursor);
         let (before, after) = body.split_at(cursor);
@@ -144,7 +144,7 @@ fn enter_inside_any_open_block_adds_a_line_instead_of_an_item() {
 #[test]
 fn enter_before_an_unclosed_block_sends_the_rest_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "a\n>>>\nb");
     enter(&mut h, "a", 1);
     assert_eq!(
@@ -161,7 +161,7 @@ fn enter_before_an_unclosed_block_sends_the_rest_closed() {
 fn enter_inside_an_unclosed_note_alert_adds_a_line_instead_of_an_item() {
     let body = ">>> [!NOTE] Title\nab";
     let mut h = Harness::with_items(vec![item("a", 1, body)]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 19);
     assert_eq!(h.bodies(), ["a=>>> [!NOTE] Title\na\nb"]);
     assert_eq!(h.focus_cursor(), Some(20));
@@ -172,7 +172,7 @@ fn enter_inside_an_unclosed_note_alert_adds_a_line_instead_of_an_item() {
 #[test]
 fn enter_before_an_unclosed_note_alert_sends_the_rest_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "a\n>>> [!NOTE] Title\nb");
     enter(&mut h, "a", 1);
     assert_eq!(
@@ -191,7 +191,7 @@ fn enter_before_an_unclosed_note_alert_sends_the_rest_closed() {
 #[test]
 fn enter_after_a_closed_code_fence_splits_the_item() {
     let mut h = Harness::with_items(vec![item("a", 1, "```\ncode\n```\nafter")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 12);
     assert_eq!(h.bodies(), ["a=```\ncode\n```", "inserted1=\nafter"]);
 }
@@ -282,7 +282,7 @@ fn a_cursor_past_the_end_of_the_body_is_an_enter_at_its_end() {
 #[test]
 fn enter_in_an_empty_item_puts_the_empty_item_below() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "b")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 0);
     assert_eq!(
         batches(&h)[0][1],
@@ -474,7 +474,7 @@ fn one_undo_removes_all_the_items_one_enter_made() {
 #[test]
 fn undo_of_an_enter_at_the_start_of_a_later_line_puts_the_newline_back() {
     let mut h = Harness::with_items(vec![item("a", 1, "abc\ndef")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     enter(&mut h, "a", 4);
 
     h.send(Event::Undo);
@@ -736,7 +736,7 @@ fn the_rest_of_a_transclusion_with_own_children_is_the_first_child_of_its_source
 #[test]
 fn the_edit_moves_to_the_new_item_below_the_transclusion_once_the_page_is_read_again() {
     let mut h = transclusion_harness(vec![item("b", 1, "")]);
-    h.model.state.add_editing_item("c");
+    h.edit_item("c");
     h.api
         .answer_next("ApplyBatch", split_on_source_answer("c", "child", "page1"));
     h.api.answer_next(
@@ -929,7 +929,7 @@ fn enter_at_the_end_of_a_transclusion_that_shows_children_puts_the_empty_item_in
 /// below "s", where the host page does not show it.
 fn split_that_leaves_the_page() -> Harness {
     let mut h = transclusion_of(Vec::new(), vec![source("s", 1, "shown")]);
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     h.api
         .answer_next("ApplyBatch", split_on_source_answer("s", "sho", "src"));
     h.api.answer_next(
@@ -1034,7 +1034,7 @@ fn the_page_read_again_is_the_page_of_the_transclusion() {
 #[test]
 fn text_typed_into_a_transclusion_and_not_saved_yet_travels_in_the_split() {
     let mut h = transclusion_harness(Vec::new());
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     typed(&mut h, "root", "shown typed");
     enter(&mut h, "root", "shown ty".len());
     assert_eq!(batches(&h)[0][0], update("s", "shown ty"));
@@ -1050,7 +1050,7 @@ fn text_typed_into_a_transclusion_and_not_saved_yet_travels_in_the_split() {
 #[test]
 fn after_a_failed_split_the_text_typed_into_a_transclusion_is_auto_saved_again() {
     let mut h = transclusion_harness(Vec::new());
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     typed(&mut h, "root", "shown typed");
     h.api.fail_next("ApplyBatch", "offline");
     enter(&mut h, "root", 8);
@@ -1241,7 +1241,7 @@ fn undo_and_redo_of_an_enter_make_the_item_again_where_it_was_after_the_server_r
             i.idx = "a5".into();
         }),
     ]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     let at = |id: &str, idx: &str| item_with(id, 1, |i| i.idx = idx.into());
     h.api.answer_next(
         "ApplyBatch",

@@ -86,7 +86,7 @@ fn an_item_selected_from_the_page_is_selected_with_its_children_and_scrolled_int
 #[test]
 fn no_item_is_selected_from_the_page_while_an_item_is_edited() {
     let mut h = outline();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
 
     select(&mut h, "a");
 
@@ -219,7 +219,7 @@ fn enter_on_a_transclusion_whose_source_is_gone_does_nothing() {
 /// moved to no other item.
 fn dragged_and_released_over_b() -> Harness {
     let mut h = outline();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.send(Event::DragBeyondBounds {
         item_id: "b".into(),
     });
@@ -333,7 +333,7 @@ fn down_on_the_page_with_an_item_seen_that_is_gone_selects_nothing() {
 #[test]
 fn down_on_the_page_while_an_item_is_edited_does_nothing() {
     let mut h = outline();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
 
     down_on_the_page(&mut h, "a");
 
@@ -358,12 +358,12 @@ fn enter_on_a_cursor_whose_item_is_gone_does_nothing() {
 #[test]
 fn a_drag_ends_with_the_selection_when_an_edit_begins_in_the_middle_of_it() {
     let mut h = outline();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.send(Event::DragBeyondBounds {
         item_id: "b".into(),
     });
     // An answer that comes in the middle of the drag edits an item, as an undo does
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
 
     h.send(Event::ItemMouseEnter {
         item_id: "d".into(),

@@ -20,7 +20,7 @@ fn root_atlas_of(items: Vec<Item>) -> Harness {
     let mut h = showing_atlas(atlas_doc(""));
     h.model.sidebar.index_pages = vec![doc("", "one")];
     h.model.sidebar.index_state = LoadState::Loaded;
-    h.model.state.set_items(items);
+    crate::ops::steps::set_items(&mut h.model, items);
     h
 }
 

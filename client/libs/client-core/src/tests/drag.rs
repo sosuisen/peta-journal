@@ -146,7 +146,7 @@ fn a_new_press_after_a_selection_starts_a_new_drag() {
 #[test]
 fn a_drag_that_starts_a_selection_saves_the_typed_text() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hello");
 
     h.send(Event::DragBeyondBounds {

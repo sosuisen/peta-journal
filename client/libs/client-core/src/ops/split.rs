@@ -18,6 +18,7 @@ use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replac
 use crate::ops::level;
 use crate::ops::outline_events::body_changed;
 use crate::ops::split_plan::{self, SplitPlan, Transclusion};
+use crate::outline::transition::Trigger;
 use crate::outline::tree::{
     has_sibling_below, place_of_split_off_items, position_before, transclusion_context_of,
 };
@@ -373,6 +374,18 @@ impl EnterBatch {
     }
 }
 
+/// The triggers of an edit that moves from the item `from` to the item `to`: the edit of `to`
+/// begins, and that of `from` is over.
+pub fn edit_moved(to: &str, from: &str) -> (Trigger, Trigger) {
+    let edit = Trigger::Edit {
+        item: to.to_string(),
+    };
+    let over = Trigger::EditOver {
+        item: from.to_string(),
+    };
+    (edit, over)
+}
+
 /// Shows what the server wrote for a split, records it as one undo entry, and moves the edit
 /// to the new item `focus_id`. `places` say where the new items go here.
 pub fn show_split(
@@ -424,8 +437,9 @@ pub fn show_split(
         .undo
         .commit(Some(CursorState::new(focus_id, 0)), model.clock_ms);
 
-    model.state.add_editing_item(focus_id);
-    model.state.remove_editing_item(item_id);
+    let (edit, over) = edit_moved(focus_id, item_id);
+    crate::ops::steps::take(model, edit);
+    crate::ops::steps::take(model, over);
     // The caret stays where the text was cut
     model.state.set_focused_item(focus_id, Some(0));
     let order = model.state.order_focus(Some(focus_id));
@@ -535,9 +549,10 @@ pub fn focus_after_split(
         return keys_back_where_the_hold_started(model);
     };
     let keys = model.key_relay.hand_over();
-    model.state.add_editing_item(&target);
+    let (edit, over) = edit_moved(&target, item_id);
+    crate::ops::steps::take(model, edit);
     if target != item_id {
-        model.state.remove_editing_item(item_id);
+        crate::ops::steps::take(model, over);
     }
     model.state.set_focused_item(&target, Some(cursor));
     let order = model.state.order_focus(Some(&target));

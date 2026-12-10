@@ -167,11 +167,13 @@ fn last_under_parent(items: &[ItemRef], idx: usize) -> usize {
 mod tests {
     use super::super::state::OutlineState;
     use crate::model::TranscludedTrees;
+    use crate::ops::steps::take_on;
+    use crate::outline::transition::Trigger;
     use crate::testing::{item_with, plain_item};
 
     fn state() -> OutlineState {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             plain_item("a", 1, ""),
             plain_item("b", 2, ""),
             plain_item("c", 2, ""),
@@ -191,16 +193,16 @@ mod tests {
     #[test]
     fn shift_up_pulls_in_whole_subtrees() {
         let mut state = state();
-        state.start_from_editor("d");
+        take_on(&mut state, Trigger::StartFromEditor { item: "d".into() });
         assert!(state.item_selection_mode());
         assert_eq!(selected(&state), ["d"]);
-        state.extend_selection_up();
+        take_on(&mut state, Trigger::ExtendSelection { down: false });
         assert_eq!(selected(&state), ["a", "b", "c", "d"]);
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["d"]);
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["d", "e"]);
-        state.clear_selection();
+        take_on(&mut state, Trigger::EndSelection);
         assert!(!state.item_selection_mode());
         assert!(state.selected_item_ids().is_empty());
     }
@@ -209,12 +211,12 @@ mod tests {
     #[test]
     fn drag_selection_follows_the_mouse() {
         let mut state = state();
-        state.start_drag("a");
+        take_on(&mut state, Trigger::StartDrag { item: "a".into() });
         assert_eq!(selected(&state), ["a", "b", "c"]);
-        state.extend_drag_to("e");
+        take_on(&mut state, Trigger::DragTo { item: "e".into() });
         assert_eq!(selected(&state), ["a", "b", "c", "d", "e"]);
-        state.end_drag();
-        state.extend_drag_to("a");
+        take_on(&mut state, Trigger::DragEnd);
+        take_on(&mut state, Trigger::DragTo { item: "a".into() });
         assert_eq!(selected(&state).len(), 5);
     }
 
@@ -222,10 +224,10 @@ mod tests {
     #[test]
     fn shift_down_from_a_child_stops_at_the_end_of_its_parent() {
         let mut state = state();
-        state.start_from_editor("b");
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::StartFromEditor { item: "b".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["b", "c"]);
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["b", "c"]);
     }
 
@@ -233,9 +235,9 @@ mod tests {
     #[test]
     fn shift_down_does_nothing_when_the_tree_of_a_top_item_reaches_the_end() {
         let mut state = OutlineState::default();
-        state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 2, "")]);
-        state.start_from_editor("a");
-        state.extend_selection_down();
+        let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 2, "")]);
+        take_on(&mut state, Trigger::StartFromEditor { item: "a".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["a", "b"]);
     }
 
@@ -243,14 +245,14 @@ mod tests {
     #[test]
     fn shift_down_from_a_grandchild_stays_under_its_parent() {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             plain_item("a", 1, ""),
             plain_item("b", 2, ""),
             plain_item("g", 3, ""),
             plain_item("c", 2, ""),
         ]);
-        state.start_from_editor("g");
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::StartFromEditor { item: "g".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["g"]);
     }
 
@@ -258,8 +260,8 @@ mod tests {
     #[test]
     fn a_drag_from_a_child_stops_at_the_end_of_its_parent() {
         let mut state = state();
-        state.start_drag("b");
-        state.extend_drag_to("e");
+        take_on(&mut state, Trigger::StartDrag { item: "b".into() });
+        take_on(&mut state, Trigger::DragTo { item: "e".into() });
         assert_eq!(selected(&state), ["b", "c"]);
     }
 
@@ -267,14 +269,14 @@ mod tests {
     #[test]
     fn a_selection_from_an_editor_takes_the_children_too() {
         let mut state = state();
-        state.start_from_editor("a");
+        take_on(&mut state, Trigger::StartFromEditor { item: "a".into() });
         assert_eq!(selected(&state), ["a", "b", "c"]);
     }
 
     /// `a` with its child `b`, then `x` and `d`.
     fn state_with_a_child_above() -> OutlineState {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             plain_item("a", 1, ""),
             plain_item("b", 2, ""),
             plain_item("x", 1, ""),
@@ -287,12 +289,12 @@ mod tests {
     #[test]
     fn shift_down_after_pulling_in_a_parent_steps_past_its_tree() {
         let mut state = state_with_a_child_above();
-        state.start_from_editor("d");
-        state.extend_selection_up();
-        state.extend_selection_up();
+        take_on(&mut state, Trigger::StartFromEditor { item: "d".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: false });
+        take_on(&mut state, Trigger::ExtendSelection { down: false });
         assert_eq!(selected(&state), ["a", "b", "d", "x"]);
 
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
 
         assert_eq!(selected(&state), ["d", "x"]);
     }
@@ -301,11 +303,11 @@ mod tests {
     #[test]
     fn shift_down_after_shift_up_from_a_child_goes_back_to_the_child() {
         let mut state = state();
-        state.start_from_editor("b");
-        state.extend_selection_up();
+        take_on(&mut state, Trigger::StartFromEditor { item: "b".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: false });
         assert_eq!(selected(&state), ["a", "b", "c"]);
 
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
 
         assert_eq!(selected(&state), ["b"]);
     }
@@ -314,12 +316,12 @@ mod tests {
     #[test]
     fn shift_up_does_nothing_when_everything_above_is_selected_by_a_drag() {
         let mut state = state_with_a_child_above();
-        state.start_drag("d");
-        state.extend_drag_to("b");
-        state.end_drag();
+        take_on(&mut state, Trigger::StartDrag { item: "d".into() });
+        take_on(&mut state, Trigger::DragTo { item: "b".into() });
+        take_on(&mut state, Trigger::DragEnd);
         assert_eq!(selected(&state), ["a", "b", "d", "x"]);
 
-        state.extend_selection_up();
+        take_on(&mut state, Trigger::ExtendSelection { down: false });
 
         assert_eq!(selected(&state), ["a", "b", "d", "x"]);
         assert_eq!(state.selection_cursor(), Some("b"));
@@ -329,7 +331,7 @@ mod tests {
     /// child "own", which is collapsed and so hidden, with its child "hidden".
     fn state_with_transclusion() -> OutlineState {
         let mut state = OutlineState::default();
-        state.set_items(vec![
+        let _ = state.set_items(vec![
             plain_item("x", 1, ""),
             item_with("t", 1, |i| i.transclude_item_id = Some("src".into())),
             item_with("own", 2, |i| i.collapsed = true),
@@ -352,18 +354,18 @@ mod tests {
         let under_t = ["c", "hidden", "own", "t"];
 
         let mut state = state_with_transclusion();
-        state.start_from_editor("t");
+        take_on(&mut state, Trigger::StartFromEditor { item: "t".into() });
         assert_eq!(selected(&state), under_t);
 
         let mut state = state_with_transclusion();
-        state.start_from_editor("x");
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::StartFromEditor { item: "x".into() });
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["c", "hidden", "own", "t", "x"]);
-        state.extend_selection_down();
+        take_on(&mut state, Trigger::ExtendSelection { down: true });
         assert_eq!(selected(&state), ["c", "hidden", "own", "t", "x", "y"]);
 
         let mut state = state_with_transclusion();
-        state.start_drag("t");
+        take_on(&mut state, Trigger::StartDrag { item: "t".into() });
         assert_eq!(selected(&state), under_t);
     }
 }

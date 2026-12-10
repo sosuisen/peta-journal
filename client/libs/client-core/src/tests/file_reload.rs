@@ -31,7 +31,7 @@ fn server_has(h: &mut Harness, items: Vec<crate::model::Item>) {
 #[test]
 fn a_file_change_while_editing_shows_the_other_items_as_the_server_has_them() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "old")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     server_has(
         &mut h,
         vec![item("a", 1, ""), item("b", 1, "from the file")],
@@ -46,7 +46,7 @@ fn a_file_change_while_editing_shows_the_other_items_as_the_server_has_them() {
 #[test]
 fn a_changed_body_of_an_untouched_edit_comes_as_a_row_and_no_order() {
     let mut h = Harness::with_items(vec![item("a", 1, "0123456789")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.state.set_focused_item("a", Some(1));
     let before = h.model.state.focus_request().cloned();
     server_has(&mut h, vec![item("a", 1, "abc")]);
@@ -78,7 +78,7 @@ fn an_edited_item_typed_into_keeps_its_typed_body() {
 fn an_item_left_with_unsaved_typing_keeps_its_typed_body() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "typed here");
-    h.model.state.remove_editing_item("a");
+    h.take(crate::outline::transition::Trigger::EditOver { item: "a".into() });
     server_has(&mut h, vec![item("a", 1, "from the file")]);
 
     file_changed(&mut h);
@@ -90,7 +90,7 @@ fn an_item_left_with_unsaved_typing_keeps_its_typed_body() {
 #[test]
 fn an_edited_item_not_typed_into_that_the_server_lost_goes_and_the_focus_moves_up() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.model.state.set_focused_item("b", Some(1));
     server_has(&mut h, vec![item("a", 1, "a")]);
 
@@ -527,7 +527,7 @@ fn a_changed_body_of_an_item_not_edited_opens_no_editor() {
 #[test]
 fn a_lost_first_item_not_typed_into_ends_the_edit_and_opens_no_editor() {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "b")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.state.set_focused_item("a", Some(1));
     server_has(&mut h, vec![item("b", 1, "b")]);
 
@@ -598,8 +598,8 @@ fn a_change_by_another_client_reloads_the_page() {
 #[test]
 fn the_items_of_a_page_drop_the_edit_marks_of_the_items_not_in_it() {
     let (mut h, _) = started_with_a_page();
-    h.model.state.add_editing_item("item-of-the-page-left");
-    h.model.state.set_items(vec![item("a", 1, "")]);
+    h.edit_item("item-of-the-page-left");
+    crate::ops::steps::set_items(&mut h.model, vec![item("a", 1, "")]);
     assert!(!h.model.state.is_editing("item-of-the-page-left"));
 
     changed_by(&mut h, &ClientId::new());
@@ -713,7 +713,7 @@ fn a_page_read_before_a_change_made_here_is_not_shown_and_the_page_is_read_once_
 #[test]
 fn the_reading_that_a_change_overtook_is_done_again_at_once_while_editing() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     let asked_at = AskedAt::now(&h.model);
     change_here(&mut h);
 

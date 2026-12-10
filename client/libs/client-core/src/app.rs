@@ -9,6 +9,7 @@ use crate::calls::Calls;
 use crate::effects::{Api, ApiOp, Effect, SseEvent};
 use crate::model::*;
 use crate::ops;
+use crate::outline::transition::Trigger;
 use crate::outline::{KeyRelay, OutlineState, UndoStacks};
 use crate::rest::ClientId;
 use crate::screens;
@@ -1653,15 +1654,15 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         DragBeyondBounds { item_id } => {
             // Typed text is saved first, as for Shift with an arrow
             let save = ops::edit::finish_edit(model, &item_id);
-            model.state.start_drag(&item_id);
+            ops::steps::take(model, Trigger::StartDrag { item: item_id });
             save
         }
         ItemMouseEnter { item_id } => {
-            model.state.extend_drag_to(&item_id);
+            ops::steps::take(model, Trigger::DragTo { item: item_id });
             done()
         }
         SelectionMouseUp => {
-            model.state.end_drag();
+            ops::steps::take(model, Trigger::DragEnd);
             done()
         }
         WikiQuery { item_id, context } => ops::wiki::query(model, &item_id, context),
@@ -1712,7 +1713,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             // was on its way: that edit is not the one the save ends. A renamed id was read
             // before (`renamed_ids::read_renamed`)
             if !model.state.focused_after(&item_id, since) {
-                model.state.remove_editing_item(&item_id);
+                ops::steps::take(model, Trigger::EditOver { item: item_id });
             }
             done()
         }
@@ -1735,7 +1736,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             // Typed text is saved first: a move of the selected item would bring back the
             // text the server has (ADR 052)
             let save = ops::edit::finish_edit(model, &item_id);
-            model.state.start_from_editor(&item_id);
+            ops::steps::take(model, Trigger::StartFromEditor { item: item_id });
             save
         }
         DeleteItem { item_id } => ops::outline_events::delete_item(model, &item_id),
@@ -1755,9 +1756,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectItem { item_id } => ops::outline_events::select_item(model, &item_id),
         SelectionClickOutside => {
-            model
-                .state
-                .apply(crate::outline::transition::Trigger::ClickOutside);
+            ops::steps::take(model, Trigger::ClickOutside);
             done()
         }
         OutlineScrolled {

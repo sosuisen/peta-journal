@@ -14,7 +14,7 @@ const GONE: &str = "z";
 /// and `a2`, `b`, and `c` folded over its child `c1`.
 fn page() -> OutlineState {
     let mut state = OutlineState::default();
-    state.set_items(vec![
+    let _ = state.set_items(vec![
         plain_item("a", 1, ""),
         plain_item("a1", 2, ""),
         plain_item("a2", 2, ""),
