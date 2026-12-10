@@ -90,6 +90,15 @@ public sealed class FocusEchoesTests
         Assert.True(echoes.LostFocus(hasFocus: false));
     }
 
+    // 窓が非アクティブのときの LostFocus は、欄がフォーカスを持つと見えても、カーソルが離れたことである。窓を離れても、WinUI は欄のフォーカスを残すため（#1301、#1852 の見直し）。
+    [Fact]
+    public void A_LostFocus_that_comes_while_the_window_is_inactive_means_the_cursor_left()
+    {
+        var echoes = new FocusEchoes();
+
+        Assert.True(echoes.LostFocus(hasFocus: true, windowActive: false));
+    }
+
     // カーソルが離れた LostFocus のあとは、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
     [Fact]
     public void No_echo_is_waited_for_after_a_LostFocus_that_means_the_cursor_left()
