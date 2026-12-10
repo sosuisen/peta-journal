@@ -122,4 +122,15 @@ public sealed class FocusEchoesTests
 
         Assert.Equal(GotFocusIs.Old, echoes.GotFocus(hasFocus: false));
     }
+
+    // シェルが与えたフォーカスの GotFocus が古い知らせとして来たら、そのこだまは来たものとして、もう待たない。待ち続けると、あとで利用者がその欄に入れたフォーカスを、こだまとして飲み込む（#1852 の見直し）。
+    [Fact]
+    public void No_echo_is_waited_for_after_an_old_GotFocus()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+        echoes.GotFocus(hasFocus: false);
+
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
+    }
 }
