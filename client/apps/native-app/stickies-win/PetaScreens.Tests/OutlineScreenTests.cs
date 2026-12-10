@@ -762,7 +762,8 @@ public sealed class OutlineScreenTests
         await using var screen = await Screen.OpenWritten(Port, "first", "second");
         var view = screen.Items()[1];
         var editor = Screen.EditorOf(view);
-        // The item it is used again for shows its editor, so the field keeps the focus
+        // The item it is used again for shows its editor, so the field keeps the focus. A row
+        // made here: the core does not edit the item
         var first = Row.BincodeDeserialize(screen.Rows[0].BincodeSerialize());
         first.IsEditing = true;
         var gotFocus = false;
@@ -779,6 +780,33 @@ public sealed class OutlineScreenTests
 
         Assert.AreNotEqual(FocusState.Unfocused, editor.FocusState, "the field lost the focus");
         Assert.AreEqual(first.Item.Id, screen.Shell.View.Outline.FocusedItemId, screen.Looks);
+    }
+
+    // 入力欄がまたフォーカスを持っているときに届いた、前の移動の LostFocus は、コアの編集を終えない（#1301、#1852 の見直し）。
+    [UITestMethod]
+    public async Task A_late_LostFocus_of_a_field_that_has_the_focus_again_does_not_end_the_edit()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second", "third");
+        await screen.Edit(1);
+        var second = screen.Items()[1];
+        var third = screen.Items()[2];
+        var secondId = second.ItemId;
+        bool EditsSecond() =>
+            screen.Shell.View.Outline.FocusedItemId == secondId
+            && screen.Shell.View.Outline.Rows.Any(row => row.Item.Id == secondId && row.IsEditing);
+        await Screen.Until("the core edits the second item", EditsSecond);
+        var lost = false;
+        Screen.EditorOf(second).LostFocus += (_, _) => lost = true;
+        // In one turn of the UI thread the focus goes to the third item and back. WinUI sends
+        // the LostFocus of the second item in a later turn, when it has the focus again
+        Assert.IsTrue(third.TakeCursor(int.MaxValue));
+        Assert.IsTrue(second.TakeCursor(int.MaxValue));
+        Assert.IsFalse(lost, "the LostFocus came in the same turn");
+
+        await Screen.Until("the LostFocus came", () => lost);
+        await Screen.Settled();
+
+        Assert.IsTrue(EditsSecond(), screen.Looks);
     }
 
     // 行が別の項目に使い回されて入力欄が隠れ、フォーカスを失ったあとに届いた遅れた GotFocus は、コアに伝えない。使い回した先は、利用者が触れた項目でも、コアが命じた項目でもない（2026-12-10 に開発者が決めた、#1301）。
