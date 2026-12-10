@@ -171,17 +171,24 @@ internal sealed partial class RowView : Grid
             // What was composed is in the text now
             Typed();
         };
+        // WinUI raises both later, on their own turn of the main thread. The core may have moved
+        // the cursor again before: then the field tells what is true now, and not the event (#1301)
         editor.GotFocus += (_, _) =>
         {
-            if (echoes.GotFocus())
-                EchoedCursor();
-            else
-                GotCursor();
+            switch (echoes.GotFocus(hasFocus: editor.FocusState != FocusState.Unfocused))
+            {
+                case GotFocusIs.Users:
+                    GotCursor();
+                    break;
+                case GotFocusIs.Echo:
+                    EchoedCursor();
+                    break;
+            }
         };
         editor.LostFocus += (_, _) =>
         {
-            echoes.Forget();
-            LostCursor();
+            if (echoes.LostFocus(hasFocus: editor.FocusState != FocusState.Unfocused))
+                LostCursor();
         };
         // Also when the text box took them: it takes a drag of text, and turns files away
         editor.AddHandler(DragOverEvent, new DragEventHandler(DraggedOver), true);

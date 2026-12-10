@@ -1,5 +1,18 @@
 namespace PetaBorder;
 
+/// <summary>What a GotFocus of an editor means.</summary>
+public enum GotFocusIs
+{
+    /// <summary>The user put the cursor in the editor: the core is told.</summary>
+    Users,
+
+    /// <summary>It echoes the focus the shell gave: the core knows of that cursor already.</summary>
+    Echo,
+
+    /// <summary>It is about a focus the editor has lost again: nothing is told.</summary>
+    Old,
+}
+
 /// <summary>
 /// Tells the GotFocus that only echoes the focus the shell gave an editor. The core knows of
 /// that cursor already: it ordered it, or the shell told it of the click at once.
@@ -34,11 +47,13 @@ public sealed class FocusEchoes
         return true;
     }
 
-    /// <summary>A GotFocus came. True when it only echoes the focus the shell gave.</summary>
-    public bool GotFocus()
+    /// <summary>A GotFocus came.</summary>
+    public GotFocusIs GotFocus(bool hasFocus)
     {
+        if (!hasFocus)
+            return GotFocusIs.Old;
         var echo = waiting;
         waiting = false;
-        return echo;
+        return echo ? GotFocusIs.Echo : GotFocusIs.Users;
     }
 }

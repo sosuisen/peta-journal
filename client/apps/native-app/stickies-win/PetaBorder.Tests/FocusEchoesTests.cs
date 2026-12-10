@@ -14,7 +14,7 @@ public sealed class FocusEchoesTests
 
         echoes.Gave(hadFocus: false);
 
-        Assert.True(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Echo, echoes.GotFocus(hasFocus: true));
     }
 
     // シェルが与えていないフォーカスの GotFocus は、こだまではなく、コアに伝える。
@@ -23,7 +23,7 @@ public sealed class FocusEchoesTests
     {
         var echoes = new FocusEchoes();
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // こだまは一度だけである。次の GotFocus は、コアに伝える。
@@ -32,9 +32,9 @@ public sealed class FocusEchoesTests
     {
         var echoes = new FocusEchoes();
         echoes.Gave(hadFocus: false);
-        echoes.GotFocus();
+        echoes.GotFocus(hasFocus: true);
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // すでにフォーカスを持っていた欄には、GotFocus が来ない。そのため、こだまを待たない。
@@ -45,7 +45,7 @@ public sealed class FocusEchoesTests
 
         echoes.Gave(hadFocus: true);
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // フォーカスを与えられなかったときは、こだまを待たない。
@@ -57,7 +57,7 @@ public sealed class FocusEchoesTests
 
         echoes.Failed();
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // 欄がフォーカスを失うか、行がその欄を離れたら、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
@@ -69,7 +69,7 @@ public sealed class FocusEchoesTests
 
         echoes.Forget();
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // 欄がまたフォーカスを持っているときに来た LostFocus は、前の移動の古い知らせである。カーソルが離れたことにしない（#1301）。
@@ -99,7 +99,7 @@ public sealed class FocusEchoesTests
 
         echoes.LostFocus(hasFocus: false);
 
-        Assert.False(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
     // 古い LostFocus のあとも、シェルが与えたフォーカスの GotFocus は、こだまである。コアは、そのカーソルを知っている。
@@ -111,7 +111,7 @@ public sealed class FocusEchoesTests
 
         echoes.LostFocus(hasFocus: true);
 
-        Assert.True(echoes.GotFocus());
+        Assert.Equal(GotFocusIs.Echo, echoes.GotFocus(hasFocus: true));
     }
 
     // 欄がもうフォーカスを持たないときに来た GotFocus は、前の移動の古い知らせである。コアに伝えない（#1301）。
