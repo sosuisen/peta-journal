@@ -360,6 +360,34 @@ fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
     );
 }
 
+// Inputの項目の保存の答え（T31）でReadに出るのは、今の振る舞いを守るために残した仮の行である（ADR 120、D5）。決定6では、保存の答えでモードは変わらない。この行は、4つ目のPRで、保存の番号とともになくす。
+#[test]
+fn a_saved_input_item_leaves_input_only_by_the_provisional_row_kept_for_now() {
+    let state = page();
+    let input_a = Mode::Input {
+        item_id: "a".into(),
+    };
+    let saved_a = Trigger::Saved { item: "a".into() };
+    let step = transition(&input_a, &saved_a, &context_of(&state, false, false));
+    assert_eq!(
+        step,
+        Some(Step {
+            mode: Mode::Read,
+            saves: Saves::Release(vec!["a".into()]),
+            exit: Exit::Save,
+            entry: Entry::None,
+        })
+    );
+    let provisional: Vec<&Transition> = (TRANSITIONS.iter())
+        .filter(|row| row.number == "T31")
+        .collect();
+    assert_eq!(provisional.len(), 1);
+    assert_eq!(
+        (provisional[0].from, provisional[0].to),
+        (ModeKind::Input, ModeKind::Read)
+    );
+}
+
 // 試すモードには、Read、各項目のInputのほか、ドラッグ中のものとそうでないもの、範囲を広げたもののSelectが入る。
 #[test]
 fn the_modes_tried_take_in_drags_and_extended_selections() {
