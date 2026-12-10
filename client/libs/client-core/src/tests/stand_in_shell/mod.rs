@@ -61,8 +61,6 @@ const LATE_BLUR: Bounds = Bounds {
 /// The candidate reported on 2026-12-05: a view drawn late moves the field back to an item the
 /// user left.
 const LATE_VIEW: &str = "new: a late view moves the field";
-/// Rule (f) broken without a late view: the order of #1670 and #1695 leaves the edit behind.
-const LEFT_OPEN: &str = "(f) an item left stays edited";
 
 fn two(acts: Vec<Act>, may_fail: &'static [&'static str], bounds: Bounds) -> Scenario {
     Scenario {
@@ -142,18 +140,18 @@ fn typing_into_one_item_breaks_no_rule_in_any_order() {
     assert!(found.runs > 10);
 }
 
-// Enterのあとに打った文字は、どの順で届いても、新しい項目に入る（mainでは#1610で落ちる）。
+// Enterのあとに打った文字は、どの順で届いても、新しい項目に入る（#1610の形は、今のmainでは出ない）。
 #[test]
 fn letters_typed_after_enter_go_into_the_new_item_in_any_order() {
     let case = two(vec![Letter('x'), Enter, Letter('y')], &[], IN_ORDER);
-    every_order_finds(&case, 2_000, &["#1610"]);
+    every_order_finds(&case, 2_000, &[]);
 }
 
-// 打った項目から下の矢印で出て打った文字は、どの順で届いても、下の項目に入る（mainでは#1610と#1670で落ちる）。
+// 打った項目から下の矢印で出て打った文字は、どの順で届いても、下の項目に入る（mainでは#1670で落ちる）。
 #[test]
 fn letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order() {
     let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
-    every_order_finds(&case, 1_000, &["#1610", "#1670"]);
+    every_order_finds(&case, 1_000, &["#1670"]);
 }
 
 // 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（#1699で直った）。
@@ -170,19 +168,35 @@ fn the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order() {
     every_order_finds(&case, 1_000, &["#1696"]);
 }
 
-// 打った項目を出て、その保存が届く前に取り消しても、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1695、#1697、(f)で落ちる）。
+// 打った項目を出て、その保存が届く前に取り消しても、種で選んだどの順でも、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる）。
 #[test]
-fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text() {
-    let case = two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER);
-    every_order_finds(&case, 1_000, &["#1695", "#1697", LEFT_OPEN]);
+fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_seeded_orders(
+) {
+    let found = seeded(&undo_while_the_save_is_on_its_way(), 1, 200);
+    assert_eq!(found.causes(), UNDO_HOLES, "{}", found.report());
 }
 
-// 項目を動かす間に押したEnterと文字は、種で選んだどの順でも、新しい項目に入る（mainでは#1610と#1636で落ちる）。
+// 同じ筋書きの、すべての順を並べる。
+#[test]
+#[ignore = "long: about 30s; run with --ignored"]
+fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_any_order(
+) {
+    every_order_finds(&undo_while_the_save_is_on_its_way(), 20_000, UNDO_HOLES);
+}
+
+const UNDO_HOLES: &[&str] = &["#1697", "#1737"];
+
+/// The save of the item left may reach the server after the undo: a wide bound.
+fn undo_while_the_save_is_on_its_way() -> Scenario {
+    two(vec![Letter('x'), Down, Undo], &[], ANY_ORDER)
+}
+
+// 項目を動かす間に押したEnterと文字は、種で選んだどの順でも、新しい項目に入る（#1610と#1636の形は、今のmainでは出ない）。
 #[test]
 fn enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders() {
     let case = two(vec![MoveDown, Enter, Letter('y')], &[], IN_ORDER);
     let found = seeded(&case, 1, 100);
-    assert_eq!(found.causes(), ["#1610", "#1636"], "{}", found.report());
+    assert_eq!(found.causes(), [] as [&str; 0], "{}", found.report());
 }
 
 // 長い筋書きを、種で選んだ順で回すと、知っている穴と、報告した候補のほかは見つからない。

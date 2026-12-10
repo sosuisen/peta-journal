@@ -52,8 +52,13 @@ pub const L6: &str = "L6: keys held over a selection pull the edit back";
 /// A click while the core holds keys: the keys typed after it go with the order of the edit
 /// that moves, not to the item clicked (review of the one rule, #1704).
 pub const CLICK_IN_HOLD: &str = "click in hold: keys after the click follow the move";
+/// Rule (c) broken with none of the marks of the holes above. #1695 was named here until
+/// #1699 fixed it; what is left of it shows with an undo, as #1737.
+pub const FOCUS_WITHOUT_EDIT: &str = "(c) the core does not edit the item of the field";
 /// A line of a trace: the user selects items.
 const SELECTED: &str = "user: ShiftUp";
+/// A line of a trace: the user undoes.
+const UNDONE: &str = "user: Undo";
 
 /// What a broken rule of a run comes from, by the issue of the known hole whose mark the
 /// trace has; "new: ..." when it has none of them.
@@ -81,7 +86,9 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
             "#1704"
         }
         Broken::FocusWithoutEdit | Broken::LeftOpen if has(ELSEWHERE) => "#1670",
-        Broken::FocusWithoutEdit => "#1695",
+        // The save answered after the undo moves the edit to the item below (#1737)
+        Broken::FocusWithoutEdit | Broken::LeftOpen if has(UNDONE) => "#1737",
+        Broken::FocusWithoutEdit => FOCUS_WITHOUT_EDIT,
         Broken::Letters if has(DROPPED) => "#1610",
         Broken::Letters if has(LET_GO) => "#1613",
         Broken::Letters if has(SELECTED) && !has(HANDED_BACK_LATE) => L6,
@@ -89,7 +96,7 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::Letters if has(ELSEWHERE) && has(NAMED_GIVEN_BACK) => "#1704",
         Broken::Letters if has(ELSEWHERE) => "#1670",
         Broken::ServerDiffers if has("server refuses") => "#1696",
-        Broken::ServerDiffers if has("user: Undo") => "#1697",
+        Broken::ServerDiffers if has(UNDONE) => "#1697",
         Broken::Letters if has(HANDED_BACK_LATE) && !has(KEYS_TO_CLICKED) => "#1716",
         Broken::Letters | Broken::ServerDiffers if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::Letters if has(CURSOR_BACK) => "new: an order puts the cursor back",
