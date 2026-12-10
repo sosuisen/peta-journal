@@ -128,8 +128,8 @@ pub struct Step {
 }
 
 /// What a step does to the item of the Input mode that it leaves: the exit action (ADR 120, 2
-/// and 5). A step leaves the Input mode when it ends in Read or in Select, or when it edits
-/// another item; not when the server gave the item a new id (`Renamed`).
+/// and 5). A step leaves the Input mode when it ends in Read or in Select, or when the item
+/// of the Input mode changes; not when the server gave the item a new id (`Renamed`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Exit {
     /// The step does not leave the Input mode.
@@ -141,8 +141,8 @@ pub enum Exit {
 }
 
 /// What a step does to the item of the Input mode after it: the entry action (ADR 120, 2 and
-/// 4). A step enters the Input mode when it starts in Read or in Select, or when it edits
-/// another item.
+/// 4). A step enters the Input mode when it starts in Read or in Select, or when the item of
+/// the Input mode changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Entry {
     /// Nothing.
@@ -229,6 +229,9 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
             };
             step(Mode::Read, saves, Exit::Save, Entry::None)
         }
+        // PROVISIONAL(ADR 120, D6): the end of the edit of another item takes it out of the
+        // items awaiting their saves, as the end of its edit did before; the fourth step of
+        // ADR 120 leaves it there
         (_, EditEnded { item }) => stay(mode.clone(), Saves::Release(vec![item.clone()])),
         // PROVISIONAL(ADR 120, D5): the answer to the save ends the edit of the item, as the end
         // of its edit did before; ADR 120, 6 says that it changes no mode
@@ -241,7 +244,8 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (_, Saved { item }) => stay(mode.clone(), Saves::Release(vec![item.clone()])),
         // The cursor goes back into the item of the Input mode: it stays (ADR 120, 1).
         // PROVISIONAL(ADR 120, D3): `Exit::Discard` when the replay writes the item (ADR 120, 9);
-        // the trigger does not tell that yet
+        // the trigger does not tell that yet. The fourth step adds this exception of ADR 120, 9
+        // (a discard without leaving the Input mode) to `broken_action_rules` of the tests
         (Mode::Input { item_id }, Replayed { edit: Some(item) }) if item_id == item => {
             step(input(item), Saves::ReleaseAll, Exit::None, Entry::Cursor)
         }
@@ -420,7 +424,7 @@ pub const TRANSITIONS: &[Transition] = {
         row("T04", Input, "Edit", Always, Input, "Release"),
         // The edit of the item that takes the keys ended, with nothing to save
         row("T05", Input, "EditEnded", Always, Read, "Release").acts(Save, Entry::None),
-        // The edit of an item awaiting its save ended
+        // The edit of an item awaiting its save ended. PROVISIONAL(D6)
         row("T06", Read, "EditEnded", Always, Read, "Release"),
         row("T06", Select, "EditEnded", Always, Select, "Release"),
         row("T06", Input, "EditEnded", Always, Input, "Release"),
@@ -484,7 +488,8 @@ pub const TRANSITIONS: &[Transition] = {
         row("T29", Select, "Renamed", Always, Select, "Rename"),
         row("T29", Input, "Renamed", Always, Input, "Rename"),
         // An undo or a redo puts the cursor back into the item of the Input mode: the cursor
-        // moves in it. PROVISIONAL(D3)
+        // moves in it. PROVISIONAL(D3): the fourth step adds the discard without leaving the
+        // Input mode (ADR 120, 9) to `broken_action_rules` of the tests
         row("T30", Input, "Replayed", Always, Input, "ReleaseAll").acts(Exit::None, Cursor),
         // The answer to the save of the item that takes the keys. PROVISIONAL(D5)
         row("T31", Input, "Saved", Always, Read, "Release").acts(Save, Entry::None),
