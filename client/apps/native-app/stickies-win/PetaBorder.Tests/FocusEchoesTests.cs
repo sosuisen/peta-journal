@@ -2,7 +2,7 @@ namespace PetaBorder.Tests;
 
 /// <summary>
 /// The GotFocus that only echoes the focus the shell gave an editor, which the core knows of
-/// already (#1688).
+/// already (#1688), and the GotFocus and the LostFocus that are old (#1301).
 /// </summary>
 public sealed class FocusEchoesTests
 {
@@ -60,9 +60,9 @@ public sealed class FocusEchoesTests
         Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
 
-    // 欄がフォーカスを失うか、行がその欄を離れたら、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
+    // 行がその欄を離れたら、こだまを待たない。あとの本物のフォーカスを飲み込まないため。
     [Fact]
-    public void No_echo_is_waited_for_after_the_field_lost_the_focus_or_the_row()
+    public void No_echo_is_waited_for_after_the_row_left_the_field()
     {
         var echoes = new FocusEchoes();
         echoes.Gave(hadFocus: false);

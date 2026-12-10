@@ -19,6 +19,9 @@ public enum GotFocusIs
 /// Why: the GotFocus comes later, and keys may come before it. After Shift+Up made a selection
 /// in between, the window took the late GotFocus for a click in an editor during the
 /// selection, and ended the selection (ADR 057, #1688).
+/// It also tells a GotFocus or a LostFocus that is old: WinUI raises both on a later turn of
+/// the main thread, and the core may have moved the cursor again before. A LostFocus of the
+/// field it had before then ended the edit the core had just begun there (#1301).
 /// </summary>
 public sealed class FocusEchoes
 {
@@ -33,12 +36,14 @@ public sealed class FocusEchoes
     /// <summary>The editor did not take the focus that the shell gave.</summary>
     public void Failed() => waiting = false;
 
-    /// <summary>
-    /// The editor lost the focus, or the row left it: a GotFocus after this is the user's.
-    /// </summary>
+    /// <summary>The row left the editor: a GotFocus after this is the user's.</summary>
     public void Forget() => waiting = false;
 
-    /// <summary>A LostFocus came.</summary>
+    /// <summary>
+    /// A LostFocus came. True when the cursor left the editor: it has no focus now. A LostFocus
+    /// that comes when the editor <paramref name="hasFocus"/> again is old, and the echo of the
+    /// focus given since is still to come.
+    /// </summary>
     public bool LostFocus(bool hasFocus)
     {
         if (hasFocus)
@@ -47,7 +52,10 @@ public sealed class FocusEchoes
         return true;
     }
 
-    /// <summary>A GotFocus came.</summary>
+    /// <summary>
+    /// A GotFocus came. It is old when the editor has no focus now: the LostFocus that ended
+    /// that focus comes after it.
+    /// </summary>
     public GotFocusIs GotFocus(bool hasFocus)
     {
         if (!hasFocus)
