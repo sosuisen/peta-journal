@@ -1030,7 +1030,7 @@ fn an_undo_after_a_refused_move_and_a_selection_drops_the_pending_save_of_the_ty
     assert_eq!(saves_of(&h, "a"), Vec::<Option<String>>::new());
 }
 
-// 同じ元の項目を見せる 2 つのトランスクルージョンのルートの一方に打ち、もう一方のタスク状態を切り替えてから undo すると、打った文の自動保存は取り消される。自動保存は元の項目に付き、undo はその元の項目を書き換えるためである。
+// 同じ元の項目 s を見せる 2 つのトランスクルージョンのルート r1 と r2 の、r1 に打ち、r2 のタスク状態を切り替えてから undo すると、打った文の自動保存は取り消される。打つことは r1 と s の本文だけを書き換え、r2 の写しは打つ前のままである。切り替えの履歴は、その古い写しの本文を持ち、undo は、それを s に書き戻す。undo の前の破棄は、undo が書き換える s の自動保存を取り消す。そのため、打った文は保存されない。これは main からある不具合で（#1658 の 2026-12-11 のコメント）、このテストは、今の振る舞いを固定している。
 #[test]
 fn an_undo_on_another_root_of_the_same_source_drops_the_pending_save_of_the_typed_text() {
     let root = |id: &str| {
