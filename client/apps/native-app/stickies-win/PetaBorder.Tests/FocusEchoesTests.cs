@@ -101,4 +101,16 @@ public sealed class FocusEchoesTests
 
         Assert.False(echoes.GotFocus());
     }
+
+    // 古い LostFocus のあとも、シェルが与えたフォーカスの GotFocus は、こだまである。コアは、そのカーソルを知っている。
+    [Fact]
+    public void The_echo_is_still_waited_for_after_an_old_LostFocus()
+    {
+        var echoes = new FocusEchoes();
+        echoes.Gave(hadFocus: false);
+
+        echoes.LostFocus(hasFocus: true);
+
+        Assert.True(echoes.GotFocus());
+    }
 }
