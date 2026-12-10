@@ -809,6 +809,27 @@ public sealed class OutlineScreenTests
         Assert.IsTrue(EditsSecond(), screen.Looks);
     }
 
+    // 編集中に別の付箋の窓へ移ると、編集が終わる。入力欄は、窓を離れてもフォーカスを持つと見えるが、窓が非アクティブのときの LostFocus は、カーソルが離れたことである（#1301、#1852 の見直し）。
+    [UITestMethod]
+    public async Task Going_to_another_sticky_ends_the_edit()
+    {
+        await using var screen = await Screen.OpenWritten(Port, "first", "second");
+        await screen.Edit(0);
+        var id = screen.Items()[0].ItemId;
+        bool Edits() =>
+            screen.Shell.View.Outline.Rows.Any(row => row.Item.Id == id && row.IsEditing);
+        await Screen.Until("the core edits the first item", Edits);
+        var lost = false;
+        Screen.EditorOf(screen.Items()[0]).LostFocus += (_, _) => lost = true;
+
+        Screen.Press(VirtualKey.N, Held.Control);
+        await Screen.Until("a second sticky is open", () => screen.Desk.Stickies.Count == 2);
+        await Screen.Until("the LostFocus came", () => lost);
+        await Screen.Settled();
+
+        Assert.IsFalse(Edits(), screen.Looks);
+    }
+
     // 行が別の項目に使い回されて入力欄が隠れ、フォーカスを失ったあとに届いた遅れた GotFocus は、コアに伝えない。使い回した先は、利用者が触れた項目でも、コアが命じた項目でもない（2026-12-10 に開発者が決めた、#1301）。
     [UITestMethod]
     public async Task A_late_GotFocus_of_a_field_that_lost_the_focus_again_does_not_reach_the_core()
