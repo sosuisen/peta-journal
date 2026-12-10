@@ -438,7 +438,7 @@ PR ごとに、道具の物差し（`stand_in_shell` の README にある、筋�
    - `Step` に `exit` と `entry` を足し、遷移を実行する関数を作り、今の保存とフォーカスの求めを、そこへ移す。
    - `apply` に鍵の型を取らせ、`set_items` などが `Trigger` を返す形にする（決定 2、3）。
    - `EditOver` と `SaveStarted` を、`EditEnded` と `Saved` に組み直し、`Context.unsaved` を足す（決定 6）。保存の番号は、まだ入れない。
-     この PR では、Input の項目でない項目の `EditEnded` は、今の `EditOver` と同じく、その項目を保存待ちから外す。外さないようにするのは、4 つ目の PR である。
+     この PR では、Input の項目でない項目の編集の終わりは、今の `EditOver` と `SaveStarted` と同じに扱う。保存するものがなければ、`EditEnded` でその項目を保存待ちから外し、あれば、遷移を取らずに保存だけを送る。外さないようにするのは、4 つ目の PR である。
 3. `Mode::Input` に `entered` を入れ、`focused_item_id` と `focused_seq` をなくし、入口の動作をすべての入る遷移で実行する（決定 1、4、11）。
    貼り付けの答えは、まだ、今の形のまま、Input の項目でない項目への求めとして残す。この 1 か所だけを、例外として印を付ける。
 4. 出口の動作を、Input を出るすべての遷移で実行する（決定 5、9、10 と、決定 6 の保存の番号）。
