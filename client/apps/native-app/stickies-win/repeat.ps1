@@ -12,6 +12,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
+# The tests with the journal server are skipped without it, as the checks of stickies-win give it
+if (-not $env:PETA_E2E_SERVER) {
+    $env:PETA_E2E_SERVER = (Resolve-Path "$here/../../../../journal/target/debug/journal-server.exe").Path
+}
 $tests = Get-ChildItem "$here/PetaScreens.Tests/bin/Debug/*/win-x64/PetaScreens.Tests.exe" | Select-Object -First 1
 if (-not $tests) { throw 'The screen tests are not built: run the checks of stickies-win first' }
 $dll = [IO.Path]::ChangeExtension($tests.FullName, '.dll')
@@ -26,7 +30,14 @@ try {
         } else {
             $out = & $tests.FullName --filter $Filter 2>&1
         }
-        if ($LASTEXITCODE -ne 0) {
+        $ran = $LASTEXITCODE
+        if ($n -eq 1) { $out | Select-Object -Last 12 | ForEach-Object { Write-Host "  run 1: $_" } }
+        # Why: a run that skipped the tests, or found none, measures nothing
+        if ($out -match '(total|合計):\s*0\b' -or $out -match '(skipped|スキップ\S*):\s*[1-9]') {
+            $out | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }
+            throw "run $n ran no test, or skipped one"
+        }
+        if ($ran -ne 0) {
             $failed++
             Write-Host "run $n FAILED"
             $out | Select-String -Pattern 'failed |never happened|PROBE|Assertion|heard|place=|timeline=' | ForEach-Object { Write-Host "  $($_.Line)" }
