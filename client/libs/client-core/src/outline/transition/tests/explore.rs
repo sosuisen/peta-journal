@@ -226,7 +226,7 @@ fn check_step(search: &mut Search, at: usize, taken: &Taken, step: &Step, after:
     for invariant in broken_invariants_of(&after.mode, &awaiting_set) {
         search.break_at(at, what(&format!("{invariant:?}")));
     }
-    if let Mode::Input { item_id } = &after.mode {
+    if let Mode::Input { item_id, .. } = &after.mode {
         if after.awaiting.contains(item_id) {
             search.break_at(at, what("the item of the Input mode awaits its save"));
         }

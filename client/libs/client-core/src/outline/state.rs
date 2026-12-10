@@ -85,6 +85,9 @@ pub struct OutlineState {
     focused_item_id: Option<String>,
     /// Read, Select or Input (ADR 119).
     mode: Mode,
+    /// The number of the last time the Input mode was entered (`Mode::Input.entered`, ADR 120,
+    /// 1). It does not count again when another page opens.
+    entered: u64,
     /// The items whose edit ended, but whose save the server has not answered yet (ADR 119).
     /// They show as edited still: the core keeps what the server has not confirmed (ADR 104).
     awaiting_save: HashSet<String>,
@@ -155,7 +158,7 @@ impl OutlineState {
     /// The item that takes the keys, while one is edited.
     pub fn input_item_id(&self) -> Option<&str> {
         match &self.mode {
-            Mode::Input { item_id } => Some(item_id),
+            Mode::Input { item_id, .. } => Some(item_id),
             _ => None,
         }
     }
@@ -575,6 +578,9 @@ impl OutlineState {
     /// `unsaved` is `Context.unsaved`: whether the item of the Input mode has text to save.
     pub fn apply(&mut self, _key: &StepKey, trigger: Trigger, unsaved: bool) -> Option<Step> {
         let step = transition(&self.mode, &trigger, &self.context(unsaved))?;
+        if let Mode::Input { entered, .. } = step.mode {
+            self.entered = self.entered.max(entered);
+        }
         self.mode = step.mode.clone();
         step.saves.clone().apply_to(&mut self.awaiting_save);
         Some(step)
@@ -592,6 +598,7 @@ impl OutlineState {
             items: &self.items,
             awaiting_save: !self.awaiting_save.is_empty(),
             unsaved,
+            next_entered: self.entered + 1,
         }
     }
 
