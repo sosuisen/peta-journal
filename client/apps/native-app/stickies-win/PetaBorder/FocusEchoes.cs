@@ -40,13 +40,15 @@ public sealed class FocusEchoes
     public void Forget() => waiting = false;
 
     /// <summary>
-    /// A LostFocus came. True when the cursor left the editor: it has no focus now. A LostFocus
-    /// that comes when the editor <paramref name="hasFocus"/> again is old, and the echo of the
-    /// focus given since is still to come.
+    /// A LostFocus came. True when the cursor left the editor: it has no focus now, or the window
+    /// is not <paramref name="windowActive"/>. WinUI leaves the focus in the editor of a window
+    /// that the user left. A LostFocus that comes while the window is active and the editor
+    /// <paramref name="hasFocus"/> again is old, and the echo of the focus given since is still to
+    /// come.
     /// </summary>
-    public bool LostFocus(bool hasFocus)
+    public bool LostFocus(bool hasFocus, bool windowActive)
     {
-        if (hasFocus)
+        if (hasFocus && windowActive)
             return false;
         waiting = false;
         return true;

@@ -120,6 +120,9 @@ internal sealed class StickyWindow : Window
 
     /// <summary>The window is the one that is worked in.</summary>
     private bool hasFocus;
+
+    /// <summary>The window is the one that is worked in: it was not left for another.</summary>
+    internal bool Active => hasFocus;
     private bool closed;
 
     /// <summary>The user is closing the window with the button of its title bar.</summary>

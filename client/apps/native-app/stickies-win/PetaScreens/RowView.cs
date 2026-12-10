@@ -190,7 +190,12 @@ internal sealed partial class RowView : Grid
         };
         editor.LostFocus += (_, _) =>
         {
-            if (echoes.LostFocus(hasFocus: editor.FocusState != FocusState.Unfocused))
+            if (
+                echoes.LostFocus(
+                    hasFocus: editor.FocusState != FocusState.Unfocused,
+                    windowActive: window.Active
+                )
+            )
                 LostCursor();
         };
         // Also when the text box took them: it takes a drag of text, and turns files away

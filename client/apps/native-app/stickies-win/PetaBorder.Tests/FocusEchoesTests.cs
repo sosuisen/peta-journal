@@ -78,7 +78,7 @@ public sealed class FocusEchoesTests
     {
         var echoes = new FocusEchoes();
 
-        Assert.False(echoes.LostFocus(hasFocus: true));
+        Assert.False(echoes.LostFocus(hasFocus: true, windowActive: true));
     }
 
     // 欄がフォーカスを持たないときの LostFocus は、カーソルが欄を離れたことである。
@@ -87,7 +87,7 @@ public sealed class FocusEchoesTests
     {
         var echoes = new FocusEchoes();
 
-        Assert.True(echoes.LostFocus(hasFocus: false));
+        Assert.True(echoes.LostFocus(hasFocus: false, windowActive: true));
     }
 
     // 窓が非アクティブのときの LostFocus は、欄がフォーカスを持つと見えても、カーソルが離れたことである。窓を離れても、WinUI は欄のフォーカスを残すため（#1301、#1852 の見直し）。
@@ -106,7 +106,7 @@ public sealed class FocusEchoesTests
         var echoes = new FocusEchoes();
         echoes.Gave(hadFocus: false);
 
-        echoes.LostFocus(hasFocus: false);
+        echoes.LostFocus(hasFocus: false, windowActive: true);
 
         Assert.Equal(GotFocusIs.Users, echoes.GotFocus(hasFocus: true));
     }
@@ -118,7 +118,7 @@ public sealed class FocusEchoesTests
         var echoes = new FocusEchoes();
         echoes.Gave(hadFocus: false);
 
-        echoes.LostFocus(hasFocus: true);
+        echoes.LostFocus(hasFocus: true, windowActive: true);
 
         Assert.Equal(GotFocusIs.Echo, echoes.GotFocus(hasFocus: true));
     }
