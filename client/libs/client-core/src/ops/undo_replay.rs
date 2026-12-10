@@ -8,7 +8,7 @@ use crate::model::ItemExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TaskState};
 use crate::ops::action::show_empty_item;
 use crate::ops::blocks;
-use crate::ops::edit::discard_pending_edit_of_focused_item;
+use crate::ops::edit::discard_pending_edit_of_the_input_item;
 use crate::ops::edit::{begin_handover, save_target_id, show_parsed};
 use crate::ops::file_reload::read_again_if_out_of_place;
 use crate::outline::transition::Trigger;
@@ -94,7 +94,7 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         return done();
     };
     // Only now: with nothing to replay, the typed text must keep its pending save
-    let discard = discard_pending_edit_of_focused_item(model);
+    let discard = discard_pending_edit_of_the_input_item(model, &written_ids(&entry));
 
     // Undo applies the inverse ops in reverse order; redo applies the ops as recorded
     let mut ops = entry.ops.clone();
@@ -113,6 +113,16 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         Direction::Redo => model.undo.push_undo(entry),
     }
     Command::all([discard, focus, sync])
+}
+
+/// The items that the replay of the entry writes, either way.
+fn written_ids(entry: &UndoEntry) -> Vec<&str> {
+    (entry.ops.iter())
+        .flat_map(|op| match op {
+            UndoOp::Update { before, after } => [before.id.as_str(), after.id.as_str()],
+            UndoOp::Create { item } | UndoOp::Delete { item } => [item.id.as_str(); 2],
+        })
+        .collect()
 }
 
 /// Keeps in the entry the bodies that its replay split (ADR 098): the item holds the first

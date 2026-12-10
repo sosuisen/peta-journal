@@ -1143,7 +1143,7 @@ fn a_split_inside_a_transclusion_that_fails_changes_nothing_and_stops_holding_ke
     assert_eq!(h.items_ids(), ["a", "root"]);
 }
 
-// 次のエディタを待つ間に押されたキーは、そのエディタに渡される。待っていなければキーは捨てられる。
+// 次のエディタを待つ間に押されたキーは、そのエディタに渡される。待っていないときに押されたキーは、編集中の項目に返る（ADR 104、3a）。
 // The fake server answers at once, so the wait is started by hand and ended by a merge.
 #[test]
 fn keys_pressed_while_waiting_for_the_next_editor_are_played_into_it() {
@@ -1174,7 +1174,7 @@ fn keys_pressed_while_waiting_for_the_next_editor_are_played_into_it() {
                 _ => None,
             })
             .collect();
-    assert_eq!(replayed, [vec!["x".to_string()]]);
+    assert_eq!(replayed, [vec!["z".to_string()], vec!["x".to_string()]]);
 }
 
 // 分割の答えの新しい項目の並び順の値が、上と下の項目の値の間にないときは、ページを読み直す。サーバーが周りの項目の値を振り直したためで、コアの持つ値が古い。

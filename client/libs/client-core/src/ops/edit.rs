@@ -198,20 +198,22 @@ pub fn take_unsaved(model: &mut Model, item: &Item) -> (Option<String>, Cmd) {
     )
 }
 
-/// Drops the pending edit of the focused item, e.g. before an undo replaces that item.
-pub fn discard_pending_edit_of_focused_item(model: &mut Model) -> Cmd {
-    let Some(focused_id) = model.state.focused_item_id().map(str::to_string) else {
+/// Drops the pending edit of the item in the Input mode when `writes` holds it: an undo or a
+/// redo is about to write that item, and the pending save would overwrite what it wrote. The
+/// typed text of an item it does not write keeps its save (ADR 120, 9).
+pub fn discard_pending_edit_of_the_input_item(model: &mut Model, writes: &[&str]) -> Cmd {
+    let Some(input) = model.state.input_item_id().map(str::to_string) else {
         return done();
     };
-    if !model.edits.dirty_item_ids.contains(&focused_id) {
+    if !writes.contains(&input.as_str()) || !model.edits.dirty_item_ids.contains(&input) {
         return done();
     }
     let target = model
         .state
-        .get_item_by_id(&focused_id)
+        .get_item_by_id(&input)
         .map(|i| save_target_id(&i))
-        .unwrap_or(focused_id.clone());
-    model.edits.dirty_item_ids.remove(&focused_id);
+        .unwrap_or(input.clone());
+    model.edits.dirty_item_ids.remove(&input);
     cancel_save(model, &target)
 }
 
@@ -546,10 +548,11 @@ pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
 }
 
 /// The editor that is edited now, other than that of `leaving`, with its cursor where it is.
+/// None in Read and in Select: the item edited last is no place for keys (ADR 120, 8).
 fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
     model
         .state
-        .focused_item_id()
+        .input_item_id()
         .filter(|id| Some(*id) != leaving)
         .map(|id| KeyTarget::new(id, None))
 }
