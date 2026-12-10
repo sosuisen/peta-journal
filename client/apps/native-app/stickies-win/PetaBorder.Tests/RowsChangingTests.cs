@@ -17,4 +17,13 @@ public sealed class RowsChangingTests
 
         Assert.True(kept);
     }
+
+    // 行の変化を当てていないときのフォーカスの移動は、止めない。利用者のクリック、Tab、ほかの窓への移動である。
+    [Fact]
+    public void A_move_of_the_focus_while_no_rows_change_is_not_stopped()
+    {
+        var changing = new RowsChanging();
+
+        Assert.False(changing.KeepsFocus(editorStays: true));
+    }
 }
