@@ -71,4 +71,13 @@ public sealed class FocusEchoesTests
 
         Assert.False(echoes.GotFocus());
     }
+
+    // 欄がまたフォーカスを持っているときに来た LostFocus は、前の移動の古い知らせである。カーソルが離れたことにしない（#1301）。
+    [Fact]
+    public void A_LostFocus_that_comes_when_the_field_has_the_focus_again_is_old()
+    {
+        var echoes = new FocusEchoes();
+
+        Assert.False(echoes.LostFocus(hasFocus: true));
+    }
 }
