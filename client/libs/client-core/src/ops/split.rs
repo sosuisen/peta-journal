@@ -380,7 +380,7 @@ pub fn edit_moved(to: &str, from: &str) -> (Trigger, Trigger) {
     let edit = Trigger::Edit {
         item: to.to_string(),
     };
-    let over = Trigger::EditOver {
+    let over = Trigger::EditEnded {
         item: from.to_string(),
     };
     (edit, over)

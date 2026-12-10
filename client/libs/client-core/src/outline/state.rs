@@ -572,24 +572,26 @@ impl OutlineState {
     /// awaiting their save. Returns the step taken; None when the step does not happen, and
     /// nothing changed. Only `ops::steps` has the key, so it is the one place that takes steps
     /// (ADR 120, 3).
-    pub fn apply(&mut self, _key: &StepKey, trigger: Trigger) -> Option<Step> {
-        let step = transition(&self.mode, &trigger, &self.context())?;
+    /// `unsaved` is `Context.unsaved`: whether the item of the Input mode has text to save.
+    pub fn apply(&mut self, _key: &StepKey, trigger: Trigger, unsaved: bool) -> Option<Step> {
+        let step = transition(&self.mode, &trigger, &self.context(unsaved))?;
         self.mode = step.mode.clone();
         step.saves.clone().apply_to(&mut self.awaiting_save);
         Some(step)
     }
 
     /// True when `trigger` would take a step now. Nothing changes.
-    pub fn allows(&self, trigger: &Trigger) -> bool {
-        transition(&self.mode, trigger, &self.context()).is_some()
+    pub fn allows(&self, trigger: &Trigger, unsaved: bool) -> bool {
+        transition(&self.mode, trigger, &self.context(unsaved)).is_some()
     }
 
     /// What `transition` reads besides the mode.
-    fn context(&self) -> Context<'_> {
+    fn context(&self, unsaved: bool) -> Context<'_> {
         Context {
             rows: &self.visible,
             items: &self.items,
             awaiting_save: !self.awaiting_save.is_empty(),
+            unsaved,
         }
     }
 
@@ -687,7 +689,7 @@ fn compute_visible(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::steps::take_on;
+    use crate::ops::steps::{take_on, take_on_unsaved};
     use crate::outline::transition::Trigger;
     use crate::testing::{item_with, plain_item};
 
@@ -726,7 +728,7 @@ mod tests {
         let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
         take_on(&mut state, Trigger::Edit { item: "a".into() });
         take_on(&mut state, Trigger::Edit { item: "b".into() });
-        take_on(&mut state, Trigger::SaveStarted { item: "b".into() });
+        take_on_unsaved(&mut state, Trigger::EditEnded { item: "b".into() });
 
         let gone = state.set_items(vec![plain_item("b", 1, "")]);
         take_on(&mut state, gone);
@@ -741,7 +743,7 @@ mod tests {
         let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
         take_on(&mut state, Trigger::Edit { item: "a".into() });
         take_on(&mut state, Trigger::Edit { item: "b".into() });
-        take_on(&mut state, Trigger::SaveStarted { item: "b".into() });
+        take_on_unsaved(&mut state, Trigger::EditEnded { item: "b".into() });
 
         let gone = state.delete_items(&["a".to_string()]);
         take_on(&mut state, gone);

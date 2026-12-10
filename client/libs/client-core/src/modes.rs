@@ -91,7 +91,8 @@ mod tests {
     fn a_model_with_an_item_awaiting_its_save_only_is_read_and_keeps_the_invariants() {
         let mut model = model();
         take(&mut model, Trigger::Edit { item: "a".into() });
-        take(&mut model, Trigger::SaveStarted { item: "a".into() });
+        crate::ops::edit::mark_dirty(&mut model, "a");
+        take(&mut model, Trigger::EditEnded { item: "a".into() });
 
         assert_eq!(shown_mode(&model), &Mode::Read);
         assert_eq!(broken_invariants(&model), []);

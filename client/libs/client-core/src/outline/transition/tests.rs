@@ -55,8 +55,8 @@ fn all_triggers() -> Vec<Trigger> {
         let item = id.clone();
         triggers.extend([
             Edit { item: item.clone() },
-            EditOver { item: item.clone() },
-            SaveStarted { item: item.clone() },
+            EditEnded { item: item.clone() },
+            Saved { item: item.clone() },
             Replayed {
                 edit: Some(item.clone()),
             },
@@ -93,8 +93,7 @@ fn reachable_modes(state: &OutlineState) -> Vec<Mode> {
     while next < modes.len() {
         let mode = modes[next].clone();
         next += 1;
-        for awaiting_save in [false, true] {
-            let context = context_of(state, awaiting_save);
+        for context in contexts(state) {
             for trigger in &triggers {
                 let Some(step) = transition(&mode, trigger, &context) else {
                     continue;
@@ -108,12 +107,22 @@ fn reachable_modes(state: &OutlineState) -> Vec<Mode> {
     modes
 }
 
-fn context_of(state: &OutlineState, awaiting_save: bool) -> Context<'_> {
+fn context_of(state: &OutlineState, awaiting_save: bool, unsaved: bool) -> Context<'_> {
     Context {
         rows: state.visible_items(),
         items: state.items(),
         awaiting_save,
+        unsaved,
     }
+}
+
+/// The contexts of the page: with and without an item awaiting its save, and with and without
+/// text to save in the item of the Input mode.
+fn contexts(state: &OutlineState) -> Vec<Context<'_>> {
+    let both = [false, true];
+    (both.iter())
+        .flat_map(|awaiting| both.map(|unsaved| context_of(state, *awaiting, unsaved)))
+        .collect()
 }
 
 fn mode_kind(mode: &Mode) -> ModeKind {
@@ -127,8 +136,8 @@ fn mode_kind(mode: &Mode) -> ModeKind {
 fn trigger_name(trigger: &Trigger) -> &'static str {
     match trigger {
         Trigger::Edit { .. } => "Edit",
-        Trigger::EditOver { .. } => "EditOver",
-        Trigger::SaveStarted { .. } => "SaveStarted",
+        Trigger::EditEnded { .. } => "EditEnded",
+        Trigger::Saved { .. } => "Saved",
         Trigger::Replayed { .. } => "Replayed",
         Trigger::PageUndo => "PageUndo",
         Trigger::SeenRow { .. } => "SeenRow",
@@ -177,8 +186,8 @@ fn every_step_is_one_row_of_the_table_and_every_row_is_taken() {
     let mut missing = Vec::new();
     let mut taken = HashSet::new();
     for mode in reachable_modes(&state) {
-        for awaiting_save in [false, true] {
-            let context = context_of(&state, awaiting_save);
+        for context in contexts(&state) {
+            let awaiting_save = context.awaiting_save;
             for trigger in all_triggers() {
                 let Some(step) = transition(&mode, &trigger, &context) else {
                     continue;
@@ -187,7 +196,7 @@ fn every_step_is_one_row_of_the_table_and_every_row_is_taken() {
                     [row] => {
                         taken.insert(row);
                     }
-                    _ => missing.push(format!("{mode:?} {awaiting_save} {trigger:?}: {step:?}")),
+                    _ => missing.push(format!("{mode:?} {context:?} {trigger:?}: {step:?}")),
                 }
             }
         }
@@ -201,9 +210,15 @@ fn every_step_is_one_row_of_the_table_and_every_row_is_taken() {
 #[test]
 fn the_guard_of_a_row_is_whether_a_save_awaited_holds_the_step_back() {
     let state = page();
-    let (free, held) = (context_of(&state, false), context_of(&state, true));
     let mut wrong = Vec::new();
-    for mode in reachable_modes(&state) {
+    let pairs = [false, true].map(|unsaved| {
+        let free = context_of(&state, false, unsaved);
+        (free, context_of(&state, true, unsaved))
+    });
+    let tries = reachable_modes(&state)
+        .into_iter()
+        .flat_map(|mode| pairs.map(|pair| (mode.clone(), pair)));
+    for (mode, (free, held)) in tries {
         for trigger in all_triggers() {
             let with_none = transition(&mode, &trigger, &free);
             let with_some = transition(&mode, &trigger, &held);
@@ -283,8 +298,7 @@ fn every_step_out_of_the_input_mode_exits_and_every_step_into_it_asks_for_the_fo
     let state = page();
     let mut broken = Vec::new();
     for mode in reachable_modes(&state) {
-        for awaiting_save in [false, true] {
-            let context = context_of(&state, awaiting_save);
+        for context in contexts(&state) {
             for trigger in all_triggers() {
                 let Some(step) = transition(&mode, &trigger, &context) else {
                     continue;

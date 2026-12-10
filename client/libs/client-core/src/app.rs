@@ -1713,7 +1713,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             // was on its way: that edit is not the one the save ends. A renamed id was read
             // before (`renamed_ids::read_renamed`)
             if !model.state.focused_after(&item_id, since) {
-                ops::steps::take(model, Trigger::EditOver { item: item_id });
+                ops::steps::take(model, Trigger::Saved { item: item_id });
             }
             done()
         }

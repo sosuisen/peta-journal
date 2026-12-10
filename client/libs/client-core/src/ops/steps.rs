@@ -19,12 +19,19 @@ const KEY: StepKey = StepKey(());
 /// Takes the step of `trigger`. Returns the step taken; None when it does not happen, and
 /// nothing changed.
 pub fn take(model: &mut Model, trigger: Trigger) -> Option<Step> {
-    model.state.apply(&KEY, trigger)
+    let unsaved = unsaved(model);
+    model.state.apply(&KEY, trigger, unsaved)
 }
 
 /// True when `trigger` would take a step now. Nothing changes.
 pub fn allows(model: &Model, trigger: &Trigger) -> bool {
-    model.state.allows(trigger)
+    model.state.allows(trigger, unsaved(model))
+}
+
+/// `Context.unsaved`: true when the item of the Input mode has text that needs a save.
+fn unsaved(model: &Model) -> bool {
+    (model.state.input_item_id())
+        .is_some_and(|item_id| crate::ops::edit::needs_save(model, item_id))
 }
 
 /// Replaces the items of the outline, and drops the edit marks of the items gone.
@@ -36,5 +43,12 @@ pub fn set_items(model: &mut Model, items: Vec<Item>) {
 /// Takes the step of `trigger` on an outline state of a test, with no model around it.
 #[cfg(test)]
 pub fn take_on(state: &mut crate::outline::OutlineState, trigger: Trigger) -> bool {
-    state.apply(&KEY, trigger).is_some()
+    state.apply(&KEY, trigger, false).is_some()
+}
+
+/// Takes the step of `trigger` on an outline state of a test, while the item of the Input mode
+/// has text to save.
+#[cfg(test)]
+pub fn take_on_unsaved(state: &mut crate::outline::OutlineState, trigger: Trigger) -> bool {
+    state.apply(&KEY, trigger, true).is_some()
 }

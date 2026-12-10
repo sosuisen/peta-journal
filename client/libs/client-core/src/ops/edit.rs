@@ -420,11 +420,8 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
     };
     let close_wiki = close_wiki_of(model, item_id);
     if model.edits.dirty_item_ids.contains(item_id) {
+        end_edit_of(model, item_id);
         let discard = discard_pending_edit(model, &item);
-        let started = Trigger::SaveStarted {
-            item: item_id.to_string(),
-        };
-        steps::take(model, started);
         let save = save_and_close(model, item);
         return Command::all([close_wiki, discard, save]);
     }
@@ -468,17 +465,42 @@ fn close_wiki_of(model: &mut Model, item_id: &str) -> Cmd {
 /// it is not migrated, but split when its edit ends, so that it agrees with how the `.md` of
 /// its page reads on every device (#1454).
 fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
-    if flatmarkdown::has_unclosed_block(&item.body)
-        || crate::file_body::has_two_blocks_or_more(&item.body)
-    {
-        let started = Trigger::SaveStarted {
-            item: item.id.clone(),
-        };
-        steps::take(model, started);
-        return save_and_close(model, item);
+    end_edit_of(model, &item.id);
+    match closed_or_split_when_saved(&item.body) {
+        true => save_and_close(model, item),
+        false => done(),
     }
-    steps::take(model, Trigger::EditOver { item: item.id });
-    done()
+}
+
+/// True when the item has text that needs a save as its edit ends: text typed and not saved,
+/// or a body that the save closes or splits. `Context.unsaved` is this, of the item of the
+/// Input mode (ADR 120, 5).
+pub fn needs_save(model: &Model, item_id: &str) -> bool {
+    model.edits.dirty_item_ids.contains(item_id)
+        || (model.current_item(item_id)).is_some_and(|item| closed_or_split_when_saved(&item.body))
+}
+
+/// True for a body that its save changes: one with a block that is still open is closed (ADR
+/// 050), one of two top-level blocks or more is split into items (ADR 098).
+fn closed_or_split_when_saved(body: &str) -> bool {
+    flatmarkdown::has_unclosed_block(body) || crate::file_body::has_two_blocks_or_more(body)
+}
+
+/// The edit of the item ends (`Trigger::EditEnded`): the item of the Input mode goes to Read,
+/// and awaits its save when it has text to save; another item awaits its save no more. Not so
+/// for another item with text to save: it goes on awaiting its save, until the answer to the
+/// save that goes now. So it was before ADR 120, and the second step of ADR 120 changes no
+/// behavior. PROVISIONAL(ADR 120, D6): the fourth step makes `EditEnded` leave every other
+/// item as it is, and this exception goes.
+fn end_edit_of(model: &mut Model, item_id: &str) {
+    let other = model.state.input_item_id() != Some(item_id);
+    if other && needs_save(model, item_id) {
+        return;
+    }
+    let ended = Trigger::EditEnded {
+        item: item_id.to_string(),
+    };
+    steps::take(model, ended);
 }
 
 /// The trigger of the item gone from the outline. Its step is the same as that of the end of
