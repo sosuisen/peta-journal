@@ -4,6 +4,7 @@
 
 use super::mode::Mode;
 use super::selection::Selection;
+use super::transition::{transition, Context, Trigger};
 use crate::model::ItemExt;
 use crate::model::{Item, ItemPosition, ItemRef, TranscludedTrees};
 use std::collections::{HashMap, HashSet};
@@ -176,14 +177,6 @@ impl OutlineState {
         }
     }
 
-    /// The selection, while items are selected, to change.
-    fn selection_mut(&mut self) -> Option<&mut Selection> {
-        match &mut self.mode {
-            Mode::Select(selection) => Some(selection),
-            _ => None,
-        }
-    }
-
     /// The items whose edit ended, but whose save the server has not answered yet.
     pub fn awaiting_save(&self) -> &HashSet<String> {
         &self.awaiting_save
@@ -342,12 +335,9 @@ impl OutlineState {
             .map(|b| b.id.clone())
             .collect();
         let shown = |id: &str| self.items.iter().any(|i| i.id == id);
-        if self.input_item_id().is_some_and(|id| !shown(id)) {
-            self.mode = Mode::Read;
-        }
-        let items = &self.items;
-        self.awaiting_save
-            .retain(|id| items.iter().any(|i| i.id == *id));
+        let gone = self.editing_item_ids().into_iter().filter(|id| !shown(id));
+        let ids = gone.collect();
+        self.apply(Trigger::ItemsGone { ids });
         self.refresh();
     }
 
@@ -431,13 +421,8 @@ impl OutlineState {
         for tree in self.transcluded_trees.values_mut() {
             tree.retain(|b| !ids.contains(&b.id));
         }
-        if self
-            .input_item_id()
-            .is_some_and(|id| ids.iter().any(|gone| *gone == id))
-        {
-            self.mode = Mode::Read;
-        }
-        self.awaiting_save.retain(|id| !ids.contains(id));
+        let ids = ids.into_iter().cloned().collect();
+        self.apply(Trigger::ItemsGone { ids });
         self.refresh();
     }
 
@@ -472,14 +457,10 @@ impl OutlineState {
                 *slot = Arc::new(item);
             }
         }
-        if let Mode::Input { item_id } = &mut self.mode {
-            if item_id == old_id {
-                *item_id = new_id.to_string();
-            }
-        }
-        if self.awaiting_save.remove(old_id) {
-            self.awaiting_save.insert(new_id.to_string());
-        }
+        self.apply(Trigger::Renamed {
+            old: old_id.to_string(),
+            new: new_id.to_string(),
+        });
         if self.focused_item_id.as_deref() == Some(old_id) {
             self.focused_item_id = Some(new_id.to_string());
         }
@@ -524,41 +505,30 @@ impl OutlineState {
     /// (#1838). The item that took the keys before keeps its mark until its edit ends, as it
     /// awaits its save.
     pub fn add_editing_item(&mut self, item_id: &str) {
-        self.awaiting_save.remove(item_id);
-        let input = Mode::Input {
-            item_id: item_id.to_string(),
-        };
-        if let Mode::Input { item_id: before } = std::mem::replace(&mut self.mode, input) {
-            if before != item_id {
-                self.awaiting_save.insert(before);
-            }
-        }
+        self.apply(Trigger::Edit {
+            item: item_id.to_string(),
+        });
     }
 
     /// The edit of the item is over, and so is the wait for its save.
     pub fn remove_editing_item(&mut self, item_id: &str) {
-        if self.input_item_id() == Some(item_id) {
-            self.mode = Mode::Read;
-        }
-        self.awaiting_save.remove(item_id);
+        self.apply(Trigger::EditOver {
+            item: item_id.to_string(),
+        });
     }
 
-    /// No item is edited, and no save is awaited.
+    /// No item is edited, and no save is awaited. A selection stays.
     pub fn remove_all_editing_items(&mut self) {
-        if self.input_item_id().is_some() {
-            self.mode = Mode::Read;
-        }
-        self.awaiting_save.clear();
+        self.apply(Trigger::Replayed { edit: None });
     }
 
     /// The edit of the item ended, and its save went to the server: it no longer takes the
     /// keys, but keeps its mark until the answer. Nothing changes for an item that does not
     /// take the keys.
     pub fn await_save(&mut self, item_id: &str) {
-        if self.input_item_id() == Some(item_id) {
-            self.mode = Mode::Read;
-            self.awaiting_save.insert(item_id.to_string());
-        }
+        self.apply(Trigger::SaveStarted {
+            item: item_id.to_string(),
+        });
     }
 
     /// Focuses an item and records the cursor the next editor of it opens with.
@@ -608,57 +578,50 @@ impl OutlineState {
     }
 
     /// Selects an item together with its subtree, e.g. the item the page was opened on. A drag
-    /// that goes on keeps going, from the item.
+    /// that goes on keeps going, from the item. Nothing happens while an item takes the keys.
     pub fn select_subtree(&mut self, item_id: &str) {
-        let ids = self.selection_group(item_id);
-        let dragging = self.is_dragging();
-        self.select(Selection::new(item_id, ids, dragging));
+        self.apply(Trigger::UrlItem {
+            item: item_id.to_string(),
+        });
     }
 
     /// Starts a keyboard selection from an editor: the item with everything under it, as a
     /// selected item always comes with its descendants.
     pub fn start_from_editor(&mut self, item_id: &str) {
-        self.remove_all_editing_items();
-        self.select_subtree(item_id);
+        self.apply(Trigger::StartFromEditor {
+            item: item_id.to_string(),
+        });
     }
 
     /// Starts a mouse-drag selection from an editor: the item and its children are selected,
     /// and the selection follows the mouse until the button is released.
     pub fn start_drag(&mut self, item_id: &str) {
-        self.remove_all_editing_items();
-        let ids = self.selection_group(item_id);
-        self.select(Selection::new(item_id, ids, true));
+        self.apply(Trigger::StartDrag {
+            item: item_id.to_string(),
+        });
     }
 
     /// Extends a drag selection from where it started to the item the mouse entered. Nothing
     /// happens without a drag.
     pub fn extend_drag_to(&mut self, item_id: &str) {
-        if let Mode::Select(selection) = &mut self.mode {
-            if selection.is_dragging() {
-                selection.extend_drag_to(&self.visible, &self.items, item_id);
-            }
-        }
+        self.apply(Trigger::DragTo {
+            item: item_id.to_string(),
+        });
     }
 
     /// The mouse button was released: the selection stays, the drag ends.
     pub fn end_drag(&mut self) {
-        if let Some(selection) = self.selection_mut() {
-            selection.end_drag();
-        }
+        self.apply(Trigger::DragEnd);
     }
 
     /// Moves the cursor of the selection one row up, and selects from where it started to it.
     pub fn extend_selection_up(&mut self) {
-        if let Mode::Select(selection) = &mut self.mode {
-            selection.extend_up(&self.visible, &self.items);
-        }
+        self.apply(Trigger::ExtendSelection { down: false });
     }
 
     /// Moves the cursor of the selection one row down, and selects from where it started to it.
     pub fn extend_selection_down(&mut self) {
-        if let Mode::Select(selection) = &mut self.mode {
-            selection.extend_down(&self.visible, &self.items);
-        }
+        self.apply(Trigger::ExtendSelection { down: true });
     }
 
     /// Moves the selection, shrunk to one item with its subtree, to the row above (`down`
@@ -666,47 +629,48 @@ impl OutlineState {
     /// Nothing happens on the first row going up or the last going down. A move is no
     /// extension, so it is not kept under the parent (ADR 049).
     pub fn step_selection(&mut self, down: bool) {
-        let Some(idx) = self
-            .selection_cursor()
-            .and_then(|id| super::tree::index_of(&self.visible, id))
-        else {
-            return;
-        };
-        let target = if down {
-            Some(idx + 1)
-        } else {
-            idx.checked_sub(1)
-        };
-        let Some(item) = target.and_then(|t| self.visible.get(t)) else {
-            return;
-        };
-        let item_id = item.id.clone();
-        self.select_subtree(&item_id);
+        self.apply(Trigger::StepSelection { down });
     }
 
     /// Replaces the selected items, and keeps where the selection starts and its cursor.
-    /// Nothing happens while none are selected.
+    /// Nothing happens while none are selected. Only a test writes the mode other than by
+    /// `apply`: no trigger selects items that are no range.
     #[cfg(test)]
     pub fn set_selected_item_ids(&mut self, ids: HashSet<String>) {
-        if let Some(selection) = self.selection_mut() {
+        if let Mode::Select(selection) = &mut self.mode {
             selection.set_selected(ids);
         }
     }
 
     /// Ends the selection, and a drag with it.
     pub fn clear_selection(&mut self) {
-        if self.item_selection_mode() {
-            self.mode = Mode::Read;
-        }
+        self.apply(Trigger::EndSelection);
     }
 
-    /// Selects as `selection` says. An item that took the keys keeps its mark, as an item
-    /// awaiting its save does: its editor still ends its edit when it loses the focus, and
-    /// saves what was typed.
-    fn select(&mut self, selection: Selection) {
-        if let Mode::Input { item_id } = std::mem::replace(&mut self.mode, Mode::Select(selection))
-        {
-            self.awaiting_save.insert(item_id);
+    // ---- Transitions ----
+
+    /// Takes the step of `trigger` (ADR 119): the only place that writes the mode and the items
+    /// awaiting their save. False when the step does not happen, and nothing changed.
+    pub fn apply(&mut self, trigger: Trigger) -> bool {
+        let Some(step) = transition(&self.mode, &trigger, &self.context()) else {
+            return false;
+        };
+        self.mode = step.mode;
+        step.saves.apply_to(&mut self.awaiting_save);
+        true
+    }
+
+    /// True when `trigger` would take a step now. Nothing changes.
+    pub fn allows(&self, trigger: &Trigger) -> bool {
+        transition(&self.mode, trigger, &self.context()).is_some()
+    }
+
+    /// What `transition` reads besides the mode.
+    fn context(&self) -> Context<'_> {
+        Context {
+            rows: &self.visible,
+            items: &self.items,
+            awaiting_save: !self.awaiting_save.is_empty(),
         }
     }
 
