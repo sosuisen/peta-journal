@@ -567,8 +567,10 @@ impl OutlineState {
         self.refresh();
     }
 
-    /// Selects an item together with its subtree, e.g. the item the page was opened on. A drag
-    /// that goes on keeps going, from the item. Nothing happens while an item takes the keys.
+    /// Selects an item together with its subtree, as the item that the URL of the page names
+    /// is. A drag that goes on keeps going, from the item. Nothing happens while an item takes
+    /// the keys. The core applies `Trigger::UrlItem` itself (`screens::page::scroll_to_item`).
+    #[cfg(test)]
     pub fn select_subtree(&mut self, item_id: &str) {
         self.apply(Trigger::UrlItem {
             item: item_id.to_string(),

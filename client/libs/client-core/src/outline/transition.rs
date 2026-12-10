@@ -49,7 +49,9 @@ pub enum Trigger {
     StepSelection { down: bool },
     /// Shift+↑ (`down` false) or Shift+↓ grows or shrinks the selection.
     ExtendSelection { down: bool },
-    /// Esc, or the end of a deletion of the selection, ends the selection.
+    /// Esc, or the end of a deletion of the selection, ends the selection. A press on the body
+    /// of an item while items are selected ends it too, before the edit begins
+    /// (`ops::outline_events::edit_requested`).
     EndSelection,
     /// A click outside the selection ends it, but not during a drag.
     ClickOutside,
@@ -83,7 +85,7 @@ pub enum Saves {
 
 impl Saves {
     /// Changes the items awaiting their save as `self` says.
-    pub fn apply_to(self, awaiting: &mut HashSet<String>) {
+    pub(super) fn apply_to(self, awaiting: &mut HashSet<String>) {
         match self {
             Saves::Keep => {}
             Saves::Park(id) => {
@@ -230,6 +232,7 @@ fn row_next_to<'a>(rows: &'a [ItemRef], item: &str, down: bool) -> Option<&'a st
 }
 
 /// The kind of a mode, without what it holds.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModeKind {
     Read,
@@ -238,6 +241,7 @@ pub enum ModeKind {
 }
 
 /// When a transition happens, besides its mode and its trigger.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Guard {
     /// Whether an item awaits its save or not.
@@ -250,6 +254,7 @@ pub enum Guard {
 /// the trigger named `trigger`, to the mode `to`, and does to the items awaiting their save
 /// what the variant of `Saves` named `saves` does. A number has a row for each mode it starts
 /// from.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Transition {
     pub number: &'static str,
@@ -260,6 +265,7 @@ pub struct Transition {
     pub saves: &'static str,
 }
 
+#[cfg(test)]
 const fn row(
     number: &'static str,
     from: ModeKind,
@@ -280,7 +286,8 @@ const fn row(
 
 /// Every transition that `transition` takes, numbered. The state diagram of
 /// `docs/edit-modes-web.md` names its arrows by these numbers (ADR 119). A test tries every
-/// trigger of a page on every mode, and finds each step here.
+/// trigger of a page on every mode, and finds each step here. Only the tests read it.
+#[cfg(test)]
 pub const TRANSITIONS: &[Transition] = {
     use Guard::*;
     use ModeKind::*;
