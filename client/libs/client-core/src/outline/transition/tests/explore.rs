@@ -37,7 +37,7 @@ use super::{broken_action_rules, rows_of};
 use crate::modes::broken_invariants_of;
 use crate::outline::mode::Mode;
 use crate::outline::state::OutlineState;
-use crate::outline::transition::{transition, Context, Step, Trigger};
+use crate::outline::transition::{transition, Context, Entry, Exit, Saves, Step, Trigger};
 use crate::testing::plain_item;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -221,8 +221,12 @@ fn check_step(search: &mut Search, at: usize, taken: &Taken, step: &Step, after:
     }
 }
 
-/// The rule of the ways out of a wait for a save, on the state `at`.
-fn check_ways_out(search: &mut Search, at: usize, context: &Context) {
+/// The function of the steps: `transition`, or a broken one in the tests of the checks.
+type StepOf = fn(&Mode, &Trigger, &Context) -> Option<Step>;
+
+/// The rule of the ways out of a wait for a save, on the state `at`, with the steps of
+/// `transition`.
+fn check_ways_out(search: &mut Search, at: usize, context: &Context, transition: StepOf) {
     let state = search.states[at].clone();
     for item in &state.awaiting {
         let ways = [
@@ -241,6 +245,16 @@ fn check_ways_out(search: &mut Search, at: usize, context: &Context) {
     }
 }
 
+/// A search that has reached only `first`.
+fn search_from(first: State) -> Search {
+    Search {
+        states: vec![first],
+        reached_by: vec![None],
+        steps: 0,
+        broken: Vec::new(),
+    }
+}
+
 /// Searches every state that the triggers reach from Read with no item awaiting its save.
 fn search() -> Search {
     let page = page();
@@ -248,12 +262,7 @@ fn search() -> Search {
         mode: Mode::Read,
         awaiting: BTreeSet::new(),
     };
-    let mut search = Search {
-        states: vec![first.clone()],
-        reached_by: vec![None],
-        steps: 0,
-        broken: Vec::new(),
-    };
+    let mut search = search_from(first.clone());
     let mut seen = HashMap::from([(first.key(), 0)]);
     let mut queue = VecDeque::from([0]);
     while let Some(at) = queue.pop_front() {
@@ -264,7 +273,7 @@ fn search() -> Search {
             awaiting_save: !state.awaiting.is_empty(),
             unsaved,
         };
-        check_ways_out(&mut search, at, &context(false));
+        check_ways_out(&mut search, at, &context(false), transition);
         for &unsaved in unsaved_values(&state) {
             for trigger in triggers_on(&state) {
                 let Some(step) = transition(&state.mode, &trigger, &context(unsaved)) else {
@@ -338,4 +347,66 @@ fn a_broken_rule_is_written_with_the_way_to_it() {
 
     let written = search.broken.last().unwrap();
     assert!(written.starts_with("a rule\n  at Input(a) | \n  by [Edit { item: \"a\" }]"));
+}
+
+// 表にない遷移、入口の動作のない入る遷移、保存待ちのInputの項目は、遷移の確かめで破れとして見つかる。
+#[test]
+fn a_step_out_of_the_table_into_an_awaited_input_item_is_found_broken() {
+    let mut search = search_from(State {
+        mode: Mode::Read,
+        awaiting: BTreeSet::new(),
+    });
+    let taken = Taken {
+        trigger: Trigger::Edit { item: "a".into() },
+        unsaved: false,
+    };
+    let input_a = Mode::Input {
+        item_id: "a".into(),
+    };
+    let step = Step {
+        mode: input_a.clone(),
+        saves: Saves::Park("a".into()),
+        exit: Exit::None,
+        entry: Entry::None,
+    };
+    let after = State {
+        mode: input_a,
+        awaiting: BTreeSet::from(["a".to_string()]),
+    };
+
+    check_step(&mut search, 0, &taken, &step, &after);
+
+    let found = |rule: &str| search.broken.iter().any(|b| b.starts_with(rule));
+    assert!(found("the step is not one row of the table"));
+    assert!(found("a step into the Input mode"));
+    assert!(found("the item of the Input mode awaits its save"));
+}
+
+// 保存の答え、消えること、ページを開くことで保存待ちを出ない遷移は、出口の確かめで破れとして見つかる。
+#[test]
+fn a_wait_that_a_way_out_keeps_is_found_broken() {
+    let page = page();
+    let context = Context {
+        rows: page.visible_items(),
+        items: page.items(),
+        awaiting_save: true,
+        unsaved: false,
+    };
+    let mut search = search_from(State {
+        mode: Mode::Read,
+        awaiting: BTreeSet::from(["b".to_string()]),
+    });
+    let kept: StepOf = |mode, _, _| {
+        Some(Step {
+            mode: mode.clone(),
+            saves: Saves::Keep,
+            exit: Exit::None,
+            entry: Entry::None,
+        })
+    };
+
+    check_ways_out(&mut search, 0, &context, kept);
+
+    assert_eq!(search.broken.len(), 3, "{}", search.broken.join("\n"));
+    assert!(search.broken[0].starts_with("b does not leave its wait on Saved"));
 }
