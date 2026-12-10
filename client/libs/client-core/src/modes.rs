@@ -7,6 +7,7 @@
 
 use crate::app::Model;
 use crate::outline::Mode;
+use std::collections::HashSet;
 
 /// A combination of the fields that the modes never make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,8 +26,15 @@ pub fn shown_mode(model: &Model) -> &Mode {
 
 /// The invariants of the modes that the model breaks; none for a model that keeps them all.
 pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
-    let selecting = model.state.item_selection_mode();
-    let awaiting_while_selected = selecting && !model.state.awaiting_save().is_empty();
+    broken_invariants_of(model.state.mode(), model.state.awaiting_save())
+}
+
+/// The invariants of the modes that the mode `mode`, with the items `awaiting` awaiting their
+/// save, breaks. The search of the states of the modes checks them too
+/// (`outline::transition::tests::explore`).
+pub fn broken_invariants_of(mode: &Mode, awaiting: &HashSet<String>) -> Vec<BrokenInvariant> {
+    let selecting = matches!(mode, Mode::Select(_));
+    let awaiting_while_selected = selecting && !awaiting.is_empty();
     awaiting_while_selected
         .then_some(BrokenInvariant::AwaitingSaveWhileSelected)
         .into_iter()

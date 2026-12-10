@@ -35,7 +35,8 @@ fn sorted<'a>(ids: impl IntoIterator<Item = &'a String>) -> String {
     ids.join(",")
 }
 
-fn mode_text(mode: &Mode) -> String {
+/// A mode as the record writes it: a selection with its items in order.
+pub(super) fn mode_text(mode: &Mode) -> String {
     match mode {
         Mode::Read => "Read".into(),
         Mode::Input { item_id } => format!("Input({item_id})"),

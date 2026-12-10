@@ -2,6 +2,7 @@ use super::*;
 use crate::outline::state::OutlineState;
 use crate::testing::{item_with, plain_item};
 
+mod explore;
 mod record;
 
 /// The ids of the items of the page.
