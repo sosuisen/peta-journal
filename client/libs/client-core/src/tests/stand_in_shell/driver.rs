@@ -7,7 +7,7 @@ use super::world::{
     HANDED_BACK_LATE, HELD_AGAIN, KEYS_TO_CLICKED, LET_GO, MOVED_AWAY, NAMED_GIVEN_BACK,
     OVERTAKEN_KEYS, REFOCUSED, SHELL_DROPPED, SHELL_STILL_GIVING, STALE_ANSWER,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a test runs: the items `(id, body)` on the page, the item edited at the start, the acts
 /// of the user, and the operations the server may refuse.
@@ -30,12 +30,20 @@ pub struct Run {
     pub bodies: Vec<String>,
 }
 
-/// The first run that broke each rule, and how many runs it took to find it.
+/// The first run that broke each rule, how many runs it took to find it, and in how many of
+/// the runs each rule broke.
+#[derive(Default)]
 pub struct Found {
     pub runs: usize,
     pub complete: bool,
     /// Keyed by the cause, as `cause` names it.
     pub first: BTreeMap<&'static str, (usize, Run)>,
+    /// The runs that broke a rule or more.
+    pub broken_runs: usize,
+    /// The runs in which a rule broke from each cause, keyed as `first`.
+    pub by_cause: BTreeMap<&'static str, usize>,
+    /// The runs in which each rule broke.
+    pub by_rule: BTreeMap<Broken, usize>,
 }
 
 /// The user selected items while keys were held, and the keys pull the edit back (L6 of the
@@ -107,6 +115,27 @@ impl Found {
         self.first.keys().cloned().collect()
     }
 
+    /// One line of counts: the runs that broke a rule, then, for each cause, the runs that
+    /// broke a rule from it and the first of them, then the runs that broke each rule.
+    pub fn counts(&self) -> String {
+        let causes: Vec<String> = (self.by_cause.iter())
+            .map(|(cause_of, count)| {
+                let at = self.first.get(cause_of).map_or(0, |(at, _)| *at);
+                format!("{cause_of} in {count} (first at {at})")
+            })
+            .collect();
+        let rules: Vec<String> = (self.by_rule.iter())
+            .map(|(rule, count)| format!("{rule:?} {count}"))
+            .collect();
+        format!(
+            "broken in {} of {} | {} | rules: {}",
+            self.broken_runs,
+            self.runs,
+            causes.join(", "),
+            rules.join(", ")
+        )
+    }
+
     /// The first failing run of each rule, for a failing test.
     pub fn report(&self) -> String {
         let mut text = String::new();
@@ -175,11 +204,7 @@ pub fn run(scenario: &Scenario, picks: &[usize], mut pick: impl FnMut(usize) -> 
 
 /// Runs every order of the scenario, depth first, up to `limit` runs.
 pub fn every_order(scenario: &Scenario, limit: usize) -> Found {
-    let mut found = Found {
-        runs: 0,
-        complete: false,
-        first: BTreeMap::new(),
-    };
+    let mut found = Found::default();
     let mut picks: Vec<usize> = Vec::new();
     while found.runs < limit {
         let one = run(scenario, &picks, |_| 0);
@@ -202,9 +227,8 @@ pub fn every_order(scenario: &Scenario, limit: usize) -> Found {
 /// Runs `runs` orders picked by the seeds `first..first + runs`.
 pub fn seeded(scenario: &Scenario, first: u64, runs: u64) -> Found {
     let mut found = Found {
-        runs: 0,
         complete: true,
-        first: BTreeMap::new(),
+        ..Found::default()
     };
     for seed in first..first + runs {
         let one = by_seed(scenario, seed);
@@ -225,6 +249,20 @@ fn note(found: &mut Found, one: &Run) {
             .first
             .entry(cause(rule, one))
             .or_insert_with(|| (found.runs, one.clone()));
+    }
+    // A run counts once for a cause or a rule, however often it broke it
+    let causes: BTreeSet<&'static str> = (one.broken.iter())
+        .map(|(rule, _)| cause(rule, one))
+        .collect();
+    let rules: BTreeSet<&Broken> = one.broken.iter().map(|(rule, _)| rule).collect();
+    if !rules.is_empty() {
+        found.broken_runs += 1;
+    }
+    for cause_of in causes {
+        *found.by_cause.entry(cause_of).or_default() += 1;
+    }
+    for rule in rules {
+        *found.by_rule.entry(rule.clone()).or_default() += 1;
     }
 }
 
