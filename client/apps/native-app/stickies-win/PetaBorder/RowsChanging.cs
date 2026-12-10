@@ -6,6 +6,8 @@ namespace PetaBorder;
 /// moved the focus from the editor the core edits to the editor of a row it took away, and from
 /// there to no editor. The edit ended, and the keys after went to no item (#1301).
 /// Only then: a move by the user, or away from an editor that leaves or hides, goes.
+/// Changes are not applied inside one another: the inner one, as it ends, would let the rest of
+/// the outer one move the focus.
 /// </summary>
 public sealed class RowsChanging
 {

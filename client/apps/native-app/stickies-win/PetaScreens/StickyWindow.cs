@@ -582,8 +582,8 @@ internal sealed class StickyWindow : Window
     }
 
     /// <summary>
-    /// The focus is leaving an element in the list. While the rows change, the list moves it by
-    /// itself, and away from the editor of a row that stays it is kept there (#1301).
+    /// The focus is leaving an element in the list. While the rows change, the list may move it
+    /// by itself, and away from the editor of a row that stays it is kept there (#1301).
     /// </summary>
     private void LosingFocusInList(UIElement sender, LosingFocusEventArgs e)
     {
