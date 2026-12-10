@@ -9,7 +9,9 @@ use crate::testing::item_with;
 /// Selects the items `ids`, and no others, from the first of them, which is where the selection
 /// starts and its cursor, as the core keeps them for every selection (ADR 119).
 fn select(h: &mut Harness, ids: &[&str]) {
-    h.model.state.select_subtree(ids[0]);
+    h.take(crate::outline::transition::Trigger::UrlItem {
+        item: ids[0].into(),
+    });
     h.model
         .state
         .set_selected_item_ids(ids.iter().map(|s| s.to_string()).collect());
@@ -365,7 +367,7 @@ fn dragging_out_of_an_editor_selects_the_item_with_its_children_and_follows_the_
         item("b", 1, ""),
         item("c", 1, ""),
     ]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::DragBeyondBounds {
         item_id: "a".into(),
     });
@@ -409,7 +411,7 @@ fn shift_arrows_grow_and_shrink_the_selection_from_the_editor_and_escape_ends_it
         item("c", 1, ""),
         item("d", 1, ""),
     ]);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.send(Event::ShiftSelect {
         item_id: "b".into(),
     });
@@ -519,7 +521,7 @@ fn a_selection_undo_while_an_item_is_edited_does_nothing() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
     select(&mut h, &["a"]);
     key(&mut h, SelectionKey::Delete);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
 
     key(&mut h, SelectionKey::Undo);
 
@@ -565,7 +567,7 @@ fn extending_over_a_parent_takes_its_children_and_skips_them_on_the_next_step() 
         item("b2", 2, ""),
         item("c", 1, ""),
     ]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::ShiftSelect {
         item_id: "a".into(),
     });
@@ -581,7 +583,7 @@ fn extending_over_a_parent_takes_its_children_and_skips_them_on_the_next_step() 
         item("b2", 2, ""),
         item("c", 1, ""),
     ]);
-    h.model.state.add_editing_item("c");
+    h.edit_item("c");
     h.send(Event::ShiftSelect {
         item_id: "c".into(),
     });
@@ -617,7 +619,7 @@ fn deleting_an_item_sends_it_with_its_children_without_selecting_them() {
 #[test]
 fn deleting_the_edited_item_ends_its_edit() {
     let mut h = Harness::with_items(vec![item("a", 1, "x"), item("b", 1, "y")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
 
     h.send(Event::DeleteItem {
         item_id: "a".into(),
@@ -631,7 +633,7 @@ fn deleting_the_edited_item_ends_its_edit() {
 #[test]
 fn a_delete_of_an_item_the_server_refuses_changes_nothing() {
     let mut h = Harness::with_items(vec![item("a", 1, "x"), item("b", 1, "y")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.api.fail_next("DeleteItems", "refused");
 
     h.send(Event::DeleteItem {
@@ -666,7 +668,7 @@ fn a_no_to_deleting_a_transcluded_item_changes_nothing() {
     h.confirm = false;
     h.api
         .answer_next("TranscludedItems", Ok(ApiOutput::ItemIds(vec!["a".into()])));
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
 
     h.send(Event::DeleteItem {
         item_id: "a".into(),

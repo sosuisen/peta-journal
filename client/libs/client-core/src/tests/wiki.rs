@@ -14,7 +14,7 @@ fn found(title: &str) -> SearchResult {
 
 fn editing(body: &str) -> Harness {
     let mut h = Harness::with_items(vec![item("a", 1, body)]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h
 }
 
@@ -206,7 +206,7 @@ fn a_pick_for_an_item_that_is_gone_only_closes_the_popup() {
     offers(&mut h, &["Todo"]);
     typed_in_link(&mut h, "To");
     h.fire_timers();
-    h.model.state.set_items(vec![]);
+    crate::ops::steps::set_items(&mut h.model, vec![]);
     h.send(Event::WikiPick {
         title: "Todo".into(),
     });

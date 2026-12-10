@@ -156,7 +156,7 @@ fn the_first_line_of_a_row_has_the_scale_of_its_heading_and_while_edited_only_on
         item("edited", 1, "## Title\nmore"),
         item("text", 1, "plain"),
     ]);
-    h.model.state.add_editing_item("edited");
+    h.edit_item("edited");
     let scales: Vec<_> = rows(&h).iter().map(|r| r.first_line_scale).collect();
     assert_eq!(scales, [1.4, 1.4, 1.0, 1.0]);
 }

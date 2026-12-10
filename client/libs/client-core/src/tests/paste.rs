@@ -749,7 +749,7 @@ fn the_link_goes_where_the_cursor_is_after_typing_while_the_image_uploads() {
     let mut h = harness();
     h.hold("UploadAsset");
     paste_image(&mut h, "a", 2);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     let now = h.now_ms;
     h.send(Event::Typed {
         item_id: "a".into(),
@@ -773,7 +773,7 @@ fn typing_in_another_item_while_the_image_uploads_leaves_the_place_of_the_link()
     let mut h = harness();
     h.hold("UploadAsset");
     paste_image(&mut h, "a", 2);
-    h.model.state.add_editing_item("z");
+    h.edit_item("z");
     let now = h.now_ms;
     h.send(Event::Typed {
         item_id: "z".into(),
@@ -817,7 +817,7 @@ fn a_failed_upload_does_not_move_the_link_of_a_later_one() {
     let mut h = harness();
     h.api.fail_next("UploadAsset", "too large");
     paste_image(&mut h, "a", 2);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     let now = h.now_ms;
     h.send(Event::Typed {
         item_id: "a".into(),

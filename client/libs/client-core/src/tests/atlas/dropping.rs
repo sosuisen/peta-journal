@@ -449,10 +449,8 @@ fn nothing_is_dropped_on_no_atlas_at_no_point_or_for_no_item() {
 
     // The same page and item, but the page is no atlas: its `atlas` property is not set
     let mut plain = showing(doc("a/b/", ATLAS_NAME));
-    plain
-        .model
-        .state
-        .set_items(vec![atlas_item("note", 1, "note", &[])]);
+    let items = vec![atlas_item("note", 1, "note", &[])];
+    crate::ops::steps::set_items(&mut plain.model, items);
     drop_on(&mut plain, "note", 0.0, 0.0);
 
     assert!(batches(&plain).is_empty());

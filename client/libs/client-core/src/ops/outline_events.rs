@@ -5,7 +5,7 @@ use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, Selecti
 use crate::effects::UiOp;
 use crate::model::Item;
 use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
-use crate::ops::{action, draft, level, moves, undo_replay};
+use crate::ops::{action, draft, level, moves, steps, undo_replay};
 use crate::outline::transition::Trigger;
 use crate::outline::tree::{index_of, transclusion_context_of};
 use crate::util::auto_close;
@@ -22,7 +22,7 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
         return done();
     }
     if model.state.item_selection_mode() {
-        model.state.clear_selection();
+        steps::take(model, Trigger::EndSelection);
     }
     let cursor = place_in(model, item_id, place);
     let left = model
@@ -30,7 +30,10 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
         .focused_item_id()
         .filter(|id| *id != item_id)
         .map(str::to_string);
-    model.state.add_editing_item(item_id);
+    let edit = Trigger::Edit {
+        item: item_id.to_string(),
+    };
+    steps::take(model, edit);
     model.state.set_focused_item(item_id, Some(cursor));
     match left {
         Some(left) => leave(model, &left),
@@ -144,9 +147,10 @@ pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> 
 
 /// Moves the edit from one item to another, with the cursor at `cursor` in the new one.
 pub fn switch_editor(model: &mut Model, from_id: &str, to_id: &str, cursor: usize) -> Cmd {
-    model.state.add_editing_item(to_id);
+    let (edit, over) = crate::ops::split::edit_moved(to_id, from_id);
+    steps::take(model, edit);
     model.state.set_focused_item(to_id, Some(cursor));
-    model.state.remove_editing_item(from_id);
+    steps::take(model, over);
     done()
 }
 
@@ -167,13 +171,13 @@ fn ordered_selected_ids(model: &Model) -> Vec<String> {
 /// them then.
 pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
     let page_undo = matches!(key, SelectionKey::Undo | SelectionKey::Redo)
-        && model.state.allows(&Trigger::PageUndo);
+        && steps::allows(model, &Trigger::PageUndo);
     if !model.state.item_selection_mode() && !page_undo {
         return done();
     }
     match key {
         SelectionKey::Escape => {
-            model.state.clear_selection();
+            steps::take(model, Trigger::EndSelection);
             done()
         }
         SelectionKey::Undo => undo_replay::perform(model, undo_replay::Direction::Undo),
@@ -184,19 +188,19 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
         SelectionKey::Indent => indent_selected(model),
         SelectionKey::Outdent => outdent_selected(model),
         SelectionKey::ExtendUp => {
-            model.state.extend_selection_up();
+            steps::take(model, Trigger::ExtendSelection { down: false });
             reveal_the_cursor(model)
         }
         SelectionKey::ExtendDown => {
-            model.state.extend_selection_down();
+            steps::take(model, Trigger::ExtendSelection { down: true });
             reveal_the_cursor(model)
         }
         SelectionKey::Up => {
-            model.state.step_selection(false);
+            steps::take(model, Trigger::StepSelection { down: false });
             reveal_the_cursor(model)
         }
         SelectionKey::Down => {
-            model.state.step_selection(true);
+            steps::take(model, Trigger::StepSelection { down: true });
             reveal_the_cursor(model)
         }
         SelectionKey::Edit => match model.state.selection_cursor() {
@@ -223,7 +227,7 @@ pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
     let seen_row = Trigger::SeenRow {
         item: item_id.to_string(),
     };
-    if gone || !model.state.apply(seen_row) {
+    if gone || steps::take(model, seen_row).is_none() {
         return done();
     }
     reveal_the_cursor(model)

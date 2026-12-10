@@ -33,7 +33,7 @@ impl ToldShell {
     /// The shell has told the core the body `body` of `a` with the number `told`.
     fn new(body: &str, told: u64) -> ToldShell {
         let mut h = Harness::with_items(vec![item("a", 1, body)]);
-        h.model.state.add_editing_item("a");
+        h.edit_item("a");
         let now = h.now_ms;
         h.send(Event::BodyChanged {
             item_id: "a".into(),
@@ -185,7 +185,7 @@ impl FocusShell {
     /// The items, with their bodies, `editing` edited.
     fn with(items: &[(&str, &str)], editing: &str) -> FocusShell {
         let mut h = Harness::with_items(items.iter().map(|(id, body)| item(id, 1, body)).collect());
-        h.model.state.add_editing_item(editing);
+        h.edit_item(editing);
         h.focus_takes_time = true;
         FocusShell {
             h,
@@ -467,7 +467,7 @@ fn handed_back_examples() -> Vec<Value> {
 /// given a new id (#1612): the core saves it on the new id, and its row tells the number.
 fn renamed_examples() -> Vec<Value> {
     let mut h = Harness::with_items(vec![item("a", 1, "a"), item("b", 1, "")]);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     let tell = |h: &mut Harness, body: &str, told: u64| {
         let now = h.now_ms;
         h.send(Event::BodyChanged {
@@ -582,7 +582,7 @@ impl MoveShell {
     /// The items `items`; the shell edits `editing` with the cursor at `cursor`.
     fn with(items: &[(&str, &str)], editing: &str, cursor: usize) -> MoveShell {
         let mut h = Harness::with_items(items.iter().map(|(id, body)| item(id, 1, body)).collect());
-        h.model.state.add_editing_item(editing);
+        h.edit_item(editing);
         h.focus_takes_time = true;
         let field = items.iter().find(|(id, _)| *id == editing).unwrap().1;
         MoveShell {

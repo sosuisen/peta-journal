@@ -7,7 +7,7 @@ use crate::testing::item_with;
 #[test]
 fn typing_shows_the_text_at_once_and_schedules_the_auto_save() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hel");
     typed(&mut h, "a", "hello");
     assert_eq!(h.bodies(), ["a=hello"]);
@@ -29,7 +29,7 @@ fn typing_shows_the_text_at_once_and_schedules_the_auto_save() {
 #[test]
 fn the_auto_save_keeps_the_blank_lines_around_the_body() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "text\n");
     h.fire_timers();
     assert_eq!(update_calls(&h.api), [("a".into(), Some("text\n".into()))]);
@@ -39,7 +39,7 @@ fn the_auto_save_keeps_the_blank_lines_around_the_body() {
 #[test]
 fn the_auto_save_is_not_sent_while_a_block_is_unclosed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", ">>>\nabc");
     h.fire_timers();
     assert!(update_calls(&h.api).is_empty());
@@ -50,7 +50,7 @@ fn the_auto_save_is_not_sent_while_a_block_is_unclosed() {
 #[test]
 fn the_auto_save_is_not_sent_while_the_body_has_two_blocks_or_more() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "para\n- item");
     h.fire_timers();
     assert!(h.api.calls.is_empty());
@@ -66,7 +66,7 @@ fn a_transclusion_root_schedules_the_save_for_its_source_item() {
     let mut trees = TranscludedTrees::new();
     trees.insert("s".into(), vec![item("s", 1, "src")]);
     h.model.state.set_transcluded_trees(trees);
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     typed(&mut h, "root", "typed");
     h.fire_timers();
     assert_eq!(update_calls(&h.api), [("s".into(), Some("typed".into()))]);
@@ -76,7 +76,7 @@ fn a_transclusion_root_schedules_the_save_for_its_source_item() {
 #[test]
 fn finish_edit_saves_typed_text_once_cancelling_the_auto_save_and_closes_the_editor() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hello");
     h.send(Event::EditFinished {
         item_id: "a".into(),
@@ -92,7 +92,7 @@ fn finish_edit_saves_typed_text_once_cancelling_the_auto_save_and_closes_the_edi
 #[test]
 fn finish_edit_saves_the_body_without_its_blank_lines_at_the_end() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", " \n\n  text\nmore  \n\t\n");
     h.send(Event::EditFinished {
         item_id: "a".into(),
@@ -107,7 +107,7 @@ fn finish_edit_saves_the_body_without_its_blank_lines_at_the_end() {
 #[test]
 fn starting_a_selection_from_an_editor_saves_the_typed_text() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hello");
     h.send(Event::ShiftSelect {
         item_id: "a".into(),
@@ -120,7 +120,7 @@ fn starting_a_selection_from_an_editor_saves_the_typed_text() {
 #[test]
 fn finish_edit_closes_the_editor_of_a_clean_item_without_a_save() {
     let mut h = Harness::with_items(vec![item("a", 1, "x")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
@@ -132,7 +132,7 @@ fn finish_edit_closes_the_editor_of_a_clean_item_without_a_save() {
 #[test]
 fn finish_edit_of_an_item_not_shown_drops_its_edit_mark() {
     let mut h = Harness::with_items(vec![item("a", 1, "x")]);
-    h.model.state.add_editing_item("gone");
+    h.edit_item("gone");
     h.send(Event::EditFinished {
         item_id: "gone".into(),
     });
@@ -149,7 +149,7 @@ fn finish_edit_closes_an_unclosed_block_even_when_nothing_was_typed_since() {
         ("<!--\nabc", "<!--\nabc\n-->"),
     ] {
         let mut h = Harness::with_items(vec![item("a", 1, body)]);
-        h.model.state.add_editing_item("a");
+        h.edit_item("a");
         h.send(Event::EditFinished {
             item_id: "a".into(),
         });
@@ -169,7 +169,7 @@ fn finish_edit_closes_an_unclosed_note_alert_with_or_without_a_title() {
         (">>> [!NOTE] Title\ntext", ">>> [!NOTE] Title\ntext\n>>>"),
     ] {
         let mut h = Harness::with_items(vec![item("a", 1, body)]);
-        h.model.state.add_editing_item("a");
+        h.edit_item("a");
         h.send(Event::EditFinished {
             item_id: "a".into(),
         });
@@ -185,7 +185,7 @@ fn finish_edit_closes_an_unclosed_note_alert_with_or_without_a_title() {
 #[test]
 fn an_unclosed_note_alert_waits_for_the_end_of_the_edit_and_is_saved_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", ">>> [!NOTE] Title\ntext");
     h.fire_timers();
     assert!(update_calls(&h.api).is_empty());
@@ -202,7 +202,7 @@ fn an_unclosed_note_alert_waits_for_the_end_of_the_edit_and_is_saved_closed() {
 #[test]
 fn finish_edit_is_ignored_while_a_handover_is_saving_the_item_itself() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.edits.edit_handovers = 1;
     typed(&mut h, "a", "hello");
     h.send(Event::EditFinished {
@@ -290,7 +290,7 @@ fn clicking_another_item_from_a_clean_one_saves_nothing_and_leaves_no_handover()
 #[test]
 fn arrow_navigation_moves_the_editor_even_when_the_save_fails() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "x");
     h.api.fail_next("UpdateItem", "offline");
     h.send(Event::NavigateDown {
@@ -306,7 +306,7 @@ fn arrow_navigation_moves_the_editor_even_when_the_save_fails() {
 #[test]
 fn arrow_navigation_saves_and_moves_the_editor_with_the_cursor_column() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "x");
     h.send(Event::NavigateDown {
         item_id: "a".into(),
@@ -322,7 +322,7 @@ fn arrow_navigation_saves_and_moves_the_editor_with_the_cursor_column() {
 #[test]
 fn arrow_up_moves_the_editor_to_the_item_above_and_stops_at_the_top() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.send(Event::NavigateUp {
         item_id: "b".into(),
         cursor: 2,
@@ -342,7 +342,7 @@ fn arrow_up_moves_the_editor_to_the_item_above_and_stops_at_the_top() {
 #[test]
 fn finish_edit_closes_the_wiki_popup() {
     let mut h = Harness::with_items(vec![item("a", 1, "[[To]]")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.wiki.item_id = Some("a".into());
     h.model.wiki.suggestions = vec!["Todo".into()];
     h.send(Event::EditFinished {
@@ -360,7 +360,7 @@ fn saving_a_transclusion_root_copies_the_parsed_types_to_the_shown_root() {
     let mut trees = TranscludedTrees::new();
     trees.insert("s".into(), vec![item("s", 1, "src")]);
     h.model.state.set_transcluded_trees(trees);
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     typed(&mut h, "root", "# typed");
     h.api.answer_next(
         "UpdateItem",
@@ -498,7 +498,7 @@ fn an_edit_at_a_place_in_the_markdown_puts_the_cursor_there() {
 #[test]
 fn an_edit_while_items_are_selected_ends_the_selection_and_edits_the_item() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::ShiftSelect {
         item_id: "a".into(),
     });
@@ -608,7 +608,7 @@ fn leaving_an_item_that_is_not_edited_saves_nothing() {
         item_id: "a".into(),
         place: EditPlace::Unplaced,
     });
-    h.model.state.remove_editing_item("a");
+    h.saved_and_left("a");
     h.send(Event::EditRequested {
         item_id: "b".into(),
         place: EditPlace::Unplaced,
@@ -620,7 +620,7 @@ fn leaving_an_item_that_is_not_edited_saves_nothing() {
 #[test]
 fn typing_an_opening_closes_it() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::Typed {
         item_id: "a".into(),
         body: "[[".into(),
@@ -635,7 +635,7 @@ fn typing_an_opening_closes_it() {
 #[test]
 fn deleting_back_to_an_opening_does_not_close_it() {
     let mut h = Harness::with_items(vec![item("a", 1, "[[a")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::Typed {
         item_id: "a".into(),
         body: "[[".into(),
@@ -674,7 +674,7 @@ fn a_text_that_is_no_item_closes_an_opening_as_an_editor_does() {
 #[test]
 fn what_is_typed_is_saved_as_a_change_of_the_body() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.send(Event::Typed {
         item_id: "a".into(),
         body: "plain".into(),
@@ -711,7 +711,7 @@ fn transclusion_of(body: &str) -> Harness {
     let mut trees = TranscludedTrees::new();
     trees.insert("s".into(), vec![item("s", 1, body)]);
     h.model.state.set_transcluded_trees(trees);
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     h
 }
 
@@ -756,7 +756,7 @@ fn text_typed_into_a_transclusion_root_shows_in_the_row_of_its_source_on_the_sam
     let mut trees = TranscludedTrees::new();
     trees.insert("s".into(), vec![item("s", 1, "memo")]);
     h.model.state.set_transcluded_trees(trees);
-    h.model.state.add_editing_item("root");
+    h.edit_item("root");
     typed(&mut h, "root", "memo typed");
     assert_eq!(shown_body(&h, "root"), "memo typed");
     assert_eq!(shown_body(&h, "s"), "memo typed");
@@ -786,7 +786,7 @@ fn closing_with_nothing_unsaved_is_ready_at_once() {
 #[test]
 fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     h.model.state.set_focused_item("a", None);
     typed(&mut h, "a", "hello");
     h.hold("UpdateItem");
@@ -804,9 +804,9 @@ fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
 #[test]
 fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hello");
-    h.model.state.remove_editing_item("a");
+    h.saved_and_left("a");
     h.hold("UpdateItem");
 
     h.send(Event::Closing);
@@ -822,9 +822,9 @@ fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_
 #[test]
 fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", ">>>\nabc");
-    h.model.state.remove_editing_item("a");
+    h.saved_and_left("a");
 
     h.send(Event::Closing);
 
@@ -838,7 +838,7 @@ fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
 #[test]
 fn closing_is_ready_only_after_the_save_sent_before_it_is_answered() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.model.state.add_editing_item("a");
+    h.edit_item("a");
     typed(&mut h, "a", "hello");
     h.hold("UpdateItem");
     h.send(Event::EditFinished {

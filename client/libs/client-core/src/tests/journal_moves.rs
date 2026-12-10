@@ -16,13 +16,16 @@ fn journal_item(id: &str, level: i32, page: &str, name: &str) -> crate::model::I
 /// The journal of 2026-02-10 shown, with 2026-02-09 loaded below it.
 fn harness() -> Harness {
     let mut h = Harness::new();
-    h.model.state.set_items(vec![
-        journal_item("a", 1, "p10", "2026-02-10"),
-        journal_item("a1", 2, "p10", "2026-02-10"),
-        journal_item("b", 1, "p10", "2026-02-10"),
-        journal_item("c", 1, "p09", "2026-02-09"),
-        journal_item("d", 1, "p09", "2026-02-09"),
-    ]);
+    crate::ops::steps::set_items(
+        &mut h.model,
+        vec![
+            journal_item("a", 1, "p10", "2026-02-10"),
+            journal_item("a1", 2, "p10", "2026-02-10"),
+            journal_item("b", 1, "p10", "2026-02-10"),
+            journal_item("c", 1, "p09", "2026-02-09"),
+            journal_item("d", 1, "p09", "2026-02-09"),
+        ],
+    );
     h.model.screen = Screen::Journal(JournalState {
         page_name: "2026-02-10".into(),
         current_date: "2026-02-10".into(),
@@ -135,11 +138,14 @@ fn an_item_in_the_middle_of_its_page_stays() {
 #[test]
 fn a_level_2_item_in_second_position_moves_up_under_the_last_root_of_the_loaded_next_day() {
     let mut h = Harness::new();
-    h.model.state.set_items(vec![
-        journal_item("n", 1, "p11", "2026-02-11"),
-        journal_item("a", 1, "p10", "2026-02-10"),
-        journal_item("a1", 2, "p10", "2026-02-10"),
-    ]);
+    crate::ops::steps::set_items(
+        &mut h.model,
+        vec![
+            journal_item("n", 1, "p11", "2026-02-11"),
+            journal_item("a", 1, "p10", "2026-02-10"),
+            journal_item("a1", 2, "p10", "2026-02-10"),
+        ],
+    );
     h.model.screen = Screen::Journal(JournalState {
         current_date: "2026-02-10".into(),
         ..Default::default()
@@ -172,13 +178,16 @@ fn after_the_move_the_moved_item_is_edited_on_the_next_day() {
 #[test]
 fn a_level_2_item_at_the_bottom_moves_down_under_the_first_root_of_the_previous_day() {
     let mut h = Harness::new();
-    h.model.state.set_items(vec![
-        journal_item("a", 1, "p10", "2026-02-10"),
-        journal_item("a1", 2, "p10", "2026-02-10"),
-        journal_item("c", 1, "p09", "2026-02-09"),
-        journal_item("c1", 2, "p09", "2026-02-09"),
-        journal_item("d", 1, "p09", "2026-02-09"),
-    ]);
+    crate::ops::steps::set_items(
+        &mut h.model,
+        vec![
+            journal_item("a", 1, "p10", "2026-02-10"),
+            journal_item("a1", 2, "p10", "2026-02-10"),
+            journal_item("c", 1, "p09", "2026-02-09"),
+            journal_item("c1", 2, "p09", "2026-02-09"),
+            journal_item("d", 1, "p09", "2026-02-09"),
+        ],
+    );
     h.model.screen = Screen::Journal(JournalState {
         current_date: "2026-02-10".into(),
         ..Default::default()

@@ -1,8 +1,8 @@
 //! The record of every step that `transition` takes on the page of the tests: the mode before,
 //! whether an item awaits its save, the trigger, and all of the step. The test of the table
 //! compares kinds only; this record holds what the step holds as well: the ends and the items
-//! of a selection, whether a drag goes on, and the ids that the items awaiting their save gain
-//! and lose.
+//! of a selection, whether a drag goes on, the ids that the items awaiting their save gain and
+//! lose, and the exit and entry actions (ADR 120, 2).
 //!
 //! The record is `client/libs/client-core/records/transitions.json`. Check it with
 //!
@@ -19,7 +19,7 @@
 use super::{all_triggers, context_of, page, reachable_modes};
 use crate::changes::examples::is_current;
 use crate::outline::mode::Mode;
-use crate::outline::transition::{transition, Saves, Trigger};
+use crate::outline::transition::{transition, Context, Saves, Trigger};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -35,7 +35,8 @@ fn sorted<'a>(ids: impl IntoIterator<Item = &'a String>) -> String {
     ids.join(",")
 }
 
-fn mode_text(mode: &Mode) -> String {
+/// A mode as the record writes it: a selection with its items in order.
+pub(super) fn mode_text(mode: &Mode) -> String {
     match mode {
         Mode::Read => "Read".into(),
         Mode::Input { item_id } => format!("Input({item_id})"),
@@ -63,30 +64,48 @@ fn saves_text(saves: &Saves) -> String {
     }
 }
 
-// 決まったページで、届くどのモードと保存待ちのあるなしとTriggerの組でも、transitionが取る遷移の全部（後のモードの中身と、保存待ちの項目への操作の中身）は、記録のファイルと同じである。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
+/// A line of the record: the step of `trigger` from `mode`, or None when there is none.
+fn line(
+    mode: &Mode,
+    trigger: &Trigger,
+    context: &Context,
+    unsaved_written: bool,
+) -> Option<String> {
+    let step = transition(mode, trigger, context)?;
+    let awaiting = match context.awaiting_save {
+        true => "awaiting",
+        false => "none awaiting",
+    };
+    let unsaved = if unsaved_written { " | unsaved" } else { "" };
+    Some(format!(
+        "{}{unsaved} | {awaiting} | {} -> {} | {} | exit {:?} | entry {:?}",
+        mode_text(mode),
+        trigger_text(trigger),
+        mode_text(&step.mode),
+        saves_text(&step.saves),
+        step.exit,
+        step.entry
+    ))
+}
+
+// 決まったページで、届くどのモードと保存待ちのあるなしとTriggerの組でも、transitionが取る遷移の全部（後のモードの中身と、保存待ちの項目への操作の中身と、出口と入口の動作）は、記録のファイルと同じである。Inputの項目に保存の要る本文がある（unsaved）ときの遷移は、ないときと違う所だけを、続く行に書く。`PETA_WRITE_EXAMPLES=1`を付けて回すと、書き直す。
 #[test]
 fn the_record_of_the_transitions_is_current() {
     let state = page();
     let mut steps = Vec::new();
     for mode in reachable_modes(&state) {
         for awaiting_save in [false, true] {
-            let context = context_of(&state, awaiting_save);
+            let clean = context_of(&state, awaiting_save, false);
+            let unsaved = context_of(&state, awaiting_save, true);
             for trigger in all_triggers() {
-                let Some(step) = transition(&mode, &trigger, &context) else {
-                    continue;
-                };
-                let awaiting = if awaiting_save {
-                    "awaiting"
-                } else {
-                    "none awaiting"
-                };
-                steps.push(format!(
-                    "{} | {awaiting} | {} -> {} | {}",
-                    mode_text(&mode),
-                    trigger_text(&trigger),
-                    mode_text(&step.mode),
-                    saves_text(&step.saves)
-                ));
+                let clean_step = transition(&mode, &trigger, &clean);
+                if let Some(line) = line(&mode, &trigger, &clean, false) {
+                    steps.push(line);
+                }
+                if transition(&mode, &trigger, &unsaved) != clean_step {
+                    let line = line(&mode, &trigger, &unsaved, true);
+                    steps.push(line.unwrap_or(format!("{mode:?} | unsaved | {trigger:?}: none")));
+                }
             }
         }
     }

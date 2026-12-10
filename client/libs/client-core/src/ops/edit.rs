@@ -9,7 +9,8 @@
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
 use crate::model::{DeferredKey, Item};
-use crate::ops::{blocks, draft};
+use crate::ops::{blocks, draft, steps};
+use crate::outline::transition::Trigger;
 use crate::outline::KeyTarget;
 use crux_core::Command;
 use std::collections::HashSet;
@@ -414,13 +415,13 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
     let Some(item) = model.cloned_item(item_id) else {
         // An item no longer shown has nothing to save, but its mark would hold back every
         // later reload
-        model.state.remove_editing_item(item_id);
+        steps::take(model, gone(item_id));
         return done();
     };
     let close_wiki = close_wiki_of(model, item_id);
     if model.edits.dirty_item_ids.contains(item_id) {
+        end_edit_of(model, item_id);
         let discard = discard_pending_edit(model, &item);
-        model.state.await_save(item_id);
         let save = save_and_close(model, item);
         return Command::all([close_wiki, discard, save]);
     }
@@ -432,7 +433,7 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
 /// the editor, which a shell may send after, does not end the edit again meanwhile.
 pub fn leave(model: &mut Model, item_id: &str) -> Cmd {
     let Some(item) = model.cloned_item(item_id) else {
-        model.state.remove_editing_item(item_id);
+        steps::take(model, gone(item_id));
         return done();
     };
     let close_wiki = close_wiki_of(model, item_id);
@@ -464,14 +465,51 @@ fn close_wiki_of(model: &mut Model, item_id: &str) -> Cmd {
 /// it is not migrated, but split when its edit ends, so that it agrees with how the `.md` of
 /// its page reads on every device (#1454).
 fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
-    if flatmarkdown::has_unclosed_block(&item.body)
-        || crate::file_body::has_two_blocks_or_more(&item.body)
-    {
-        model.state.await_save(&item.id);
-        return save_and_close(model, item);
+    end_edit_of(model, &item.id);
+    match closed_or_split_when_saved(&item.body) {
+        true => save_and_close(model, item),
+        false => done(),
     }
-    model.state.remove_editing_item(&item.id);
-    done()
+}
+
+/// True when the item has text that needs a save as its edit ends: text typed and not saved,
+/// or a body that the save closes or splits. `Context.unsaved` is this, of the item of the
+/// Input mode (ADR 120, 5).
+pub fn needs_save(model: &Model, item_id: &str) -> bool {
+    model.edits.dirty_item_ids.contains(item_id)
+        || (model.current_item(item_id)).is_some_and(|item| closed_or_split_when_saved(&item.body))
+}
+
+/// True for a body that its save changes: one with a block that is still open is closed (ADR
+/// 050), one of two top-level blocks or more is split into items (ADR 098).
+fn closed_or_split_when_saved(body: &str) -> bool {
+    flatmarkdown::has_unclosed_block(body) || crate::file_body::has_two_blocks_or_more(body)
+}
+
+/// The edit of the item ends (`Trigger::EditEnded`): the item of the Input mode goes to Read,
+/// and awaits its save when it has text to save; another item awaits its save no more. Not so
+/// for another item with text to save: it goes on awaiting its save, until the answer to the
+/// save that goes now. So it was before ADR 120, and the second step of ADR 120 changes no
+/// behavior. PROVISIONAL(ADR 120, D6): the fourth step makes `EditEnded` leave every other
+/// item as it is, and this exception goes.
+fn end_edit_of(model: &mut Model, item_id: &str) {
+    let other = model.state.input_item_id() != Some(item_id);
+    if other && needs_save(model, item_id) {
+        return;
+    }
+    let ended = Trigger::EditEnded {
+        item: item_id.to_string(),
+    };
+    steps::take(model, ended);
+}
+
+/// The trigger of the item gone from the outline. Its step is the same as that of the end of
+/// its edit with nothing to save: the item of the Input mode goes to Read, and the item awaits
+/// its save no more.
+fn gone(item_id: &str) -> Trigger {
+    Trigger::ItemsGone {
+        ids: HashSet::from([item_id.to_string()]),
+    }
 }
 
 /// Saves the shown item and closes its editor, whether or not the save went through.
@@ -593,7 +631,10 @@ fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
     if let Some(cursor) = target.cursor {
         model.state.set_focused_item(&target.item_id, Some(cursor));
     }
-    model.state.add_editing_item(&target.item_id);
+    let edit = Trigger::Edit {
+        item: target.item_id.clone(),
+    };
+    steps::take(model, edit);
     focus_editor(model, Some(target.item_id))
 }
 

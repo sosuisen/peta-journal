@@ -147,7 +147,7 @@ pub fn show_page_items(model: &mut Model, page_id: &str, loaded: PageWithItems) 
     if shown_doc_page(model).map(|pg| pg.id.as_str()) != Some(page_id) {
         return done();
     }
-    model.state.set_items(loaded.items);
+    crate::ops::steps::set_items(model, loaded.items);
     model.state.set_transcluded_trees(loaded.transcluded_trees);
     model.headings_state = LoadState::Loaded;
     let focus_item_id = page_state(model).and_then(|p| p.focus_item_id.clone());
@@ -222,7 +222,8 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
     let url_item = crate::outline::transition::Trigger::UrlItem {
         item: item_id.clone(),
     };
-    if model.state.get_visible_item(&item_id).is_none() || !model.state.apply(url_item) {
+    let gone = model.state.get_visible_item(&item_id).is_none();
+    if gone || crate::ops::steps::take(model, url_item).is_none() {
         return done();
     }
     Command::notify_shell(UiOp::ScrollToItem {

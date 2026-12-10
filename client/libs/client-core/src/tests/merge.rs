@@ -194,7 +194,7 @@ fn delete_sends_the_text_just_typed_in_the_item_below_in_the_merge() {
 #[test]
 fn a_merge_the_server_refuses_changes_nothing_on_screen_and_stops_holding_keys() {
     let mut h = harness();
-    h.model.state.add_editing_item("b");
+    h.edit_item("b");
     h.api
         .fail_next("ApplyBatch", "A transclusion cannot be merged");
     h.send(Event::BackspaceAtStart {

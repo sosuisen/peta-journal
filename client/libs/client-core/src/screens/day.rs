@@ -53,9 +53,7 @@ pub fn seen(model: &mut Model, today: String) -> Cmd {
     );
     // Opening a page closes the editor, and the text typed would be cut short. The next look
     // at the clock tries again
-    let editing = !model
-        .state
-        .allows(&crate::outline::transition::Trigger::NewDay);
+    let editing = !crate::ops::steps::allows(model, &crate::outline::transition::Trigger::NewDay);
     if !model.opens_new_day || !old_day || editing {
         return Command::done();
     }
