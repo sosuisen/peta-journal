@@ -84,7 +84,7 @@ ADR 104とADR 087のとおりに動きます。
 
 ```sh
 cd client
-cargo test -p client-core --lib stand_in_shell                 # 普段の11件。約5秒
+cargo test -p client-core --lib stand_in_shell                 # 普段の12件。約5秒
 cargo test -p client-core --lib stand_in_shell -- --ignored --skip print_the
 # 長い3件。約2分
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture
@@ -93,7 +93,7 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 
 時間は、spica（Ubuntu）のdebugのビルドで、2026-12-10に測ったものです。
 
-普段の11件は、`client`の`cargo test`で、フックでもCIでも回ります。`--ignored`の4件は、手で回します。
+普段の12件は、`client`の`cargo test`で、フックでもCIでも回ります。`--ignored`の4件は、手で回します。
 
 `--ignored`の4件は、次のとおりです。
 
