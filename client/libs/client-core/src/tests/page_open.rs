@@ -2,7 +2,7 @@
 
 use crate::app::{Event, Route};
 use crate::effects::{ApiOutput, UiOp};
-use crate::harness::{item, Harness};
+use crate::harness::{item, typed, Harness};
 use crate::model::{BacklinkEntry, DocPage, Page, PageWithItems};
 use crate::view::ScreenView;
 
@@ -353,4 +353,40 @@ fn an_item_edited_while_the_page_opens_again_stays_edited_and_the_fragment_neith
         .ui
         .iter()
         .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
+}
+
+// ページを開き直す間に項目を編集して終え、その保存の答えより先に読み込みが返ると、フラグメントの項目は選ばれず、画面もそこへ動かず、項目は保存を待ち続ける。保存の答えが返っても、選び直さない（#1853）。
+#[test]
+fn a_page_read_while_an_item_awaits_its_save_neither_selects_nor_scrolls_to_the_fragment() {
+    let mut h = Harness::new();
+    let items = || vec![item("i1", 1, ""), item("i2", 1, "")];
+    served(&mut h, doc("", "Idea"), false);
+    with_items(&mut h, doc("", "Idea"), items());
+    visit(&mut h, "Idea", None);
+    served(&mut h, doc("", "Idea"), false);
+    with_items(&mut h, doc("", "Idea"), items());
+    h.hold("GetPageById");
+    visit(&mut h, "Idea", Some("i2"));
+    h.send(Event::EditRequested {
+        item_id: "i1".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    typed(&mut h, "i1", "hello");
+    h.hold_too("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "i1".into(),
+    });
+    h.ui.clear();
+
+    h.release_held_of("GetPageById");
+
+    assert!(!h.model.state.item_selection_mode());
+    assert!(h.model.state.awaiting_save().contains("i1"));
+    assert!(!h
+        .ui
+        .iter()
+        .any(|op| matches!(op, UiOp::ScrollToItem { .. })));
+    h.release_held();
+    assert!(!h.model.state.item_selection_mode());
+    assert!(h.model.state.awaiting_save().is_empty());
 }

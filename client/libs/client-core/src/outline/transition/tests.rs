@@ -380,6 +380,6 @@ fn a_line_without_a_number_or_with_a_wrong_guard_or_mode_is_found() {
     );
     assert_eq!(faults_of(&arrow, "↓ / ↑").len(), 1);
     assert_eq!(faults_of(&arrow, "↓ / ↑ T12").len(), 1);
-    assert_eq!(faults_of(&arrow, "URL [保存待ちがない] T14").len(), 1);
+    assert_eq!(faults_of(&arrow, "Esc [保存待ちがない] T16").len(), 1);
     assert_eq!(faults_of(&arrow, "本文を押す T01").len(), 1);
 }

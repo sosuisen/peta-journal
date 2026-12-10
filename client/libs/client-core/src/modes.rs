@@ -12,9 +12,8 @@ use crate::outline::Mode;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokenInvariant {
     /// Items are selected while an item awaits its save. Every way into Select either ends
-    /// those marks or waits until none is left, but one that is known (#1839): the item that
-    /// the URL of a page or a journal names is selected when the page is read, in Read with an
-    /// item awaiting its save as well (`screens::page::scroll_to_item`).
+    /// those marks or waits until none is left; the item that the URL of a page or a journal
+    /// names waits too (#1853).
     AwaitingSaveWhileSelected,
 }
 
@@ -104,13 +103,12 @@ mod tests {
         assert_eq!(broken_invariants(&model), []);
     }
 
-    // 保存待ちの項目を残したまま、項目を選んだモデルは、選択中の保存待ちの不変条件を破る。
+    // 項目を選んだまま、保存待ちの項目もあるモデルは、選択中の保存待ちの不変条件を破る。どの遷移もこの形を作らないので、保存待ちの印をじかに付ける。
     #[test]
     fn a_model_selecting_items_while_an_item_awaits_its_save_breaks_an_invariant() {
         let mut model = model();
-        model.state.add_editing_item("b");
-        model.state.await_save("b");
         model.state.select_subtree("a");
+        model.state.force_await_save("b");
 
         assert_eq!(
             broken_invariants(&model),

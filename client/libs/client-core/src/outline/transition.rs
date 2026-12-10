@@ -34,7 +34,8 @@ pub enum Trigger {
     PageUndo,
     /// ↓ or ↑ in Read selects the item of the row at the edge of what is seen.
     SeenRow { item: String },
-    /// The page read selects the item that its URL names.
+    /// The page read selects the item that its URL names, but not while an item awaits its
+    /// save.
     UrlItem { item: String },
     /// Esc, or Shift with an arrow at the edge of an item, starts a selection from its editor.
     StartFromEditor { item: String },
@@ -172,11 +173,11 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (Mode::Read, PageUndo) if !context.awaiting_save => step(Mode::Read, Saves::Keep),
         // An item that the user began to edit while the page loaded stays edited (#1839)
         (Mode::Input { .. }, SeenRow { .. } | UrlItem { .. }) => None,
-        (_, SeenRow { item }) if !context.awaiting_save => {
+        // Nor is the item of the URL selected while an item awaits its save, and the selection
+        // does not wait for the answer to the save (#1853)
+        (_, SeenRow { item } | UrlItem { item }) if !context.awaiting_save => {
             step(select(item, dragging), Saves::Keep)
         }
-        // An item awaiting its save stays so (#1839)
-        (_, UrlItem { item }) => step(select(item, dragging), Saves::Keep),
         (_, StartFromEditor { item }) => step(select(item, dragging), Saves::ReleaseAll),
         (_, StartDrag { item }) => step(select(item, true), Saves::ReleaseAll),
         (Mode::Select(s), DragTo { item }) if s.is_dragging() => {
@@ -317,8 +318,8 @@ pub const TRANSITIONS: &[Transition] = {
         row("T11", Read, "PageUndo", NoSaveAwaited, Read, "Keep"),
         row("T12", Read, "SeenRow", NoSaveAwaited, Select, "Keep"),
         row("T13", Select, "SeenRow", NoSaveAwaited, Select, "Keep"),
-        row("T14", Read, "UrlItem", Always, Select, "Keep"),
-        row("T15", Select, "UrlItem", Always, Select, "Keep"),
+        row("T14", Read, "UrlItem", NoSaveAwaited, Select, "Keep"),
+        row("T15", Select, "UrlItem", NoSaveAwaited, Select, "Keep"),
         row("T16", Read, "StartFromEditor", Always, Select, "ReleaseAll"),
         row(
             "T16",

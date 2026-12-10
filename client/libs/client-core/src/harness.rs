@@ -150,9 +150,8 @@ mod mode_check_tests {
     #[should_panic(expected = "AwaitingSaveWhileSelected")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-        h.model.state.add_editing_item("b");
-        h.model.state.await_save("b");
         h.model.state.select_subtree("a");
+        h.model.state.force_await_save("b");
 
         h.send(Event::SelectionMouseUp);
     }
@@ -653,9 +652,9 @@ pub struct Harness {
     pub now_ms: u64,
     /// What `LocalNow` answers: the local date and time of the shell.
     pub local_now: LocalDateTimeDto,
-    /// The operation whose requests wait for `release_held` instead of an answer at once,
+    /// The operations whose requests wait for `release_held` instead of an answer at once,
     /// as a slow request does.
-    holding: Option<&'static str>,
+    holding: Vec<&'static str>,
     held: Vec<Request<ApiOp>>,
     /// True when the orders to focus an editor wait for `take_focus` instead of an answer at
     /// once, as on iOS, where the field takes the keyboard a moment after it is drawn.
@@ -694,33 +693,51 @@ impl Harness {
                 hour: 9,
                 minute: 5,
             },
-            holding: None,
+            holding: Vec::new(),
             held: Vec::new(),
             focus_takes_time: false,
             held_focus: Vec::new(),
         }
     }
 
-    /// Holds the requests of an operation until `release_held`, as a slow server does.
+    /// Holds the requests of an operation until `release_held`, as a slow server does, in
+    /// place of the operation held before. Its requests held already stay held.
     pub fn hold(&mut self, name: &'static str) {
-        self.holding = Some(name);
+        self.holding = vec![name];
+    }
+
+    /// Holds the requests of an operation as `hold` does, and those of the operations held
+    /// before too.
+    pub fn hold_too(&mut self, name: &'static str) {
+        self.holding.push(name);
     }
 
     /// Answers the held requests, oldest first, and runs what follows.
     pub fn release_held(&mut self) {
-        self.holding = None;
-        self.answer_held();
+        self.holding.clear();
+        self.answer_held(|_| true);
     }
 
     /// Answers the held requests as `release_held` does, and holds the requests of `name`
     /// from then on: what the answers send next waits.
     pub fn release_held_and_hold(&mut self, name: &'static str) {
-        self.holding = Some(name);
-        self.answer_held();
+        self.holding = vec![name];
+        self.answer_held(|_| true);
     }
 
-    fn answer_held(&mut self) {
-        for request in std::mem::take(&mut self.held) {
+    /// Answers the held requests of the operation `name` only, oldest first, and runs what
+    /// follows: the server answers them before the other requests held.
+    pub fn release_held_of(&mut self, name: &'static str) {
+        self.holding.retain(|held| *held != name);
+        self.answer_held(|op| op_name(op) == name);
+    }
+
+    fn answer_held(&mut self, answered: impl Fn(&ApiOp) -> bool) {
+        let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|request| answered(&request.operation));
+        self.held = later;
+        for request in now {
             self.handle(Effect::Api(request));
         }
         self.pump();
@@ -823,7 +840,7 @@ impl Harness {
             Effect::Api(mut request) => {
                 // A held request is checked again when it is answered; the check is the same
                 check_sent_bodies(&request.operation);
-                if self.holding == Some(op_name(&request.operation)) {
+                if self.holding.contains(&op_name(&request.operation)) {
                     self.held.push(request);
                     return;
                 }
