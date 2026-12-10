@@ -592,8 +592,12 @@ internal sealed class StickyWindow : Window
             at = VisualTreeHelper.GetParent(at);
         var stays =
             at is RowView view && view.ShowsEditor && rows.Any(row => row.Id == view.ItemId);
-        if (rowsChanging.KeepsFocus(editorStays: stays))
-            e.TryCancel();
+        // WinUI may refuse to cancel some moves: then the bug of #1301 can come back, and the
+        // output of a debugger tells when
+        if (rowsChanging.KeepsFocus(editorStays: stays) && !e.TryCancel())
+            System.Diagnostics.Debug.WriteLine(
+                $"The list moved the focus away from the editor of {(at as RowView)?.ItemId}, and WinUI did not let it be kept (#1301)"
+            );
     }
 
     // ---- The cursor ----
