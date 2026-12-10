@@ -54,14 +54,15 @@ public sealed class FocusEchoes
 
     /// <summary>
     /// A GotFocus came. It is old when the editor has no focus now: the LostFocus that ended
-    /// that focus comes after it.
+    /// that focus comes after it. The echo is not waited for after it, old or not: a later
+    /// GotFocus is the user's.
     /// </summary>
     public GotFocusIs GotFocus(bool hasFocus)
     {
-        if (!hasFocus)
-            return GotFocusIs.Old;
         var echo = waiting;
         waiting = false;
+        if (!hasFocus)
+            return GotFocusIs.Old;
         return echo ? GotFocusIs.Echo : GotFocusIs.Users;
     }
 }
