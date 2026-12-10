@@ -8,7 +8,7 @@ use crate::model::ItemExt;
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TaskState};
 use crate::ops::action::show_empty_item;
 use crate::ops::blocks;
-use crate::ops::edit::discard_pending_edit_of_the_input_item;
+use crate::ops::edit::discard_pending_edits_saved_under;
 use crate::ops::edit::{begin_handover, save_target_id, show_parsed};
 use crate::ops::file_reload::read_again_if_out_of_place;
 use crate::outline::transition::Trigger;
@@ -94,7 +94,7 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         return done();
     };
     // Only now: with nothing to replay, the typed text must keep its pending save
-    let discard = discard_pending_edit_of_the_input_item(model, &written_ids(&entry));
+    let discard = discard_pending_edits_saved_under(model, &written_targets(&entry));
 
     // Undo applies the inverse ops in reverse order; redo applies the ops as recorded
     let mut ops = entry.ops.clone();
@@ -115,13 +115,15 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
     Command::all([discard, focus, sync])
 }
 
-/// The items that the replay of the entry writes, either way.
-fn written_ids(entry: &UndoEntry) -> Vec<&str> {
+/// The items under which the bodies that the replay of the entry writes are saved, either
+/// way: the source item for a transclusion root, as its typed text is saved there.
+fn written_targets(entry: &UndoEntry) -> HashSet<String> {
     (entry.ops.iter())
         .flat_map(|op| match op {
-            UndoOp::Update { before, after } => [before.id.as_str(), after.id.as_str()],
-            UndoOp::Create { item } | UndoOp::Delete { item } => [item.id.as_str(); 2],
+            UndoOp::Update { before, after } => [before, after],
+            UndoOp::Create { item } | UndoOp::Delete { item } => [item, item],
         })
+        .map(save_target_id)
         .collect()
 }
 

@@ -12,6 +12,7 @@ use crate::model::{DeferredKey, Item};
 use crate::ops::{blocks, draft};
 use crate::outline::KeyTarget;
 use crux_core::Command;
+use std::collections::HashSet;
 
 /// How long typing may pause before the body is saved.
 pub const AUTO_SAVE_MS: u32 = 300;
@@ -198,23 +199,24 @@ pub fn take_unsaved(model: &mut Model, item: &Item) -> (Option<String>, Cmd) {
     )
 }
 
-/// Drops the pending edit of the item in the Input mode when `writes` holds it: an undo or a
-/// redo is about to write that item, and the pending save would overwrite what it wrote. The
-/// typed text of an item it does not write keeps its save (ADR 120, 9).
-pub fn discard_pending_edit_of_the_input_item(model: &mut Model, writes: &[&str]) -> Cmd {
-    let Some(input) = model.state.input_item_id().map(str::to_string) else {
-        return done();
-    };
-    if !writes.contains(&input.as_str()) || !model.edits.dirty_item_ids.contains(&input) {
-        return done();
-    }
-    let target = model
-        .state
-        .get_item_by_id(&input)
-        .map(|i| save_target_id(&i))
-        .unwrap_or(input.clone());
-    model.edits.dirty_item_ids.remove(&input);
-    cancel_save(model, &target)
+/// Drops the typed text waiting for the auto-save of every item whose body is saved under one
+/// of `targets`: an undo or a redo is about to write it, and the pending save would overwrite
+/// what it wrote. The typed text of an item it does not write keeps its save (ADR 120, 9).
+/// Not only the item in the Input mode: an item can stay typed in Read or in Select, as after
+/// a refused move puts its text back for the auto-save.
+pub fn discard_pending_edits_saved_under(model: &mut Model, targets: &HashSet<String>) -> Cmd {
+    let written: Vec<(String, String)> = (model.edits.dirty_item_ids.iter())
+        .map(|id| {
+            let target =
+                (model.state.get_item_by_id(id)).map_or(id.clone(), |i| save_target_id(&i));
+            (id.clone(), target)
+        })
+        .filter(|(_, target)| targets.contains(target))
+        .collect();
+    Command::all(written.into_iter().map(|(id, target)| {
+        model.edits.dirty_item_ids.remove(&id);
+        cancel_save(model, &target)
+    }))
 }
 
 /// Schedules the auto-save of the typed text of `unsaved` again: a request that was to
@@ -537,8 +539,10 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) ->
 }
 
 /// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
-/// After the hold ended, the key is handed back: the shell learns that the hold ended only at
-/// the next draw, and a key it held before that would be lost (#1610).
+/// After the hold ended, the key is handed back to the item in the Input mode: the shell learns
+/// that the hold ended only at the next draw, and a key it held before that would be lost
+/// (#1610). In Read and in Select no field takes keys: the key goes, and the log tells so
+/// (ADR 104, 3a; ADR 120, 8).
 pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
     let edited = edited(model, None);
     match model.key_relay.hold(key, edited) {
