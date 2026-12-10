@@ -608,7 +608,7 @@ fn leaving_an_item_that_is_not_edited_saves_nothing() {
         item_id: "a".into(),
         place: EditPlace::Unplaced,
     });
-    h.take(crate::outline::transition::Trigger::Saved { item: "a".into() });
+    h.saved_and_left("a");
     h.send(Event::EditRequested {
         item_id: "b".into(),
         place: EditPlace::Unplaced,
@@ -806,7 +806,7 @@ fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     h.edit_item("a");
     typed(&mut h, "a", "hello");
-    h.take(crate::outline::transition::Trigger::Saved { item: "a".into() });
+    h.saved_and_left("a");
     h.hold("UpdateItem");
 
     h.send(Event::Closing);
@@ -824,7 +824,7 @@ fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     h.edit_item("a");
     typed(&mut h, "a", ">>>\nabc");
-    h.take(crate::outline::transition::Trigger::Saved { item: "a".into() });
+    h.saved_and_left("a");
 
     h.send(Event::Closing);
 

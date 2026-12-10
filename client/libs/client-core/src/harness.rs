@@ -800,6 +800,17 @@ impl Harness {
         self.take(crate::outline::transition::Trigger::Edit { item });
     }
 
+    /// The item is edited no more and awaits no save: its save was answered while it took the
+    /// keys, and the page is back in Read.
+    ///
+    /// PROVISIONAL(ADR 120, D5): this leans on the provisional row T31, where the answer to the
+    /// save of the item of the Input mode ends its edit. ADR 120, 6 says that the answer changes
+    /// no mode; when the fourth step removes T31, these tests need another way out of Input.
+    pub fn saved_and_left(&mut self, item_id: &str) {
+        let item = item_id.to_string();
+        self.take(crate::outline::transition::Trigger::Saved { item });
+    }
+
     /// The view model as the shell would get it now.
     pub fn view(&self) -> crate::ViewModel<crate::RichText> {
         self.app.view(&self.model)

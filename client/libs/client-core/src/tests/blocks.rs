@@ -235,7 +235,7 @@ fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
 fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "para\n- item");
-    h.take(crate::outline::transition::Trigger::Saved { item: "a".into() });
+    h.saved_and_left("a");
     h.send(Event::Closing);
     assert_eq!(
         batch_calls(&h.api),
