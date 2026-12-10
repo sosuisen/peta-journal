@@ -26,4 +26,16 @@ public sealed class RowsChangingTests
 
         Assert.False(changing.KeepsFocus(editorStays: true));
     }
+
+    // 行の変化を当てている間でも、外される行や、隠れた入力欄からのフォーカスの移動は、止めない。止めると、フォーカスが見えない欄に残る。
+    [Fact]
+    public void A_move_away_from_an_editor_that_leaves_or_hides_is_not_stopped_while_the_rows_change()
+    {
+        var changing = new RowsChanging();
+        var kept = true;
+
+        changing.During(() => kept = changing.KeepsFocus(editorStays: false));
+
+        Assert.False(kept);
+    }
 }
