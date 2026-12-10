@@ -84,21 +84,29 @@ ADR 104とADR 087のとおりに動きます。
 
 ```sh
 cd client
-cargo test -p client-core --lib stand_in_shell                 # 普段の10件。約2秒（polaris、debug）
+cargo test -p client-core --lib stand_in_shell                 # 普段の11件。約5秒
 cargo test -p client-core --lib stand_in_shell -- --ignored --skip print_the
-# 長い2件。約1分
+# 長い3件。約2分
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture
-# 筋書きごとの穴を出す1件。約1分半
+# 筋書きごとの数を出す1件（物差し）。約3分
 ```
 
-普段の10件は、`client`の`cargo test`で、フックでもCIでも回ります。`--ignored`の3件は、手で回します。
+時間は、spica（Ubuntu）のdebugのビルドで、2026-12-10に測ったものです。
+
+普段の11件は、`client`の`cargo test`で、フックでもCIでも回ります。`--ignored`の4件は、手で回します。
 
 `--ignored`の4件は、次のとおりです。
 
-- `long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones`：項目3つ、手5つの筋書き6つを、3つの境で、種1〜1500で回す。約1分。
-- `no_item_stays_edited_after_a_click_outside_in_any_order`：入力欄の外をクリックする筋書きの、すべての順。数秒。
-- `print_the_holes_of_every_scenario`：筋書きごとに、見つかった穴と、最初の回と、並べた数と時間を出す。直しのブランチを測るのに使う。約1分半。
-  - 出力の1行は「`SCENARIO 名前 | orders N（すべての順）か seeds N（種1〜N） | 時間 | 穴 at 最初の回, ...`」です。続けて、穴ごとに最初の回のトレースを出します。
+- `long_scenarios_in_seeded_orders_find_no_hole_beyond_the_known_ones`：項目3つ、手5つの筋書き6つを、3つの境で、種1〜1500で回す。
+- `no_item_stays_edited_after_a_click_outside_in_any_order`：入力欄の外をクリックする筋書きの、すべての順（約1万2千通り）。
+- `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_any_order`：保存が届く前の取り消しの、すべての順（約1万1千通り）。普段の回は、同じ筋書きを種200で回す。
+- `print_the_holes_of_every_scenario`：筋書きごとに、何通りのうち何通りで決まりが破れたかを、穴ごとと決まりごとに数えて出す。直す前と後を、同じ測り方で比べるための物差しである（下の「物差し」）。
+  - 出力の1行は「`SCENARIO 名前 | orders N（すべての順）か seeds N（種1〜N） | 時間 | broken in M of N | 穴 in K (first at 最初の回), ... | rules: 決まり K, ...`」です。
+    - `broken in M of N`：N通りのうち、決まりが1つ以上破れたのがM通り。
+    - `穴 in K (first at i)`：その穴に分けた破れが出たのがK通りで、最初はi回目。1つの回が、2つ以上の穴に数えられることがある。
+    - `rules: 決まり K`：その決まり（`world.rs`の`Broken`）が破れたのがK通り。1つの回で同じ決まりが何度破れても、1と数える。
+    - すべての順を2万まで並べても終わらない筋書きは、`orders 20000 (did not end)`と出す。
+  - 続けて、穴ごとに最初の回のトレースを出します。
   - すべての順が2万を超えて終わらない筋書きは、同じ筋書きを種3000でも回し、「`seeds 3000 (orders did not end)`」の行を足します。
   - 環境変数`SIS_ONLY`に、`|`で区切った言葉を渡すと、名前にその言葉を含む筋書きだけを回します（例：`SIS_ONLY="Enter x, click|move Enter"`）。
   - 環境変数`SIS_OVERTAKEN=all`で、`overtaken`の3つの答え方を順に回し、「`MODE First`」などの行で区切ります。
@@ -122,7 +130,8 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | #1613 | (a)。コアが預かったキーより、注文で返したキーが少ない |
 | #1636 | (a)、(b)、(e)。注文が名前のあるキーを返した |
 | #1670 | (a)、(c)、(f)。文字が、利用者のいない項目の入力欄に入った |
-| #1695 | (c)。#1699で、クリックで戻る形は直った。取り消しで戻る形が残る |
+| #1737 | (c)、(f)。取り消しを含む。取り消しのあとに届いた保存の答えで、待っていた下への移動が効き、編集が下の項目へ移る。2026-12-10までは#1695と呼んでいた（#1695は#1699で直り、閉じた） |
+| (c) the core does not edit the item of the field | (c)。上のどれでもない |
 | #1696 | (e)。サーバーが保存を断った |
 | #1697 | (e)。取り消しを含む |
 | #1700 | (d) |
@@ -139,7 +148,7 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | (f) an item left stays edited | (f)。上のどれでもない |
 | (g) an item stays edited after a click outside | (g)。遅れた注文がない |
 
-## 知っている穴（2026-12-05のmain）
+## 知っている穴（2026-12-10のmain、c990a6de7）
 
 普段のテストは、mainで見つかる穴を、`cause`の名前で並べています（`every_order_finds`の`known`、`assert_eq!(found.causes(), [...])`）。
 テストの上の日本語のコメントの「mainでは#Nで落ちる」が、同じ一覧です。
@@ -151,18 +160,67 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 
 | テスト | 境 | mainの穴 |
 |---|---|---|
-| `letters_typed_after_enter_go_into_the_new_item_in_any_order` | 本物 | #1610 |
-| `letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order` | 本物 | #1610、#1670 |
+| `letters_typed_after_enter_go_into_the_new_item_in_any_order` | 本物 | なし（#1610の形は出ない） |
+| `letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order` | 本物 | #1670 |
 | `an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order` | 本物 | なし（#1699で直った） |
 | `the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order` | 本物 | #1696 |
-| `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text` | 広い（`ANY_ORDER`） | #1695、#1697、(f) |
-| `enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders` | 本物 | #1610、#1636 |
-| `no_item_stays_edited_after_a_click_outside_in_seeded_orders` | 本物 | new: a late view moves the field（#1714） |
-
-筋書きごとの穴は、`print_the_holes_of_every_scenario`で見られます。
+| `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_seeded_orders`（種200）と`..._in_any_order`（`--ignored`） | 広い（`ANY_ORDER`） | #1697、#1737 |
+| `enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders` | 本物 | なし（#1610と#1636の形は出ない） |
+| `no_item_stays_edited_after_a_click_outside_in_seeded_orders`と`..._in_any_order`（`--ignored`） | 本物 | new: a late view moves the field（#1714） |
 
 #1607は、行から消えて戻る項目（畳む、ページを移る）を、まだ手に入れていないので表せません。
 #1700は、(d)を落ち着いたときに改めてから、mainでは見つからなくなりました。
+
+## 物差し（直す前の値）
+
+client-coreの穴を根本で直すとき、直す前と後を、同じ測り方で比べるための値です。
+`print_the_holes_of_every_scenario`を、環境変数なし（`overtaken`は`First`、`held`は`Drawn`）で回した結果です。
+「通り」は、すべての順（`orders`）か、種1〜N（`seeds`）の回の数です。
+
+直しのブランチを測るときは、そのブランチで同じコマンドを回し、`SCENARIO`の行を比べます。
+
+```sh
+cd client
+cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture | grep '^SCENARIO'
+```
+
+値は、2026-12-10のmain（c990a6de7）のものです。
+
+| 筋書き | 境 | 回 | 破れた回 | 穴（その穴が出た回） | 決まり（その決まりが破れた回） |
+|---|---|---|---|---|---|
+| letters only | 本物 | すべての順 33 | 0 | — | — |
+| x Enter y | 本物 | すべての順 482 | 0 | — | — |
+| x Down y | 本物 | すべての順 732 | 590 | #1670 590（最初は1回目） | Letters 590, FocusWithoutEdit 112, LeftOpen 112 |
+| x click b, a | 本物 | すべての順 1118 | 0 | — | — |
+| x click b, a, outside | 本物 | すべての順 12233 | 9953 | new: a late view moves the field 9953（最初は1回目） | FocusWithoutEdit 6390, EditedAfterOutside 3563 |
+| x Down, refused | 本物 | すべての順 20 | 10 | #1696 10（最初は2回目） | ServerDiffers 10 |
+| x Down undo | 広い | すべての順 11509 | 4493 | #1697 3025（最初は3回目）, #1737 1959（最初は19回目） | FocusWithoutEdit 1959, ServerDiffers 3025, LeftOpen 1959 |
+| x Down undo, in order | 本物 | すべての順 8484 | 1468 | #1737 1468（最初は12回目） | FocusWithoutEdit 1468, LeftOpen 1468 |
+| move Enter y | 本物 | 種 100 | 0 | — | — |
+| move undo y | 本物 | 種 20 | 0 | — | — |
+| x click b, outside | 本物 | すべての順 492 | 327 | new: a late view moves the field 327（最初は1回目） | FocusWithoutEdit 327 |
+| x click b, y, click a, outside | 本物 | 種 3000 | 2699 | new: a late view moves the field 2699（最初は1回目） | FocusWithoutEdit 2211, EditedAfterOutside 488 |
+| x click b, a, outside, late blur | 本物 | 種 3000 | 2539 | new: a late view moves the field 2539（最初は2回目） | FocusWithoutEdit 2291, EditedAfterOutside 248 |
+| x click b, a, move, outside, late blur | 本物 | 種 3000 | 2930 | new: a late view moves the field 2930（最初は1回目） | Letters 334, FocusWithoutEdit 1684, EditedAfterOutside 1126 |
+| x click b, a, move, outside, late blur, move blur | 本物 | 種 3000 | 2937 | new: a late view moves the field 2937（最初は1回目） | Letters 334, FocusWithoutEdit 1682, EditedAfterOutside 1135 |
+| x click b, a, move, outside, any order, late blur, move blur | 広い | 種 5000 | 4876 | new: a late view moves the field 4876（最初は2回目） | Letters 549, FocusWithoutEdit 2685, EditedAfterOutside 1992 |
+| x click b, a, move, outside, save last, late blur, move blur | 広い | 種 3000 | 2902 | new: a late view moves the field 2902（最初は2回目） | Letters 354, FocusWithoutEdit 1572, EditedAfterOutside 1214 |
+| x click b, y, save last, late blur, move blur | 広い | 種 3000 | 0 | — | — |
+| x click b, y, save last, late blur, redraw blur | 広い（redraw_blurは誤った穴を出す） | 種 3000 | 333 | new: a late view moves the field 333（最初は12回目） | Letters 333 |
+| x click b, y, any order, late blur, move blur | 広い | 種 3000 | 0 | — | — |
+| x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2573, FocusWithoutEdit 1556, LeftOpen 16 |
+| Enter ShiftUp x | 本物 | 種 300 | 288 | #1716 17（最初は39回目）, L6: keys held over a selection pull the edit back 288（最初は1回目） | Letters 288, FocusWithoutEdit 288 |
+| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 993 | #1613 107（最初は2回目）, #1636 31（最初は18回目）, #1716 33（最初は11回目）, L6: keys held over a selection pull the edit back 869（最初は1回目）, click in hold: keys after the click follow the move 39（最初は39回目）, new: a late view moves the field 1（最初は652回目） | Letters 991, FocusWithoutEdit 806, LeftOpen 35 |
+| Enter Enter y | 本物 | 種 1000 | 11 | #1716 11（最初は323回目） | Letters 11 |
+| Enter y, click b, z | 本物 | 種 1000 | 777 | 3a: held keys go to the item clicked 78（最初は1回目）, click in hold: keys after the click follow the move 699（最初は2回目） | Letters 764, FocusWithoutEdit 536, LeftOpen 699 |
+| Enter x, click b, y | 本物 | 種 300 | 240 | 3a: held keys go to the item clicked 28（最初は1回目）, click in hold: keys after the click follow the move 212（最初は2回目） | Letters 238, FocusWithoutEdit 157, LeftOpen 212 |
+| Enter Up x | 本物 | 種 300 | 280 | #1704 280（最初は1回目） | Letters 280, FocusWithoutEdit 280, LeftOpen 280 |
+| Enter, Backspace at start, y | 本物 | 種 300 | 0 | — | — |
+
+- 1つの回が、2つ以上の穴や決まりに数えられることがあります。そのため、穴ごとの回を足しても、破れた回にはなりません。
+- 「3a: held keys go to the item clicked」は、ADR 104の3aの設計どおりで、穴ではありません。参照のアウトライナーが時刻を知らないために数えられます。
+- 「new: a late view moves the field」は#1714、「click in hold」は#1704のレビューで見つかった形です。「#1636」の名前は、注文が名前のあるキーを返した印で分けたもので、#1636（outliner-react）は閉じています。
+- 境の「本物」には、`late_blur`と`move_blur`を含みます。どちらも、サーバーの順ではなく、シェルが外れを送る時期の境です。
 
 ## 決定的であること
 
