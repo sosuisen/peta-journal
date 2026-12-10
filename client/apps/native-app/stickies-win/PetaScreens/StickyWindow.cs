@@ -106,6 +106,9 @@ internal sealed class StickyWindow : Window
     private readonly ContentControl selection;
     private readonly ObservableCollection<RowModel> rows = [];
 
+    /// <summary>Keeps the focus where it is while a change of the rows is applied.</summary>
+    private readonly RowsChanging rowsChanging = new();
+
     /// <summary>The scroller of the list, once the list is loaded.</summary>
     private ScrollViewer? scroller;
 
@@ -446,6 +449,7 @@ internal sealed class StickyWindow : Window
             }
         )
             made.Resources[brush] = Clear;
+        made.LosingFocus += LosingFocusInList;
         made.ContainerContentChanging += (_, change) =>
         {
             if (change.ItemContainer.ContentTemplateRoot is not ContentPresenter place)
@@ -566,7 +570,34 @@ internal sealed class StickyWindow : Window
     {
         if (closed)
             return;
-        ListChanges.Apply(rows, changes, row => new RowModel(row), (at, row) => rows[at].Set(row));
+        // Every change of the rows comes here: a fold, a delete, a move, a reload
+        rowsChanging.During(() =>
+            ListChanges.Apply(
+                rows,
+                changes,
+                row => new RowModel(row),
+                (at, row) => rows[at].Set(row)
+            )
+        );
+    }
+
+    /// <summary>
+    /// The focus is leaving an element in the list. While the rows change, the list may move it
+    /// by itself, and away from the editor of a row that stays it is kept there (#1301).
+    /// </summary>
+    private void LosingFocusInList(UIElement sender, LosingFocusEventArgs e)
+    {
+        var at = e.OldFocusedElement;
+        while (at is not null && at is not RowView)
+            at = VisualTreeHelper.GetParent(at);
+        var stays =
+            at is RowView view && view.ShowsEditor && rows.Any(row => row.Id == view.ItemId);
+        // WinUI may refuse to cancel some moves: then the bug of #1301 can come back, and the
+        // output of a debugger tells when
+        if (rowsChanging.KeepsFocus(editorStays: stays) && !e.TryCancel())
+            System.Diagnostics.Debug.WriteLine(
+                $"The list moved the focus away from the editor of {(at as RowView)?.ItemId}, and WinUI did not let it be kept (#1301)"
+            );
     }
 
     // ---- The cursor ----

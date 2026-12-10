@@ -254,6 +254,9 @@ internal sealed partial class RowView : Grid
     /// <summary>The item that the view shows now. The list gives a view to another row later.</summary>
     internal string? ItemId => model?.Id;
 
+    /// <summary>Whether the view shows the editor of its item, and not the decorated text.</summary>
+    internal bool ShowsEditor => model is not null && editor.Visibility == Visibility.Visible;
+
     /// <summary>
     /// The item whose body the editor has, or nothing. The list gives the view to another row,
     /// and the editor still has the body of the item before.
