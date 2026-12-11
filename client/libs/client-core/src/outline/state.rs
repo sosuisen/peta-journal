@@ -92,8 +92,9 @@ pub struct OutlineState {
     awaiting_save: HashSet<String>,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
-    /// The item that the last focus request was for. It stays after the edit ends: the keys
-    /// that come in Read and in Select go back to it (`ops::edit::key_held`).
+    /// The item of the last focus request to an item (`ask_focus_on`; not `ask_editor`, whose
+    /// editor is no item). It stays after the edit ends: the keys that come in Read and in
+    /// Select go back to it (`ops::edit::key_held`).
     edited_last: Option<String>,
     focus_seq: u64,
     focus_order: Option<FocusOrder>,
@@ -216,7 +217,7 @@ impl OutlineState {
         matches!(&self.mode, Mode::Input { item_id: id, entered: e } if id == item_id && *e > entered)
     }
 
-    /// The item that the last focus request was for, in any mode: the item edited last.
+    /// The item of the last focus request to an item, in any mode: the item edited last.
     pub fn edited_last(&self) -> Option<&str> {
         self.edited_last.as_deref()
     }

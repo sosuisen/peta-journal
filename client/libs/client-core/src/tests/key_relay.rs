@@ -183,6 +183,7 @@ fn a_key_held_after_the_edit_ended_comes_back_with_an_order_to_the_item_edited_l
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
+    assert!(h.model.state.input_item_id().is_none());
 
     h.send(Event::KeyHeld(key("x")));
 
@@ -199,6 +200,7 @@ fn a_key_held_while_items_are_selected_comes_back_with_an_order_to_the_item_edit
     h.send(Event::ShiftSelect {
         item_id: "a".into(),
     });
+    assert!(h.model.state.item_selection_mode());
 
     h.send(Event::KeyHeld(key("x")));
 
