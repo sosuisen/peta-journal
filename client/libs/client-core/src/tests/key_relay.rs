@@ -208,6 +208,23 @@ fn a_key_held_while_items_are_selected_comes_back_with_an_order_to_the_item_edit
     );
 }
 
+// 最後に編集した項目に、編集を終えたあとでサーバーが新しいidを付けると、Readに預けたキーは、新しいidの項目への注文で戻る（ADR 098）。
+#[test]
+fn a_key_held_in_read_comes_back_to_the_item_edited_last_under_its_new_id() {
+    let mut h = clicked_a();
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    crate::ops::steps::rename_item(&mut h.model, "a", "a2");
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a2".to_string()), vec!["x".to_string()]))
+    );
+}
+
 /// The cursor of the last request to put the cursor in an editor, with its item.
 fn cursor_asked(h: &Harness) -> Option<(String, Option<usize>)> {
     h.model
