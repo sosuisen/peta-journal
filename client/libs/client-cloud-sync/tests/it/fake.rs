@@ -229,6 +229,18 @@ impl Fixture {
         fs::write(file, text).unwrap();
     }
 
+    /// Whether the file system of the folder takes the two names for one, as APFS takes
+    /// letters composed or apart (NFC and NFD), and on a Mac also the case. A file of the
+    /// first name is made in a folder of its own, and looked for under the second.
+    pub fn takes_for_one_name(&self, first: &str, second: &str) -> bool {
+        let names = self.dir.path().join("names");
+        fs::create_dir_all(&names).unwrap();
+        fs::write(names.join(first), "").unwrap();
+        let one = names.join(second).exists();
+        fs::remove_dir_all(&names).unwrap();
+        one
+    }
+
     /// The paths of the files under the Markdown folder, in order.
     pub fn here(&self) -> Vec<String> {
         self.texts().into_keys().collect()
