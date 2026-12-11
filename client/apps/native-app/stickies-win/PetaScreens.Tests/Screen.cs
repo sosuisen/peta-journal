@@ -587,6 +587,14 @@ internal sealed class Screen : IAsyncDisposable
     /// the window does not hear. The item heard the mouse come only with the press, and leave
     /// at once: a move from before, at another place, came after the press. No tap came.
     /// Once the element has heard this move, the moves from before it are done.
+    /// <para>
+    /// Why the mouse goes on moving: WinUI may drop a move, and then hears nothing more of a
+    /// mouse that stays still (#1301; microsoft-ui-xaml#12753 drops the first move after a
+    /// window is shown). In the CI a menu entry heard no move in ten seconds, and a move sent
+    /// again was heard at once. A real mouse never moves once and stops: the hand goes on
+    /// moving it a little. So the mouse goes to the place beside the target and back, until
+    /// the element hears it at the target (the developer chose this on 2026-12-11).
+    /// </para>
     /// </remarks>
     private static async Task Hover(
         FrameworkElement element,
@@ -602,16 +610,32 @@ internal sealed class Screen : IAsyncDisposable
             () => Shows(element, sticky, target),
             () => AtPlace(element, sticky, target)
         );
+        // Why beside it in the element: a move from before that comes late, after a press, stays
+        // in the element and does not leave it (#1505). Windows may not tell of a move to where
+        // the mouse already is, so each try comes from beside the target
+        var beside = HitAt(element, sticky, (target.X, target.Y + 1)).Contains(element)
+            ? (target.X, target.Y + 1)
+            : (target.X, target.Y - 1);
+        var atTarget = HostPlace(element, sticky, target);
+        var atBeside = HostPlace(element, sticky, beside);
         var heard = false;
-        var handler = new PointerEventHandler((_, _) => heard = true);
+        // Only a move heard at the target counts: one heard beside it, or one from before at
+        // another place, is not where the click goes. A try ends with the mouse at the target
+        var handler = new PointerEventHandler(
+            (_, e) =>
+            {
+                var place = e.GetCurrentPoint(null).Position;
+                if (Distance(place, atTarget) < Distance(atTarget, atBeside) / 2)
+                    heard = true;
+            }
+        );
         element.AddHandler(UIElement.PointerEnteredEvent, handler, true);
         element.AddHandler(UIElement.PointerMovedEvent, handler, true);
         // Why: the element of a menu heard no move in the CI, with the mouse on it (#1301).
-        // These tell whether the tree of the menu heard any pointer at all, and where the
-        // mouse was right after each move
+        // These tell whether the tree of the element (that of a menu is its own) heard any
+        // pointer at all, and the tree of the sticky: a move that went to the window under the
+        // menu is heard in the second
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        // The tree of the element (that of a menu is its own) and the tree of the sticky: a
-        // move that went to the window under the menu is heard in the second
         var tree = new List<string>();
         var under = new List<string>();
         UIElement root = element;
@@ -633,49 +657,38 @@ internal sealed class Screen : IAsyncDisposable
             window.AddHandler(UIElement.PointerEnteredEvent, inWindow, true);
             window.AddHandler(UIElement.PointerMovedEvent, inWindow, true);
         }
-        var after = new List<string>();
-        void MoveTo(int x, int y)
+        var tries = 0;
+        var sinceTry = System.Diagnostics.Stopwatch.StartNew();
+        void Try()
         {
-            current?.Note($"moved to {x},{y}");
-            UserInput.MoveTo(x, y);
-            GetCursorPos(out var mouse);
-            after.Add($"{mouse.X},{mouse.Y}@{clock.ElapsedMilliseconds}ms");
+            tries++;
+            UserInput.MoveTo(beside.Item1, beside.Item2);
+            UserInput.MoveTo(target.X, target.Y);
+            sinceTry.Restart();
         }
         try
         {
-            // Why from beside it: Windows may not tell of a move to where the mouse already is
-            MoveTo(target.X, target.Y + 1);
-            MoveTo(target.X, target.Y);
-            try
-            {
-                await Until(
-                    "the element has heard the mouse",
-                    () => heard,
-                    () =>
-                        $"{AtPlace(element, sticky, target)} {Hearing(element)} "
-                        + $"mouse after the moves=[{string.Join(", ", after)}] "
-                        + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
-                        + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
-                );
-            }
-            catch (AssertFailedException failed)
-            {
-                // Why: tells whether the menu could not hear the mouse yet, or cannot hear it at
-                // all (#1301). The test fails all the same
-                MoveTo(target.X, target.Y + 1);
-                MoveTo(target.X, target.Y);
-                var again = "not heard";
-                try
+            Try();
+            await Until(
+                "the element has heard the mouse",
+                () =>
                 {
-                    await Until("a move sent again is heard", () => heard);
-                    again = "heard";
-                }
-                catch (AssertFailedException) { }
-                throw new AssertFailedException(
-                    $"{failed.Message}\na move sent again after the wait: {again}; the sticky then heard=[{string.Join(", ", under)}] its tree then heard=[{string.Join(", ", tree)}]",
-                    failed
-                );
-            }
+                    if (heard)
+                        return true;
+                    if (sinceTry.Elapsed >= Between)
+                        Try();
+                    return false;
+                },
+                () =>
+                    $"{AtPlace(element, sticky, target)} {Hearing(element)} "
+                    + $"tries={tries} beside={beside.Item1},{beside.Item2} "
+                    + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
+                    + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
+            );
+            // The yardstick of #1301: how often a try after the first was needed
+            current?.Note($"heard at {target.X},{target.Y} on try {tries}");
+            if (Environment.GetEnvironmentVariable("PETA_HOVER_TRIES") is { Length: > 0 } tally)
+                System.IO.File.AppendAllText(tally, $"{tries}\n");
         }
         finally
         {
@@ -687,6 +700,17 @@ internal sealed class Screen : IAsyncDisposable
             window.RemoveHandler(UIElement.PointerMovedEvent, inWindow);
         }
     }
+
+    /// <summary>
+    /// The time between two tries of <see cref="Hover"/>. Why this long: on a developer's PC the
+    /// element hears a move 15 to 30 ms after it is sent (2026-12-11). A shorter time would send
+    /// the next try before the first one is heard, as a matter of course: the tries would no
+    /// longer tell how often WinUI dropped a move.
+    /// </summary>
+    private static readonly TimeSpan Between = TimeSpan.FromMilliseconds(100);
+
+    private static double Distance(Windows.Foundation.Point a, Windows.Foundation.Point b) =>
+        Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
 
     /// <summary>
     /// Whether the place on the screen shows the element: the window there is one of this app,
@@ -723,14 +747,32 @@ internal sealed class Screen : IAsyncDisposable
         DependencyObject top = element;
         while (VisualTreeHelper.GetParent(top) is { } parent)
             top = parent;
+        return
+        [
+            .. VisualTreeHelper.FindElementsInHostCoordinates(
+                HostPlace(element, sticky, target),
+                (UIElement)top
+            ),
+        ];
+    }
+
+    /// <summary>
+    /// The place on the screen, in the coordinates of the window of the sticky, in which a
+    /// menu or a dialog of it is placed too.
+    /// </summary>
+    private static Windows.Foundation.Point HostPlace(
+        FrameworkElement element,
+        StickyWindow sticky,
+        (int X, int Y) target
+    )
+    {
         var corner = new Point();
         ClientToScreen(Handle(sticky), ref corner);
         var scale = element.XamlRoot.RasterizationScale;
-        var place = new Windows.Foundation.Point(
+        return new Windows.Foundation.Point(
             (target.X - corner.X) / scale,
             (target.Y - corner.Y) / scale
         );
-        return [.. VisualTreeHelper.FindElementsInHostCoordinates(place, (UIElement)top)];
     }
 
     /// <summary>
