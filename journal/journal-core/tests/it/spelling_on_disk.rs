@@ -124,7 +124,7 @@ fn a_file_renamed_to_letters_apart_stays_the_same_page() {
     assert!(device.missing().is_empty());
 }
 
-// ファイルの名前の大文字と小文字だけが変わり、新しい名前で取り込まれたあと、前の名前でも取り込みを頼まれても（watcherは変更の前と後の両方のパスを渡す）、ページは新しい名前のまま1つで、記録も1つである。
+// ファイルの名前の大文字と小文字だけが変わり、新しい名前で取り込まれたあと、前の名前でも取り込みを頼まれても（watcherは変更の前と後の両方のパスを渡す）、写しの待ちが過ぎたあとでも、ページは新しい名前のまま1つで、記録も1つである。
 #[test]
 fn a_file_renamed_only_in_case_stays_under_the_new_name_when_the_old_name_is_synced_after_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -138,6 +138,9 @@ fn a_file_renamed_only_in_case_stays_under_the_new_name_when_the_old_name_is_syn
     .unwrap();
 
     device.sync("docs/d/Notes.md");
+    device.sync("docs/d/notes.md");
+    // Again after the wait for the copies is over: the old path is no copy either
+    device.clock.advance(WAIT.as_millis() as i64 + 1);
     device.sync("docs/d/notes.md");
 
     assert_eq!(pages_in_d(&device), vec![format!("{id} Notes")]);
