@@ -805,6 +805,25 @@ The lines sent by COMMAND: the first one whole, then the types of all."
                              (list (list "edit_requested" :id "a" :cursor cursor)
                                    "edit_requested" type))))))))
 
+;; 選択の間のキーは、編集を始めない。選択のモードの間に編集を始めないのは、コマンドのあとと同じである。
+(ert-deftest peta-journal-a-key-while-items-are-selected-starts-no-edit ()
+  (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)
+    (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy" :bullet "transclusion"))
+      (let ((select (lambda ()
+                      (peta-journal--finish-edit)
+                      (peta-journal-selection-mode 1))))
+        (should (equal (list command (cdr (peta-journal-test--press-after select command cursor)))
+                       (list command (list type))))))))
+
+;; 写しでない項目で写しを外そうとすると、編集を始める前に断る。
+(ert-deftest peta-journal-removing-a-transclusion-from-a-plain-item-starts-no-edit ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal--idle)
+    (setq peta-journal-test--sent nil)
+    (should-error (peta-journal-remove-transclusion) :type 'user-error)
+    (should (null peta-journal-test--sent))))
+
 ;; 編集の途中のキーは、編集を始め直さない。
 (ert-deftest peta-journal-a-key-during-the-edit-sends-only-the-key ()
   (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)

@@ -1170,8 +1170,11 @@ Signals an error when there is none.  Each command that sends the core a key
 of the item takes its id here: the core lets the keys act only on the item
 being edited (ADR 120).
 After an idle moment or a save the point stays in an item whose edit has ended,
-and the next command would start the edit only after the key."
-  (or (peta-journal--edit-at-point) (user-error "No item here")))
+and the next command would start the edit only after the key.  While items are
+selected no edit starts, as after a command: the id is the item's alone."
+  (if peta-journal-selection-mode
+      (peta-journal--item)
+    (or (peta-journal--edit-at-point) (user-error "No item here"))))
 
 (defun peta-journal--at-body-start-p ()
   "Non-nil when the point is at the start of its body."
@@ -1364,10 +1367,10 @@ of the web app through the clipboard.  Text that is not an item id does nothing.
 (defun peta-journal-remove-transclusion ()
   "Make the transclusion at the point a plain item again."
   (interactive)
-  (let ((id (peta-journal--edited-item)))
+  (let ((id (peta-journal--item)))
     (unless (member (plist-get (peta-journal--row-of id) :bullet) '("transclusion" "broken"))
       (user-error "The item is not a transclusion"))
-    (peta-journal--send-and-wait "remove_transclusion" :id id)))
+    (peta-journal--send-and-wait "remove_transclusion" :id (peta-journal--edited-item))))
 
 (defun peta-journal-send-to-stash ()
   "Send the item at the point, with its children, to the stash of the page.
