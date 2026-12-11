@@ -833,7 +833,11 @@ fn the_backup_of_the_old_file_of_a_renamed_page_is_named_after_the_old_file() {
     assert_eq!(kept("from b").len(), 1, "{:?}", a.conflicts());
     assert_eq!(kept("stranger").len(), 1, "{:?}", a.conflicts());
     assert!(
-        kept("from b")[0].contains(&format!("/a.conflict-{}-remote-", a.name())),
+        std::path::Path::new(&kept("from b")[0])
+            .file_name()
+            .is_some_and(|name| name
+                .to_string_lossy()
+                .starts_with(&format!("a.conflict-{}-remote-", a.name()))),
         "{:?}",
         a.conflicts()
     );
