@@ -12,6 +12,7 @@ use std::path::Path;
 use journal_core::infrastructure::export::import_service::Outcome;
 
 use crate::common::devices::Device;
+use crate::common::pages::by_the_client;
 use crate::common::WAIT;
 
 /// Whether the file system of the folder takes the two names for one. A file of the first
@@ -162,4 +163,50 @@ fn a_conflicted_copy_renamed_only_in_case_is_not_taken_in_under_the_old_name() {
 
     assert_eq!(device.sync(old), Outcome::Ignored);
     assert!(device.root.join(new).is_file());
+}
+
+// アプリでページの名前の大文字と小文字だけを変えても、書き出し、走査、新しい名前と前の名前の取り込み（写しの待ちが過ぎたあとも）、もう一度の書き出しのどのあとも、ページは新しい名前のまま1つで、ファイルは1つ、中身は残り、消えたファイルの印は付かない。書き出しは前の名前のファイルを消してから書くので、watcherは前の名前も渡す。
+#[test]
+fn a_page_renamed_only_in_case_in_the_app_stays_one_page_with_one_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::new(dir.path());
+    let id = device.doc("notes");
+    device.edit(&id, "kept");
+    device.export();
+
+    device
+        .core
+        .journal
+        .update_page(
+            id.as_str(),
+            Some("Notes"),
+            Some("d/"),
+            false,
+            &by_the_client(),
+        )
+        .unwrap();
+    device.export();
+    device.scan();
+    device.sync("docs/d/Notes.md");
+    device.sync("docs/d/notes.md");
+    device.clock.advance(WAIT.as_millis() as i64 + 1);
+    device.sync("docs/d/notes.md");
+    device.scan();
+    device.export();
+
+    assert_eq!(pages_in_d(&device), vec![format!("{id} Notes")]);
+    let mut names: Vec<String> = std::fs::read_dir(device.root.join("docs/d"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Notes.md", "index.md"]);
+    assert!(device.on_disk("docs/d/Notes.md").contains("kept"));
+    assert!(device
+        .core
+        .file_sync_state
+        .find_missing()
+        .unwrap()
+        .is_empty());
 }
