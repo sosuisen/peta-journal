@@ -501,6 +501,11 @@ fn the_number_of_a_typed_body_comes_back_as_told() {
 #[test]
 fn typed_text_is_saved_once_after_the_autosave_timer() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
+    // Emacs starts the edit of an item before it sends its body (`peta-journal--after-change`)
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 1,
+    });
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
@@ -517,6 +522,10 @@ fn typed_text_is_saved_once_after_the_autosave_timer() {
 #[test]
 fn a_cancelled_timer_that_fires_late_does_nothing() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 1,
+    });
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
