@@ -250,6 +250,15 @@ builds the app and its tests once, `shard` runs the tests of one shard on what w
 floor. A test that fails runs once more, in its shard. The CI runs five shards, each in a job
 of its own (`PETA_IOS_SHARD`, `PETA_IOS_SHARDS`); `shards.mjs` splits the tests (#1524).
 
+`coverage.sh` runs the tests in a simulator of its own, "PetaJournal tests" (an iPhone 18 Pro),
+which it makes the first time; the CI uses the first iPhone of its runner. In those, and only
+there, it turns off the guesses of the keyboard before the simulator starts: Auto-Correction
+(`KeyboardAutocorrection`), Predictive Text (`KeyboardPrediction`) and Show Predictions Inline
+(`KeyboardInlineCompletion`). It then checks that the started simulator reads them off. The
+simulators you use keep their settings; with `--device`, the tests run with the settings of that
+simulator. Whether the guesses made the keys late, and the keyboard of the system drop the app,
+is a guess that the reruns on main will tell (#1533).
+
 When a test of the screen fails, `coverage.sh shard` takes a sample of the threads of the app
 (`sample`, for 3 seconds) before the test ends the app, while the app is still as the failure
 found it: a wait that timed out may mean that the app is stuck (#1813). The test asks for it

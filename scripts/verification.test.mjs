@@ -594,6 +594,36 @@ test('each shard of outliner-ios samples the app when a test of the screen fails
   }
 });
 
+// outliner-iosのシャードは、テストのシミュレーターで、キーボードの自動修正、予測、予測のインライン表示を切り、起動したシミュレーターが切れたと読むことを確かめてから回す。切るのは、このスクリプトが作るテスト用のシミュレーターと、CIのランナーのものだけである。開発者がふだん使うシミュレーターの設定は変えない（#1533）。
+test('each shard of outliner-ios turns off the guesses of the keyboard, only in a simulator of the tests', () => {
+  const text = read('client/apps/native-app/outliner-ios/coverage.sh');
+  const off = text.match(/\nkeyboard_off="([^"]*)"\n/)[1].split('\n');
+  assert.deepEqual(off, [
+    'com.apple.keyboard.preferences KeyboardAutocorrection',
+    'com.apple.keyboard.predictive KeyboardPrediction',
+    'com.apple.keyboard.predictive KeyboardInlineCompletion',
+  ]);
+  // Only the simulator that the script makes, or one of a runner of the CI
+  assert.match(text, /\ntests_device="PetaJournal tests"\n/);
+  const ours = text.match(/\nkeyboard_ours\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.equal(ours.trim(), '[ "$device" = "$tests_device" ] || [ "${GITHUB_ACTIONS:-}" = true ]');
+  const settings = text.match(/\nkeyboard_settings\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(settings, /^ {4}if ! keyboard_ours; then\n[^\n]*\n {8}return\n/);
+  assert.match(settings, /plutil -replace "\$key" -bool NO "\$prefs\/\$domain\.plist"/);
+  const check = text.match(/\nkeyboard_check\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(check, /^ {4}keyboard_ours \|\| return 0\n/);
+  assert.match(check, /defaults read "\$domain" "\$key"[^\n]*" != 0 \]; then\n[^\n]*\n {12}exit 1\n/);
+  // The settings are written before the simulator starts, and read back before the tests
+  const shard = text.match(/\nshard\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  const settingsAt = shard.indexOf('\n    keyboard_settings\n');
+  const checkAt = shard.indexOf('\n    keyboard_check\n');
+  assert.ok(settingsAt > 0 && settingsAt < shard.indexOf('xcrun simctl boot "$device"'), shard);
+  assert.ok(checkAt > shard.indexOf('xcrun simctl bootstatus "$device"'), shard);
+  assert.ok(checkAt < shard.indexOf('\n    warm\n'), shard);
+  const boot = text.match(/\nboot\)\n([\s\S]*?)\n {4};;\n/)[1];
+  assert.ok(boot.indexOf('keyboard_settings') > 0 && boot.indexOf('keyboard_settings') < boot.indexOf('xcrun simctl boot'), boot);
+});
+
 // Gradleのカバレッジのタスクは、9割未満で失敗し、了解したフォルダーを、JVMのテストと端末のテストの両方で測る。
 test('each gradle coverage task fails under the floor and measures the agreed folder with both kinds of tests', () => {
   for (const [script, expected] of Object.entries(GRADLE)) {

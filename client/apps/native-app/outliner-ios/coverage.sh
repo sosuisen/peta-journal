@@ -22,7 +22,8 @@
 # bundle, not from the log, which the app writes into too (#1583).
 #
 # --device runs in another simulator, as `xcrun simctl list devices` names it. Without it, in
-# "iPhone 18 Pro", or the first iPhone without it.
+# the simulator "PetaJournal tests", which this script makes (an iPhone 18 Pro), or on a runner of
+# the CI in its first iPhone. Only those have the guesses of the keyboard turned off (#1533).
 #
 # Run generate.sh first. The tests of the screen take about 20 minutes in one shard.
 #
@@ -55,16 +56,108 @@ cd "$here"
 mkdir -p build
 shards=build/shards
 
+# The simulator of the tests on a Mac that is not a runner of the CI. This script makes it, and
+# changes its settings (keyboard_settings): the simulators that the developer uses keep theirs
+tests_device="PetaJournal tests"
+
 simulator() {
     if [ -n "$device" ]; then
         :
-    elif xcrun simctl list devices available | grep -q "iPhone 18 Pro ("; then
-        device="iPhone 18 Pro"
-    else
-        # A machine without that simulator, such as a runner of the CI: its first iPhone
+    elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+        # A runner of the CI makes its simulators new for the job: its first iPhone
         device=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*[^ (]\) *(.*/\1/p' | head -n 1)
+    else
+        device=$tests_device
+        if ! xcrun simctl list devices available | grep -qF "    $tests_device ("; then
+            # An iPhone 18 Pro, in which the tests ran before, with the newest iOS
+            xcrun simctl create "$tests_device" "iPhone 18 Pro" >/dev/null
+            echo "Made the simulator \"$tests_device\" for the tests"
+        fi
     fi
     echo "Simulator: $device"
+}
+
+# The settings of the keyboard that the tests turn off, as "<domain> <key>", each set to NO
+# (#1533). They are the guesses of the keyboard; none of the tests reads them:
+#   KeyboardAutocorrection     Auto-Correction
+#   KeyboardPrediction         Predictive Text, the guesses above the keys
+#   KeyboardInlineCompletion   Show Predictions Inline
+# Left on, as the tests may see what they do: Auto-Capitalization, Smart Punctuation, Check
+# Spelling, Math Results.
+# Why: in a run of the CI where a test failed (#1533), each key took 1 to 6 s to go in, the
+# keyboard of the system dropped the app (a timeout of the KeyboardArbiter), and the edit ended;
+# the app logged CandidateGeneration at work. That the guesses caused it is a guess, not checked.
+# If the reruns on main do not fall, take this out: this list, keyboard_settings, keyboard_check
+# and their calls in shard and boot.
+keyboard_off="com.apple.keyboard.preferences KeyboardAutocorrection
+com.apple.keyboard.predictive KeyboardPrediction
+com.apple.keyboard.predictive KeyboardInlineCompletion"
+
+# Whether keyboard_off goes to $device: only to the simulator that this script made, and to the
+# simulators of a runner of the CI, which are new for each job. Not to a simulator of the developer
+keyboard_ours() {
+    [ "$device" = "$tests_device" ] || [ "${GITHUB_ACTIONS:-}" = true ]
+}
+
+# Writes keyboard_off into the files of the settings of $device, before it starts: the keyboard
+# reads them when the simulator starts (whether it reads a change while it runs is not known). A
+# simulator that is running and lacks them is shut down first, and started again. The simulator
+# of the tests keeps them, and later runs change nothing
+keyboard_settings() {
+    if ! keyboard_ours; then
+        echo "The keyboard of \"$device\" is as its settings say: only \"$tests_device\" has its guesses turned off"
+        return
+    fi
+    # "<id> <state> <folder of the data>" of the simulator of that name with the newest iOS, the
+    # one that simctl and xcodebuild take for the name: a runner of the CI has one in each iOS
+    found=$(xcrun simctl list devices available -j | node -e '
+        const all = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+        const version = (runtime) => (runtime.match(/iOS-([0-9-]+)$/)?.[1] ?? "0").split("-").map(Number);
+        const newer = (a, b) => { for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0); return false; };
+        let best;
+        for (const [runtime, devices] of Object.entries(all))
+            for (const d of devices)
+                if (d.name === process.argv[1] && (!best || newer(version(runtime), best.v))) best = { v: version(runtime), d };
+        if (best) console.log(best.d.udid + "\t" + best.d.state + "\t" + best.d.dataPath);
+    ' "$device")
+    if [ -z "$found" ]; then
+        echo "No simulator \"$device\"" >&2
+        exit 1
+    fi
+    udid=$(echo "$found" | cut -f 1)
+    state=$(echo "$found" | cut -f 2)
+    prefs="$(echo "$found" | cut -f 3)/Library/Preferences"
+    missing=no
+    while read -r domain key; do
+        if [ "$(plutil -extract "$key" raw "$prefs/$domain.plist" 2>/dev/null)" != false ]; then missing=yes; fi
+    done <<EOF
+$keyboard_off
+EOF
+    [ "$missing" = yes ] || return 0
+    if [ "$state" = Booted ]; then xcrun simctl shutdown "$udid"; fi
+    mkdir -p "$prefs"
+    while read -r domain key; do
+        [ -f "$prefs/$domain.plist" ] || plutil -create binary1 "$prefs/$domain.plist"
+        plutil -replace "$key" -bool NO "$prefs/$domain.plist"
+    done <<EOF
+$keyboard_off
+EOF
+    if [ "$state" = Booted ]; then xcrun simctl boot "$udid"; fi
+    echo "Turned off in \"$device\": $(echo "$keyboard_off" | awk '{ print $2 }' | tr '\n' ' ')"
+}
+
+# Fails unless the started simulator reads keyboard_off as off
+keyboard_check() {
+    keyboard_ours || return 0
+    booted=$(xcrun simctl list devices booted | grep -F "    $device (" | sed -n 's/.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -n 1)
+    while read -r domain key; do
+        if [ "$(xcrun simctl spawn "$booted" defaults read "$domain" "$key" 2>/dev/null)" != 0 ]; then
+            echo "The simulator \"$device\" does not have $key off" >&2
+            exit 1
+        fi
+    done <<EOF
+$keyboard_off
+EOF
 }
 
 # The errors of a log, or its end. A panic of the core names where it stopped on the line after
@@ -173,6 +266,7 @@ watch_hangs() {
 
 shard() {
     simulator
+    keyboard_settings
     # The simulator starts while the rest gets ready: it takes minutes on a new runner
     xcrun simctl boot "$device" 2>/dev/null || :
     index=${PETA_IOS_SHARD:-0}
@@ -201,6 +295,7 @@ shard() {
     set --
     for arg in $args; do set -- "$@" "$arg"; done
     xcrun simctl bootstatus "$device" >/dev/null
+    keyboard_check
     warm
     watch_busy "$dir/busy.log" &
     watcher=$!
@@ -299,6 +394,7 @@ measure() {
 case $step in
 boot)
     simulator
+    keyboard_settings
     xcrun simctl boot "$device" 2>/dev/null || :
     ;;
 build) build ;;
