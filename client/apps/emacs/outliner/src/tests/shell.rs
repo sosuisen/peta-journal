@@ -501,6 +501,11 @@ fn the_number_of_a_typed_body_comes_back_as_told() {
 #[test]
 fn typed_text_is_saved_once_after_the_autosave_timer() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
+    // Emacs starts the edit of an item before it sends its body (`peta-journal--after-change`)
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 1,
+    });
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),
@@ -513,10 +518,29 @@ fn typed_text_is_saved_once_after_the_autosave_timer() {
     assert!(driver.waiting(|op| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "xy")));
 }
 
+// 編集の始まりを伝えずに届いた本文（コアのフォーカスの注文がポイントを置いたあとの打鍵）は、Input でない項目の本文として、タイマーを待たずにその場で 1 回だけ保存される（ADR 120、決定5）。
+#[test]
+fn a_body_that_comes_without_an_edit_is_saved_once_at_once() {
+    let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.send(Inbound::BodyChanged {
+        id: "a".into(),
+        body: "xy".into(),
+        told: 0,
+    });
+
+    let saves = |op: &ApiOp| matches!(op, ApiOp::UpdateItem { body: Some(b), .. } if b == "xy");
+    let sent = driver.shell.host.apis.iter().filter(|(_, op)| saves(op));
+    assert_eq!(sent.count(), 1);
+}
+
 // 取り消されたタイマーが遅れて鳴っても、何も起きない。
 #[test]
 fn a_cancelled_timer_that_fires_late_does_nothing() {
     let mut driver = Driver::open(&[item("a", 1, "x")]);
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 1,
+    });
     driver.send(Inbound::BodyChanged {
         id: "a".into(),
         body: "xy".into(),

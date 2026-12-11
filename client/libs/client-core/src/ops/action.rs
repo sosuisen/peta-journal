@@ -283,8 +283,8 @@ pub fn show_stashed(model: &mut Model, stashed: Stashed) -> Cmd {
     done()
 }
 
-/// Schedules the auto-save of the typed text a stash was to carry, when the stash did not
-/// reach the server.
+/// Puts back the typed text a stash was to carry, when the stash did not reach the server
+/// (`edit::auto_save_again`).
 pub fn stash_failed(model: &mut Model, unsaved: Option<&str>) -> Cmd {
     auto_save_again(model, unsaved)
 }
@@ -330,7 +330,7 @@ pub async fn request_delete(api: &Api<Event>, item_ids: Vec<String>) {
 /// Shows a deletion the server made, as one undo entry, and leaves the selection. The empty
 /// item the server made on the shown page, when the deletion emptied it, takes the focus.
 pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) -> Cmd {
-    crate::ops::steps::take(model, Trigger::EndSelection);
+    let ended = crate::ops::steps::take(model, Trigger::EndSelection);
     let deleted: Vec<Item> = item_ids
         .iter()
         .filter_map(|id| model.state.get_item_by_id(id))
@@ -341,8 +341,8 @@ pub fn show_deleted(model: &mut Model, item_ids: &[String], created: Vec<Item>) 
         model.undo.push_delete(b);
     }
     model.undo.commit(None, model.clock_ms);
-    crate::ops::steps::delete_items(model, item_ids);
-    show_empty_item(model, created)
+    let gone = crate::ops::steps::delete_items(model, item_ids);
+    Command::all([ended, gone, show_empty_item(model, created)])
 }
 
 /// Shows the empty item the server made on the shown page, when a write left that page
@@ -358,8 +358,8 @@ pub fn show_empty_item(model: &mut Model, created: Vec<Item>) -> Cmd {
     };
     let id = empty.id.clone();
     model.state.add_item(empty, &ItemPosition::First);
-    crate::ops::steps::take(model, Trigger::Edit { item: id.clone() });
-    focus_editor(model, Some(id))
+    let edit = crate::ops::steps::take(model, Trigger::Edit { item: id.clone() });
+    Command::all([edit, focus_editor(model, Some(id))])
 }
 
 /// The AST of copied markdown, as JSON like the AST of an item: the core parses it as the

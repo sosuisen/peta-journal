@@ -1,10 +1,10 @@
 //! The handlers of the outline component, ported from `outline.ts`: starting and ending
 //! edits, moving between items, and what the keys of selection mode do.
 
-use crate::app::{done, run, Cmd, EditPlace, Event, Model, MoveDirection, SelectionKey};
+use crate::app::{done, run, Cmd, EditPlace, Model, MoveDirection, SelectionKey};
 use crate::effects::UiOp;
 use crate::model::Item;
-use crate::ops::edit::{leave, record_typing, save_target_id, take_dirty};
+use crate::ops::edit::{record_typing, save_left_text, save_target_id};
 use crate::ops::{action, draft, level, moves, steps, undo_replay};
 use crate::outline::transition::Trigger;
 use crate::outline::tree::{index_of, transclusion_context_of};
@@ -13,7 +13,7 @@ use crux_core::Command;
 use std::collections::HashSet;
 
 /// The user starts to edit an item, with the cursor at `place` (ADR 057). A selection ends,
-/// and so does the edit of the item edited before (`edit::leave`).
+/// and the item edited before goes out with its save (the exit action, ADR 120, 5).
 pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd {
     // An item gone from the page is not edited: its id would stay among the edited ones, and
     // the page would wait for its edit to end (#1838)
@@ -21,23 +21,15 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
     if gone || model.state.is_broken_transclusion(item_id) {
         return done();
     }
-    if model.state.item_selection_mode() {
-        steps::take(model, Trigger::EndSelection);
-    }
+    let ended = match model.state.item_selection_mode() {
+        true => steps::take(model, Trigger::EndSelection),
+        false => done(),
+    };
     let cursor = place_in(model, item_id, place);
-    let left = model
-        .state
-        .input_item_id()
-        .filter(|id| *id != item_id)
-        .map(str::to_string);
     let edit = Trigger::Edit {
         item: item_id.to_string(),
     };
-    steps::take_at(model, edit, Some(cursor));
-    match left {
-        Some(left) => leave(model, &left),
-        None => done(),
-    }
+    Command::all([ended, steps::take_at(model, edit, Some(cursor))])
 }
 
 /// The place in the Markdown of the item that `place` names, in characters.
@@ -91,14 +83,18 @@ pub fn closed_typing(before: &str, body: &str, cursor: usize) -> Option<String> 
 }
 
 /// The user typed in an editor: the state shows it, the auto-save is scheduled and the
-/// edit is recorded for undo. The text of an editor that is no item is its draft, and none of
-/// this happens to it.
+/// edit is recorded for undo. Text that comes for an item that is not the item of the Input
+/// mode, as text typed before the edit left it, goes to the server now (ADR 120, 5). The text
+/// of an editor that is no item is its draft, and none of this happens to it.
 pub fn body_changed(model: &mut Model, item_id: &str, new_body: String) -> Cmd {
     let Some(before) = model.cloned_item(item_id) else {
         draft::changed(model, item_id, new_body);
         return done();
     };
-    let cmd = record_typing(model, &before, &new_body);
+    let cmd = match model.state.input_item_id() == Some(item_id) {
+        true => record_typing(model, &before, &new_body),
+        false => save_left_text(model, &before, &new_body),
+    };
     let mut after = before.clone();
     after.body = new_body;
     model
@@ -107,8 +103,9 @@ pub fn body_changed(model: &mut Model, item_id: &str, new_body: String) -> Cmd {
     cmd
 }
 
-/// Arrow up or down out of an editor: saves the item being edited and opens the editor of
-/// the neighbour, with the cursor at the same column.
+/// Arrow up or down out of an editor: the edit moves to the neighbour at once, with the cursor
+/// at the same column, and the item left goes out with its save (the exit action, ADR 120, 5).
+/// The neighbour is the one on the rows as they are now, whatever the save makes of them.
 pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> Cmd {
     let items = model.state.visible_items();
     let Some(idx) = index_of(items, item_id) else {
@@ -127,29 +124,10 @@ pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> 
     if target < 0 || target >= items.len() as i64 {
         return done();
     }
-    let from: Item = (*items[idx]).clone();
-    let to_id = items[target as usize].id.clone();
-    let from_id = from.id.clone();
-    let Some((edit, discard)) = take_dirty(model, &from) else {
-        return switch_editor(model, &from_id, &to_id, cursor);
+    let edit = Trigger::Edit {
+        item: items[target as usize].id.clone(),
     };
-    let save = run(move |api| async move {
-        edit.save(&api).await;
-        api.send_event(Event::EditorSwitched {
-            from_id,
-            to_id,
-            cursor,
-        });
-    });
-    Command::all([discard, save])
-}
-
-/// Moves the edit from one item to another, with the cursor at `cursor` in the new one.
-pub fn switch_editor(model: &mut Model, from_id: &str, to_id: &str, cursor: usize) -> Cmd {
-    let (edit, over) = crate::ops::split::edit_moved(to_id, from_id);
-    steps::take_at(model, edit, Some(cursor));
-    steps::take(model, over);
-    done()
+    steps::take_at(model, edit, Some(cursor))
 }
 
 /// The ids of the selected items in outline order, each resolved to the item its edits are saved to.
@@ -174,10 +152,7 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
         return done();
     }
     match key {
-        SelectionKey::Escape => {
-            steps::take(model, Trigger::EndSelection);
-            done()
-        }
+        SelectionKey::Escape => steps::take(model, Trigger::EndSelection),
         SelectionKey::Undo => undo_replay::perform(model, undo_replay::Direction::Undo),
         SelectionKey::Redo => undo_replay::perform(model, undo_replay::Direction::Redo),
         SelectionKey::Delete => delete_selected(model),
@@ -186,20 +161,20 @@ pub fn selection_key(model: &mut Model, key: SelectionKey) -> Cmd {
         SelectionKey::Indent => indent_selected(model),
         SelectionKey::Outdent => outdent_selected(model),
         SelectionKey::ExtendUp => {
-            steps::take(model, Trigger::ExtendSelection { down: false });
-            reveal_the_cursor(model)
+            let step = steps::take(model, Trigger::ExtendSelection { down: false });
+            Command::all([step, reveal_the_cursor(model)])
         }
         SelectionKey::ExtendDown => {
-            steps::take(model, Trigger::ExtendSelection { down: true });
-            reveal_the_cursor(model)
+            let step = steps::take(model, Trigger::ExtendSelection { down: true });
+            Command::all([step, reveal_the_cursor(model)])
         }
         SelectionKey::Up => {
-            steps::take(model, Trigger::StepSelection { down: false });
-            reveal_the_cursor(model)
+            let step = steps::take(model, Trigger::StepSelection { down: false });
+            Command::all([step, reveal_the_cursor(model)])
         }
         SelectionKey::Down => {
-            steps::take(model, Trigger::StepSelection { down: true });
-            reveal_the_cursor(model)
+            let step = steps::take(model, Trigger::StepSelection { down: true });
+            Command::all([step, reveal_the_cursor(model)])
         }
         SelectionKey::Edit => match model.state.selection_cursor() {
             Some(item_id) => {
@@ -225,10 +200,14 @@ pub fn select_item(model: &mut Model, item_id: &str) -> Cmd {
     let seen_row = Trigger::SeenRow {
         item: item_id.to_string(),
     };
-    if gone || steps::take(model, seen_row).is_none() {
-        return done();
+    let step = match gone {
+        true => None,
+        false => steps::try_take(model, seen_row),
+    };
+    match step {
+        Some(step) => Command::all([step, reveal_the_cursor(model)]),
+        None => done(),
     }
-    reveal_the_cursor(model)
 }
 
 /// Asks the shell to scroll the outline until the item at the cursor of the selection is

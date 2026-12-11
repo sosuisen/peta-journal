@@ -3,19 +3,18 @@
 //! `update` (ADR 119, the first step). The outline state holds the mode as one value (the third
 //! step), so no item takes the keys while items are selected, and no drag goes on without a
 //! selection: those cannot be written. What is left to check is the items awaiting their save,
-//! which are held apart from the mode.
+//! which are held apart from the mode. Items may await their save in Select (ADR 120, 10).
 
 use crate::app::Model;
 use crate::outline::Mode;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// A combination of the fields that the modes never make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokenInvariant {
-    /// Items are selected while an item awaits its save. Every way into Select either ends
-    /// those marks or waits until none is left; the item that the URL of a page or a journal
-    /// names waits too (#1853).
-    AwaitingSaveWhileSelected,
+    /// The item of the Input mode awaits its save. Every step into the Input mode takes its
+    /// item out of the wait, and an item awaits its save only once it is left (ADR 120, 5).
+    InputItemAwaitsSave,
 }
 
 /// The mode the outline is in. An item awaiting its save does not count: with no item that
@@ -32,11 +31,11 @@ pub fn broken_invariants(model: &Model) -> Vec<BrokenInvariant> {
 /// The invariants of the modes that the mode `mode`, with the items `awaiting` awaiting their
 /// save, breaks. The search of the states of the modes checks them too
 /// (`outline::transition::tests::explore`).
-pub fn broken_invariants_of(mode: &Mode, awaiting: &HashSet<String>) -> Vec<BrokenInvariant> {
-    let selecting = matches!(mode, Mode::Select(_));
-    let awaiting_while_selected = selecting && !awaiting.is_empty();
-    awaiting_while_selected
-        .then_some(BrokenInvariant::AwaitingSaveWhileSelected)
+pub fn broken_invariants_of(mode: &Mode, awaiting: &HashMap<String, u64>) -> Vec<BrokenInvariant> {
+    let input_awaits =
+        matches!(mode, Mode::Input { item_id, .. } if awaiting.contains_key(item_id));
+    input_awaits
+        .then_some(BrokenInvariant::InputItemAwaitsSave)
         .into_iter()
         .collect()
 }
@@ -56,7 +55,7 @@ mod tests {
             plain_item("a1", 2, ""),
             plain_item("b", 1, ""),
         ];
-        crate::ops::steps::set_items(&mut model, items);
+        let _ = crate::ops::steps::set_items(&mut model, items);
         model
     }
 
@@ -73,7 +72,7 @@ mod tests {
     #[test]
     fn a_model_with_an_item_selected_is_select_and_keeps_the_invariants() {
         let mut model = model();
-        take(&mut model, Trigger::UrlItem { item: "a".into() });
+        let _ = take(&mut model, Trigger::UrlItem { item: "a".into() });
 
         assert!(matches!(shown_mode(&model), Mode::Select(_)));
         assert_eq!(broken_invariants(&model), []);
@@ -83,7 +82,7 @@ mod tests {
     #[test]
     fn a_model_with_an_item_edited_is_input_and_keeps_the_invariants() {
         let mut model = model();
-        take(&mut model, Trigger::Edit { item: "a".into() });
+        let _ = take(&mut model, Trigger::Edit { item: "a".into() });
 
         assert_eq!(
             shown_mode(&model),
@@ -99,9 +98,9 @@ mod tests {
     #[test]
     fn a_model_with_an_item_awaiting_its_save_only_is_read_and_keeps_the_invariants() {
         let mut model = model();
-        take(&mut model, Trigger::Edit { item: "a".into() });
+        let _ = take(&mut model, Trigger::Edit { item: "a".into() });
         crate::ops::edit::mark_dirty(&mut model, "a");
-        take(&mut model, Trigger::EditEnded { item: "a".into() });
+        let _ = take(&mut model, Trigger::EditEnded { item: "a".into() });
 
         assert_eq!(shown_mode(&model), &Mode::Read);
         assert_eq!(broken_invariants(&model), []);
@@ -111,21 +110,34 @@ mod tests {
     #[test]
     fn a_model_selecting_by_a_drag_keeps_the_invariants() {
         let mut model = model();
-        take(&mut model, Trigger::StartDrag { item: "a".into() });
+        let _ = take(&mut model, Trigger::StartDrag { item: "a".into() });
 
         assert_eq!(broken_invariants(&model), []);
     }
 
-    // 項目を選んだまま、保存待ちの項目もあるモデルは、選択中の保存待ちの不変条件を破る。どの遷移もこの形を作らないので、保存待ちの印をじかに付ける。
+    // 編集中の項目から選択を始め、その項目が保存待ちのまま選んでいるモデルは、不変条件を破らない（ADR 120、決定10）。
     #[test]
-    fn a_model_selecting_items_while_an_item_awaits_its_save_breaks_an_invariant() {
+    fn a_model_selecting_items_while_the_item_left_awaits_its_save_keeps_the_invariants() {
         let mut model = model();
-        take(&mut model, Trigger::UrlItem { item: "a".into() });
-        model.state.force_await_save("b");
+        let _ = take(&mut model, Trigger::Edit { item: "a".into() });
+        crate::ops::edit::mark_dirty(&mut model, "a");
+        let _ = take(&mut model, Trigger::StartFromEditor { item: "a".into() });
+
+        assert!(matches!(shown_mode(&model), Mode::Select(_)));
+        assert!(model.state.awaiting_save().contains_key("a"));
+        assert_eq!(broken_invariants(&model), []);
+    }
+
+    // Inputの項目が保存待ちでもあるモデルは、不変条件を破る。どの遷移もこの形を作らないので、保存待ちの印をじかに付ける。
+    #[test]
+    fn a_model_whose_input_item_awaits_its_save_breaks_an_invariant() {
+        let mut model = model();
+        let _ = take(&mut model, Trigger::Edit { item: "a".into() });
+        model.state.force_await_save("a");
 
         assert_eq!(
             broken_invariants(&model),
-            [BrokenInvariant::AwaitingSaveWhileSelected]
+            [BrokenInvariant::InputItemAwaitsSave]
         );
     }
 }

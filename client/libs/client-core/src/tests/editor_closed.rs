@@ -315,3 +315,132 @@ fn the_late_blur_of_the_item_left_does_not_end_its_edit_after_it_was_clicked_aga
     h.release_held();
     assert!(h.model.state.is_editing("a"));
 }
+
+/// The number of the save that the item `id` awaits.
+fn save_awaited(h: &Harness, id: &str) -> u64 {
+    h.model.state.awaiting_save()[id]
+}
+
+// 打った項目aから下の矢印で出ると、編集はすぐにbへ移り、aの保存は1回だけ出る。そのあとに届いたaの入力欄の外れと自動保存の時計は、もう一度保存を出さない（ADR 120、決定5）。
+#[test]
+fn an_arrow_moves_the_edit_at_once_and_saves_the_item_left_once() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+
+    h.send(Event::NavigateDown {
+        item_id: "a".into(),
+        cursor: 0,
+    });
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    h.fire_timers();
+    h.release_held();
+
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello!".into()))]);
+    assert!(!h.model.state.is_editing("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+}
+
+// 保存待ちの項目は、待っている番号の保存の答えでだけ外れる。前の保存の答えが後から届いても、新しい保存を待ったままである（ADR 120、決定6）。
+#[test]
+fn an_answer_to_an_older_save_leaves_the_item_awaiting_its_newer_save() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+    click(&mut h, "b");
+    let older = save_awaited(&h, "a");
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!!");
+    click(&mut h, "b");
+    let newer = save_awaited(&h, "a");
+    assert!(newer > older);
+
+    h.send(Event::EditorClosed {
+        item_id: "a".into(),
+        save: Some(older),
+    });
+    assert!(h.model.state.awaiting_save().contains_key("a"));
+    h.send(Event::EditorClosed {
+        item_id: "a".into(),
+        save: Some(newer),
+    });
+    assert!(!h.model.state.awaiting_save().contains_key("a"));
+}
+
+// 打った項目aからEscで選択に移ると、aの保存の答えが届くまで、選択の間もaは保存待ちである（ADR 120、決定10）。
+#[test]
+fn an_item_left_for_a_selection_awaits_its_save_while_selected() {
+    let mut h = typed_into_a();
+    h.hold("UpdateItem");
+
+    h.send(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+    assert!(matches!(
+        h.model.state.mode(),
+        crate::outline::mode::Mode::Select(_)
+    ));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
+    h.release_held();
+
+    assert!(matches!(
+        h.model.state.mode(),
+        crate::outline::mode::Mode::Select(_)
+    ));
+    assert!(!h.model.state.awaiting_save().contains_key("a"));
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello!".into()))]);
+}
+
+// 入力欄の残ったInputでない項目に、打った文が届くと、自動保存を待たずにその場で保存に出て、項目は保存の答えまで保存待ちである（ADR 120、決定5。iOSとAndroidの残った入力欄、Emacsで注文がポイントを置いた項目）。
+#[test]
+fn text_typed_into_an_item_out_of_the_input_mode_is_saved_at_once() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "body of b")]);
+    click(&mut h, "b");
+    h.hold("UpdateItem");
+
+    let now_ms = h.now_ms;
+    h.send(Event::BodyChanged {
+        item_id: "a".into(),
+        body: "hello!".into(),
+        now_ms,
+        told: 1,
+    });
+
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
+    assert!(h.timers.is_empty(), "no auto-save waits for a pause");
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello!".into()))]);
+    assert!(!h.model.state.awaiting_save().contains_key("a"));
+}
+
+// Inputでないトランスクルージョンのルートに打った文が届くと、元の項目の本文も変わり、その場で元の項目へ保存に出る（ADR 120、決定5）。
+#[test]
+fn text_typed_into_a_transclusion_root_out_of_the_input_mode_goes_to_its_source_at_once() {
+    let root = crate::testing::item_with("r", 1, |i| {
+        i.body = "hello".into();
+        i.transclude_item_id = Some("s".into());
+    });
+    let mut h = Harness::with_items(vec![root, item("b", 1, "body of b")]);
+    let mut trees = crate::model::TranscludedTrees::new();
+    trees.insert("s".into(), vec![item("s", 1, "hello")]);
+    h.model.state.set_transcluded_trees(trees);
+    click(&mut h, "b");
+    h.hold("UpdateItem");
+
+    let now_ms = h.now_ms;
+    h.send(Event::BodyChanged {
+        item_id: "r".into(),
+        body: "hello!".into(),
+        now_ms,
+        told: 1,
+    });
+
+    // The source shows the text before the answer to its save comes
+    assert_eq!(h.model.state.transcluded_trees()["s"][0].body, "hello!");
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("s".into(), Some("hello!".into()))]);
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+}

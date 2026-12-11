@@ -67,12 +67,14 @@ pub mod route {
     pub fn open(model: &mut Model, name: &str, fragment: Option<String>) -> Cmd {
         // A new page starts with clean undo stacks and no editor open
         model.undo.clear();
-        crate::ops::steps::take(model, crate::outline::transition::Trigger::PageOpened);
+        // The item left goes out with its save (ADR 120, 5)
+        let left = crate::ops::steps::take(model, crate::outline::transition::Trigger::PageOpened);
         let _ = crate::ops::wiki::close(model);
-        if name == "today" || is_journal_file_name(name) {
+        let opened = if name == "today" || is_journal_file_name(name) {
             journal::open(model, name, fragment)
         } else {
             page::open(model, name, fragment)
-        }
+        };
+        Command::all([left, opened])
     }
 }

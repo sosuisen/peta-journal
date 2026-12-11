@@ -533,6 +533,28 @@ fn after_a_failed_split_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     );
 }
 
+// 分割の失敗が、編集がその項目を出たあとに届くと、batchに入っていた未保存の入力は、自動保存を待たずにその場で保存に出る（ADR 120、決定5、T34）。
+#[test]
+fn a_split_that_fails_after_the_edit_left_the_item_saves_its_typed_text_at_once() {
+    let mut h = harness();
+    typed(&mut h, "a", "hello world!");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.hold("ApplyBatch");
+    enter(&mut h, "a", 5);
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+
+    assert_eq!(
+        update_calls(&h.api),
+        [("a".into(), Some("hello world!".into()))]
+    );
+    assert!(h.pending_timer_ids().is_empty());
+}
+
 // 保存済みの本文での分割が失敗しても、何も保存されない。
 #[test]
 fn a_failed_split_saves_nothing_when_the_item_had_no_unsaved_text() {

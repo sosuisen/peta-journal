@@ -112,7 +112,7 @@ fn every_order_twice_gives_the_same_orders_and_holes() {
 // 種で回した数（決まりが破れた回、穴ごとの回、決まりごとの回）は、種ごとに1回ずつ回して数えた数と等しい。
 #[test]
 fn the_counts_of_seeded_runs_equal_the_counts_of_the_runs_one_by_one() {
-    let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
+    let case = two(vec![Letter('x'), Down], &["UpdateItem"], IN_ORDER);
     let found = seeded(&case, 1, 50);
     let runs: Vec<Run> = (1..=50).map(|seed| by_seed(&case, seed)).collect();
     let runs_where = |broke: &dyn Fn(&Run) -> bool| runs.iter().filter(|run| broke(run)).count();
@@ -160,11 +160,11 @@ fn letters_typed_after_enter_go_into_the_new_item_in_any_order() {
     every_order_finds(&case, 2_000, &[]);
 }
 
-// 打った項目から下の矢印で出て打った文字は、どの順で届いても、下の項目に入る（mainでは#1670で落ちる）。
+// 打った項目から下の矢印で出て打った文字は、どの順で届いても、下の項目に入る（矢印がすぐに編集を移すので、#1670は出ない。ADR 120、決定5）。
 #[test]
 fn letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order() {
     let case = two(vec![Letter('x'), Down, Letter('y')], &[], IN_ORDER);
-    every_order_finds(&case, 1_000, &["#1670"]);
+    every_order_finds(&case, 1_000, &[]);
 }
 
 // 打った項目を出て、保存の答えの前に戻ると、どの順で届いても、その項目は編集中のままである（#1699で直った）。
@@ -174,14 +174,18 @@ fn an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order() {
     every_order_finds(&case, 2_000, &[]);
 }
 
-// 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。
+// 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。矢印がすぐに編集を移すので、断られた項目は、クリックで出たときと同じく、保存待ちのまま残る（ADR 120、決定5と10。失敗の扱いは#1696で決める）。
 #[test]
 fn the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order() {
     let case = two(vec![Letter('x'), Down], &["UpdateItem"], IN_ORDER);
-    every_order_finds(&case, 1_000, &["#1696"]);
+    every_order_finds(
+        &case,
+        1_000,
+        &["#1696", "#1696: a refused save leaves its item awaiting"],
+    );
 }
 
-// 打った項目を出て、その保存が届く前に取り消しても、種で選んだどの順でも、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる）。
+// 打った項目を出て、その保存が届く前に取り消しても、種で選んだどの順でも、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる。#1737は、矢印がすぐに編集を移すので出ない）。
 #[test]
 fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_seeded_orders(
 ) {
@@ -189,7 +193,7 @@ fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_
     assert_eq!(found.causes(), UNDO_HOLES, "{}", found.report());
 }
 
-// 打った項目を出て、その保存が届く前に取り消しても、どの順で届いても、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる）。
+// 打った項目を出て、その保存が届く前に取り消しても、どの順で届いても、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる。#1737は、矢印がすぐに編集を移すので出ない）。
 #[test]
 #[ignore = "long: about 30s; run with --ignored"]
 fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_any_order(
@@ -197,7 +201,7 @@ fn an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_
     every_order_finds(&undo_while_the_save_is_on_its_way(), 20_000, UNDO_HOLES);
 }
 
-const UNDO_HOLES: &[&str] = &["#1697", "#1737"];
+const UNDO_HOLES: &[&str] = &["#1697"];
 
 /// The save of the item left may reach the server after the undo: a wide bound.
 fn undo_while_the_save_is_on_its_way() -> Scenario {
@@ -516,6 +520,22 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             "Enter, Backspace at start, y",
             two(vec![Enter, BackspaceAtStart, Letter('y')], &[], IN_ORDER),
             Some(300),
+        ),
+        // The keys of a selection while the save of the item left is on its way (ADR 120, 10)
+        (
+            "x ShiftUp undo",
+            two(vec![Letter('x'), ShiftUp, Undo], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x ShiftUp move",
+            two(vec![Letter('x'), ShiftUp, MoveDown], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x ShiftUp delete",
+            two(vec![Letter('x'), ShiftUp, Delete], &[], IN_ORDER),
+            None,
         ),
     ]
 }

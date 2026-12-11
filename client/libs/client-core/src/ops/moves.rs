@@ -74,7 +74,7 @@ pub fn start_next_move(model: &mut Model) -> Cmd {
 /// the editor from ending the edit, which it does not do any longer.
 pub fn move_done(model: &mut Model, handover: bool) -> Cmd {
     if handover {
-        end_handover(model, true);
+        end_handover(model);
     }
     model.move_in_progress = false;
     let next = start_next_move(model);
@@ -257,7 +257,7 @@ pub fn show_moved_in_transclusion(model: &mut Model, item_id: String, moved: Vec
         );
     }
     // Reading the page again blurs the editor of the item: the edit goes on in it
-    begin_handover(model, true);
+    begin_handover(model);
     let asked_at = AskedAt::now(model);
     run(move |api| async move {
         replace_page(&api, &page_id, asked_at).await;
@@ -336,12 +336,12 @@ pub fn show_moved(
         return Command::all([move_done(model, false), reread]);
     };
     // Putting the item at its new place blurs its editor: the edit goes on in it
-    begin_handover(model, true);
+    begin_handover(model);
     Command::all([focus_moved(model, item_id), reread])
 }
 
-/// Ends the wait for the editor after a move that did not reach the server, and schedules
-/// the auto-save of the typed text the move was to carry.
+/// Ends the wait for the editor after a move that did not reach the server, and puts back the
+/// typed text the move was to carry (`edit::auto_save_again`).
 pub fn move_failed(model: &mut Model, unsaved: Option<&str>) -> Cmd {
     let back = keys_back_where_the_hold_started(model);
     // The undos waited for this move, which did not happen

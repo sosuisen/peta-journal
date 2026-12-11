@@ -237,7 +237,7 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     };
     let typed_meanwhile = model.edits.pending_saves.contains_key(lost_id);
     let cancel = cancel_save(model, lost_id);
-    crate::ops::steps::rename_item(model, lost_id, &made.id);
+    let renamed = crate::ops::steps::rename_item(model, lost_id, &made.id);
     model.key_relay.rename(lost_id, &made.id);
     (model.edits.renamed).insert(lost_id.to_string(), made.id.clone());
     if let Some(told) = model.edits.told.remove(lost_id) {
@@ -252,9 +252,9 @@ pub fn take_made_item(model: &mut Model, lost_id: &str, made: Option<Item>) -> C
     model.undo.rename(lost_id, &made.id);
     model.undo_syncs.rename(lost_id, &made.id);
     if !typed_meanwhile {
-        return cancel;
+        return Command::all([renamed, cancel]);
     }
-    Command::all([cancel, save_typed_after(model, &made.id)])
+    Command::all([renamed, cancel, save_typed_after(model, &made.id)])
 }
 
 /// Saves by the auto-save what was typed into the item `id` while it waited for its new id,
@@ -278,24 +278,27 @@ fn end_lost_edits(model: &mut Model, ids_before: &[String]) -> Option<Cmd> {
         .filter(|id| model.state.get_item_by_id(id).is_none())
         .cloned()
         .collect();
-    for id in &lost {
-        let ids = std::collections::HashSet::from([id.clone()]);
-        crate::ops::steps::take(model, Trigger::ItemsGone { ids });
-    }
-    let focused = edited?;
-    if !lost.contains(&focused) {
-        return None;
-    }
-    let at = ids_before.iter().position(|id| *id == focused)?;
-    let before = ids_before[..at]
-        .iter()
-        .rev()
-        .find_map(|id| model.state.get_item_by_id(id))?;
-    Some(open_editor_at(
-        model,
-        &before.id,
-        before.body.chars().count(),
-    ))
+    let gone: Vec<Cmd> = (lost.iter())
+        .map(|id| {
+            let ids = std::collections::HashSet::from([id.clone()]);
+            crate::ops::steps::take(model, Trigger::ItemsGone { ids })
+        })
+        .collect();
+    let gone = Command::all(gone);
+    let Some(focused) = edited.filter(|focused| lost.contains(focused)) else {
+        return Some(gone);
+    };
+    let before = (ids_before.iter().position(|id| *id == focused)).and_then(|at| {
+        ids_before[..at]
+            .iter()
+            .rev()
+            .find_map(|id| model.state.get_item_by_id(id))
+    });
+    let Some(before) = before else {
+        return Some(gone);
+    };
+    let open = open_editor_at(model, &before.id, before.body.chars().count());
+    Some(Command::all([gone, open]))
 }
 
 /// Puts the cursor into the editor of an item, `cursor` characters into its body.
@@ -303,10 +306,11 @@ fn open_editor_at(model: &mut Model, id: &str, cursor: usize) -> Cmd {
     let edit = Trigger::Edit {
         item: id.to_string(),
     };
-    crate::ops::steps::take_at(model, edit, Some(cursor));
+    let step = crate::ops::steps::take_at(model, edit, Some(cursor));
     let order = model.state.order_focus(Some(id));
     let (id, keys) = (id.to_string(), model.key_relay.hand_over());
-    run(move |api| async move { api.focus_editor(Some(id), keys, order).await })
+    let focus = run(move |api| async move { api.focus_editor(Some(id), keys, order).await });
+    Command::all([step, focus])
 }
 
 /// The first top-level block of a body, or the body when it has none.

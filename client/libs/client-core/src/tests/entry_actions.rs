@@ -131,7 +131,7 @@ fn enter_in_an_open_block_of_the_item_of_the_input_mode_moves_the_cursor() {
     assert_eq!((id.as_str(), cursor), ("a", Some(9)));
 }
 
-// 閉じていないブロックの中のEnterが、Inputでない項目に届いても、本文は変わるが、その項目へのフォーカスは求めない（ADR 120、決定4）。
+// 閉じていないブロックの中のEnterが、Inputでない項目に届いても、本文は変わるが、その項目へのフォーカスは求めない（ADR 120、決定4）。Inputでない項目の本文の変化は、その場で保存に出て、保存がブロックを閉じる（決定5）。
 #[test]
 fn enter_in_an_open_block_of_an_item_out_of_the_input_mode_asks_for_no_focus() {
     let mut h = Harness::with_items(vec![item("a", 1, "```\ncode"), item("b", 1, "")]);
@@ -145,7 +145,7 @@ fn enter_in_an_open_block_of_an_item_out_of_the_input_mode_asks_for_no_focus() {
         now_ms,
     });
 
-    assert_eq!(h.bodies(), ["a=```\ncode\n", "b="]);
+    assert_eq!(h.bodies(), ["a=```\ncode\n```", "b="]);
     assert_eq!(asked(&h), before);
     assert_eq!(h.model.state.input_item_id(), Some("b"));
 }
@@ -181,7 +181,7 @@ fn a_click_in_read_leaves_the_item_awaiting_its_save_until_the_answer() {
 
     click(&mut h, "b");
 
-    assert!(h.model.state.awaiting_save().contains("a"));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
     h.release_held();
     assert!(!h.model.state.is_editing("a"));
     assert_eq!(h.model.state.input_item_id(), Some("b"));

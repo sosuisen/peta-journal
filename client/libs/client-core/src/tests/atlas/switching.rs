@@ -121,7 +121,7 @@ fn a_page_named_as_an_atlas_without_the_property_draws_no_card() {
     let mut h = showing(doc("a/b/", ATLAS_NAME));
     h.model.sidebar.index_pages = vec![child("a")];
     let items = vec![card_item("a", 1, Some("0,0,0,40"))];
-    crate::ops::steps::set_items(&mut h.model, items);
+    let _ = crate::ops::steps::set_items(&mut h.model, items);
 
     assert!(crate::screens::atlas::cards(&h.model).is_empty());
     assert!(crate::screens::atlas::unplaced(&h.model).is_empty());

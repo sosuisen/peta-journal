@@ -87,8 +87,8 @@ enum Step {
     BackToWindow,
     /// Enter at the end of the item edited now splits it (`EnterPressed`, then `SplitDone`).
     Enter,
-    /// Up or Down out of the item edited now (`NavigateUp`, `NavigateDown`, then
-    /// `EditorSwitched`).
+    /// Up or Down out of the item edited now (`NavigateUp`, `NavigateDown`), which moves the
+    /// edit at once.
     Navigate { down: bool },
     /// Backspace at the start of the item edited now joins it to the item above
     /// (`BackspaceAtStart`).

@@ -19,7 +19,7 @@
       "Type: selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
       "Hold(\"UpdateItem\"): selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
       "Click(\"b\"): selection_mode=false rows=[a* a1 a2 b* c] focus=b ui=[]",
-      "ShiftSelect(\"b\"): selection_mode=true rows=[a a1 a2 b+ c] focus=b ui=[]",
+      "ShiftSelect(\"b\"): selection_mode=true rows=[a* a1 a2 b+ c] focus=b ui=[]",
       "Release: selection_mode=true rows=[a a1 a2 b+ c] focus=b ui=[]",
       "Key(Edit): selection_mode=false rows=[a a1 a2 b* c] focus=b ui=[]"
     ],
@@ -49,8 +49,8 @@
       "Click(\"a\"): selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
       "Type: selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
       "Hold(\"UpdateItem\"): selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
-      "Navigate { down: true }: selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
-      "SelectSeen(\"b\"): selection_mode=false rows=[a* a1 a2 b c] focus=a ui=[]",
+      "Navigate { down: true }: selection_mode=false rows=[a* a1* a2 b c] focus=a1 ui=[]",
+      "SelectSeen(\"b\"): selection_mode=false rows=[a* a1* a2 b c] focus=a1 ui=[]",
       "Release: selection_mode=false rows=[a a1* a2 b c] focus=a1 ui=[]",
       "Navigate { down: true }: selection_mode=false rows=[a a1 a2* b c] focus=a2 ui=[]"
     ],
@@ -160,7 +160,7 @@
       "MouseUp: selection_mode=false rows=[a a1 a2 b* c1] focus=b ui=[]",
       "Type: selection_mode=false rows=[a a1 a2 b* c1] focus=b ui=[]",
       "BackToWindow: selection_mode=false rows=[a a1 a2 b* c1] focus=b ui=[]",
-      "DragOut(\"b\"): selection_mode=true rows=[a a1 a2 b+ c1+] focus=b ui=[]",
+      "DragOut(\"b\"): selection_mode=true rows=[a a1 a2 b*+ c1+] focus=b ui=[]",
       "Release: selection_mode=true rows=[a a1 a2 b+ c1+] focus=b ui=[]",
       "Release: selection_mode=true rows=[a a1 a2 b+ c1+] focus=b ui=[]",
       "Reload: selection_mode=true rows=[a a1 a2 b+ c1+] focus=b ui=[]",
@@ -1681,8 +1681,8 @@
       "UndoInEditor: selection_mode=false rows=[a a1 inserted1 a2 b* c] focus=b ui=[FocusEditor { item_id: Some(\"b\"), replay_keys: [] }]",
       "BackspaceAtStart: selection_mode=false rows=[a a1 inserted1 a2* c] focus=a2 ui=[FocusEditor { item_id: Some(\"a2\"), replay_keys: [] }]",
       "Type: selection_mode=false rows=[a a1 inserted1 a2* c] focus=a2 ui=[]",
-      "Navigate { down: false }: selection_mode=false rows=[a a1 inserted1 a2* c] focus=a2 ui=[]",
-      "Hold(\"UpdateItem\"): selection_mode=false rows=[a a1 inserted1 a2* c] focus=a2 ui=[]"
+      "Navigate { down: false }: selection_mode=false rows=[a a1 inserted1* a2* c] focus=inserted1 ui=[]",
+      "Hold(\"UpdateItem\"): selection_mode=false rows=[a a1 inserted1* a2* c] focus=inserted1 ui=[]"
     ],
     [
       "start: selection_mode=false rows=[a a1 a2 b c] focus=- ui=[]",

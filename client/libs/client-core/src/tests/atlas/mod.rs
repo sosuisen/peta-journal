@@ -142,7 +142,7 @@ fn child(name: &str) -> Page {
 fn atlas_of(pages: Vec<Page>, items: Vec<Item>) -> Harness {
     let mut h = showing_atlas(atlas_doc("a/b/"));
     h.model.sidebar.index_pages = pages;
-    crate::ops::steps::set_items(&mut h.model, items);
+    let _ = crate::ops::steps::set_items(&mut h.model, items);
     h
 }
 
