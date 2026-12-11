@@ -200,16 +200,14 @@ pub fn take_unsaved(model: &mut Model, item: &Item) -> (Option<String>, Cmd) {
     )
 }
 
-/// Drops the typed text waiting for the auto-save of every item but the item of the Input mode
-/// whose body is saved under one of `targets`: an undo or a redo is about to write it, and the
-/// pending save would overwrite what it wrote. The typed text of an item it does not write
-/// keeps its save. The item of the Input mode loses its typed text by the exit action of the
-/// replay (`Trigger::Replayed`, ADR 120, 9); an item that is not can stay typed, as one whose
-/// typing waits for its new id (`file_reload::take_made_item`).
+/// Drops the typed text waiting for the auto-save of every item whose body is saved under one
+/// of `targets`: an undo or a redo is about to write it, and the pending save would overwrite
+/// what it wrote. The typed text of an item it does not write keeps its save (ADR 120, 9).
+/// The exit action of the replay (`Exit::Discard`) drops it for the item of the Input mode
+/// too; an item that is not can stay typed, as one whose typing waits for its new id
+/// (`file_reload::take_made_item`).
 pub fn discard_pending_edits_saved_under(model: &mut Model, targets: &HashSet<String>) -> Cmd {
-    let input = model.state.input_item_id();
     let written: Vec<(String, String)> = (model.edits.dirty_item_ids.iter())
-        .filter(|id| Some(id.as_str()) != input)
         .map(|id| {
             let target =
                 (model.state.get_item_by_id(id)).map_or(id.clone(), |i| save_target_id(&i));
@@ -403,7 +401,7 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    let redrawn = model.edits.edit_handovers > 0 && model.edits.redraw_handovers > 0;
+    let redrawn = model.edits.edit_handovers > 0;
     if model.state.input_item_id() != Some(item_id) || redrawn {
         return done();
     }
@@ -501,23 +499,17 @@ pub fn send_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
     Command::all([discard, send])
 }
 
-/// Keeps the blur of an editor from ending an edit while a handler that saves the item and
-/// decides which item is edited next is running. The handler sends
-/// [`Event::HandoverEnded`] when it is done. `redraws` when the handler draws the focused
-/// item again, as a move does: the blur of the focused item is kept too.
-pub fn begin_handover(model: &mut Model, redraws: bool) {
+/// Keeps the blur of the editor of the item of the Input mode from ending its edit while a
+/// handler that draws the item again, as a move does, and decides which item is edited next
+/// is running. The handler sends [`Event::HandoverEnded`] when it is done. The blur of any
+/// other item ends nothing anyway: it is not the item of the Input mode (ADR 120, 5).
+pub fn begin_handover(model: &mut Model) {
     model.edits.edit_handovers += 1;
-    if redraws {
-        model.edits.redraw_handovers += 1;
-    }
 }
 
 /// A handover ended: the blur of an editor ends an edit again, once no other one runs.
-pub fn end_handover(model: &mut Model, redraws: bool) {
+pub fn end_handover(model: &mut Model) {
     model.edits.edit_handovers = model.edits.edit_handovers.saturating_sub(1);
-    if redraws {
-        model.edits.redraw_handovers = model.edits.redraw_handovers.saturating_sub(1);
-    }
 }
 
 /// The field of an ordered editor took the keyboard. The keys held since the order go to the

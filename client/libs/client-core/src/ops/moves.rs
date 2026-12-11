@@ -74,7 +74,7 @@ pub fn start_next_move(model: &mut Model) -> Cmd {
 /// the editor from ending the edit, which it does not do any longer.
 pub fn move_done(model: &mut Model, handover: bool) -> Cmd {
     if handover {
-        end_handover(model, true);
+        end_handover(model);
     }
     model.move_in_progress = false;
     let next = start_next_move(model);
@@ -257,7 +257,7 @@ pub fn show_moved_in_transclusion(model: &mut Model, item_id: String, moved: Vec
         );
     }
     // Reading the page again blurs the editor of the item: the edit goes on in it
-    begin_handover(model, true);
+    begin_handover(model);
     let asked_at = AskedAt::now(model);
     run(move |api| async move {
         replace_page(&api, &page_id, asked_at).await;
@@ -336,7 +336,7 @@ pub fn show_moved(
         return Command::all([move_done(model, false), reread]);
     };
     // Putting the item at its new place blurs its editor: the edit goes on in it
-    begin_handover(model, true);
+    begin_handover(model);
     Command::all([focus_moved(model, item_id), reread])
 }
 

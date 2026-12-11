@@ -428,6 +428,7 @@ fn text_typed_into_a_transclusion_root_out_of_the_input_mode_goes_to_its_source_
     trees.insert("s".into(), vec![item("s", 1, "hello")]);
     h.model.state.set_transcluded_trees(trees);
     click(&mut h, "b");
+    h.hold("UpdateItem");
 
     let now_ms = h.now_ms;
     h.send(Event::BodyChanged {
@@ -437,7 +438,9 @@ fn text_typed_into_a_transclusion_root_out_of_the_input_mode_goes_to_its_source_
         told: 1,
     });
 
+    // The source shows the text before the answer to its save comes
     assert_eq!(h.model.state.transcluded_trees()["s"][0].body, "hello!");
+    h.release_held();
     assert_eq!(update_calls(&h.api), [("s".into(), Some("hello!".into()))]);
     assert_eq!(h.model.state.input_item_id(), Some("b"));
 }

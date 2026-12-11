@@ -553,11 +553,9 @@ pub enum Event {
         root_id: String,
         source: Box<Item>,
     },
-    /// A handler that kept the blur of an editor from ending an edit is done. `redraws` when
-    /// the handler drew the focused item again (`ops::edit::begin_handover`).
-    HandoverEnded {
-        redraws: bool,
-    },
+    /// A handler that kept the blur of an editor from ending an edit is done
+    /// (`ops::edit::begin_handover`).
+    HandoverEnded,
     /// The server saved the item, as its edit ended: the item awaits that save no more. `save`
     /// is the number of the save that it awaited when the save went (ADR 120, 6); None when it
     /// awaited none, as when another page opened.
@@ -1150,13 +1148,9 @@ pub struct PendingSave {
 pub struct EditState {
     /// Shown item IDs whose body was typed into and not yet saved.
     pub dirty_item_ids: HashSet<String>,
-    /// Handlers that save the edited item and choose the next edited item themselves;
-    /// while above zero the blur of the editor is ignored.
+    /// Handlers that draw the item of the Input mode again, as a move does, and choose the
+    /// next edited item themselves; while above zero the blur of its editor is ignored.
     pub edit_handovers: u32,
-    /// The handovers among them that draw the focused item again, as a move does: its editor
-    /// blurs meanwhile. The other handovers leave an item, and keep only the blur of an item
-    /// that is not focused from ending an edit.
-    pub redraw_handovers: u32,
     /// Saved item id → typed text waiting for its timer.
     pub pending_saves: HashMap<String, PendingSave>,
     /// The new ids of the typed items that a page read again had lost, by their old ids
@@ -1687,8 +1681,8 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             made,
             after,
         } => ops::blocks::show_split(model, &item_id, &sent, written, made, after),
-        HandoverEnded { redraws } => {
-            ops::edit::end_handover(model, redraws);
+        HandoverEnded => {
+            ops::edit::end_handover(model);
             done()
         }
         // A renamed id was read before (`renamed_ids::read_renamed`)

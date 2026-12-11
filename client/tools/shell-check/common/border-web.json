@@ -308,7 +308,7 @@
     },
     {
       "id": "HandoverEnded",
-      "json": "{\"HandoverEnded\":{\"redraws\":false}}"
+      "json": "\"HandoverEnded\""
     },
     {
       "id": "EditorClosed",
@@ -316,15 +316,15 @@
     },
     {
       "id": "LostTypingMade",
-      "json": "{\"LostTypingMade\":{\"lost_id\":\"é\",\"made\":{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"😀👍🏽\",\"level\":-2147483648,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":true,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"List\":[\"é\"]}},\"transclude_item_id\":\"😀👍🏽\"}}}"
+      "json": "{\"LostTypingMade\":{\"lost_id\":\"é\",\"made\":{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"😀👍🏽\",\"level\":-2147483648,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":false,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"List\":[\"é\"]}},\"transclude_item_id\":\"😀👍🏽\"}}}"
     },
     {
       "id": "PageReplaced",
-      "json": "{\"PageReplaced\":{\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"loaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"\":{\"Text\":\"日本語の文\"}}},\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":false,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":true,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}},\"asked_at\":9007199254740993}}"
+      "json": "{\"PageReplaced\":{\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"loaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"\":{\"Text\":\"日本語の文\"}}},\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":true,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":false,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}},\"asked_at\":9007199254740993}}"
     },
     {
       "id": "IndicesRead",
-      "json": "{\"IndicesRead\":{\"page_id\":\"\",\"loaded\":{\"page\":{\"id\":\"日本語の文\",\"parent_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"日本語の文\":{\"List\":[\"é\"]}}},\"items\":[{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"😀👍🏽\",\"level\":7,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":false,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"Text\":\"é\"}},\"transclude_item_id\":\"😀👍🏽\"}],\"transcluded_trees\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":[{\"id\":\"\",\"page_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"item_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"\",\"level\":-2147483648,\"body\":\"日本語の文\",\"collapsed\":true,\"types\":[\"é\"],\"properties\":{\"😀👍🏽\":{\"List\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"]}},\"transclude_item_id\":\"\"}]}},\"asked_at\":0}}"
+      "json": "{\"IndicesRead\":{\"page_id\":\"\",\"loaded\":{\"page\":{\"id\":\"日本語の文\",\"parent_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"日本語の文\":{\"List\":[\"é\"]}}},\"items\":[{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"😀👍🏽\",\"level\":7,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":true,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"Text\":\"é\"}},\"transclude_item_id\":\"😀👍🏽\"}],\"transcluded_trees\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":[{\"id\":\"\",\"page_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"item_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"\",\"level\":-2147483648,\"body\":\"日本語の文\",\"collapsed\":false,\"types\":[\"é\"],\"properties\":{\"😀👍🏽\":{\"List\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"]}},\"transclude_item_id\":\"\"}]}},\"asked_at\":0}}"
     },
     {
       "id": "ReloadShownPage",
@@ -376,7 +376,7 @@
     },
     {
       "id": "Stashed",
-      "json": "{\"Stashed\":{\"stashed\":{\"heading\":{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"日本語の文\",\"level\":7,\"body\":\"é\",\"collapsed\":false,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}},\"transclude_item_id\":\"日本語の文\"},\"created\":true,\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"é\",\"level\":-2147483648,\"body\":\"😀👍🏽\",\"collapsed\":false,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}]}}}"
+      "json": "{\"Stashed\":{\"stashed\":{\"heading\":{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"日本語の文\",\"level\":7,\"body\":\"é\",\"collapsed\":true,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}},\"transclude_item_id\":\"日本語の文\"},\"created\":false,\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"é\",\"level\":-2147483648,\"body\":\"😀👍🏽\",\"collapsed\":true,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}]}}}"
     },
     {
       "id": "StashFailed",
@@ -384,7 +384,7 @@
     },
     {
       "id": "KeyHeld",
-      "json": "{\"KeyHeld\":{\"key\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"code\":\"\",\"shift_key\":true,\"ctrl_key\":false,\"alt_key\":true,\"meta_key\":false}}"
+      "json": "{\"KeyHeld\":{\"key\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"code\":\"\",\"shift_key\":false,\"ctrl_key\":true,\"alt_key\":false,\"meta_key\":true}}"
     },
     {
       "id": "Pressed",
@@ -408,7 +408,7 @@
     },
     {
       "id": "OutlineScrolled",
-      "json": "{\"OutlineScrolled\":{\"scrolled_from_top\":true,\"top_visible_index\":0,\"rendered_start\":1,\"rendered_end\":18446744073709551615}}"
+      "json": "{\"OutlineScrolled\":{\"scrolled_from_top\":false,\"top_visible_index\":0,\"rendered_start\":1,\"rendered_end\":18446744073709551615}}"
     },
     {
       "id": "ScrollToItemRequested",
@@ -440,11 +440,11 @@
     },
     {
       "id": "JournalLoaded",
-      "json": "{\"JournalLoaded\":{\"date\":\"😀👍🏽\",\"title\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"loaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"\":{\"Text\":\"日本語の文\"}}},\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":false,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"created\":true,\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":false,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}}}}"
+      "json": "{\"JournalLoaded\":{\"date\":\"😀👍🏽\",\"title\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"loaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"\":{\"Text\":\"日本語の文\"}}},\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":true,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"created\":false,\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":true,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}}}}"
     },
     {
       "id": "OlderJournalLoaded",
-      "json": "{\"OlderJournalLoaded\":{\"journal\":\"\",\"weekly\":true,\"target_item_count\":9007199254740993,\"name\":\"日本語の文\",\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":false,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":true,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}}}"
+      "json": "{\"OlderJournalLoaded\":{\"journal\":\"\",\"weekly\":false,\"target_item_count\":9007199254740993,\"name\":\"日本語の文\",\"items\":[{\"id\":\"é\",\"page_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"item_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"idx\":\"é\",\"level\":7,\"body\":\"😀👍🏽\",\"collapsed\":true,\"types\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"],\"properties\":{\"\":{\"List\":[\"日本語の文\"]}},\"transclude_item_id\":\"é\"}],\"transcluded_trees\":{\"😀👍🏽\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":-2147483648,\"body\":\"\",\"collapsed\":false,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}]}}}"
     },
     {
       "id": "PreviousJournalsLoaded",
@@ -460,19 +460,19 @@
     },
     {
       "id": "HistoryPageFound",
-      "json": "{\"HistoryPageFound\":{\"url\":\"😀👍🏽\",\"found\":false,\"forward\":true,\"today\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}"
+      "json": "{\"HistoryPageFound\":{\"url\":\"😀👍🏽\",\"found\":true,\"forward\":false,\"today\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}"
     },
     {
       "id": "PageLoaded",
-      "json": "{\"PageLoaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"properties\":{\"\":{\"List\":[\"日本語の文\"]}}},\"created\":false}}"
+      "json": "{\"PageLoaded\":{\"page\":{\"id\":\"\",\"parent_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"page_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"properties\":{\"\":{\"List\":[\"日本語の文\"]}}},\"created\":true}}"
     },
     {
       "id": "CanDemoteLoaded",
-      "json": "{\"CanDemoteLoaded\":{\"page_id\":\"é\",\"can_demote\":true}}"
+      "json": "{\"CanDemoteLoaded\":{\"page_id\":\"é\",\"can_demote\":false}}"
     },
     {
       "id": "PageItemsLoaded",
-      "json": "{\"PageItemsLoaded\":{\"page_id\":\"😀👍🏽\",\"loaded\":{\"page\":{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"parent_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"page_type\":\"😀👍🏽\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}}},\"items\":[{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"日本語の文\",\"level\":7,\"body\":\"é\",\"collapsed\":false,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"List\":[\"\"]}},\"transclude_item_id\":\"日本語の文\"}],\"transcluded_trees\":{\"é\":[{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"😀👍🏽\",\"level\":-2147483648,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":true,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"Text\":\"é\"}},\"transclude_item_id\":\"😀👍🏽\"}]}}}}"
+      "json": "{\"PageItemsLoaded\":{\"page_id\":\"😀👍🏽\",\"loaded\":{\"page\":{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"parent_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"page_type\":\"😀👍🏽\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}}},\"items\":[{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"日本語の文\",\"level\":7,\"body\":\"é\",\"collapsed\":true,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"List\":[\"\"]}},\"transclude_item_id\":\"日本語の文\"}],\"transcluded_trees\":{\"é\":[{\"id\":\"😀👍🏽\",\"page_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"dir_path\":\"\",\"name\":\"日本語の文\",\"item_type\":\"é\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"😀👍🏽\",\"level\":-2147483648,\"body\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"collapsed\":false,\"types\":[\"\"],\"properties\":{\"日本語の文\":{\"Text\":\"é\"}},\"transclude_item_id\":\"😀👍🏽\"}]}}}}"
     },
     {
       "id": "PageFailed",
@@ -484,7 +484,7 @@
     },
     {
       "id": "BacklinksLoaded",
-      "json": "{\"BacklinksLoaded\":{\"page_id\":\"日本語の文\",\"entries\":[{\"source_page\":{\"id\":\"é\",\"parent_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"page_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"é\":{\"List\":[\"😀👍🏽\"]}}},\"source_item\":{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":7,\"body\":\"\",\"collapsed\":false,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}]}}"
+      "json": "{\"BacklinksLoaded\":{\"page_id\":\"日本語の文\",\"entries\":[{\"source_page\":{\"id\":\"é\",\"parent_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"page_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"é\":{\"List\":[\"😀👍🏽\"]}}},\"source_item\":{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"page_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"item_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"level\":7,\"body\":\"\",\"collapsed\":true,\"types\":[\"日本語の文\"],\"properties\":{\"é\":{\"Text\":\"😀👍🏽\"}},\"transclude_item_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}}]}}"
     },
     {
       "id": "TitleSaved",
@@ -576,7 +576,7 @@
     },
     {
       "id": "AtlasChanged",
-      "json": "{\"AtlasChanged\":{\"atlas_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"items\":[{\"id\":\"\",\"page_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"item_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\",\"level\":-2147483648,\"body\":\"日本語の文\",\"collapsed\":true,\"types\":[\"é\"],\"properties\":{\"😀👍🏽\":{\"List\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"]}},\"transclude_item_id\":\"\"}]}}"
+      "json": "{\"AtlasChanged\":{\"atlas_id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"items\":[{\"id\":\"\",\"page_id\":\"日本語の文\",\"dir_path\":\"é\",\"name\":\"😀👍🏽\",\"item_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"idx\":\"\",\"level\":-2147483648,\"body\":\"日本語の文\",\"collapsed\":false,\"types\":[\"é\"],\"properties\":{\"😀👍🏽\":{\"List\":[\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"]}},\"transclude_item_id\":\"\"}]}}"
     },
     {
       "id": "EditPageProperties",
@@ -596,7 +596,7 @@
     },
     {
       "id": "MovePageTag",
-      "json": "{\"MovePageTag\":{\"key\":\"é\",\"tag\":\"😀👍🏽\",\"target\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"after\":false}}"
+      "json": "{\"MovePageTag\":{\"key\":\"é\",\"tag\":\"😀👍🏽\",\"target\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"after\":true}}"
     },
     {
       "id": "AddPageTags",
@@ -640,7 +640,7 @@
     },
     {
       "id": "IndexPagesLoaded",
-      "json": "{\"IndexPagesLoaded\":{\"header\":\"日本語の文\",\"is_root\":true,\"folder\":{\"id\":\"é\",\"parent_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"page_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"é\":{\"List\":[\"😀👍🏽\"]}}},\"pages\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"parent_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"page_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}}}]}}"
+      "json": "{\"IndexPagesLoaded\":{\"header\":\"日本語の文\",\"is_root\":false,\"folder\":{\"id\":\"é\",\"parent_id\":\"😀👍🏽\",\"dir_path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"name\":\"\",\"page_type\":\"日本語の文\",\"created_date\":-9223372036854775808,\"modified_date\":-1,\"properties\":{\"é\":{\"List\":[\"😀👍🏽\"]}}},\"pages\":[{\"id\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"parent_id\":\"\",\"dir_path\":\"日本語の文\",\"name\":\"é\",\"page_type\":\"😀👍🏽\",\"created_date\":9223372036854775807,\"modified_date\":-9223372036854775808,\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}}}]}}"
     },
     {
       "id": "IndexPagesFailed",
@@ -692,7 +692,7 @@
     },
     {
       "id": "SearchDropdown",
-      "json": "{\"SearchDropdown\":false}"
+      "json": "{\"SearchDropdown\":true}"
     },
     {
       "id": "IndexSortsRestored",
@@ -712,7 +712,7 @@
     },
     {
       "id": "SetLogicalOutdent",
-      "json": "{\"SetLogicalOutdent\":true}"
+      "json": "{\"SetLogicalOutdent\":false}"
     },
     {
       "id": "SetTagsDir",
@@ -736,15 +736,15 @@
     },
     {
       "id": "ConfigLoaded",
-      "json": "{\"ConfigLoaded\":{\"config\":{\"markdown_dir\":\"é\",\"week_numbering\":\"😀👍🏽\",\"logical_outdent\":false,\"tags_dir\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"home_link\":\"\"}}}"
+      "json": "{\"ConfigLoaded\":{\"config\":{\"markdown_dir\":\"é\",\"week_numbering\":\"😀👍🏽\",\"logical_outdent\":true,\"tags_dir\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"home_link\":\"\"}}}"
     },
     {
       "id": "PropertyDefinitionsLoaded",
-      "json": "{\"PropertyDefinitionsLoaded\":{\"definitions\":[{\"key\":\"日本語の文\",\"value_type\":\"é\",\"system\":true,\"page\":false}]}}"
+      "json": "{\"PropertyDefinitionsLoaded\":{\"definitions\":[{\"key\":\"日本語の文\",\"value_type\":\"é\",\"system\":false,\"page\":true}]}}"
     },
     {
       "id": "PropertyDefinitionAdded",
-      "json": "{\"PropertyDefinitionAdded\":{\"definitions\":[{\"key\":\"😀👍🏽\",\"value_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"system\":true,\"page\":false}]}}"
+      "json": "{\"PropertyDefinitionAdded\":{\"definitions\":[{\"key\":\"😀👍🏽\",\"value_type\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"system\":false,\"page\":true}]}}"
     },
     {
       "id": "PropertyDefinitionRefused",
@@ -764,7 +764,7 @@
     },
     {
       "id": "LinkClicked",
-      "json": "{\"LinkClicked\":{\"link\":{\"Page\":{\"url\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}},\"held\":{\"shift\":true,\"ctrl\":false,\"cmd\":true}}}"
+      "json": "{\"LinkClicked\":{\"link\":{\"Page\":{\"url\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}},\"held\":{\"shift\":false,\"ctrl\":true,\"cmd\":false}}}"
     },
     {
       "id": "OpenExportFolder",
@@ -784,7 +784,7 @@
     },
     {
       "id": "Moved-2",
-      "json": "{\"Moved\":{\"moved\":[{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"日本語の文\",\"level\":-2147483648,\"body\":\"é\",\"collapsed\":false,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}},\"transclude_item_id\":\"日本語の文\"}],\"position\":\"Last\",\"edited\":\"é\",\"label\":\"MoveSelection\"}}"
+      "json": "{\"Moved\":{\"moved\":[{\"id\":\"日本語の文\",\"page_id\":\"é\",\"dir_path\":\"😀👍🏽\",\"name\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\",\"item_type\":\"\",\"created_date\":-1,\"modified_date\":9223372036854775807,\"idx\":\"日本語の文\",\"level\":-2147483648,\"body\":\"é\",\"collapsed\":true,\"types\":[\"😀👍🏽\"],\"properties\":{\"\\\"quoted\\\" \\\\ back\\nline\\ttab\":{\"Text\":\"\"}},\"transclude_item_id\":\"日本語の文\"}],\"position\":\"Last\",\"edited\":\"é\",\"label\":\"MoveSelection\"}}"
     },
     {
       "id": "WikiQuery-2",
@@ -868,7 +868,7 @@
     },
     {
       "id": "LinkClicked-3",
-      "json": "{\"LinkClicked\":{\"link\":{\"File\":{\"path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}},\"held\":{\"shift\":true,\"ctrl\":false,\"cmd\":true}}}"
+      "json": "{\"LinkClicked\":{\"link\":{\"File\":{\"path\":\"\\\"quoted\\\" \\\\ back\\nline\\ttab\"}},\"held\":{\"shift\":false,\"ctrl\":true,\"cmd\":false}}}"
     },
     {
       "id": "Sse-3",

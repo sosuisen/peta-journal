@@ -321,12 +321,12 @@ fn restore_cursor(
     let keys = model.key_relay.hand_over();
     // The editor of a row that is put in another place loses its focus
     if moves {
-        begin_handover(model, true);
+        begin_handover(model);
     }
     let focus = run(move |api| async move {
         api.focus_editor(Some(id), keys, order).await;
         if moves {
-            api.send_event(Event::HandoverEnded { redraws: true });
+            api.send_event(Event::HandoverEnded);
         }
     });
     Command::all([step, focus])
