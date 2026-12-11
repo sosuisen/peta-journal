@@ -1227,6 +1227,30 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
   }
 });
 
+// 手で起こすときのrepeatは、stickies-winの画面のテストを、検証のあとに何度も回して、時々落ちる割合を測る（#1301）。
+// stickies-winの検証は、repeatがあってもなくても、いつも回る。繰り返しの段は、手で起こしてrepeatを渡したときだけ回り、
+// 検証と同じくcoverletの下で回す。ジョブは、repeatのときだけrepeat_jobsの数に分かれ、ふだんは1つである。
+test('repeat runs screen tests of stickies-win many times by hand, after its checks, which always run', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const job = ci.split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/).find((block) => block.startsWith('  stickies-win:\n'));
+  assert.match(
+    job,
+    /\n {6}matrix:\n {8}shard: \$\{\{ fromJSON\(github\.event_name == 'workflow_dispatch' && inputs\.repeat != '' && inputs\.repeat_jobs \|\| '\[1\]'\) \}\}\n/,
+  );
+  const steps = job.split('\n    steps:\n')[1].split(/\n(?= {6}- )/);
+  const checks = steps.findIndex((step) => step.split('\n')[0] === '      - run: node scripts/checks.mjs run stickies-win');
+  assert.ok(checks >= 0, 'the checks of stickies-win run with no condition');
+  const repeat = steps.findIndex((step) => /\n {8}run: pwsh [^\n]*repeat\.ps1/.test(step));
+  assert.ok(repeat > checks, 'the repeated runs come after the checks');
+  assert.match(steps[repeat], /^ {6}- if: github\.event_name == 'workflow_dispatch' && inputs\.repeat != ''\n/);
+  assert.match(steps[repeat], / -Covered'(\n|$)/);
+  assert.deepEqual(
+    steps.filter((step) => /^ {6}- if: /.test(step)).length,
+    1,
+    'no other step of the job has a condition',
+  );
+});
+
 // CIのclientとemacs-e2eのジョブは、同じアクションでEmacsを入れ、31であることを確かめてから、検証を回す。
 // まずストアから入れ、ストアが10秒で答えないか、120秒で入れ終わらないか、途中で落ちたときは、キャッシュのsnapから入れる。
 // キャッシュは、mainだけが週に1回取って置く。ストアもキャッシュもなければ、ジョブは失敗する。Emacsなしで通ることはない（#1471、#1476）。
