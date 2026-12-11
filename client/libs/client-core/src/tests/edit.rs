@@ -606,15 +606,26 @@ fn an_item_left_during_a_handover_ends_its_edit() {
     assert!(!h.model.state.is_editing("a"));
 }
 
-// Readから項目の編集を始めても、編集中でないほかの項目は、閉じていないブロックがあっても保存されない。
+// 閉じていないブロックの項目は、編集を出るときに 1 度だけ閉じて保存される。そのあと Read からほかの項目の編集を始めても、もう一度は保存されない。
 #[test]
-fn an_edit_begun_in_read_saves_no_other_item() {
+fn an_unclosed_block_left_once_is_not_saved_again_by_the_next_edit() {
     let mut h = Harness::with_items(vec![item("a", 1, "~~~\ncode"), item("b", 1, "")]);
+    h.send(Event::EditRequested {
+        item_id: "a".into(),
+        place: EditPlace::Unplaced,
+    });
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    let left = update_calls(&h.api);
+    assert_eq!(left, [("a".into(), Some("~~~\ncode\n~~~".into()))]);
+
     h.send(Event::EditRequested {
         item_id: "b".into(),
         place: EditPlace::Unplaced,
     });
-    assert!(update_calls(&h.api).is_empty());
+
+    assert_eq!(update_calls(&h.api), left);
 }
 
 // 開き括弧を打つと、閉じる側が足される（ADR 050、ADR 057）。
@@ -800,26 +811,9 @@ fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
     assert_eq!(h.closes, 1);
 }
 
-// エディタが閉じたあとも自動保存を待っている文は、シェルが閉じると伝えたとき、すぐに保存される。閉じてよいという答えは、その保存の答えが届いてから返る。
+// シェルが閉じると伝えたとき、編集中の項目に打った文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
 #[test]
-fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_closed() {
-    let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.edit_item("a");
-    typed(&mut h, "a", "hello");
-    h.hold("UpdateItem");
-
-    h.send(Event::Closing);
-
-    assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
-    assert_eq!(h.closes, 0);
-    h.release_held();
-    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
-    assert_eq!(h.closes, 1);
-}
-
-// シェルが閉じると伝えたとき、自動保存を待っている文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
-#[test]
-fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
+fn closing_saves_the_typed_text_of_an_unclosed_block_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     h.edit_item("a");
     typed(&mut h, "a", ">>>\nabc");

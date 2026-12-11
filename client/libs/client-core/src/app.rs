@@ -1141,6 +1141,8 @@ impl ConnectionState {
 pub struct PendingSave {
     pub body: String,
     pub timer_id: u64,
+    /// The item typed into: the transclusion root, for a save under its source item.
+    pub typed_into: String,
 }
 
 /// The life of an edit, see `ops::edit`.

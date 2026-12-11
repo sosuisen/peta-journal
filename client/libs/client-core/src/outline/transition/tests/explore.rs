@@ -433,7 +433,7 @@ fn a_step_out_of_the_table_into_an_awaited_input_item_is_found_broken() {
     assert!(found("InputItemAwaitsSave"));
 }
 
-// 保存の答え、消えること、ページを開くことで保存待ちを出ない遷移と、古い保存の答えで出る遷移は、出口の確かめで破れとして見つかる。
+// 保存の答え、消えること、ページを開くことで保存待ちを出ない遷移は、出口の確かめで破れとして見つかる。
 #[test]
 fn a_wait_that_a_way_out_keeps_is_found_broken() {
     let page = page();
@@ -461,4 +461,34 @@ fn a_wait_that_a_way_out_keeps_is_found_broken() {
 
     assert_eq!(search.broken.len(), 3, "{}", search.broken.join("\n"));
     assert!(search.broken[0].starts_with("b does not leave its wait on Saved"));
+}
+
+// 保存の番号を見ずに、どの保存の答えでも保存待ちを出る遷移は、古い保存の答えで出る破れとして見つかる（ADR 120、決定6）。
+#[test]
+fn a_wait_that_an_older_answer_ends_is_found_broken() {
+    let page = page();
+    let context = Context {
+        rows: page.visible_items(),
+        items: page.items(),
+        awaiting_save: true,
+        unsaved: false,
+        next_entered: NEXT_ENTERED,
+    };
+    let mut search = search_from(State {
+        mode: Mode::Read,
+        awaiting: BTreeSet::from(["b".to_string()]),
+    });
+    let any_answer: StepOf = |mode, _, _| {
+        Some(Step {
+            mode: mode.clone(),
+            saves: Saves::ReleaseAll,
+            exit: Exit::None,
+            entry: Entry::None,
+        })
+    };
+
+    check_ways_out(&mut search, 0, &context, any_answer);
+
+    assert_eq!(search.broken.len(), 1, "{}", search.broken.join("\n"));
+    assert!(search.broken[0].starts_with("b leaves its wait on Saved"));
 }

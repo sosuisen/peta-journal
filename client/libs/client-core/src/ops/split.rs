@@ -436,8 +436,8 @@ pub fn show_split(
     Command::all([step, focus, reread])
 }
 
-/// Ends the wait for the next editor after a split that did not reach the server, and
-/// schedules the auto-save of the typed text the split was to carry.
+/// Ends the wait for the next editor after a split that did not reach the server, and puts
+/// back the typed text the split was to carry (`edit::auto_save_again`).
 pub fn split_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
     let back = keys_back_where_the_hold_started(model);
     let save = match unsaved {

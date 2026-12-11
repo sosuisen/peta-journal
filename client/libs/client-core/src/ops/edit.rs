@@ -35,13 +35,20 @@ pub fn typed_body(model: &Model, item_id: &str) -> Option<String> {
 /// typed into a transclusion root goes into its source item too, as the save does: the row
 /// of the root shows the body of the source.
 pub fn record_typing(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
+    let target = show_typed(model, item, new_body);
+    model.edits.dirty_item_ids.insert(item.id.clone());
+    schedule_save(model, &item.id, &target, new_body)
+}
+
+/// Shows typed text in the item, and in its source item too when it is a transclusion root:
+/// the row of the root shows the body of the source. Returns the id the body is saved under.
+fn show_typed(model: &mut Model, item: &Item, new_body: &str) -> String {
     let target = save_target_id(item);
     model.state.set_body(&item.id, new_body);
     if target != item.id {
         model.state.set_body(&target, new_body);
     }
-    model.edits.dirty_item_ids.insert(item.id.clone());
-    schedule_save(model, &target, new_body)
+    target
 }
 
 /// Marks an item as needing a save on the next edit end, e.g. after a paste changed its body.
@@ -67,13 +74,14 @@ pub fn mark_dirty(model: &mut Model, item_id: &str) {
 }
 
 /// Schedules a debounced save of a body; replaces any pending save of the same item.
-fn schedule_save(model: &mut Model, target_id: &str, body: &str) -> Cmd {
+fn schedule_save(model: &mut Model, typed_into: &str, target_id: &str, body: &str) -> Cmd {
     let timer_id = model.next_timer_id();
     let previous = model.edits.pending_saves.insert(
         target_id.to_string(),
         PendingSave {
             body: body.to_string(),
             timer_id,
+            typed_into: typed_into.to_string(),
         },
     );
     let mut cmds = Vec::new();
@@ -223,7 +231,9 @@ pub fn discard_pending_edits_saved_under(model: &mut Model, targets: &HashSet<St
 
 /// Puts back the typed text of `unsaved` that a request was to carry, as the request did not
 /// reach the server. In the item of the Input mode, it waits for the auto-save again; any other
-/// item sends it now, as it is not edited any more (`Trigger::SaveLeft`, ADR 120, 5).
+/// item sends it now, as it is not edited any more (`Trigger::SaveLeft`, ADR 120, 5): one on
+/// the page awaits its save, one held but not on the page does not (T34, T35). An item no
+/// longer held has no text to send.
 pub fn auto_save_again(model: &mut Model, unsaved: Option<&str>) -> Cmd {
     let Some(id) = unsaved else {
         return done();
@@ -232,10 +242,7 @@ pub fn auto_save_again(model: &mut Model, unsaved: Option<&str>) -> Cmd {
         let left = Trigger::SaveLeft {
             item: id.to_string(),
         };
-        return match model.current_item(id) {
-            Some(_) => steps::take(model, left),
-            None => done(),
-        };
+        return steps::take(model, left);
     }
     let typed = Some((model.cloned_item(id), typed_body(model, id)));
     match typed {
@@ -249,11 +256,7 @@ pub fn auto_save_again(model: &mut Model, unsaved: Option<&str>) -> Cmd {
 /// save it (`Trigger::SaveLeft`, ADR 120, 5). A transclusion root shows it in its source item
 /// too, as typing does.
 pub fn save_left_text(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
-    let target = save_target_id(item);
-    model.state.set_body(&item.id, new_body);
-    if target != item.id {
-        model.state.set_body(&target, new_body);
-    }
+    show_typed(model, item, new_body);
     let left = Trigger::SaveLeft {
         item: item.id.clone(),
     };
@@ -466,13 +469,25 @@ pub fn exit_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
 /// names of the item closes when `leaves`.
 pub fn exit_discard(model: &mut Model, item_id: &str, leaves: bool) -> Cmd {
     model.edits.dirty_item_ids.remove(item_id);
-    let target = (model.cloned_item(item_id)).map_or(item_id.to_string(), |i| save_target_id(&i));
-    let cancel = cancel_save(model, &target);
+    let cancel = cancel_save(model, &saved_under(model, item_id));
     let close_wiki = match leaves {
         true => close_wiki_of(model, item_id),
         false => done(),
     };
     Command::all([cancel, close_wiki])
+}
+
+/// The id the typed text of the item is saved under: its own, or the source item of a
+/// transclusion root. An item gone from the outline is found by the auto-save it waits for.
+fn saved_under(model: &Model, item_id: &str) -> String {
+    if let Some(item) = model.current_item(item_id) {
+        return save_target_id(&item);
+    }
+    let waiting = model.edits.pending_saves.iter();
+    let mut typed_into = waiting.filter(|(_, pending)| pending.typed_into == item_id);
+    typed_into
+        .next()
+        .map_or(item_id.to_string(), |(target, _)| target.clone())
 }
 
 /// Sends the body of the item to the server now, as the edit of it ended: a block that is

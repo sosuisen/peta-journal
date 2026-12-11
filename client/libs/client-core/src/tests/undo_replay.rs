@@ -1001,6 +1001,23 @@ fn saves_of(h: &Harness, id: &str) -> Vec<Option<String>> {
         .collect()
 }
 
+/// True when the undo wrote "hello" back to a in a batch after the save of the typed text
+/// went: the server ends with the body the undo shows.
+fn the_undo_writes_after_the_typed_save(h: &Harness) -> bool {
+    let calls = &h.api.calls;
+    let typed = calls.iter().position(|op| {
+        matches!(op, crate::effects::ApiOp::UpdateItem { item_id, body: Some(b), .. }
+            if item_id == "a" && b == "typed")
+    });
+    let undone = calls.iter().rposition(|op| match op {
+        crate::effects::ApiOp::ApplyBatch { ops } => ops.iter().any(|op| {
+            matches!(op, BatchOpInput::Update { id, body: Some(b), .. } if id == "a" && b == "hello")
+        }),
+        _ => false,
+    });
+    matches!((typed, undone), (Some(t), Some(u)) if t < u)
+}
+
 // 打った項目を動かし、答えの前に入力欄の外をクリックしてから移動を断られると、打った文は、もうInputでない項目のものなので、その場で保存に出る（ADR 120、決定5）。そのあとの undo は、その上に戻した本文を書く。自動保存は残らず、戻した本文が上書きされることはない。
 #[test]
 fn an_undo_after_a_refused_move_and_a_click_outside_writes_over_the_typed_text_saved_at_once() {
@@ -1014,6 +1031,11 @@ fn an_undo_after_a_refused_move_and_a_click_outside_writes_over_the_typed_text_s
 
     assert_eq!(h.bodies(), ["a=hello", "b=body of b"]);
     assert_eq!(saves_of(&h, "a"), [Some("typed".to_string())]);
+    assert!(
+        the_undo_writes_after_the_typed_save(&h),
+        "{:?}",
+        h.api.calls
+    );
 }
 
 // 打った項目を動かし、答えの前に Esc で項目の選択に移ってから移動を断られても、打った文はその場で保存に出て、そのあとの undo が、その上に戻した本文を書く（ADR 120、決定5）。
@@ -1029,6 +1051,11 @@ fn an_undo_after_a_refused_move_and_a_selection_writes_over_the_typed_text_saved
 
     assert_eq!(h.bodies(), ["a=hello", "b=body of b"]);
     assert_eq!(saves_of(&h, "a"), [Some("typed".to_string())]);
+    assert!(
+        the_undo_writes_after_the_typed_save(&h),
+        "{:?}",
+        h.api.calls
+    );
 }
 
 // 同じ元の項目 s を見せる 2 つのトランスクルージョンのルート r1 と r2 の、r1 に打ち、r2 のタスク状態を切り替えてから undo すると、打った文の自動保存は取り消される。打つことは r1 と s の本文だけを書き換え、r2 の写しは打つ前のままである。切り替えの履歴は、その古い写しの本文を持ち、undo は、それを s に書き戻す。undo の前の破棄は、undo が書き換える s の自動保存を取り消す。そのため、打った文は保存されない。これは main からある不具合で（#1658 の 2026-12-11 のコメント）、このテストは、今の振る舞いを固定している。

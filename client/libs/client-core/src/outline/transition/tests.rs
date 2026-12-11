@@ -356,6 +356,13 @@ pub(super) fn broken_action_rules(
     if !leaves && step.exit != Exit::None && !discards_in_place {
         broken.push("a step that stays in or out of the Input mode has an exit action".into());
     }
+    let drops_the_typing = discard_is_due(before, trigger);
+    if step.exit == Exit::Discard && !drops_the_typing {
+        broken.push("a step that neither replays over nor loses the item discards it".into());
+    }
+    if drops_the_typing && step.exit != Exit::Discard && writes_over(trigger) {
+        broken.push("a replay that writes the item of the Input mode does not discard it".into());
+    }
     let enters = enters_input(before, after);
     if enters && step.entry != Entry::Focus {
         broken.push("a step into the Input mode does not ask for the focus".into());
@@ -367,6 +374,24 @@ pub(super) fn broken_action_rules(
         broken.push("a step out of the Input mode has an entry action".into());
     }
     broken
+}
+
+/// True when the step from `before` on `trigger` may drop the typed text of the item of the
+/// Input mode, unsaved (ADR 120, 5 and 9): a replay writes it, or it goes from the outline.
+fn discard_is_due(before: &Mode, trigger: &Trigger) -> bool {
+    let Mode::Input { item_id, .. } = before else {
+        return false;
+    };
+    match trigger {
+        Trigger::Replayed { writes, .. } => *writes,
+        Trigger::ItemsGone { ids } => ids.contains(item_id),
+        _ => false,
+    }
+}
+
+/// True for a replay that writes the item of the Input mode.
+fn writes_over(trigger: &Trigger) -> bool {
+    matches!(trigger, Trigger::Replayed { writes: true, .. })
 }
 
 /// True when the trigger is an undo or a redo that writes the item of the Input mode `before`
@@ -487,7 +512,7 @@ fn every_step_out_of_the_input_mode_exits_and_every_step_into_it_asks_for_the_fo
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 
-// 決定2の決まりを破る遷移は、破れとして見つかる。Inputを出て出口の動作がない、出ないのに出口の動作がある、Inputに入ってFocusがない、ReadでCursorがある。idの付け替えは、同じ項目のInputのままである。Inputの項目を書き換えてカーソルをその項目に戻す取り消しだけは、Inputを出ずにDiscardを返してよい（決定9）。
+// 決定2の決まりを破る遷移は、破れとして見つかる。Inputを出て出口の動作がない、出ないのに出口の動作がある、Inputに入ってFocusがない、ReadでCursorがある。idの付け替えは、同じ項目のInputのままである。Inputの項目を書き換えてカーソルをその項目に戻す取り消しだけは、Inputを出ずにDiscardを返してよい（決定9）。Discardは、Inputの項目を書き換える取り消しと、Inputの項目が消えるときだけで、Inputの項目を書き換える取り消しは、出ても出なくてもDiscardである（決定5と9）。
 #[test]
 fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
     let entered = |id: &str| Mode::Input {
@@ -527,7 +552,23 @@ fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
     };
     let discarded = step(input("a"), Exit::Discard, Entry::Cursor);
     assert_eq!(broken(&input("a"), &replayed(true), &discarded), 0);
-    assert_eq!(broken(&input("a"), &replayed(false), &discarded), 1);
+    assert_eq!(broken(&input("a"), &replayed(false), &discarded), 2);
+    let kept_typing = step(input("a"), Exit::None, Entry::Cursor);
+    assert_eq!(broken(&input("a"), &replayed(true), &kept_typing), 1);
+    let written_away = Trigger::Replayed {
+        edit: None,
+        writes: true,
+    };
+    let saved_away = step(Mode::Read, Exit::Save, Entry::None);
+    assert_eq!(broken(&input("a"), &written_away, &saved_away), 1);
+    let discarded_away = step(Mode::Read, Exit::Discard, Entry::None);
+    assert_eq!(broken(&input("a"), &written_away, &discarded_away), 0);
+    let ended = Trigger::EditEnded { item: "a".into() };
+    assert_eq!(broken(&input("a"), &ended, &discarded_away), 1);
+    let gone = Trigger::ItemsGone {
+        ids: HashSet::from(["a".to_string()]),
+    };
+    assert_eq!(broken(&input("a"), &gone, &discarded_away), 0);
 }
 
 // Inputに入る遷移が、Contextの次の番号を取らないこと、Inputの項目が、番号を変えずに（idの付け替えのほかで）変わることは、破れとして見つかる（ADR 120、決定1）。

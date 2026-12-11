@@ -174,11 +174,15 @@ fn an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order() {
     every_order_finds(&case, 2_000, &[]);
 }
 
-// 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。矢印がすぐに編集を移すので、断られた項目は、クリックで出たときと同じく、保存待ちのまま残る（(f)。ADR 120、決定5。失敗の扱いは#1696で決める）。
+// 打った項目を矢印で出て、その保存が断られても、打った文は失われない（mainでは#1696で落ちる）。矢印がすぐに編集を移すので、断られた項目は、クリックで出たときと同じく、保存待ちのまま残る（ADR 120、決定5と10。失敗の扱いは#1696で決める）。
 #[test]
 fn the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order() {
     let case = two(vec![Letter('x'), Down], &["UpdateItem"], IN_ORDER);
-    every_order_finds(&case, 1_000, &["#1696", "(f) an item left stays edited"]);
+    every_order_finds(
+        &case,
+        1_000,
+        &["#1696", "#1696: a refused save leaves its item awaiting"],
+    );
 }
 
 // 打った項目を出て、その保存が届く前に取り消しても、種で選んだどの順でも、サーバーは見えている本文を持ち、取り消した項目だけが編集中である（mainでは#1697と#1737で落ちる。#1737は、矢印がすぐに編集を移すので出ない）。
@@ -516,6 +520,22 @@ fn every_scenario() -> Vec<(&'static str, Scenario, Option<u64>)> {
             "Enter, Backspace at start, y",
             two(vec![Enter, BackspaceAtStart, Letter('y')], &[], IN_ORDER),
             Some(300),
+        ),
+        // The keys of a selection while the save of the item left is on its way (ADR 120, 10)
+        (
+            "x ShiftUp undo",
+            two(vec![Letter('x'), ShiftUp, Undo], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x ShiftUp move",
+            two(vec![Letter('x'), ShiftUp, MoveDown], &[], IN_ORDER),
+            None,
+        ),
+        (
+            "x ShiftUp delete",
+            two(vec![Letter('x'), ShiftUp, Delete], &[], IN_ORDER),
+            None,
         ),
     ]
 }

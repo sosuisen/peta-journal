@@ -9,7 +9,7 @@
 //! sent. Every request to the server waits until the driver answers it, in any order.
 
 use super::reference::Reference;
-use crate::app::{EditPlace, Event, Model, PetaApp};
+use crate::app::{EditPlace, Event, Model, PetaApp, SelectionKey};
 use crate::effects::*;
 use crate::harness::{check_sent_bodies, item, op_name, FakeApi};
 use crate::model::{BatchOpInput, DeferredKey, Page};
@@ -140,6 +140,8 @@ pub enum Act {
     ClickOutside,
     /// Shift+Up on the first line: the items are selected, and the edit ends.
     ShiftUp,
+    /// Delete on the selected items. With no items selected, the key goes nowhere.
+    Delete,
 }
 
 /// A rule that did not hold, and where.
@@ -849,13 +851,34 @@ impl World {
             return;
         }
         if self.shell.field.is_none() {
-            self.trace
-                .push("  no field has the keyboard: the key goes nowhere".into());
+            self.select_key(&act);
             return;
         }
         match act {
             Act::Letter(letter) => self.type_letter(letter),
             named => self.press(&named),
+        }
+    }
+
+    /// A key with no field that has the keyboard: on the items selected in the view drawn, an
+    /// undo, a move or a delete goes to the core as a key of the selection; any other key goes
+    /// nowhere.
+    fn select_key(&mut self, act: &Act) {
+        let selecting = (self.shell.drawn.as_ref()).is_some_and(|view| view.selection_mode);
+        let key = match act {
+            Act::Undo => Some(SelectionKey::Undo),
+            Act::MoveDown => Some(SelectionKey::MoveDown),
+            Act::Delete => Some(SelectionKey::Delete),
+            _ => None,
+        };
+        match key.filter(|_| selecting) {
+            Some(key) => {
+                let number = self.send(Event::SelectionKey(key));
+                self.shell.pressing = Some(number);
+            }
+            None => self
+                .trace
+                .push("  no field has the keyboard: the key goes nowhere".into()),
         }
     }
 
@@ -920,6 +943,11 @@ impl World {
             Act::Undo => Event::Undo,
             Act::MoveDown => Event::MoveDown { item_id },
             Act::ShiftUp => Event::ShiftSelect { item_id },
+            Act::Delete => {
+                self.trace
+                    .push("  Delete is not at the end: the model does nothing".into());
+                return;
+            }
             Act::Letter(_) | Act::Click(_) | Act::ClickOutside => unreachable!(),
         };
         let number = self.send(event);
@@ -1208,6 +1236,7 @@ fn key_of(act: &Act) -> DeferredKey {
         Act::Undo => ("z".into(), true),
         Act::MoveDown => ("ArrowDown".into(), false),
         Act::ShiftUp => ("ArrowUp".into(), false),
+        Act::Delete => ("Delete".into(), false),
         Act::Click(_) | Act::ClickOutside => unreachable!("a click is no key"),
     };
     let alt = matches!(act, Act::MoveDown);
@@ -1230,6 +1259,7 @@ fn act_of(key: &DeferredKey) -> Act {
         ("ArrowUp", ..) if key.shift_key => Act::ShiftUp,
         ("ArrowUp", ..) => Act::Up,
         ("z", true, _) => Act::Undo,
+        ("Delete", ..) => Act::Delete,
         (letter, ..) => Act::Letter(letter.chars().next().unwrap()),
     }
 }

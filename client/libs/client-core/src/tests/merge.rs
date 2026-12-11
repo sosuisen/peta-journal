@@ -249,6 +249,28 @@ fn after_a_failed_merge_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     );
 }
 
+// 結合の失敗が、編集が項目を出たあとに届くと、要求に入っていた未保存の入力は、自動保存を待たずにその場で保存に出る（ADR 120、決定5、T34）。
+#[test]
+fn a_merge_that_fails_after_the_edit_left_saves_the_typed_text_at_once() {
+    let mut h = harness();
+    typed(&mut h, "b", " world?");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.hold("ApplyBatch");
+    h.send(Event::BackspaceAtStart {
+        item_id: "b".into(),
+    });
+    let input = h.model.state.input_item_id().map(str::to_string);
+    if let Some(item_id) = input {
+        h.send(Event::EditFinished { item_id });
+    }
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+
+    assert_eq!(update_calls(&h.api), [("b".into(), Some(" world?".into()))]);
+    assert!(h.pending_timer_ids().is_empty());
+}
+
 // 保存済みの本文での結合が失敗しても、何も保存されない。
 #[test]
 fn a_failed_merge_saves_nothing_when_no_item_had_unsaved_text() {

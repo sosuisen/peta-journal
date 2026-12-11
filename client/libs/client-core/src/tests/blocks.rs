@@ -1,7 +1,7 @@
 //! A body of two top-level blocks or more is split into items when its edit ends (ADR 098).
 
 use crate::app::{EditPlace, Event};
-use crate::harness::{batch_calls, item, typed, Harness};
+use crate::harness::{batch_calls, item, typed, update_calls, Harness};
 use crate::model::{BatchOpInput, ItemExt, ItemPosition, PropertyValue, TranscludedTrees};
 use crate::testing::item_with;
 
@@ -230,9 +230,9 @@ fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
     assert!(h.model.state.is_editing("d"));
 }
 
-// シェルが閉じると伝えたとき、エディタが閉じたあとも保存を待っている2つのブロックの本文は、項目に分けて送られる。
+// シェルが閉じると伝えたとき、編集中の項目に打った2つのブロックの本文は、項目に分けて送られる。
 #[test]
-fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
+fn closing_splits_the_typed_body_of_two_blocks() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "para\n- item");
     h.send(Event::Closing);
@@ -266,6 +266,21 @@ fn transclusion_harness() -> Harness {
     );
     h.model.state.set_transcluded_trees(trees);
     h
+}
+
+// 打った文を持つトランスクルージョンのルートが、Inputのまま消えると、打った文は保存されずに消え、元の項目の名で待っていた自動保存の時計も止まる（ADR 120、決定5、T27）。
+#[test]
+fn a_typed_transclusion_root_that_goes_stops_the_auto_save_of_its_source() {
+    let mut h = transclusion_harness();
+    typed(&mut h, "root", "typed");
+    assert!(h.model.edits.pending_saves.contains_key("s"));
+
+    let gone = h.model.state.delete_items(&["root".to_string()]);
+    h.take(gone);
+    h.fire_timers();
+
+    assert!(h.model.edits.pending_saves.is_empty());
+    assert!(update_calls(&h.api).is_empty());
 }
 
 /// The names of the requests sent, in their order
@@ -589,13 +604,12 @@ fn paragraphs_stay_in_one_item_unless_a_backslash_line_would_change_their_form()
     assert_eq!(sent_bodies("one\n\n|---|"), ["one", "|---|"]);
 }
 
-// 分割の取り消しは、その前に打ったほかの項目の本文を戻さない。それは、次の取り消しで戻る。
+// 分割の取り消しは、その前に打って編集を出たほかの項目の本文を戻さない。それは、次の取り消しで戻る。
 #[test]
 fn the_undo_of_a_split_keeps_the_typing_of_another_item() {
     let mut h = transclusion_harness();
-    // The text of d goes to the server as the edit leaves d (ADR 120, 5)
+    // The text of d goes to the server as the edit leaves d for the root (ADR 120, 5)
     typed(&mut h, "d", "dd");
-    h.now_ms += 1000;
     // The page read again after the split still has the item typed into
     let still_there: Vec<_> = h
         .model

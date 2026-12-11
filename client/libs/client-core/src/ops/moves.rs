@@ -340,8 +340,8 @@ pub fn show_moved(
     Command::all([focus_moved(model, item_id), reread])
 }
 
-/// Ends the wait for the editor after a move that did not reach the server, and schedules
-/// the auto-save of the typed text the move was to carry.
+/// Ends the wait for the editor after a move that did not reach the server, and puts back the
+/// typed text the move was to carry (`edit::auto_save_again`).
 pub fn move_failed(model: &mut Model, unsaved: Option<&str>) -> Cmd {
     let back = keys_back_where_the_hold_started(model);
     // The undos waited for this move, which did not happen

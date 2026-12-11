@@ -283,8 +283,8 @@ pub fn show_stashed(model: &mut Model, stashed: Stashed) -> Cmd {
     done()
 }
 
-/// Schedules the auto-save of the typed text a stash was to carry, when the stash did not
-/// reach the server.
+/// Puts back the typed text a stash was to carry, when the stash did not reach the server
+/// (`edit::auto_save_again`).
 pub fn stash_failed(model: &mut Model, unsaved: Option<&str>) -> Cmd {
     auto_save_again(model, unsaved)
 }
