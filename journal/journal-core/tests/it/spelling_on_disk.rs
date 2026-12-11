@@ -148,3 +148,18 @@ fn a_file_renamed_only_in_case_stays_under_the_new_name_when_the_old_name_is_syn
     let paths: Vec<_> = records.into_iter().map(|r| r.rel_path).collect();
     assert_eq!(paths, ["docs/d/Notes.md"]);
 }
+
+// 競合コピーの名前の大文字と小文字だけが変わったあと、前の名前で取り込みを頼まれても、取り込まず、新しい名前の競合コピーは消えずに残る。区別しないファイルシステムでは、前の名前でも同じファイルが見えるので、取り込んで消していた。
+#[test]
+fn a_conflicted_copy_renamed_only_in_case_is_not_taken_in_under_the_old_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::new(dir.path());
+    device.doc("notes");
+    let old = "docs/d/notes (PC's conflicted copy 2026-12-11).md";
+    let new = "docs/d/notes (pc's conflicted copy 2026-12-11).md";
+    std::fs::write(device.root.join(old), device.file("docs/d/notes.md")).unwrap();
+    std::fs::rename(device.root.join(old), device.root.join(new)).unwrap();
+
+    assert_eq!(device.sync(old), Outcome::Ignored);
+    assert!(device.root.join(new).is_file());
+}
