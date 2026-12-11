@@ -131,7 +131,13 @@ fn a_file_whose_name_changed_only_in_case_stays_under_the_new_name_only() {
         false,
         vec![sync.cloud.file("Docs/Notes.md", "- a2")],
     );
-    assert_eq!(sync.texts(), texts(&[("docs/Notes.md", "- a2")]));
+    // 大文字小文字を区別しないファイルシステム（Mac の既定の APFS、シミュレーター）では、2 つの名前は 1 つのファイルであり、上書きの名前の変更は、ファイルシステムが持つ前の綴りを保つ。手元の綴りは変えない：変えると、コアが新しい綴りのファイルを別のページと見る（#1658）。区別するファイルシステム（ext4、実機の iPhone）では、古い名前のファイルを消してから置くので、新しい名前で残る
+    let name = if sync.takes_for_one_name("notes.md", "Notes.md") {
+        "docs/notes.md"
+    } else {
+        "docs/Notes.md"
+    };
+    assert_eq!(sync.texts(), texts(&[(name, "- a2")]));
 }
 
 // 大文字と小文字が違うパスで消えたと知らされても、そのファイルは消える。

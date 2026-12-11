@@ -342,10 +342,16 @@ fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_spells_it_in_another_
     sync.write("docs/notes.md", "- from the phone");
     let theirs = sync.cloud.file("docs/Notes.md", "- b");
     sync.download_since("c1", "c2", false, vec![theirs]);
+    // 大文字小文字を区別しないファイルシステム（Mac の既定の APFS、シミュレーター）では、クラウドの版は、ファイルシステムが持つ前の綴りのまま置かれる（手元の綴りを変えると、コアが別のページと見るため。#1658）。区別するファイルシステム（ext4、実機の iPhone）では、クラウドの名前で置かれる
+    let page = if sync.takes_for_one_name("notes.md", "Notes.md") {
+        "docs/notes.md"
+    } else {
+        "docs/Notes.md"
+    };
     assert_eq!(
         sync.texts(),
         texts(&[
-            ("docs/Notes.md", "- b"),
+            (page, "- b"),
             (
                 "docs/notes (phone's conflicted copy).md",
                 "- from the phone"
@@ -365,8 +371,14 @@ fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_composes_its_letters(
     sync.write(apart, "- from the phone");
     let theirs = sync.cloud.file(composed, "- b");
     sync.download_since("c1", "c2", false, vec![theirs]);
+    // 合成の形だけが違う名前を 1 つと見るファイルシステム（APFS。実機の iPhone も Mac も）では、クラウドの版は、ファイルシステムが持つ前の形（NFD）のまま置かれる。コアは名前を NFC にそろえるので、ページは変わらない。別の名前と見るファイルシステム（ext4）では、クラウドの名前で置かれる
+    let page = if sync.takes_for_one_name("\u{30d5}\u{3099}.md", "\u{30d6}.md") {
+        apart
+    } else {
+        composed
+    };
     assert_eq!(
         sync.texts(),
-        texts(&[(composed, "- b"), (copy, "- from the phone")])
+        texts(&[(page, "- b"), (copy, "- from the phone")])
     );
 }
