@@ -246,3 +246,73 @@ internal sealed class InputProbe : IDisposable
             UnhookWindowsHookEx(sentHook);
     }
 }
+
+/// <summary>PROBE (#1301, not for main): the windows of the thread, and what they are now.</summary>
+internal static class ThreadWindows
+{
+    private delegate bool EnumProc(IntPtr window, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint thread, EnumProc proc, IntPtr data);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out RECT rect);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(
+        IntPtr window,
+        int attribute,
+        out int value,
+        int size
+    );
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    public static string Now()
+    {
+        var found = new List<string>();
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            (window, _) =>
+            {
+                var name = new StringBuilder(128);
+                _ = GetClassNameW(window, name, name.Capacity);
+                _ = DwmGetWindowAttribute(window, 14, out var cloaked, sizeof(int));
+                var style = (long)GetWindowLongPtrW(window, -20);
+                GetWindowRect(window, out var r);
+                if (IsWindowVisible(window) || IsIconic(window) || cloaked != 0)
+                    found.Add(
+                        $"{name}#{(long)window:x} visible={IsWindowVisible(window)} min={IsIconic(window)} max={IsZoomed(window)} cloaked={cloaked} top={(style & 8) != 0} at={r.Left},{r.Top},{r.Right},{r.Bottom}"
+                    );
+                return true;
+            },
+            IntPtr.Zero
+        );
+        return string.Join("; ", found);
+    }
+}

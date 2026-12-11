@@ -51,7 +51,24 @@ internal sealed class Screen : IAsyncDisposable
     /// A sticky that shows the page at <paramref name="url"/>, once its first item is there.
     /// Without a URL, the desk opens the stickies that were kept.
     /// </summary>
-    public static Task<Screen> Open(int port, string? url = "/pages/screen") =>
+    public static Task<Screen> Open(
+        int port,
+        string? url = "/pages/screen",
+        [System.Runtime.CompilerServices.CallerMemberName] string test = ""
+    )
+    {
+        // PROBE (#1301, not for main): which test runs, after which
+        previousTest = currentTest;
+        currentTest = test;
+        return Open2(port, url);
+    }
+
+    private static string currentTest = "none";
+    private static string previousTest = "none";
+    private static int hovers;
+    private static readonly System.Diagnostics.Stopwatch SinceClosed = new();
+
+    private static Task<Screen> Open2(int port, string? url) =>
         Start(new Screen(port), async screen =>
         {
             if (url is null)
@@ -635,6 +652,9 @@ internal sealed class Screen : IAsyncDisposable
         }
         // PROBE (#1301, not for main): what the thread of the windows got of the moves
         using var probe = new InputProbe(clock);
+        probe.Note(
+            $"hover #{++hovers} in {currentTest} after {previousTest}, {SinceClosed.ElapsedMilliseconds}ms after the last close; windows=[{ThreadWindows.Now()}]"
+        );
         var stickyWindow = WinRT.Interop.WindowNative.GetWindowHandle(sticky);
         probe.NoteWindowAt(target.X, target.Y, stickyWindow);
         var after = new List<string>();
@@ -1301,6 +1321,7 @@ internal sealed class Screen : IAsyncDisposable
         Desk.End();
         // The windows close on a later turn of the UI thread
         await Until("the stickies are closed", () => Desk.Stickies.Count == 0);
+        SinceClosed.Restart();
         server.Dispose();
         try
         {

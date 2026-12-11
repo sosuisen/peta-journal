@@ -20,6 +20,8 @@ $tests = Get-ChildItem "$here/PetaScreens.Tests/bin/Debug/*/win-x64/PetaScreens.
 if (-not $tests) { throw 'The screen tests are not built: run the checks of stickies-win first' }
 $dll = [IO.Path]::ChangeExtension($tests.FullName, '.dll')
 $probe = Join-Path ([IO.Path]::GetTempPath()) 'hover-probe.txt'
+# Every hover is written down, also those heard: what differs in those not heard shows then
+$env:HOVER_PROBE_ALL = '1'
 Remove-Item $probe -ErrorAction SilentlyContinue
 $failed = 0
 Push-Location $here
@@ -48,6 +50,7 @@ try {
 }
 $hovers = if (Test-Path $probe) { @(Get-Content $probe) } else { @() }
 $lost = @($hovers | Where-Object { $_ -match 'heard=False' })
+if (Test-Path $probe) { Copy-Item $probe "$here/hover-probe.txt" }
 Write-Host "runs=$Times failed=$failed hovers=$($hovers.Count) not heard=$($lost.Count)"
 $lost | ForEach-Object { Write-Host "  $_" }
 if ($failed -gt 0) { exit 1 }

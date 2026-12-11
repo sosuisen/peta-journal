@@ -60,6 +60,10 @@ on:
         description: Run them under coverlet, as the checks do
         type: boolean
         default: true
+      repeat_jobs:
+        description: The jobs to share the runs, as a JSON list of names, such as [1,2,3,4]
+        type: string
+        default: '[1]'
   pull_request:
   push:
     branches: [main]
@@ -447,6 +451,11 @@ jobs:
     needs: [plan, client-native-bridge-csharp, client-shell-http-csharp]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-win') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
     runs-on: windows-latest
+    # By hand with repeat, the runs can be shared by several jobs (repeat_jobs); else one job
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.repeat != '' && inputs.repeat_jobs || '[1]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -475,6 +484,12 @@ jobs:
           REPEAT_TIMES: ${{ inputs.repeat_times }}
           REPEAT_COVERED: ${{ inputs.repeat_covered }}
         run: pwsh -NoProfile -Command '$c = $env:REPEAT_COVERED -eq "true"; ./repeat.ps1 -Filter $env:REPEAT -Times $env:REPEAT_TIMES -Covered:$c'
+      - if: always() && github.event_name == 'workflow_dispatch' && inputs.repeat != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: hover-probe-${{ matrix.shard }}
+          path: client/apps/native-app/stickies-win/hover-probe.txt
+          if-no-files-found: ignore
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
   # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made
