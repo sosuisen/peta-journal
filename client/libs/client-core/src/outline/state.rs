@@ -92,6 +92,9 @@ pub struct OutlineState {
     awaiting_save: HashSet<String>,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
+    /// The item that the last focus request was for. It stays after the edit ends: the keys
+    /// that come in Read and in Select go back to it (`ops::edit::key_held`).
+    edited_last: Option<String>,
     focus_seq: u64,
     focus_order: Option<FocusOrder>,
     transcluded_trees: HashMap<String, Vec<ItemRef>>,
@@ -211,6 +214,11 @@ impl OutlineState {
     /// edit of it began since.
     pub fn entered_after(&self, item_id: &str, entered: u64) -> bool {
         matches!(&self.mode, Mode::Input { item_id: id, entered: e } if id == item_id && *e > entered)
+    }
+
+    /// The item that the last focus request was for, in any mode: the item edited last.
+    pub fn edited_last(&self) -> Option<&str> {
+        self.edited_last.as_deref()
     }
 
     pub fn focus_order(&self) -> Option<&FocusOrder> {
@@ -464,6 +472,9 @@ impl OutlineState {
         if let Some(request) = self.focus_request.as_mut().filter(|r| r.item_id == old_id) {
             request.item_id = new_id.to_string();
         }
+        if self.edited_last.as_deref() == Some(old_id) {
+            self.edited_last = Some(new_id.to_string());
+        }
         let order = self.focus_order.as_mut();
         if let Some(order) = order.filter(|o| o.item_id.as_deref() == Some(old_id)) {
             order.item_id = Some(new_id.to_string());
@@ -522,6 +533,7 @@ impl OutlineState {
     /// fourth step of ADR 120 makes it a step that moves the Input mode.
     pub fn ask_focus_on(&mut self, _key: &StepKey, item_id: &str, cursor: Option<usize>) {
         self.focus_seq += 1;
+        self.edited_last = Some(item_id.to_string());
         self.focus_request = Some(FocusRequest {
             seq: self.focus_seq,
             item_id: item_id.to_string(),

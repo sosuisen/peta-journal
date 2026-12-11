@@ -155,13 +155,10 @@ fn a_key_held_after_the_hold_ended_comes_back_with_an_order_to_the_edited_item()
     assert!(!h.view().outline.key_relay_holding);
 }
 
-// 編集中の項目がないときに預けたキーは、どこにも渡らず、コアは預からない。キーを受け取る欄がないためである。
+// まだどの項目も編集していないときに預けたキーは、どこにも渡らず、コアは預からない。キーを受け取る欄がないためである。
 #[test]
 fn a_key_held_with_no_item_edited_goes_nowhere() {
-    let mut h = harness();
-    h.send(Event::EditFinished {
-        item_id: "a".into(),
-    });
+    let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("b", 1, "body of b")]);
 
     h.send(Event::KeyHeld(key("x")));
 
@@ -189,16 +186,15 @@ fn a_key_held_after_the_edit_ended_comes_back_with_an_order_to_the_item_edited_l
 
     h.send(Event::KeyHeld(key("x")));
 
-    assert!(h.view().outline.key_relay_holding);
     assert_eq!(
         replayed(&h).last(),
         Some(&(Some("a".to_string()), vec!["x".to_string()]))
     );
 }
 
-// 項目の選択の画面に預けたキーは、選択に移る前に編集した項目にも渡らず、コアは預からない。返す先がないためである（ADR 104、3a「選択の画面に移ったとき」。ADR 120、決定8）。
+// 項目の選択の画面に預けたキーは、選択に移る前に編集した項目への注文で戻る（#1610。PR #1858の前の振る舞いに戻した）。
 #[test]
-fn a_key_held_while_items_are_selected_goes_nowhere_not_even_to_the_item_edited_last() {
+fn a_key_held_while_items_are_selected_comes_back_with_an_order_to_the_item_edited_last() {
     let mut h = clicked_a();
     h.send(Event::ShiftSelect {
         item_id: "a".into(),
@@ -206,9 +202,10 @@ fn a_key_held_while_items_are_selected_goes_nowhere_not_even_to_the_item_edited_
 
     h.send(Event::KeyHeld(key("x")));
 
-    assert!(!h.view().outline.key_relay_holding);
-    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
-    assert!(h.model.state.item_selection_mode());
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
 }
 
 /// The cursor of the last request to put the cursor in an editor, with its item.
