@@ -2498,12 +2498,19 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
     assert.equal(JOBS[job].dir, dir, job);
     assert.equal(JOBS[job].publishes, 'dist/apple', job);
     assert.deepEqual(JOBS[job].modules, [], job);
-    // The hook on a Mac runs them, as it ran generate.sh, which built the same before
+    // The hook on a Mac runs them, as it ran generate.sh, which built the same before. The job of
+    // the core with the journal inside also tests journal-core on a disk that takes two
+    // spellings for one name: the journal job runs on Linux only (#1658, 2026-12-11)
+    const tests =
+      job === 'client-shell-embedded-apple'
+        ? [[undefined, 'darwin', undefined, 'journal', undefined, 'cargo test -p journal-core --lib path_mapper && cargo test -p journal-core --test it spelling_on_disk']]
+        : [];
     assert.deepEqual(
       steps(job),
       [
         [true, 'darwin', undefined, undefined, undefined, 'rm -rf dist/apple'],
         [true, 'darwin', undefined, undefined, undefined, run],
+        ...tests,
       ],
       job,
     );

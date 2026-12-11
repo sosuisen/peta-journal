@@ -612,6 +612,16 @@ export const JOBS = {
     steps: [
       { does: 'prepare', publish: true, os: 'darwin', run: 'rm -rf dist/apple' },
       { does: 'build', publish: true, os: 'darwin', run: './pack-apple.sh' },
+      // The tests of journal-core on file names spelled another way. The disk of a Mac takes
+      // `notes.md` and `Notes.md` for one name, as Windows does; the journal job runs on Linux
+      // only, where they are two names. This job runs on macOS whenever journal-core changes
+      // (#1658; the developer decided, 2026-12-11)
+      {
+        does: 'test',
+        os: 'darwin',
+        cwd: 'journal',
+        run: 'cargo test -p journal-core --lib path_mapper && cargo test -p journal-core --test it spelling_on_disk',
+      },
     ],
   },
   // It was beta (ADR 092) until ADR 100 made a job stop a pull request only when what it depends
