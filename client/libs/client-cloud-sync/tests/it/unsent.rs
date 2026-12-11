@@ -334,7 +334,7 @@ fn a_copy_that_dropbox_made_and_that_changed_here_gets_no_copy_of_its_own() {
     assert_eq!(sync.texts(), texts(&[(english, "- b"), (japanese, "- b")]));
 }
 
-// クラウドのページの名前が、手元の名前と大文字小文字だけ違うときも、アプリの版は競合コピーとして手元の名前で残り、クラウドの版がクラウドの名前で置かれる。
+// クラウドのページの名前が、手元の名前と大文字小文字だけ違うときも、アプリの版は競合コピーとして手元の名前で残り、クラウドの版が、大文字小文字を区別するファイルシステムでは、クラウドの名前で置かれる。
 #[test]
 fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_spells_it_in_another_case() {
     let sync = Fixture::new();
@@ -342,10 +342,16 @@ fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_spells_it_in_another_
     sync.write("docs/notes.md", "- from the phone");
     let theirs = sync.cloud.file("docs/Notes.md", "- b");
     sync.download_since("c1", "c2", false, vec![theirs]);
+    // 大文字小文字を区別しないファイルシステム（Mac の既定の APFS、シミュレーター）では、クラウドの版は、ファイルシステムが持つ前の綴りのまま置かれる（手元の綴りを変えると、コアが別のページと見るため。#1658）。区別するファイルシステム（ext4、実機の iPhone）では、クラウドの名前で置かれる。Windows では、`is_same_file` が同じファイルと見ない（inode を比べるのは unix だけ）ので、前のファイルを消してから置き、区別しない NTFS でもクラウドの名前で置かれる。
+    let page = if cfg!(unix) && sync.takes_for_one_name("notes.md", "Notes.md") {
+        "docs/notes.md"
+    } else {
+        "docs/Notes.md"
+    };
     assert_eq!(
         sync.texts(),
         texts(&[
-            ("docs/Notes.md", "- b"),
+            (page, "- b"),
             (
                 "docs/notes (phone's conflicted copy).md",
                 "- from the phone"
@@ -354,7 +360,7 @@ fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_spells_it_in_another_
     );
 }
 
-// クラウドのページの名前が、手元の名前と文字の合成の形（NFC と NFD）だけ違うときも、アプリの版は競合コピーとして残り、クラウドの版がクラウドの名前で置かれる。
+// クラウドのページの名前が、手元の名前と文字の合成の形（NFC と NFD）だけ違うときも、アプリの版は競合コピーとして残り、クラウドの版が、合成の形を区別するファイルシステムでは、クラウドの名前で置かれる。
 #[test]
 fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_composes_its_letters() {
     let apart = "docs/\u{30d5}\u{3099}\u{30ed}\u{30af}\u{3099}.md";
@@ -365,8 +371,14 @@ fn a_page_that_changed_here_stays_as_a_copy_when_the_cloud_composes_its_letters(
     sync.write(apart, "- from the phone");
     let theirs = sync.cloud.file(composed, "- b");
     sync.download_since("c1", "c2", false, vec![theirs]);
+    // 合成の形だけが違う名前を 1 つと見るファイルシステム（APFS。実機の iPhone も Mac も）では、クラウドの版は、ファイルシステムが持つ前の形（NFD）のまま置かれる。コアは名前を NFC にそろえるので、ページは変わらない。別の名前と見るファイルシステム（ext4）では、クラウドの名前で置かれる。Windows では、`is_same_file` が同じファイルと見ない（inode を比べるのは unix だけ）ので、前のファイルを消してから置き、クラウドの名前で置かれる。
+    let page = if cfg!(unix) && sync.takes_for_one_name("\u{30d5}\u{3099}.md", "\u{30d6}.md") {
+        apart
+    } else {
+        composed
+    };
     assert_eq!(
         sync.texts(),
-        texts(&[(composed, "- b"), (copy, "- from the phone")])
+        texts(&[(page, "- b"), (copy, "- from the phone")])
     );
 }
