@@ -258,8 +258,6 @@ impl MarkdownFolder {
             };
         }
         let new = dir.join(last);
-        // The spelling that the file system keeps, when it takes the new one for the same name
-        let mut kept = None;
         // The same file under another spelling, as after it was renamed in the cloud
         if let Some(old) = child(&dir, last) {
             if aside {
@@ -269,21 +267,13 @@ impl MarkdownFolder {
             // replaced in one step: it always has a file
             if !is_same_file(&old, &new) {
                 let _ = fs::remove_file(old);
-            } else if old != new {
-                kept = Some(old);
             }
         }
-        fs::rename(part, &new)?;
-        // A rename over a file keeps the spelling that the file system holds (APFS: the case
-        // on a Mac and in the simulator, the composed or apart letters also on an iPhone), and
-        // the page would keep its old name. A second rename gives it the new spelling. The
-        // page has a file all along: the second rename only changes the name of the file that
-        // the first one put. When it fails, the file holds the new content under the old
-        // spelling, as every such download left it before (#1813). The error is not returned,
-        // as for the removal above: the download has put what it brought
-        if let Some(old) = kept {
-            let _ = fs::rename(old, new);
-        }
+        // A rename over a file keeps the spelling that the file system holds: on an iPhone the
+        // core puts the letters composed or apart into NFC, so it sees no change. The spelling
+        // here is not changed after it: on a file system that takes the case for one name, the
+        // core would take the file under its new spelling for another page (#1658)
+        fs::rename(part, new)?;
         Ok(())
     }
 
@@ -374,27 +364,27 @@ fn bottom_up(place: &Path) -> Vec<PathBuf> {
 mod tests {
     use super::*;
 
-    // 1つのファイルの2つの名前（ハードリンク）は、同じファイルと見なされる。大文字小文字や、文字の合成の形だけが違う名前を1つと見るファイルシステム（iOS）で、ページを先に消さずに、1回の名前の変更で置きかえるためである。ext4 ではその2つの名前が別のファイルになるので、ハードリンクで同じ形を作る。
+    // 1つのファイルの2つの名前（ハードリンク）は、同じファイルと見なされる。文字の合成の形だけが違う名前を1つと見るファイルシステム（実機の iPhone の APFS）や、大文字小文字だけが違う名前も1つと見るファイルシステム（Mac の既定の APFS、シミュレーター）で、ページを先に消さずに、1回の名前の変更で置きかえるためである。ext4 ではその2つの名前が別のファイルになるので、ハードリンクで同じ形を作る。
     #[test]
     fn two_names_of_one_file_are_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
         let page = dir.path().join("notes.md");
         fs::write(&page, "- a").unwrap();
         let other = dir.path().join("Notes.md");
-        // 大文字小文字を区別しないファイルシステム（macOS の APFS、iOS）では、`Notes.md` はもう同じファイルの名前である。守りたい場合そのものなので、そのまま確かめる。区別するファイルシステム（ext4）では、ハードリンクで同じ形を作る
+        // 大文字小文字を区別しないファイルシステム（Mac の既定の APFS。シミュレーターもその上で動く）では、`Notes.md` はもう同じファイルの名前なので、そのまま確かめる。区別するファイルシステム（ext4、実機の iPhone の APFS）では、ハードリンクで同じ形を作る
         if !other.exists() {
             fs::hard_link(&page, &other).unwrap();
         }
         assert!(is_same_file(&page, &other));
     }
 
-    // 中身が同じでも、別のファイルは同じファイルと見なされない。名前の大文字小文字を区別するファイルシステム（Android）では、古い名前のファイルを消してから置く。
+    // 中身が同じでも、別のファイルは同じファイルと見なされない。名前の大文字小文字を区別するファイルシステム（Android、実機の iPhone）では、古い名前のファイルを消してから置く。
     #[test]
     fn two_files_with_the_same_content_are_not_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
         let page = dir.path().join("notes.md");
         fs::write(&page, "- a").unwrap();
-        // 大文字小文字を区別するファイルシステム（ext4）では、大文字小文字だけが違う 2 つの名前で 2 つのファイルを作る。区別しないファイルシステム（macOS の APFS）では、その 2 つの名前は 1 つのファイルにしかなれないので、ほかの文字も違う名前で作る
+        // 大文字小文字を区別するファイルシステム（ext4）では、大文字小文字だけが違う 2 つの名前で 2 つのファイルを作る。区別しないファイルシステム（Mac の既定の APFS）では、その 2 つの名前は 1 つのファイルにしかなれないので、ほかの文字も違う名前で作る
         let other = if dir.path().join("Notes.md").exists() {
             dir.path().join("Notes copy.md")
         } else {
