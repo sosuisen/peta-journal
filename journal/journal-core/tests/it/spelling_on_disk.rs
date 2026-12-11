@@ -68,7 +68,7 @@ fn a_file_renamed_only_in_case_stays_one_page_under_the_new_name() {
     assert!(device.file("docs/d/Notes.md").contains(id.as_str()));
 }
 
-// ファイルの名前の大文字と小文字だけが変わって取り込まれたあと、ページを書き出しても、ファイルは新しい名前で残り、前の名前の記録は残らない。前の名前の記録が残ると、書き出しが、前の名前のファイルとして、区別しないファイルシステムでは同じファイルを消していた。
+// ファイルの名前の大文字と小文字だけが変わると、1回の走査で動いたものとして取り込まれ、記録は新しい名前だけにあり、そのあとページを書き出しても、ファイルは新しい名前で残る。前の名前の記録が残ると、書き出しが、前の名前のファイルとして、区別しないファイルシステムでは同じファイルを消していた。
 #[test]
 fn a_page_whose_file_was_renamed_only_in_case_is_written_under_the_new_name_only() {
     let dir = tempfile::tempdir().unwrap();
@@ -80,13 +80,15 @@ fn a_page_whose_file_was_renamed_only_in_case_is_written_under_the_new_name_only
         device.root.join("docs/d/Notes.md"),
     )
     .unwrap();
-    scan_past_the_wait(&device);
+    // The page is taken in as moved at once: no copy waits
+    device.scan();
+    let records = &device.core.file_sync_state;
+    assert!(records.find_by_path("docs/d/notes.md").unwrap().is_none());
+    assert!(records.find_by_path("docs/d/Notes.md").unwrap().is_some());
 
     device.edit(&id, "after the rename");
 
     assert!(device.file("docs/d/Notes.md").contains("after the rename"));
-    let old = device.core.file_sync_state.find_by_path("docs/d/notes.md");
-    assert!(old.unwrap().is_none());
     assert!(device.missing().is_empty());
 }
 
