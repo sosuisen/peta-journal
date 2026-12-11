@@ -15,6 +15,12 @@ final class SyncScreenTests: XCTestCase {
     /// test sees it go
     private static let download: TimeInterval = 6
 
+    // A failure takes a sample of the app on the CI (Hangs)
+    override class func setUp() {
+        super.setUp()
+        Hangs.watch()
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         root = FileManager.default.temporaryDirectory.appendingPathComponent("peta-\(UUID().uuidString)")

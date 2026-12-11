@@ -571,6 +571,29 @@ test('each shard of outliner-ios warms the simulator with the app once before th
   assert.match(warm, /xcrun simctl terminate "\$device" com\.sosuisha\.petajournal/);
 });
 
+// outliner-iosのシャードは、画面のテストが落ちたとき、テストがアプリを終える前に、アプリのスレッドのsampleを取る。待ちの時間切れは、アプリが止まっていたことがあり、止まった所が分からなかった（#1813）。画面のテストのクラスは、どれもそれを頼む。
+test('each shard of outliner-ios samples the app when a test of the screen fails', () => {
+  const dir = 'client/apps/native-app/outliner-ios';
+  const text = read(`${dir}/coverage.sh`);
+  const shard = text.match(/\nshard\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  const startAt = shard.indexOf('    watch_hangs "$hangs" "$udid" &\n');
+  const testAt = shard.indexOf('TEST_RUNNER_PETA_HANGS=$hangs caffeinate -dimsu xcodebuild test-without-building');
+  assert.ok(startAt > 0 && testAt > startAt, shard);
+  assert.ok(shard.indexOf('kill "$watcher" "$sampler"') > testAt, shard);
+  // The samples go with the shard, into the artifact of the CI
+  assert.match(shard, /\n {4}hangs=\$here\/\$dir\/hangs\n/);
+  const watch = text.match(/\nwatch_hangs\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(watch, /sample "\$pid" 3 -file "\$name\.sample\.txt"/);
+  assert.match(watch, /: >"\$name\.done"/);
+  const hangs = read(`${dir}/UITests/Hangs.swift`);
+  assert.match(hangs, /environment\["PETA_HANGS"\]/);
+  assert.match(hangs, /\.request"\)/);
+  assert.match(hangs, /\.done"\)/);
+  for (const file of readdirSync(join(ROOT, dir, 'UITests')).filter((f) => f.endsWith('Tests.swift'))) {
+    assert.match(read(`${dir}/UITests/${file}`), /override class func setUp\(\) \{\n {8}super\.setUp\(\)\n {8}Hangs\.watch\(\)\n/, file);
+  }
+});
+
 // Gradleのカバレッジのタスクは、9割未満で失敗し、了解したフォルダーを、JVMのテストと端末のテストの両方で測る。
 test('each gradle coverage task fails under the floor and measures the agreed folder with both kinds of tests', () => {
   for (const [script, expected] of Object.entries(GRADLE)) {
