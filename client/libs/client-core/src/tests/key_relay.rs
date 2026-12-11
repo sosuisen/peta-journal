@@ -250,9 +250,11 @@ fn edited_last_gone() -> Harness {
         place: crate::app::EditPlace::Unplaced,
     });
     h.take_focus();
+    assert_eq!(mode_of(&h), "Input(c)");
     h.send(Event::EditFinished {
         item_id: "c".into(),
     });
+    assert_eq!(mode_of(&h), "Read");
     crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
     assert_eq!(mode_of(&h), "Read");
     h.ui.clear();
@@ -291,6 +293,74 @@ fn keys_held_when_the_origin_and_the_item_edited_last_are_gone_leave_read_as_it_
 
     assert_eq!(mode_of(&h), "Read");
     assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+}
+
+// 注文した欄の編集が終わったとき、編集している項目がなく、最後に編集した項目も、預かりを始めた項目も消えていれば、Readのまま、キーはどこにも渡らない。消えた項目のInputに入らない（keys_back_to_the_edited_itemの道）。
+#[test]
+fn keys_held_when_the_ordered_field_ends_and_the_item_edited_last_is_gone_leave_read_as_it_is() {
+    let mut h = edited_last_gone();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("gone", Some(2)));
+    h.send(Event::KeyHeld(key("x")));
+    h.model.state.order_focus(Some("b"));
+    assert_eq!(mode_of(&h), "Read");
+
+    h.send(Event::EditFinished {
+        item_id: "b".into(),
+    });
+
+    assert_eq!(mode_of(&h), "Read");
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert!(!h.view().outline.key_relay_holding);
+}
+
+// 最後に編集した項目が、読み直しで新しいidの項目に置き換わり、古いidの項目がなくなったあと、Readに預けたキーは、古いidの項目への注文で戻らない。
+#[test]
+fn a_key_held_in_read_goes_nowhere_after_a_reading_replaced_the_item_edited_last() {
+    let mut h = clicked_a();
+    assert_eq!(mode_of(&h), "Input(a)");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert_eq!(mode_of(&h), "Read");
+    read_again(
+        &mut h,
+        vec![item("a-new", 1, "hello world"), item("b", 1, "body of b")],
+    );
+    assert_eq!(h.items_ids(), ["a-new", "b"]);
+    assert_eq!(mode_of(&h), "Read");
+    h.ui.clear();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert_eq!(mode_of(&h), "Read");
+}
+
+// 最後に編集した項目が消えたあと、項目の選択の画面に預けたキーは、どこにも渡らず、選択の画面のままである。
+#[test]
+fn a_key_held_in_select_goes_nowhere_when_the_item_edited_last_is_gone() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello world"), item("c", 1, "body of c")]);
+    h.send(Event::EditRequested {
+        item_id: "c".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    assert_eq!(mode_of(&h), "Input(c)");
+    h.send(Event::EditFinished {
+        item_id: "c".into(),
+    });
+    assert_eq!(mode_of(&h), "Read");
+    h.take(crate::outline::transition::Trigger::SeenRow { item: "a".into() });
+    assert_eq!(mode_of(&h), "Select");
+    crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
+    assert_eq!(mode_of(&h), "Select");
+    h.ui.clear();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert_eq!(mode_of(&h), "Select");
 }
 
 /// The cursor of the last request to put the cursor in an editor, with its item.
