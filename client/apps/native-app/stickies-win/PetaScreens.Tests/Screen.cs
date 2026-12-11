@@ -592,8 +592,9 @@ internal sealed class Screen : IAsyncDisposable
     /// mouse that stays still (#1301; microsoft-ui-xaml#12753 drops the first move after a
     /// window is shown). In the CI a menu entry heard no move in ten seconds, and a move sent
     /// again was heard at once. A real mouse never moves once and stops: the hand goes on
-    /// moving it a little. So the mouse goes to the place beside the target and back, until
-    /// the element hears it at the target (the developer chose this on 2026-12-11).
+    /// moving it a little. So the mouse goes to the place beside the target and back, one move
+    /// at a time, until the element hears it at the target (the developer chose this on
+    /// 2026-12-11).
     /// </para>
     /// </remarks>
     private static async Task Hover(
@@ -612,20 +613,30 @@ internal sealed class Screen : IAsyncDisposable
         );
         // Why beside it in the element: a move from before that comes late, after a press, stays
         // in the element and does not leave it (#1505). Windows may not tell of a move to where
-        // the mouse already is, so each try comes from beside the target
+        // the mouse already is, so the mouse goes beside the target and back
         var beside = HitAt(element, sticky, (target.X, target.Y + 1)).Contains(element)
             ? (target.X, target.Y + 1)
             : (target.X, target.Y - 1);
         var atTarget = HostPlace(element, sticky, target);
         var atBeside = HostPlace(element, sticky, beside);
         var heard = false;
-        // Only a move heard at the target counts: one heard beside it, or one from before at
-        // another place, is not where the click goes. A try ends with the mouse at the target
+        var atTargetNow = false;
+        var places = new List<string>();
+        // Only a move heard at the target counts, with the mouse still there: one heard beside
+        // it, or one from before at another place, is not where the click goes.
+        // Why the nearer of the two, not the very place: an absolute move counts in 65536ths of
+        // the screen, and WinUI hears the place in them, up to most of a pixel off (in the CI)
         var handler = new PointerEventHandler(
             (_, e) =>
             {
                 var place = e.GetCurrentPoint(null).Position;
-                if (Distance(place, atTarget) < Distance(atTarget, atBeside) / 2)
+                if (places.Count < 8)
+                    places.Add($"{place.X:0.##},{place.Y:0.##}");
+                if (
+                    atTargetNow
+                    && Distance(place, atTarget) < Distance(place, atBeside)
+                    && Distance(place, atTarget) < 2 * Distance(atTarget, atBeside)
+                )
                     heard = true;
             }
         );
@@ -657,31 +668,44 @@ internal sealed class Screen : IAsyncDisposable
             window.AddHandler(UIElement.PointerEnteredEvent, inWindow, true);
             window.AddHandler(UIElement.PointerMovedEvent, inWindow, true);
         }
+        // A try is one move to the target. Why one move at a time: two moves sent at once come
+        // in the same frame, and WinUI may hear only one of them
         var tries = 0;
-        var sinceTry = System.Diagnostics.Stopwatch.StartNew();
-        void Try()
+        var sinceMove = System.Diagnostics.Stopwatch.StartNew();
+        void Move()
         {
-            tries++;
-            UserInput.MoveTo(beside.Item1, beside.Item2);
-            UserInput.MoveTo(target.X, target.Y);
-            sinceTry.Restart();
+            atTargetNow = !atTargetNow;
+            if (atTargetNow)
+            {
+                tries++;
+                UserInput.MoveTo(target.X, target.Y);
+            }
+            else
+                UserInput.MoveTo(beside.Item1, beside.Item2);
+            sinceMove.Restart();
         }
         try
         {
-            Try();
+            // Windows may not tell of a move to where the mouse already is: then the first
+            // move goes beside
+            GetCursorPos(out var mouse);
+            atTargetNow = mouse.X == target.X && mouse.Y == target.Y;
+            Move();
             await Until(
                 "the element has heard the mouse",
                 () =>
                 {
                     if (heard)
                         return true;
-                    if (sinceTry.Elapsed >= Between)
-                        Try();
+                    if (sinceMove.Elapsed >= Between)
+                        Move();
                     return false;
                 },
                 () =>
                     $"{AtPlace(element, sticky, target)} {Hearing(element)} "
                     + $"tries={tries} beside={beside.Item1},{beside.Item2} "
+                    + $"target at {atTarget.X:0.##},{atTarget.Y:0.##} beside at {atBeside.X:0.##},{atBeside.Y:0.##} "
+                    + $"heard at=[{string.Join(" ", places)}] "
                     + $"its tree heard=[{string.Join(", ", tree)}] (root {root.GetType().Name}) "
                     + $"the sticky heard=[{(window == root ? "the same tree" : string.Join(", ", under))}]"
             );
@@ -702,9 +726,9 @@ internal sealed class Screen : IAsyncDisposable
     }
 
     /// <summary>
-    /// The time between two tries of <see cref="Hover"/>. Why this long: on a developer's PC the
+    /// The time between two moves of <see cref="Hover"/>. Why this long: on a developer's PC the
     /// element hears a move 15 to 30 ms after it is sent (2026-12-11). A shorter time would send
-    /// the next try before the first one is heard, as a matter of course: the tries would no
+    /// the next move before the last one is heard, as a matter of course: the tries would no
     /// longer tell how often WinUI dropped a move.
     /// </summary>
     private static readonly TimeSpan Between = TimeSpan.FromMilliseconds(100);
