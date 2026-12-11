@@ -167,19 +167,70 @@ pub fn sha256(content: &str) -> String {
     hex::encode(Sha256::digest(content.as_bytes()))
 }
 
-/// True when a file is at `other`, and it is not the file at `rel_path`. A file system that
-/// takes two spellings for one name (the case on a Mac and on Windows, the letters composed or
-/// apart on APFS) finds the file at `rel_path` under the other spelling too, after it was
-/// renamed to it: then no other file is there (#1658). The path the system gives back for
-/// each tells the two apart, as it has the spelling that the disk holds (`realpath` on a Mac,
-/// the final path of the handle on Windows; not tried on Windows yet). The standard library
-/// has no file id on Windows. When the path of a file there cannot be read, the file counts
-/// as another, as it did before: the page then waits as for a copy.
-pub fn another_file_at(root: &Path, other: &str, rel_path: &str) -> bool {
-    let other = root.join(other);
-    match std::fs::canonicalize(&other) {
-        Err(_) => other.exists(),
-        Ok(found) => std::fs::canonicalize(root.join(rel_path)).map_or(true, |file| file != found),
+/// True when something is at the path under its own spelling. A file system that takes two
+/// spellings for one name (the case on a Mac and on Windows) finds a file under the old
+/// spelling too, after it was renamed to another: then it is not there (#1658), as a watcher or
+/// a record that still holds the old path must learn. The letters composed or apart count as
+/// one spelling: the core puts names into NFC, and APFS may hold them in NFD.
+///
+/// The path that the system gives back (`canonicalize`) has the spelling that the disk holds:
+/// `realpath` on a Mac, the final path of the handle on Windows (not tried on Windows yet).
+/// Whenever it cannot tell, it answers as `exists()` does: through a symbolic link, or when a
+/// path cannot be read. A path wrongly taken as gone would have its page deleted.
+///
+/// It costs a `canonicalize` of the root and of the path, and a `symlink_metadata` of each
+/// part of the path: no folder is read.
+pub fn spelled_on_disk(root: &Path, rel_path: &str) -> bool {
+    let path = root.join(rel_path);
+    if !path.exists() {
+        return false;
+    }
+    let mut part = root.to_path_buf();
+    for name in rel_path.split('/') {
+        part.push(name);
+        if std::fs::symlink_metadata(&part).map_or(true, |m| m.file_type().is_symlink()) {
+            return true;
+        }
+    }
+    let (Ok(found), Ok(root)) = (std::fs::canonicalize(&path), std::fs::canonicalize(root)) else {
+        return true;
+    };
+    let Ok(found) = found.strip_prefix(&root) else {
+        return true;
+    };
+    let found: Vec<String> = found
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    spelling(rel_path, &found) != Spelling::Other
+}
+
+/// How the parts of a path compare with those the disk gave back for it
+#[derive(Debug, PartialEq, Eq)]
+pub enum Spelling {
+    /// The same names, the letters composed or apart counting as the same
+    Same,
+    /// The same names in another case: the disk holds the name under another spelling
+    Other,
+    /// Other names: a link in between, or the system answered something unknown
+    Unknown,
+}
+
+/// Compares the parts of the path asked for (`a/b.md`) with those the disk gave back for it
+pub fn spelling(asked: &str, found: &[String]) -> Spelling {
+    let asked: Vec<String> = asked.split('/').map(to_nfc).collect();
+    let found: Vec<String> = found.iter().map(|name| to_nfc(name)).collect();
+    if asked == found {
+        Spelling::Same
+    } else if asked.len() == found.len()
+        && asked
+            .iter()
+            .zip(&found)
+            .all(|(a, f)| a.to_lowercase() == f.to_lowercase())
+    {
+        Spelling::Other
+    } else {
+        Spelling::Unknown
     }
 }
 
@@ -360,36 +411,82 @@ mod tests {
         );
     }
 
-    // 2つの名前に別々のファイルがあれば、もう1つの名前には別のファイルがある。
+    // ディスクが返した名前が、尋ねた名前と同じなら、同じ綴りである。
     #[test]
-    fn two_files_are_another_file_to_each_other() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.md"), "- a").unwrap();
-        std::fs::write(dir.path().join("b.md"), "- a").unwrap();
-        assert!(another_file_at(dir.path(), "a.md", "b.md"));
+    fn the_same_names_are_the_same_spelling() {
+        assert_eq!(
+            spelling("docs/d/a.md", &names(&["docs", "d", "a.md"])),
+            Spelling::Same
+        );
     }
 
-    // もう1つの名前にファイルがなければ、別のファイルはない。
+    // 合成の形（NFC と NFD）だけが違う名前は、同じ綴りと数える。APFS は NFD で持つことがあり、コアは名前を NFC にそろえるので、違う綴りと数えると、ファイルが消えたことになる。
     #[test]
-    fn no_file_is_no_other_file() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("b.md"), "- a").unwrap();
-        assert!(!another_file_at(dir.path(), "a.md", "b.md"));
+    fn names_that_differ_only_in_composed_letters_are_the_same_spelling() {
+        let found = names(&["docs", "\u{30d5}\u{3099}", "\u{30d5}\u{3099}.md"]);
+        assert_eq!(
+            spelling("docs/\u{30d6}/\u{30d6}.md", &found),
+            Spelling::Same
+        );
     }
 
-    // 比べる名前にファイルがなくても、もう1つの名前のファイルは別のファイルである。
+    // 大文字と小文字だけが違う名前は、別の綴りである。ファイルの名前でも、フォルダーの名前でも同じである。
     #[test]
-    fn a_file_is_another_file_when_the_one_to_compare_is_gone() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.md"), "- a").unwrap();
-        assert!(another_file_at(dir.path(), "a.md", "b.md"));
+    fn names_that_differ_only_in_case_are_another_spelling() {
+        assert_eq!(
+            spelling("docs/d/notes.md", &names(&["docs", "d", "Notes.md"])),
+            Spelling::Other
+        );
+        assert_eq!(
+            spelling("docs/d/notes.md", &names(&["docs", "D", "notes.md"])),
+            Spelling::Other
+        );
     }
 
-    // 同じファイルの、大文字と小文字だけが違う名前には、別のファイルはない。区別しないファイルシステム（Mac、Windows）では、前の名前でも同じファイルが見えるので、ここを確かめる。区別するファイルシステム（ext4）では、前の名前にファイルがないので、上のテストと同じ枝になる。
+    // ほかの名前や、数の違う名前は、分からないものである（間にリンクがあるなど）。
     #[test]
-    fn the_same_file_under_another_case_is_no_other_file() {
+    fn other_names_are_unknown() {
+        assert_eq!(
+            spelling("docs/d/a.md", &names(&["docs", "d", "b.md"])),
+            Spelling::Unknown
+        );
+        assert_eq!(
+            spelling("docs/d/a.md", &names(&["elsewhere", "docs", "d", "a.md"])),
+            Spelling::Unknown
+        );
+    }
+
+    // 区別しないファイルシステムで、名前の大文字と小文字だけが変わったファイルは、前の綴りにはない。区別するファイルシステム（ext4）では、前の綴りにファイルがないので、同じ答えになる。
+    #[test]
+    fn a_file_renamed_only_in_case_is_not_under_the_old_spelling() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("Notes.md"), "- a").unwrap();
-        assert!(!another_file_at(dir.path(), "notes.md", "Notes.md"));
+        std::fs::create_dir(dir.path().join("docs")).unwrap();
+        std::fs::write(dir.path().join("docs/Notes.md"), "- a").unwrap();
+        assert!(spelled_on_disk(dir.path(), "docs/Notes.md"));
+        assert!(!spelled_on_disk(dir.path(), "docs/notes.md"));
+    }
+
+    // ないパスには、ファイルはない。
+    #[test]
+    fn nothing_is_at_a_path_with_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!spelled_on_disk(dir.path(), "docs/a.md"));
+    }
+
+    // シンボリックリンクを通るパスは、exists() と同じく、あると答える。リンクの先の名前は、尋ねた名前と違ってよいからである。
+    #[cfg(unix)]
+    #[test]
+    fn a_path_through_a_link_is_there_as_exists_says() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("docs")).unwrap();
+        std::fs::write(dir.path().join("docs/Notes.md"), "- a").unwrap();
+        std::os::unix::fs::symlink("Notes.md", dir.path().join("docs/link.md")).unwrap();
+        std::os::unix::fs::symlink("docs", dir.path().join("linked")).unwrap();
+        assert!(spelled_on_disk(dir.path(), "docs/link.md"));
+        assert!(spelled_on_disk(dir.path(), "linked/Notes.md"));
+    }
+
+    fn names(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|p| p.to_string()).collect()
     }
 }

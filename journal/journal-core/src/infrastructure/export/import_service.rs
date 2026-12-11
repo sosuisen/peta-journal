@@ -184,7 +184,8 @@ impl MarkdownImportService {
             return Outcome::Ignored;
         };
         let file = root.join(rel_path);
-        if !file.is_file() {
+        // Under its own spelling: a watcher gives the old path of a file renamed in case too
+        if !file.is_file() || !path_mapper::spelled_on_disk(root, rel_path) {
             self.sync_waiting_for(root, rel_path);
             return Outcome::Missing;
         }
@@ -263,7 +264,7 @@ impl MarkdownImportService {
         loc: &PageLocation,
     ) -> Result<Outcome, AppError> {
         let file = root.join(rel_path);
-        if !file.is_file() {
+        if !file.is_file() || !path_mapper::spelled_on_disk(root, rel_path) {
             return Ok(Outcome::Ignored);
         }
         let page_path = path_mapper::to_rel_path(&loc.page_type, &loc.dir_path, &loc.name);
@@ -559,9 +560,7 @@ impl MarkdownImportService {
     /// would count as deleted files otherwise, and the page would be offered for deletion.
     fn forget_old_paths(&self, root: &Path, rel_path: &str, page: &Page) -> Result<(), AppError> {
         for old in self.file_sync_state.find_by_page_id(&page.id)? {
-            if old.rel_path != rel_path
-                && !path_mapper::another_file_at(root, &old.rel_path, rel_path)
-            {
+            if old.rel_path != rel_path && !path_mapper::spelled_on_disk(root, &old.rel_path) {
                 self.file_sync_state.delete_by_path(&old.rel_path)?;
             }
         }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::common::{client, start, write_file_of, TestServer};
+use crate::common::{client, start, TestServer};
 
 async fn config_of(server: &TestServer) -> Value {
     client()
@@ -44,7 +44,7 @@ async fn a_throw_away_server_keeps_its_pages_under_its_folder_whatever_the_confi
         .page_service
         .get_or_create_doc(Some("kept-inside"), Some(""))
         .unwrap();
-    write_file_of(&server.state(), page.page.id.as_str());
+    server.state().export.process_export_queue();
     assert!(
         server.root.join("markdown/docs/kept-inside.md").is_file(),
         "{}",

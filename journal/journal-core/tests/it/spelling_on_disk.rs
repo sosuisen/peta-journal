@@ -109,8 +109,7 @@ fn a_file_renamed_to_letters_apart_stays_the_same_page() {
         &format!("{composed}.md"),
         &format!("{apart}.md"),
     ) {
-        // 合成の形を区別するファイルシステム（ext4、NTFS）では、コアは名前をNFCにそろえてから開くので、NFDの名前のファイルを読めない（この直しの前から）。この場合は、2つの名前を同じと見るファイルシステム（APFS）でだけ確かめられる
-        assert!(!apart_file.exists());
+        // 合成の形を区別するファイルシステム（ext4、NTFS）では、コアは名前をNFCにそろえてから開くので、NFDの名前のファイルを読めない（この直しの前から）。この場合は、2つの名前を同じと見るファイルシステム（APFS）でだけ確かめられる。綴りの比べ方そのものは、path_mapperの単体テストが、どのファイルシステムでも確かめる
         return;
     }
 
@@ -123,4 +122,26 @@ fn a_file_renamed_to_letters_apart_stays_the_same_page() {
         Outcome::Unchanged
     );
     assert!(device.missing().is_empty());
+}
+
+// ファイルの名前の大文字と小文字だけが変わり、新しい名前で取り込まれたあと、前の名前でも取り込みを頼まれても（watcherは変更の前と後の両方のパスを渡す）、ページは新しい名前のまま1つで、記録も1つである。
+#[test]
+fn a_file_renamed_only_in_case_stays_under_the_new_name_when_the_old_name_is_synced_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::new(dir.path());
+    let id = device.doc("notes");
+    device.export();
+    std::fs::rename(
+        device.root.join("docs/d/notes.md"),
+        device.root.join("docs/d/Notes.md"),
+    )
+    .unwrap();
+
+    device.sync("docs/d/Notes.md");
+    device.sync("docs/d/notes.md");
+
+    assert_eq!(pages_in_d(&device), vec![format!("{id} Notes")]);
+    let records = device.core.file_sync_state.find_by_page_id(&id).unwrap();
+    let paths: Vec<_> = records.into_iter().map(|r| r.rel_path).collect();
+    assert_eq!(paths, ["docs/d/Notes.md"]);
 }
