@@ -179,9 +179,9 @@ fn clicked_a() -> Harness {
     h
 }
 
-// 編集を終えたあとの読む画面に預けたキーは、最後に編集した項目にも渡らず、コアは預からない。返す先がないためである（ADR 104、3a。ADR 120、決定8）。
+// 編集を終えたあとのReadに預けたキーは、最後に編集した項目への注文で戻る。入力欄が外れたあとにシェルが預けたキーを、捨てないためである（#1610。PR #1858の前の振る舞いに戻した）。
 #[test]
-fn a_key_held_after_the_edit_ended_goes_nowhere_not_even_to_the_item_edited_last() {
+fn a_key_held_after_the_edit_ended_comes_back_with_an_order_to_the_item_edited_last() {
     let mut h = clicked_a();
     h.send(Event::EditFinished {
         item_id: "a".into(),
@@ -189,9 +189,11 @@ fn a_key_held_after_the_edit_ended_goes_nowhere_not_even_to_the_item_edited_last
 
     h.send(Event::KeyHeld(key("x")));
 
-    assert!(!h.view().outline.key_relay_holding);
-    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
-    assert!(h.model.state.input_item_id().is_none());
+    assert!(h.view().outline.key_relay_holding);
+    assert_eq!(
+        replayed(&h).last(),
+        Some(&(Some("a".to_string()), vec!["x".to_string()]))
+    );
 }
 
 // 項目の選択の画面に預けたキーは、選択に移る前に編集した項目にも渡らず、コアは預からない。返す先がないためである（ADR 104、3a「選択の画面に移ったとき」。ADR 120、決定8）。
