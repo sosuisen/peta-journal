@@ -167,6 +167,19 @@ pub fn sha256(content: &str) -> String {
     hex::encode(Sha256::digest(content.as_bytes()))
 }
 
+/// True when a file is at `other`, and it is not the file at `rel_path`. A file system that
+/// takes two spellings for one name (the case on a Mac and on Windows, the letters composed or
+/// apart on APFS) finds the file at `rel_path` under the other spelling too, after it was
+/// renamed to it: then no other file is there (#1658). The path the system gives back for
+/// each tells the two apart, as it has the spelling that the disk holds (`realpath` on a Mac,
+/// the final path of the handle on Windows). The standard library has no file id on Windows.
+pub fn another_file_at(root: &Path, other: &str, rel_path: &str) -> bool {
+    match std::fs::canonicalize(root.join(other)) {
+        Err(_) => false,
+        Ok(found) => std::fs::canonicalize(root.join(rel_path)).map_or(true, |file| file != found),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,5 +355,38 @@ mod tests {
             sha256("日記"),
             "1130700ce280eec8eec08ee99239f1525c027d5ac3f307387aebad224b756ceb"
         );
+    }
+
+    // 2つの名前に別々のファイルがあれば、もう1つの名前には別のファイルがある。
+    #[test]
+    fn two_files_are_another_file_to_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "- a").unwrap();
+        std::fs::write(dir.path().join("b.md"), "- a").unwrap();
+        assert!(another_file_at(dir.path(), "a.md", "b.md"));
+    }
+
+    // もう1つの名前にファイルがなければ、別のファイルはない。
+    #[test]
+    fn no_file_is_no_other_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("b.md"), "- a").unwrap();
+        assert!(!another_file_at(dir.path(), "a.md", "b.md"));
+    }
+
+    // 比べる名前にファイルがなくても、もう1つの名前のファイルは別のファイルである。
+    #[test]
+    fn a_file_is_another_file_when_the_one_to_compare_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "- a").unwrap();
+        assert!(another_file_at(dir.path(), "a.md", "b.md"));
+    }
+
+    // 同じファイルの、大文字と小文字だけが違う名前には、別のファイルはない。区別しないファイルシステム（Mac、Windows）では、前の名前でも同じファイルが見えるので、ここを確かめる。区別するファイルシステム（ext4）では、前の名前にファイルがないので、上のテストと同じ枝になる。
+    #[test]
+    fn the_same_file_under_another_case_is_no_other_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Notes.md"), "- a").unwrap();
+        assert!(!another_file_at(dir.path(), "notes.md", "Notes.md"));
     }
 }

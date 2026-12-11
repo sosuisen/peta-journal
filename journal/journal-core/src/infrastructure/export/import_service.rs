@@ -554,11 +554,14 @@ impl MarkdownImportService {
         })
     }
 
-    /// Drops the sync state of the files the moved page had before, when they are gone. They
+    /// Drops the sync state of the files the moved page had before, when they are gone: no
+    /// other file is there, as after a rename to another spelling of the same name. They
     /// would count as deleted files otherwise, and the page would be offered for deletion.
     fn forget_old_paths(&self, root: &Path, rel_path: &str, page: &Page) -> Result<(), AppError> {
         for old in self.file_sync_state.find_by_page_id(&page.id)? {
-            if old.rel_path != rel_path && !root.join(&old.rel_path).exists() {
+            if old.rel_path != rel_path
+                && !path_mapper::another_file_at(root, &old.rel_path, rel_path)
+            {
                 self.file_sync_state.delete_by_path(&old.rel_path)?;
             }
         }

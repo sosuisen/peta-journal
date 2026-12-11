@@ -99,7 +99,7 @@ impl PageMatcher {
                         write_back: false,
                     }));
                 }
-                if !root.join(&current_rel).exists() {
+                if !path_mapper::another_file_at(root, &current_rel, rel_path) {
                     tracing::info!("Page {} moved: {current_rel} -> {rel_path}", p.id);
                     return Ok(Matched::Page(PageMatch {
                         page: p,
