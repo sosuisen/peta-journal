@@ -278,7 +278,7 @@ impl World {
     ) -> World {
         let mut model = Model::default();
         let shown = items.iter().map(|(id, body)| item(id, 1, body)).collect();
-        crate::ops::steps::set_items(&mut model, shown);
+        let _ = crate::ops::steps::set_items(&mut model, shown);
         model.screen = crate::app::Screen::Page(crate::app::PageState {
             page_name: "test-page".into(),
             page: Some(Page {

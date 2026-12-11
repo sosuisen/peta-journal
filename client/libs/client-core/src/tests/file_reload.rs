@@ -77,7 +77,6 @@ fn an_edited_item_typed_into_keeps_its_typed_body() {
 fn an_item_left_with_unsaved_typing_keeps_its_typed_body() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "typed here");
-    h.saved_and_left("a");
     server_has(&mut h, vec![item("a", 1, "from the file")]);
 
     file_changed(&mut h);
@@ -414,15 +413,14 @@ fn an_edit_requested_with_the_old_id_after_the_new_id_came_edits_the_new_id() {
     assert!(!h.model.state.is_editing("b"));
 }
 
-// 古いidの項目から次の項目へ移ると、新しいidの項目の編集が終わる（#1612）。
+// 古いidの項目から矢印で次の項目へ移ると、新しいidの項目の編集が終わる（#1612）。
 #[test]
-fn an_editor_switched_from_the_old_id_after_the_new_id_came_ends_the_edit_of_the_new_id() {
+fn an_arrow_from_the_old_id_after_the_new_id_came_ends_the_edit_of_the_new_id() {
     let mut h = lost_while_typed("typed here");
     file_changed(&mut h);
 
-    h.send(Event::EditorSwitched {
-        from_id: "b".into(),
-        to_id: "c".into(),
+    h.send(Event::NavigateDown {
+        item_id: "b".into(),
         cursor: 0,
     });
 
@@ -599,7 +597,7 @@ fn a_change_by_another_client_reloads_the_page() {
 fn the_items_of_a_page_drop_the_edit_marks_of_the_items_not_in_it() {
     let (mut h, _) = started_with_a_page();
     h.edit_item("item-of-the-page-left");
-    crate::ops::steps::set_items(&mut h.model, vec![item("a", 1, "")]);
+    let _ = crate::ops::steps::set_items(&mut h.model, vec![item("a", 1, "")]);
     assert!(!h.model.state.is_editing("item-of-the-page-left"));
 
     changed_by(&mut h, &ClientId::new());

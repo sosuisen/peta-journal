@@ -87,9 +87,13 @@ pub struct OutlineState {
     /// The number of the last time the Input mode was entered (`Mode::Input.entered`, ADR 120,
     /// 1). It does not count again when another page opens.
     entered: u64,
-    /// The items whose edit ended, but whose save the server has not answered yet (ADR 119).
-    /// They show as edited still: the core keeps what the server has not confirmed (ADR 104).
-    awaiting_save: HashSet<String>,
+    /// The items whose edit ended, but whose save the server has not answered yet (ADR 119),
+    /// each with the number of the save it awaits (ADR 120, 6). They show as edited still: the
+    /// core keeps what the server has not confirmed (ADR 104).
+    awaiting_save: HashMap<String, u64>,
+    /// The number of the last step taken: an item that awaits its save in a step takes it as
+    /// the number of its save. It does not count again when another page opens.
+    steps_taken: u64,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
     focus_seq: u64,
@@ -138,14 +142,14 @@ impl OutlineState {
         let input = self.input_item_id().map(str::to_string);
         input
             .into_iter()
-            .chain(self.awaiting_save.iter().cloned())
+            .chain(self.awaiting_save.keys().cloned())
             .collect()
     }
 
     /// True for the item that takes the keys, and for an item awaiting its save: both show as
     /// edited.
     pub fn is_editing(&self, item_id: &str) -> bool {
-        self.input_item_id() == Some(item_id) || self.awaiting_save.contains(item_id)
+        self.input_item_id() == Some(item_id) || self.awaiting_save.contains_key(item_id)
     }
 
     /// The item that takes the keys, while one is edited.
@@ -169,8 +173,9 @@ impl OutlineState {
         }
     }
 
-    /// The items whose edit ended, but whose save the server has not answered yet.
-    pub fn awaiting_save(&self) -> &HashSet<String> {
+    /// The items whose edit ended, but whose save the server has not answered yet, with the
+    /// number of the save that each awaits.
+    pub fn awaiting_save(&self) -> &HashMap<String, u64> {
         &self.awaiting_save
     }
 
@@ -200,17 +205,6 @@ impl OutlineState {
     /// The number of the last focus request: a request made later has a greater one.
     pub fn focus_seq(&self) -> u64 {
         self.focus_seq
-    }
-
-    /// The number of the last time the Input mode was entered (ADR 120, 1).
-    pub fn entered_so_far(&self) -> u64 {
-        self.entered
-    }
-
-    /// True when the item is the item of the Input mode, entered after the time `entered`: an
-    /// edit of it began since.
-    pub fn entered_after(&self, item_id: &str, entered: u64) -> bool {
-        matches!(&self.mode, Mode::Input { item_id: id, entered: e } if id == item_id && *e > entered)
     }
 
     pub fn focus_order(&self) -> Option<&FocusOrder> {
@@ -505,26 +499,20 @@ impl OutlineState {
     /// transition makes, for the tests of the check of the invariants of the modes.
     #[cfg(test)]
     pub fn force_await_save(&mut self, item_id: &str) {
-        self.awaiting_save.insert(item_id.to_string());
+        self.awaiting_save.insert(item_id.to_string(), 0);
     }
 
     /// Asks the shell to focus the editor of the item of the Input mode, with the cursor that
     /// it opens with: the entry action of a step (ADR 120, 4). Nothing happens out of the Input
     /// mode. Only `ops::steps` has the key, so a request goes to no other item.
-    pub fn ask_focus(&mut self, key: &StepKey, cursor: Option<usize>) {
-        if let Some(item_id) = self.input_item_id().map(str::to_string) {
-            self.ask_focus_on(key, &item_id, cursor);
-        }
-    }
-
-    /// Asks the shell to focus the editor of the item, whether or not it is the item of the
-    /// Input mode. PROVISIONAL(ADR 120, paste): only the answer to a paste asks so, until the
-    /// fourth step of ADR 120 makes it a step that moves the Input mode.
-    pub fn ask_focus_on(&mut self, _key: &StepKey, item_id: &str, cursor: Option<usize>) {
+    pub fn ask_focus(&mut self, _key: &StepKey, cursor: Option<usize>) {
+        let Some(item_id) = self.input_item_id().map(str::to_string) else {
+            return;
+        };
         self.focus_seq += 1;
         self.focus_request = Some(FocusRequest {
             seq: self.focus_seq,
-            item_id: item_id.to_string(),
+            item_id,
             cursor,
             text: None,
         });
@@ -590,7 +578,8 @@ impl OutlineState {
             self.entered = self.entered.max(entered);
         }
         self.mode = step.mode.clone();
-        step.saves.clone().apply_to(&mut self.awaiting_save);
+        self.steps_taken += 1;
+        (step.saves.clone()).apply_to(&mut self.awaiting_save, self.steps_taken);
         Some(step)
     }
 
@@ -717,6 +706,7 @@ mod tests {
         trees.insert("old".into(), vec![plain_item("old", 1, "typed")]);
         state.set_transcluded_trees(trees);
         take_on(&mut state, Trigger::Edit { item: "a".into() });
+        take_on_unsaved(&mut state, Trigger::Edit { item: "old".into() });
         take_on_at(&mut state, Trigger::Edit { item: "old".into() }, Some(3));
         state.order_focus(Some("old"));
 
@@ -741,13 +731,14 @@ mod tests {
         let mut state = OutlineState::default();
         let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
         take_on(&mut state, Trigger::Edit { item: "a".into() });
-        take_on(&mut state, Trigger::Edit { item: "b".into() });
+        take_on_unsaved(&mut state, Trigger::Edit { item: "b".into() });
         take_on_unsaved(&mut state, Trigger::EditEnded { item: "b".into() });
 
         let gone = state.set_items(vec![plain_item("b", 1, "")]);
         take_on(&mut state, gone);
 
-        assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
+        let awaiting: Vec<&String> = state.awaiting_save().keys().collect();
+        assert_eq!(awaiting, ["b"]);
     }
 
     // 項目を消すと、消した項目の保存待ちの印は消え、ほかの項目の印は残る。
@@ -756,13 +747,14 @@ mod tests {
         let mut state = OutlineState::default();
         let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
         take_on(&mut state, Trigger::Edit { item: "a".into() });
-        take_on(&mut state, Trigger::Edit { item: "b".into() });
+        take_on_unsaved(&mut state, Trigger::Edit { item: "b".into() });
         take_on_unsaved(&mut state, Trigger::EditEnded { item: "b".into() });
 
         let gone = state.delete_items(&["a".to_string()]);
         take_on(&mut state, gone);
 
-        assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
+        let awaiting: Vec<&String> = state.awaiting_save().keys().collect();
+        assert_eq!(awaiting, ["b"]);
     }
 
     // ほかの項目を編集しているときは、付け替えても、編集中の項目、フォーカスの求め、エディタを開く指示はそのままである。

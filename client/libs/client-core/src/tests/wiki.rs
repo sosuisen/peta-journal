@@ -206,7 +206,7 @@ fn a_pick_for_an_item_that_is_gone_only_closes_the_popup() {
     offers(&mut h, &["Todo"]);
     typed_in_link(&mut h, "To");
     h.fire_timers();
-    crate::ops::steps::set_items(&mut h.model, vec![]);
+    let _ = crate::ops::steps::set_items(&mut h.model, vec![]);
     h.send(Event::WikiPick {
         title: "Todo".into(),
     });

@@ -3,33 +3,65 @@
 //! call from anywhere else does not compile.
 //!
 //! The step that `transition` returns holds its exit action and its entry action (ADR 120, 2).
-//! This module carries out the entry action (ADR 120, 4): only it asks the shell to focus the
-//! editor of an item. It does not carry out the exit action yet: the handlers of the events
-//! still save themselves, as before; the fourth step of ADR 120 moves it here.
+//! This module carries out both: only it asks the shell to focus the editor of an item (ADR
+//! 120, 4), and only it sends the save of the item that the Input mode leaves (ADR 120, 5).
+//! Besides them, it sends one save more: that of an item whose text needs a save while it is
+//! not the item of the Input mode (`Trigger::SaveLeft`).
 
-use crate::app::Model;
+use crate::app::{done, Cmd, Model};
 use crate::model::Item;
-use crate::outline::transition::{Entry, Step, Trigger};
+use crate::ops::edit;
+use crate::outline::mode::Mode;
+use crate::outline::transition::{Entry, Exit, Step, Trigger};
 use crate::outline::OutlineState;
+use crux_core::Command;
 
 /// The key that `OutlineState::apply` takes. Only this module makes one.
 pub struct StepKey(());
 
 const KEY: StepKey = StepKey(());
 
-/// Takes the step of `trigger`, with no cursor. Returns the step taken; None when it does not
-/// happen, and nothing changed.
-pub fn take(model: &mut Model, trigger: Trigger) -> Option<Step> {
+/// Takes the step of `trigger`, with no cursor. Returns the command of its actions; nothing
+/// when the step does not happen, and nothing changed.
+pub fn take(model: &mut Model, trigger: Trigger) -> Cmd {
     take_at(model, trigger, None)
 }
 
 /// Takes the step of `trigger`, and carries out its entry action with the cursor `cursor`, in
 /// characters of the Markdown of the item of the Input mode (ADR 120, 2: the cursor is in no
-/// trigger and no step). Returns the step taken; None when it does not happen, and nothing
-/// changed.
-pub fn take_at(model: &mut Model, trigger: Trigger, cursor: Option<usize>) -> Option<Step> {
+/// trigger and no step). Returns the command of its actions; nothing when the step does not
+/// happen, and nothing changed.
+pub fn take_at(model: &mut Model, trigger: Trigger, cursor: Option<usize>) -> Cmd {
+    try_take_at(model, trigger, cursor).unwrap_or_else(done)
+}
+
+/// Takes the step of `trigger`, as `take` does. None when the step does not happen, and
+/// nothing changed.
+#[must_use]
+pub fn try_take(model: &mut Model, trigger: Trigger) -> Option<Cmd> {
+    try_take_at(model, trigger, None)
+}
+
+/// Takes the step of `trigger`, as `take_at` does. None when the step does not happen, and
+/// nothing changed.
+#[must_use]
+fn try_take_at(model: &mut Model, trigger: Trigger, cursor: Option<usize>) -> Option<Cmd> {
     let unsaved = unsaved(model);
-    take_on_state(&mut model.state, trigger, unsaved, cursor)
+    let left = model.state.input_item_id().map(str::to_string);
+    let saved_left = match &trigger {
+        Trigger::SaveLeft { item } => Some(item.clone()),
+        _ => None,
+    };
+    let step = take_on_state(&mut model.state, trigger, unsaved, cursor)?;
+    let exit = match left {
+        Some(left) => exit(model, &step, &left),
+        None => done(),
+    };
+    let save_left = match saved_left {
+        Some(item) => edit::send_save(model, &item, save_awaited(model, &item)),
+        None => done(),
+    };
+    Some(Command::all([exit, save_left]))
 }
 
 /// Takes the step of `trigger` on the outline state, and carries out its entry action.
@@ -54,21 +86,46 @@ fn enter(state: &mut OutlineState, step: &Step, cursor: Option<usize>) {
     }
 }
 
-/// Moves the cursor to `cursor` in the item `item_id`, when it is the item of the Input mode
-/// (`Trigger::Cursor`, ADR 120, 4). Nothing happens for another item: the cursor goes nowhere
-/// but into the item edited.
-pub fn move_cursor(model: &mut Model, item_id: &str, cursor: usize) {
-    if model.state.input_item_id() == Some(item_id) {
-        take_at(model, Trigger::Cursor, Some(cursor));
+/// The exit action of `step` on the item `left`, the item of the Input mode before it (ADR
+/// 120, 5). `Save` sends the text of the item that needs a save, with the number of the save
+/// that it awaits now, if it does. `Discard` drops the typed text, unsaved. The list of the
+/// page names of the item closes when the step leaves the Input mode.
+fn exit(model: &mut Model, step: &Step, left: &str) -> Cmd {
+    let stays = matches!(&step.mode, Mode::Input { item_id, .. } if item_id == left);
+    match step.exit {
+        Exit::None => done(),
+        Exit::Save => edit::exit_save(model, left, save_awaited(model, left)),
+        Exit::Discard => edit::exit_discard(model, left, !stays),
     }
 }
 
-/// Asks the shell to focus the editor of the item, at `cursor`, whether or not it is the item
-/// of the Input mode. PROVISIONAL(ADR 120, paste): the answer to a paste puts the cursor into
-/// the last item pasted, and leaves the Input mode where it is. The fourth step of ADR 120
-/// makes that answer a step that moves the Input mode, and this goes.
-pub fn focus_off_input(model: &mut Model, item_id: &str, cursor: usize) {
-    model.state.ask_focus_on(&KEY, item_id, Some(cursor));
+/// The number of the save that the item awaits, if it does.
+fn save_awaited(model: &Model, item_id: &str) -> Option<u64> {
+    model.state.awaiting_save().get(item_id).copied()
+}
+
+/// Moves the cursor to `cursor` in the item `item_id`, when it is the item of the Input mode
+/// (`Trigger::Cursor`, ADR 120, 4). Nothing happens for another item: the cursor goes nowhere
+/// but into the item edited.
+pub fn move_cursor(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
+    match model.state.input_item_id() == Some(item_id) {
+        true => take_at(model, Trigger::Cursor, Some(cursor)),
+        false => done(),
+    }
+}
+
+/// Puts the cursor at `cursor` in the item `item_id`: it moves in the item of the Input mode,
+/// and the edit of any other item begins there (ADR 120, 4). As for the answer to a paste,
+/// which puts the cursor after the text pasted, in the item pasted into or in the last item
+/// that the paste made.
+pub fn place_cursor(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
+    let trigger = match model.state.input_item_id() == Some(item_id) {
+        true => Trigger::Cursor,
+        false => Trigger::Edit {
+            item: item_id.to_string(),
+        },
+    };
+    take_at(model, trigger, Some(cursor))
 }
 
 /// True when `trigger` would take a step now. Nothing changes.
@@ -78,26 +135,25 @@ pub fn allows(model: &Model, trigger: &Trigger) -> bool {
 
 /// `Context.unsaved`: true when the item of the Input mode has text that needs a save.
 fn unsaved(model: &Model) -> bool {
-    (model.state.input_item_id())
-        .is_some_and(|item_id| crate::ops::edit::needs_save(model, item_id))
+    (model.state.input_item_id()).is_some_and(|item_id| edit::needs_save(model, item_id))
 }
 
 /// Replaces the items of the outline, and drops the edit marks of the items gone.
-pub fn set_items(model: &mut Model, items: Vec<Item>) {
+pub fn set_items(model: &mut Model, items: Vec<Item>) -> Cmd {
     let gone = model.state.set_items(items);
-    take(model, gone);
+    take(model, gone)
 }
 
 /// Deletes the items from the outline, and takes the step of the items gone.
-pub fn delete_items(model: &mut Model, item_ids: &[String]) {
+pub fn delete_items(model: &mut Model, item_ids: &[String]) -> Cmd {
     let gone = model.state.delete_items(item_ids);
-    take(model, gone);
+    take(model, gone)
 }
 
 /// Gives the item the new id that the server gave it, and takes the step of the rename.
-pub fn rename_item(model: &mut Model, old_id: &str, new_id: &str) {
+pub fn rename_item(model: &mut Model, old_id: &str, new_id: &str) -> Cmd {
     let renamed = model.state.rename_item(old_id, new_id);
-    take(model, renamed);
+    take(model, renamed)
 }
 
 /// Takes the step of `trigger` on an outline state of a test, with no model around it.

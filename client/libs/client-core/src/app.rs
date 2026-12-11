@@ -558,19 +558,12 @@ pub enum Event {
     HandoverEnded {
         redraws: bool,
     },
-    /// The item left with an arrow key is saved: the edit moves on to the next item.
-    EditorSwitched {
-        from_id: String,
-        to_id: String,
-        cursor: usize,
-    },
-    /// The save that ends the edit of an item is over: the item goes to view mode, unless an
-    /// edit of it began after the save did. `since` is the number of the last time the Input
-    /// mode was entered when the save began (ADR 120, 1). PROVISIONAL(ADR 120, since): the
-    /// number of the save (decision 6) takes its place in the fourth step of ADR 120.
+    /// The server saved the item, as its edit ended: the item awaits that save no more. `save`
+    /// is the number of the save that it awaited when the save went (ADR 120, 6); None when it
+    /// awaited none, as when another page opened.
     EditorClosed {
         item_id: String,
-        since: u64,
+        save: Option<u64>,
     },
     /// The server answered the making of the typed item `lost_id` that a page read again had
     /// lost: `made` is the new item, None when the server refused it (ADR 098).
@@ -1652,20 +1645,14 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             ops::paste::take_upload_cursor(model, &item_id, cursor);
             done()
         }
+        // Typed text is saved by the step out of the Input mode, as for Shift with an arrow
         DragBeyondBounds { item_id } => {
-            // Typed text is saved first, as for Shift with an arrow
-            let save = ops::edit::finish_edit(model, &item_id);
-            ops::steps::take(model, Trigger::StartDrag { item: item_id });
-            save
+            let back = ops::edit::keys_back_as_the_edit_ends(model, &item_id);
+            let step = ops::steps::take(model, Trigger::StartDrag { item: item_id });
+            Command::all([back, step])
         }
-        ItemMouseEnter { item_id } => {
-            ops::steps::take(model, Trigger::DragTo { item: item_id });
-            done()
-        }
-        SelectionMouseUp => {
-            ops::steps::take(model, Trigger::DragEnd);
-            done()
-        }
+        ItemMouseEnter { item_id } => ops::steps::take(model, Trigger::DragTo { item: item_id }),
+        SelectionMouseUp => ops::steps::take(model, Trigger::DragEnd),
         WikiQuery { item_id, context } => ops::wiki::query(model, &item_id, context),
         WikiKey { key } => ops::wiki::key_nav(model, &key),
         WikiLinksSuggested { timer_id, titles } => {
@@ -1704,20 +1691,17 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             ops::edit::end_handover(model, redraws);
             done()
         }
-        EditorSwitched {
-            from_id,
-            to_id,
-            cursor,
-        } => ops::outline_events::switch_editor(model, &from_id, &to_id, cursor),
-        EditorClosed { item_id, since } => {
-            // A click, an arrow or an undo may have begun a new edit of the item while the save
-            // was on its way: that edit is not the one the save ends. A renamed id was read
-            // before (`renamed_ids::read_renamed`)
-            if !model.state.entered_after(&item_id, since) {
-                ops::steps::take(model, Trigger::Saved { item: item_id });
-            }
-            done()
-        }
+        // A renamed id was read before (`renamed_ids::read_renamed`)
+        EditorClosed { item_id, save } => match save {
+            Some(save) => ops::steps::take(
+                model,
+                Trigger::Saved {
+                    item: item_id,
+                    save,
+                },
+            ),
+            None => done(),
+        },
         LostTypingMade { lost_id, made } => {
             ops::file_reload::take_made_item(model, &lost_id, made.map(|m| *m))
         }
@@ -1734,11 +1718,11 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         WikiPick { title } => ops::wiki::pick(model, &title),
         OpenLinkAt { item_id, cursor } => ops::wiki::open_link_at(model, &item_id, cursor),
         ShiftSelect { item_id } => {
-            // Typed text is saved first: a move of the selected item would bring back the
-            // text the server has (ADR 052)
-            let save = ops::edit::finish_edit(model, &item_id);
-            ops::steps::take(model, Trigger::StartFromEditor { item: item_id });
-            save
+            // Typed text is saved by the step out of the Input mode, before a move of the
+            // selected item could bring back the text the server has (ADR 052)
+            let back = ops::edit::keys_back_as_the_edit_ends(model, &item_id);
+            let step = ops::steps::take(model, Trigger::StartFromEditor { item: item_id });
+            Command::all([back, step])
         }
         DeleteItem { item_id } => ops::outline_events::delete_item(model, &item_id),
         Undo => ops::undo_replay::perform(model, ops::undo_replay::Direction::Undo),
@@ -1756,10 +1740,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
         EditorFocused { item_id, order } => ops::edit::editor_focused(model, item_id, order),
         SelectionKey(key) => ops::outline_events::selection_key(model, key),
         SelectItem { item_id } => ops::outline_events::select_item(model, &item_id),
-        SelectionClickOutside => {
-            ops::steps::take(model, Trigger::ClickOutside);
-            done()
-        }
+        SelectionClickOutside => ops::steps::take(model, Trigger::ClickOutside),
         OutlineScrolled {
             scrolled_from_top,
             top_visible_index,

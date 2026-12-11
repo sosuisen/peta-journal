@@ -2,9 +2,9 @@
 //! what was typed and not yet saved, how it reaches the server, and when the blur of an
 //! editor may end the edit.
 //!
-//! Typed text goes to the server in two ways. The auto-save sends it after a short pause;
-//! a handler that needs the text saved now sends it itself and cancels the auto-save, so
-//! the same text is never sent twice.
+//! Typed text goes to the server in two ways. The auto-save sends it after a short pause; the
+//! step that leaves the item sends it at once and cancels the auto-save (the exit action, ADR
+//! 120, 5), as does a request that carries it, so the same text is never sent twice.
 
 use crate::app::{done, log_error, run, Cmd, Event, Model, PendingSave};
 use crate::effects::{Api, ApiResult, CloseOp, TimerOp, TimerOutput};
@@ -200,13 +200,16 @@ pub fn take_unsaved(model: &mut Model, item: &Item) -> (Option<String>, Cmd) {
     )
 }
 
-/// Drops the typed text waiting for the auto-save of every item whose body is saved under one
-/// of `targets`: an undo or a redo is about to write it, and the pending save would overwrite
-/// what it wrote. The typed text of an item it does not write keeps its save (ADR 120, 9).
-/// Not only the item in the Input mode: an item can stay typed in Read or in Select, as after
-/// a refused move puts its text back for the auto-save.
+/// Drops the typed text waiting for the auto-save of every item but the item of the Input mode
+/// whose body is saved under one of `targets`: an undo or a redo is about to write it, and the
+/// pending save would overwrite what it wrote. The typed text of an item it does not write
+/// keeps its save. The item of the Input mode loses its typed text by the exit action of the
+/// replay (`Trigger::Replayed`, ADR 120, 9); an item that is not can stay typed, as one whose
+/// typing waits for its new id (`file_reload::take_made_item`).
 pub fn discard_pending_edits_saved_under(model: &mut Model, targets: &HashSet<String>) -> Cmd {
+    let input = model.state.input_item_id();
     let written: Vec<(String, String)> = (model.edits.dirty_item_ids.iter())
+        .filter(|id| Some(id.as_str()) != input)
         .map(|id| {
             let target =
                 (model.state.get_item_by_id(id)).map_or(id.clone(), |i| save_target_id(&i));
@@ -220,14 +223,43 @@ pub fn discard_pending_edits_saved_under(model: &mut Model, targets: &HashSet<St
     }))
 }
 
-/// Schedules the auto-save of the typed text of `unsaved` again: a request that was to
-/// carry it did not reach the server.
+/// Puts back the typed text of `unsaved` that a request was to carry, as the request did not
+/// reach the server. In the item of the Input mode, it waits for the auto-save again; any other
+/// item sends it now, as it is not edited any more (`Trigger::SaveLeft`, ADR 120, 5).
 pub fn auto_save_again(model: &mut Model, unsaved: Option<&str>) -> Cmd {
-    let typed = unsaved.and_then(|id| Some((model.cloned_item(id)?, typed_body(model, id)?)));
-    match typed {
-        Some((item, typed)) => record_typing(model, &item, &typed),
-        None => done(),
+    let Some(id) = unsaved else {
+        return done();
+    };
+    if model.state.input_item_id() != Some(id) {
+        let left = Trigger::SaveLeft {
+            item: id.to_string(),
+        };
+        return match model.current_item(id) {
+            Some(_) => steps::take(model, left),
+            None => done(),
+        };
     }
+    let typed = Some((model.cloned_item(id), typed_body(model, id)));
+    match typed {
+        Some((Some(item), Some(typed))) => record_typing(model, &item, &typed),
+        _ => done(),
+    }
+}
+
+/// Shows text that came for an item that is not the item of the Input mode, as the shell told
+/// it after the edit left the item, and sends it now: no edit of the item is left to end and
+/// save it (`Trigger::SaveLeft`, ADR 120, 5). A transclusion root shows it in its source item
+/// too, as typing does.
+pub fn save_left_text(model: &mut Model, item: &Item, new_body: &str) -> Cmd {
+    let target = save_target_id(item);
+    model.state.set_body(&item.id, new_body);
+    if target != item.id {
+        model.state.set_body(&target, new_body);
+    }
+    let left = Trigger::SaveLeft {
+        item: item.id.clone(),
+    };
+    steps::take(model, left)
 }
 
 /// Takes what the server found in a body it was sent: the types and the properties. The body
@@ -316,9 +348,9 @@ async fn save_shown_body(api: &Api<Event>, item: &Item, body: &str) -> ApiResult
     Ok(updated)
 }
 
-/// Saves the text left in the shown item as its edit ends: split into items when it has two
+/// Sends the text left in the shown item as its edit ends: split into items when it has two
 /// top-level blocks or more (ADR 098), else as the body of the item.
-async fn save_left_text(
+async fn send_left_text(
     api: &Api<Event>,
     item: &Item,
     body: &str,
@@ -339,64 +371,27 @@ pub fn show_root_parsed(model: &mut Model, root_id: &str, source: Item) -> Cmd {
     done()
 }
 
-/// The typed text of an item that is to be saved right away, taken out of the auto-save.
-/// None when nothing was typed into the item: a clean item is left alone.
-pub struct DirtyEdit {
-    item: Item,
-    body: String,
-    /// The split of a body of two blocks or more into items (ADR 098).
-    split: Option<blocks::BlockSplit>,
-    /// The number of the last time the Input mode was entered, when the edit was taken.
-    since: u64,
-}
-
-/// Takes the typed text of an item for a save right away, with the command that drops its
-/// auto-save.
-pub fn take_dirty(model: &mut Model, item: &Item) -> Option<(DirtyEdit, Cmd)> {
-    if !model.edits.dirty_item_ids.contains(&item.id) {
-        return None;
-    }
-    let discard = discard_pending_edit(model, item);
-    let body = left_text(model, item);
-    let edit = DirtyEdit {
-        item: item.clone(),
-        split: blocks::plan(model, item, &body),
-        body,
-        since: model.state.entered_so_far(),
-    };
-    Some((edit, discard))
-}
-
-impl DirtyEdit {
-    /// Saves the typed text and closes the editor of the item. The editor stays open when
-    /// the save fails.
-    pub async fn save(self, api: &Api<Event>) {
-        let saved = save_left_text(api, &self.item, &self.body, self.split).await;
-        if saved.is_ok() {
-            close_editor(api, self.item.id, self.since);
-        }
-    }
-}
-
-/// Ends the edit of an item when its editor loses focus: saves typed text, or a body
-/// with a block that is still open, and switches the item to view mode. Does nothing when
-/// another handler already ended the edit, or while a handover runs, unless the item is the
-/// focused one and no handover draws it again: the blur is then of the edit the user is in,
-/// which no handover hands over.
+/// Ends the edit of an item when its editor loses focus (`Trigger::EditEnded`): the item of
+/// the Input mode goes to Read, and its exit action saves what needs a save (ADR 120, 5).
+/// Nothing happens for another item, nor while a handover draws the item of the Input mode
+/// again (ADR 057): the blur is then of the editor drawn anew.
 pub fn finish_edit(model: &mut Model, item_id: &str) -> Cmd {
-    // No field takes the keyboard for the item of the order now, so the hold ends. The keys
-    // held go back to another editor: an order of their own to this one no field would answer
-    // (#1219, ADR 104, 3a)
+    let back = keys_back_as_the_edit_ends(model, item_id);
+    Command::all([back, end_the_edit(model, item_id)])
+}
+
+/// Ends the hold of the keys when the editor of the item of the order loses the keyboard: no
+/// field takes the keyboard for that item now. The keys held go back to another editor: an
+/// order of their own to this one no field would answer (#1219, ADR 104, 3a).
+pub fn keys_back_as_the_edit_ends(model: &mut Model, item_id: &str) -> Cmd {
     let ordered = model
         .state
         .focus_order()
         .and_then(|order| order.item_id.as_deref());
-    let back = if ordered == Some(item_id) {
-        keys_back_to_the_edited_item(model, item_id)
-    } else {
-        done()
-    };
-    Command::all([back, end_the_edit(model, item_id)])
+    match ordered == Some(item_id) {
+        true => keys_back_to_the_edited_item(model, item_id),
+        false => done(),
+    }
 }
 
 /// Ends the edit of the item, as `finish_edit` says.
@@ -408,47 +403,19 @@ fn end_the_edit(model: &mut Model, item_id: &str) -> Cmd {
             false => done(),
         };
     }
-    let focused = model.state.input_item_id() == Some(item_id);
-    if model.edits.edit_handovers > 0 && (!focused || model.edits.redraw_handovers > 0) {
+    let redrawn = model.edits.edit_handovers > 0 && model.edits.redraw_handovers > 0;
+    if model.state.input_item_id() != Some(item_id) || redrawn {
         return done();
     }
-    let Some(item) = model.cloned_item(item_id) else {
+    if model.cloned_item(item_id).is_none() {
         // An item no longer shown has nothing to save, but its mark would hold back every
         // later reload
-        steps::take(model, gone(item_id));
-        return done();
-    };
-    let close_wiki = close_wiki_of(model, item_id);
-    if model.edits.dirty_item_ids.contains(item_id) {
-        end_edit_of(model, item_id);
-        let discard = discard_pending_edit(model, &item);
-        let save = save_and_close(model, item);
-        return Command::all([close_wiki, discard, save]);
+        return steps::take(model, gone(item_id));
     }
-    Command::all([close_wiki, end_clean_edit(model, item)])
-}
-
-/// Ends the edit of an item that the edit left for another one, as `finish_edit` does, also
-/// while a handover runs (ADR 057). Typed text is saved in a handover of its own: the blur of
-/// the editor, which a shell may send after, does not end the edit again meanwhile.
-pub fn leave(model: &mut Model, item_id: &str) -> Cmd {
-    let Some(item) = model.cloned_item(item_id) else {
-        steps::take(model, gone(item_id));
-        return done();
+    let ended = Trigger::EditEnded {
+        item: item_id.to_string(),
     };
-    let close_wiki = close_wiki_of(model, item_id);
-    let Some((edit, discard)) = take_dirty(model, &item) else {
-        if !model.state.is_editing(item_id) {
-            return close_wiki;
-        }
-        return Command::all([close_wiki, end_clean_edit(model, item)]);
-    };
-    begin_handover(model, false);
-    let save = run(move |api| async move {
-        edit.save(&api).await;
-        api.send_event(Event::HandoverEnded { redraws: false });
-    });
-    Command::all([close_wiki, discard, save])
+    steps::take(model, ended)
 }
 
 /// Closes the wiki link popup when it belongs to the item.
@@ -459,76 +426,79 @@ fn close_wiki_of(model: &mut Model, item_id: &str) -> Cmd {
     }
 }
 
-/// Ends the edit of an item without typed text: a body with a block that is still open is
-/// saved closed, a body of two top-level blocks or more is split into items, and the item is
-/// no longer marked as edited. Such a body was saved before the server refused it (ADR 098):
-/// it is not migrated, but split when its edit ends, so that it agrees with how the `.md` of
-/// its page reads on every device (#1454).
-fn end_clean_edit(model: &mut Model, item: Item) -> Cmd {
-    end_edit_of(model, &item.id);
-    match closed_or_split_when_saved(&item.body) {
-        true => save_and_close(model, item),
-        false => done(),
-    }
-}
-
 /// True when the item has text that needs a save as its edit ends: text typed and not saved,
 /// or a body that the save closes or splits. `Context.unsaved` is this, of the item of the
-/// Input mode (ADR 120, 5).
+/// Input mode (ADR 120, 5). An item no longer here has none: nothing of it can be sent.
 pub fn needs_save(model: &Model, item_id: &str) -> bool {
-    model.edits.dirty_item_ids.contains(item_id)
-        || (model.current_item(item_id)).is_some_and(|item| closed_or_split_when_saved(&item.body))
+    (model.current_item(item_id)).is_some_and(|item| {
+        model.edits.dirty_item_ids.contains(item_id) || closed_or_split_when_saved(&item.body)
+    })
 }
 
 /// True for a body that its save changes: one with a block that is still open is closed (ADR
-/// 050), one of two top-level blocks or more is split into items (ADR 098).
+/// 050), one of two top-level blocks or more is split into items (ADR 098). Such a body was
+/// saved before the server refused it (ADR 098): it is not migrated, but saved when its edit
+/// ends, so that it agrees with how the `.md` of its page reads on every device (#1454).
 fn closed_or_split_when_saved(body: &str) -> bool {
     flatmarkdown::has_unclosed_block(body) || crate::file_body::has_two_blocks_or_more(body)
 }
 
-/// The edit of the item ends (`Trigger::EditEnded`): the item of the Input mode goes to Read,
-/// and awaits its save when it has text to save; another item awaits its save no more. Not so
-/// for another item with text to save: it goes on awaiting its save, until the answer to the
-/// save that goes now. So it was before ADR 120, and the second step of ADR 120 changes no
-/// behavior. PROVISIONAL(ADR 120, D6): the fourth step makes `EditEnded` leave every other
-/// item as it is, and this exception goes.
-fn end_edit_of(model: &mut Model, item_id: &str) {
-    let other = model.state.input_item_id() != Some(item_id);
-    if other && needs_save(model, item_id) {
-        return;
-    }
-    let ended = Trigger::EditEnded {
-        item: item_id.to_string(),
-    };
-    steps::take(model, ended);
-}
-
-/// The trigger of the item gone from the outline. Its step is the same as that of the end of
-/// its edit with nothing to save: the item of the Input mode goes to Read, and the item awaits
-/// its save no more.
+/// The trigger of the item gone from the outline: the item of the Input mode goes to Read, and
+/// the item awaits its save no more.
 fn gone(item_id: &str) -> Trigger {
     Trigger::ItemsGone {
         ids: HashSet::from([item_id.to_string()]),
     }
 }
 
-/// Saves the shown item and closes its editor, whether or not the save went through.
-fn save_and_close(model: &Model, item: Item) -> Cmd {
-    let body = left_text(model, &item);
-    let split = blocks::plan(model, &item, &body);
-    let since = model.state.entered_so_far();
-    run(move |api| async move {
-        if let Err(e) = save_left_text(&api, &item, &body, split).await {
-            log_error(format!("Failed to save item: {e}"));
-        }
-        close_editor(&api, item.id, since);
-    })
+/// The exit action `Exit::Save` on the item that the Input mode left (ADR 120, 5): its list of
+/// the page names closes, and the text that needs a save goes to the server, as the save
+/// `save` that it awaits. Nothing goes when nothing needs a save.
+pub fn exit_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
+    let close_wiki = close_wiki_of(model, item_id);
+    let send = match needs_save(model, item_id) {
+        true => send_save(model, item_id, save),
+        false => exit_discard(model, item_id, false),
+    };
+    Command::all([close_wiki, send])
 }
 
-/// Switches an item to view mode from inside an async command, unless an edit of it began
-/// after the time `since` that the Input mode was entered.
-pub fn close_editor(api: &Api<Event>, item_id: String, since: u64) {
-    api.send_event(Event::EditorClosed { item_id, since });
+/// The exit action `Exit::Discard` on the item that the Input mode left or that an undo wrote
+/// (ADR 120, 5 and 9): the typed text goes, unsaved, with its auto-save. The list of the page
+/// names of the item closes when `leaves`.
+pub fn exit_discard(model: &mut Model, item_id: &str, leaves: bool) -> Cmd {
+    model.edits.dirty_item_ids.remove(item_id);
+    let target = (model.cloned_item(item_id)).map_or(item_id.to_string(), |i| save_target_id(&i));
+    let cancel = cancel_save(model, &target);
+    let close_wiki = match leaves {
+        true => close_wiki_of(model, item_id),
+        false => done(),
+    };
+    Command::all([cancel, close_wiki])
+}
+
+/// Sends the body of the item to the server now, as the edit of it ended: a block that is
+/// still open is closed (ADR 050), a body of two blocks or more is split into items (ADR 098).
+/// Its typed text and its auto-save go. When the server saved it, the answer comes back as
+/// `Event::EditorClosed` with the number `save` of the save that the item awaits; with None,
+/// the item awaits none, and no answer comes. Nothing goes for an item no longer here.
+pub fn send_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
+    let Some(item) = model.cloned_item(item_id) else {
+        return done();
+    };
+    let discard = discard_pending_edit(model, &item);
+    let body = left_text(model, &item);
+    let split = blocks::plan(model, &item, &body);
+    let send = run(move |api| async move {
+        match send_left_text(&api, &item, &body, split).await {
+            Ok(()) => api.send_event(Event::EditorClosed {
+                item_id: item.id,
+                save,
+            }),
+            Err(e) => log_error(format!("Failed to save item: {e}")),
+        }
+    });
+    Command::all([discard, send])
 }
 
 /// Keeps the blur of an editor from ending an edit while a handler that saves the item and
@@ -631,8 +601,8 @@ fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
     let edit = Trigger::Edit {
         item: target.item_id.clone(),
     };
-    steps::take_at(model, edit, target.cursor);
-    focus_editor(model, Some(target.item_id))
+    let taken = steps::take_at(model, edit, target.cursor);
+    Command::all([taken, focus_editor(model, Some(target.item_id))])
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were

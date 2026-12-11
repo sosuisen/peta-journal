@@ -94,7 +94,12 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
         return done();
     };
     // Only now: with nothing to replay, the typed text must keep its pending save
-    let discard = discard_pending_edits_saved_under(model, &written_targets(&entry));
+    let written = written_targets(&entry);
+    let discard = discard_pending_edits_saved_under(model, &written);
+    // The typed text of the item of the Input mode goes by the exit action of the replay
+    let writes = (model.state.input_item_id())
+        .and_then(|id| model.cloned_item(id))
+        .is_some_and(|item| written.contains(&save_target_id(&item)));
 
     // Undo applies the inverse ops in reverse order; redo applies the ops as recorded
     let mut ops = entry.ops.clone();
@@ -105,7 +110,7 @@ pub fn perform(model: &mut Model, dir: Direction) -> Cmd {
     for op in &ops {
         apply_to_state(model, op, dir);
     }
-    let focus = restore_cursor(model, &entry, dir, moves);
+    let focus = restore_cursor(model, &entry, dir, moves, writes);
     let (sync, splits) = sync_to_server(model, &ops, dir);
     keep_split_bodies(&mut entry, dir, splits);
     match dir {
@@ -289,7 +294,14 @@ fn moves_an_item(model: &Model, op: &UndoOp) -> bool {
 /// Opens the editor where the cursor was before (undo) or after (redo) the entry.
 /// Entries without a recorded cursor, such as body edits, keep editing the first updated item.
 /// When the entry moves an item, the blur of an editor does not end its edit meanwhile.
-fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: bool) -> Cmd {
+/// `writes` when the entry writes the item of the Input mode (ADR 120, 9).
+fn restore_cursor(
+    model: &mut Model,
+    entry: &UndoEntry,
+    dir: Direction,
+    moves: bool,
+    writes: bool,
+) -> Cmd {
     // The selection stays, so that the user can go on with it, as with any other key on it
     let cursor = match is_of_the_selection(entry) {
         true => None,
@@ -299,9 +311,10 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
     // every later reload from another client
     let edit = cursor.as_ref().map(|c| c.item_id.clone());
     let at = cursor.as_ref().map(|c| c.position);
-    crate::ops::steps::take_at(model, Trigger::Replayed { edit }, at);
+    let replayed = Trigger::Replayed { edit, writes };
+    let step = crate::ops::steps::take_at(model, replayed, at);
     let Some(cursor) = cursor else {
-        return done();
+        return step;
     };
     let id = cursor.item_id.clone();
     let order = model.state.order_focus(Some(&id));
@@ -310,12 +323,13 @@ fn restore_cursor(model: &mut Model, entry: &UndoEntry, dir: Direction, moves: b
     if moves {
         begin_handover(model, true);
     }
-    run(move |api| async move {
+    let focus = run(move |api| async move {
         api.focus_editor(Some(id), keys, order).await;
         if moves {
             api.send_event(Event::HandoverEnded { redraws: true });
         }
-    })
+    });
+    Command::all([step, focus])
 }
 
 /// True when the entry is of a key on the selected items: a move, an indent or an outdent of

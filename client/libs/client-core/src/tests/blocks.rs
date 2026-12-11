@@ -235,7 +235,6 @@ fn clicking_away_from_a_stored_body_of_two_blocks_splits_it_without_typing() {
 fn closing_splits_a_body_of_two_blocks_that_waits_after_its_editor_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "para\n- item");
-    h.saved_and_left("a");
     h.send(Event::Closing);
     assert_eq!(
         batch_calls(&h.api),
@@ -594,6 +593,9 @@ fn paragraphs_stay_in_one_item_unless_a_backslash_line_would_change_their_form()
 #[test]
 fn the_undo_of_a_split_keeps_the_typing_of_another_item() {
     let mut h = transclusion_harness();
+    // The text of d goes to the server as the edit leaves d (ADR 120, 5)
+    typed(&mut h, "d", "dd");
+    h.now_ms += 1000;
     // The page read again after the split still has the item typed into
     let still_there: Vec<_> = h
         .model
@@ -611,8 +613,6 @@ fn the_undo_of_a_split_keeps_the_typing_of_another_item() {
             },
         )),
     );
-    typed(&mut h, "d", "dd");
-    h.now_ms += 1000;
     typed(&mut h, "root", "para\n- item");
     finish(&mut h, "root");
 

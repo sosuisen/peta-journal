@@ -12,7 +12,7 @@ use crate::file_body::{body_and_cursor_in_file, has_two_blocks_or_more, split_in
 use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef, TranscludedTrees};
 use crate::ops::edit::keys_back_where_the_hold_started;
 use crate::ops::edit::{
-    discard_pending_edit, focus_editor, record_typing, show_parsed, typed_body,
+    auto_save_again, discard_pending_edit, focus_editor, show_parsed, typed_body,
 };
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
 use crate::ops::level;
@@ -45,8 +45,8 @@ pub fn handle_enter(model: &mut Model, item_id: &str, cursor: usize) -> Cmd {
     if flatmarkdown::has_unclosed_block(before) {
         // Not an edit that moves to another editor, so no keys are held
         let body = format!("{before}\n{after}");
-        crate::ops::steps::move_cursor(model, item_id, char_len(before) + 1);
-        return body_changed(model, item_id, body);
+        let moved = crate::ops::steps::move_cursor(model, item_id, char_len(before) + 1);
+        return Command::all([moved, body_changed(model, item_id, body)]);
     }
     // The next editor is focused after the next render; keys pressed before that are kept for it
     model
@@ -372,18 +372,6 @@ impl EnterBatch {
     }
 }
 
-/// The triggers of an edit that moves from the item `from` to the item `to`: the edit of `to`
-/// begins, and that of `from` is over.
-pub fn edit_moved(to: &str, from: &str) -> (Trigger, Trigger) {
-    let edit = Trigger::Edit {
-        item: to.to_string(),
-    };
-    let over = Trigger::EditEnded {
-        item: from.to_string(),
-    };
-    (edit, over)
-}
-
 /// Shows what the server wrote for a split, records it as one undo entry, and moves the edit
 /// to the new item `focus_id`. `places` say where the new items go here.
 pub fn show_split(
@@ -435,25 +423,26 @@ pub fn show_split(
         .undo
         .commit(Some(CursorState::new(focus_id, 0)), model.clock_ms);
 
-    let (edit, over) = edit_moved(focus_id, item_id);
+    let edit = Trigger::Edit {
+        item: focus_id.to_string(),
+    };
     // The caret stays where the text was cut
-    crate::ops::steps::take_at(model, edit, Some(0));
-    crate::ops::steps::take(model, over);
+    let step = crate::ops::steps::take_at(model, edit, Some(0));
     let order = model.state.order_focus(Some(focus_id));
     let ids: Vec<String> = made.iter().map(|new| new.id.clone()).collect();
     let reread = read_again_if_out_of_place(model, &ids);
     let target = focus_id.to_string();
     let focus = run(move |api| async move { api.focus_editor(Some(target), keys, order).await });
-    Command::all([focus, reread])
+    Command::all([step, focus, reread])
 }
 
 /// Ends the wait for the next editor after a split that did not reach the server, and
 /// schedules the auto-save of the typed text the split was to carry.
 pub fn split_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
     let back = keys_back_where_the_hold_started(model);
-    let save = match (model.cloned_item(item_id), typed_body(model, item_id)) {
-        (Some(item), Some(typed)) if unsaved => record_typing(model, &item, &typed),
-        _ => done(),
+    let save = match unsaved {
+        true => auto_save_again(model, Some(item_id)),
+        false => done(),
     };
     Command::all([back, save])
 }
@@ -546,11 +535,11 @@ pub fn focus_after_split(
         return keys_back_where_the_hold_started(model);
     };
     let keys = model.key_relay.hand_over();
-    let (edit, over) = edit_moved(&target, item_id);
-    crate::ops::steps::take_at(model, edit, Some(cursor));
-    if target != item_id {
-        crate::ops::steps::take(model, over);
-    }
+    let edit = Trigger::Edit {
+        item: target.clone(),
+    };
+    let step = crate::ops::steps::take_at(model, edit, Some(cursor));
     let order = model.state.order_focus(Some(&target));
-    run(move |api| async move { api.focus_editor(Some(target), keys, order).await })
+    let focus = run(move |api| async move { api.focus_editor(Some(target), keys, order).await });
+    Command::all([step, focus])
 }

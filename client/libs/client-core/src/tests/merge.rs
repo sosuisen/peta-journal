@@ -226,7 +226,7 @@ fn a_refused_merge_shows_the_reason_or_a_default_message() {
     );
 }
 
-// 結合に失敗すると、要求に入っていた未保存の入力は、もう一度自動保存にかけられる。消える側の項目のものも、受け取る側の項目のものも保存される。
+// 結合に失敗すると、要求に入っていた未保存の入力は、もう一度自動保存にかけられる。先に打って出た項目の文は、出たときに保存に出ている（ADR 120、決定5）。
 #[test]
 fn after_a_failed_merge_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     let mut h = harness();
@@ -236,7 +236,7 @@ fn after_a_failed_merge_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     h.send(Event::BackspaceAtStart {
         item_id: "b".into(),
     });
-    assert!(update_calls(&h.api).is_empty());
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello?".into()))]);
     h.fire_timers();
     let mut saved = update_calls(&h.api);
     saved.sort();

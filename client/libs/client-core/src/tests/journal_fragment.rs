@@ -101,7 +101,11 @@ fn a_journal_read_again_while_an_item_awaits_its_save_neither_selects_nor_scroll
     h.send(journal_read_again());
 
     assert!(!h.model.state.item_selection_mode());
-    assert!(h.model.state.awaiting_save().contains("item-2031-01-02"));
+    assert!(h
+        .model
+        .state
+        .awaiting_save()
+        .contains_key("item-2031-01-02"));
     assert!(!h
         .ui
         .iter()

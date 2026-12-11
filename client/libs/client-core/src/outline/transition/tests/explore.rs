@@ -8,23 +8,22 @@
 //! the new id that the server gives an item it made again (ADR 098): `Renamed` takes an item to
 //! `n` only while no mode and no wait holds `n`, as a new id is new. The triggers that select
 //! name only the items on the rows. `Context.unsaved` is true or false in the Input mode, and
-//! false out of it, as `ops::steps` makes it.
+//! false out of it, as `ops::steps` makes it. Every item awaiting its save awaits the save
+//! `SAVE`; the answer to a save is tried with that number and with an older one (ADR 120, 6).
 //!
 //! The rules:
 //! - Every step is one row of the table `TRANSITIONS`.
 //! - The four rules of the exit and entry actions (ADR 120, 2), and those of the number of the
 //!   time the Input mode was entered (ADR 120, 1): a step into the Input mode takes the next
 //!   number, and the item of the Input mode changes only with it, or by a new id.
+//! - What a step does to the items awaiting their save (ADR 120, 5): `Exit::Save` parks the
+//!   item left with `Context.unsaved`, but not when another page opens; `Exit::Discard` does
+//!   not; `SaveLeft` parks an item of the page.
 //! - The invariants of the modes that the harness checks after every event
-//!   (`modes::broken_invariants_of`).
-//! - The item of the Input mode never awaits its save at the same time: so it is on main
-//!   (2026-12-11).
-//! - An item that awaits its save leaves the wait on the answer to its save (`Saved`), when it
-//!   is gone (`ItemsGone`), and when another page opens (`PageOpened`), from every state.
-//!
-//! Not yet: that `Exit::Save` parks the item left with `Context.unsaved` (ADR 120, 5). The
-//! code does not do so yet (D1, D2, D4 of the pull request of the second step of ADR 120), and
-//! the fourth step of ADR 120 makes it so.
+//!   (`modes::broken_invariants_of`): the item of the Input mode never awaits its save.
+//! - An item that awaits its save leaves the wait on the answer to its save (`Saved` with its
+//!   number), when it is gone (`ItemsGone`), and when another page opens (`PageOpened`), from
+//!   every state; the answer to an older save leaves it waiting.
 //!
 //! A state holds the Input mode with one number entered (`ENTERED`), and a step into the
 //! Input mode takes `NEXT_ENTERED`: the rules check the number of the step, and the state after
@@ -40,7 +39,7 @@
 //! `--nocapture` shows how many states and steps it went through.
 
 use super::record::mode_text;
-use super::{broken_action_rules, input, rows_of, NEXT_ENTERED};
+use super::{broken_action_rules, broken_save_rules, input, rows_of, NEXT_ENTERED, OLD_SAVE, SAVE};
 use crate::modes::broken_invariants_of;
 use crate::outline::mode::Mode;
 use crate::outline::state::OutlineState;
@@ -89,17 +88,25 @@ impl State {
         in_mode || self.awaiting.contains(id)
     }
 
-    /// The state after `step`, with the Input mode of the number `ENTERED`.
+    /// The items awaiting their save, each with the number `SAVE`.
+    fn awaiting_saves(&self) -> HashMap<String, u64> {
+        (self.awaiting.iter())
+            .map(|id| (id.clone(), SAVE))
+            .collect()
+    }
+
+    /// The state after `step`, with the Input mode of the number `ENTERED`, and the number
+    /// `SAVE` for every item awaiting its save.
     fn after(&self, step: &Step) -> State {
-        let mut awaiting: HashSet<String> = self.awaiting.iter().cloned().collect();
-        step.saves.clone().apply_to(&mut awaiting);
+        let mut awaiting = self.awaiting_saves();
+        step.saves.clone().apply_to(&mut awaiting, SAVE);
         let mode = match &step.mode {
             Mode::Input { item_id, .. } => input(item_id),
             mode => mode.clone(),
         };
         State {
             mode,
-            awaiting: awaiting.into_iter().collect(),
+            awaiting: awaiting.into_keys().collect(),
         }
     }
 }
@@ -122,7 +129,14 @@ fn triggers_on(state: &State) -> Vec<Trigger> {
         PageOpened,
         NewDay,
         Cursor,
-        Replayed { edit: None },
+        Replayed {
+            edit: None,
+            writes: false,
+        },
+        Replayed {
+            edit: None,
+            writes: true,
+        },
         StepSelection { down: false },
         StepSelection { down: true },
         ExtendSelection { down: false },
@@ -138,9 +152,22 @@ fn triggers_on(state: &State) -> Vec<Trigger> {
         triggers.extend([
             Edit { item: item.clone() },
             EditEnded { item: item.clone() },
-            Saved { item: item.clone() },
+            Saved {
+                item: item.clone(),
+                save: SAVE,
+            },
+            Saved {
+                item: item.clone(),
+                save: OLD_SAVE,
+            },
+            SaveLeft { item: item.clone() },
             Replayed {
                 edit: Some(item.clone()),
+                writes: false,
+            },
+            Replayed {
+                edit: Some(item.clone()),
+                writes: true,
             },
             ItemsGone {
                 ids: HashSet::from([item.clone()]),
@@ -222,14 +249,12 @@ fn check_step(search: &mut Search, at: usize, taken: &Taken, step: &Step, after:
     for rule in broken_action_rules(&before.mode, trigger, step, NEXT_ENTERED) {
         search.break_at(at, what(&rule));
     }
-    let awaiting_set: HashSet<String> = after.awaiting.iter().cloned().collect();
-    for invariant in broken_invariants_of(&after.mode, &awaiting_set) {
-        search.break_at(at, what(&format!("{invariant:?}")));
+    let on_page = |id: &str| ROWS.contains(&id);
+    for rule in broken_save_rules(&before.mode, trigger, step, taken.unsaved, &on_page) {
+        search.break_at(at, what(&rule));
     }
-    if let Mode::Input { item_id, .. } = &after.mode {
-        if after.awaiting.contains(item_id) {
-            search.break_at(at, what("the item of the Input mode awaits its save"));
-        }
+    for invariant in broken_invariants_of(&after.mode, &after.awaiting_saves()) {
+        search.break_at(at, what(&format!("{invariant:?}")));
     }
 }
 
@@ -242,7 +267,10 @@ fn check_ways_out(search: &mut Search, at: usize, context: &Context, transition:
     let state = search.states[at].clone();
     for item in &state.awaiting {
         let ways = [
-            Trigger::Saved { item: item.clone() },
+            Trigger::Saved {
+                item: item.clone(),
+                save: SAVE,
+            },
             Trigger::ItemsGone {
                 ids: HashSet::from([item.clone()]),
             },
@@ -253,6 +281,14 @@ fn check_ways_out(search: &mut Search, at: usize, context: &Context, transition:
             if !out.is_some_and(|out| !out.awaiting.contains(item)) {
                 search.break_at(at, format!("{item} does not leave its wait on {way:?}"));
             }
+        }
+        let older = Trigger::Saved {
+            item: item.clone(),
+            save: OLD_SAVE,
+        };
+        let out = transition(&state.mode, &older, context).map(|step| state.after(&step));
+        if !out.is_some_and(|out| out.awaiting.contains(item)) {
+            search.break_at(at, format!("{item} leaves its wait on {older:?}"));
         }
     }
 }
@@ -309,7 +345,7 @@ fn search() -> Search {
     search
 }
 
-// 読むモードで保存待ちのない状態から、本物のtransitionで届くすべての状態とすべての遷移で、表の行、ADR 120の決定2の4つの決まり、モードの不変条件、Inputの項目が保存待ちでないこと、保存待ちの項目が保存の答えと消えることとページを開くことで保存待ちを出ること、が成り立つ。破れたら、初めの状態からいちばん短いTriggerの並びを出す。
+// 読むモードで保存待ちのない状態から、本物のtransitionで届くすべての状態とすべての遷移で、表の行、ADR 120の決定2の4つの決まり、決定5の保存待ちの決まり、モードの不変条件（Inputの項目が保存待ちでないこと）、保存待ちの項目がその保存の答えと消えることとページを開くことで保存待ちを出て、古い保存の答えでは出ないこと、が成り立つ。破れたら、初めの状態からいちばん短いTriggerの並びを出す。
 #[test]
 fn every_state_that_the_triggers_reach_keeps_the_rules_of_the_modes() {
     let started = std::time::Instant::now();
@@ -323,7 +359,7 @@ fn every_state_that_the_triggers_reach_keeps_the_rules_of_the_modes() {
     assert!(search.broken.is_empty(), "{}", search.broken.join("\n"));
 }
 
-// 探索は、Inputの項目と別の項目の保存待ちが並ぶ状態、選択の状態、新しいidの項目の状態に届く。届かなければ、探索が決まりを試していない。
+// 探索は、Inputの項目と別の項目の保存待ちが並ぶ状態、選択の状態、新しいidの項目の状態、保存待ちのある選択の状態に届く。届かなければ、探索が決まりを試していない。
 #[test]
 fn the_search_reaches_waits_selections_and_new_ids() {
     let search = search();
@@ -336,6 +372,9 @@ fn the_search_reaches_waits_selections_and_new_ids() {
     ));
     assert!(reached(&|s| s.awaiting.len() >= 2));
     assert!(reached(&|s| s.holds(NEW_ID)));
+    assert!(reached(
+        &|s| matches!(s.mode, Mode::Select(_)) && !s.awaiting.is_empty()
+    ));
 }
 
 // 決まりが破れた所は、初めの状態からそこまでのTriggerの並びとともに書かれる。
@@ -391,10 +430,10 @@ fn a_step_out_of_the_table_into_an_awaited_input_item_is_found_broken() {
     let found = |rule: &str| search.broken.iter().any(|b| b.starts_with(rule));
     assert!(found("the step is not one row of the table"));
     assert!(found("a step into the Input mode"));
-    assert!(found("the item of the Input mode awaits its save"));
+    assert!(found("InputItemAwaitsSave"));
 }
 
-// 保存の答え、消えること、ページを開くことで保存待ちを出ない遷移は、出口の確かめで破れとして見つかる。
+// 保存の答え、消えること、ページを開くことで保存待ちを出ない遷移と、古い保存の答えで出る遷移は、出口の確かめで破れとして見つかる。
 #[test]
 fn a_wait_that_a_way_out_keeps_is_found_broken() {
     let page = page();
