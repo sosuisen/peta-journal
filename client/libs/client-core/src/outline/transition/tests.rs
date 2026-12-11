@@ -11,6 +11,22 @@ const IDS: [&str; 6] = ["a", "a1", "a2", "b", "c", "c1"];
 /// An id that is on no row.
 const GONE: &str = "z";
 
+/// The number of the time the Input mode was entered, in the modes tried (ADR 120, 1): the
+/// table has one value of it, as `transition` reads only whether it stays or changes.
+pub(super) const ENTERED: u64 = 1;
+
+/// `Context.next_entered` of the contexts tried: the number that a step into the Input mode
+/// gives.
+pub(super) const NEXT_ENTERED: u64 = ENTERED + 1;
+
+/// The Input mode on the item, entered at the time `ENTERED`.
+pub(super) fn input(item: &str) -> Mode {
+    Mode::Input {
+        item_id: item.to_string(),
+        entered: ENTERED,
+    }
+}
+
 /// The page of the record of the modes (`tests::mode_records`): `a` with its children `a1`
 /// and `a2`, `b`, and `c` folded over its child `c1`.
 fn page() -> OutlineState {
@@ -43,6 +59,7 @@ fn all_triggers() -> Vec<Trigger> {
         ClickOutside,
         PageOpened,
         NewDay,
+        Cursor,
         Replayed { edit: None },
         StepSelection { down: false },
         StepSelection { down: true },
@@ -86,9 +103,7 @@ fn all_triggers() -> Vec<Trigger> {
 /// Read, Input on each item of the page, and every Select that triggers reach from them.
 fn reachable_modes(state: &OutlineState) -> Vec<Mode> {
     let mut modes = vec![Mode::Read];
-    modes.extend(IDS.iter().map(|id| Mode::Input {
-        item_id: id.to_string(),
-    }));
+    modes.extend(IDS.iter().map(|id| input(id)));
     let triggers = all_triggers();
     let mut next = 0;
     while next < modes.len() {
@@ -114,6 +129,7 @@ fn context_of(state: &OutlineState, awaiting_save: bool, unsaved: bool) -> Conte
         items: state.items(),
         awaiting_save,
         unsaved,
+        next_entered: NEXT_ENTERED,
     }
 }
 
@@ -153,6 +169,7 @@ fn trigger_name(trigger: &Trigger) -> &'static str {
         Trigger::ClickOutside => "ClickOutside",
         Trigger::PageOpened => "PageOpened",
         Trigger::NewDay => "NewDay",
+        Trigger::Cursor => "Cursor",
         Trigger::ItemsGone { .. } => "ItemsGone",
         Trigger::Renamed { .. } => "Renamed",
     }
@@ -243,44 +260,71 @@ fn the_guard_of_a_row_is_whether_a_save_awaited_holds_the_step_back() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// True when the step from `before` to `after` on `trigger` leaves the item of the Input mode
-/// `before`: the mode after is no Input, or the Input of another item. An item that the server
-/// gave a new id is the same item (ADR 120, 1).
-pub(super) fn leaves_input(before: &Mode, trigger: &Trigger, after: &Mode) -> bool {
-    let Mode::Input { item_id: left } = before else {
-        return false;
-    };
-    match after {
-        Mode::Input { item_id } => {
-            let renamed =
-                matches!(trigger, Trigger::Renamed { old, new } if old == left && new == item_id);
-            item_id != left && !renamed
-        }
-        _ => true,
+/// The number of the time the Input mode was entered, in the Input mode.
+fn entered_of(mode: &Mode) -> Option<u64> {
+    match mode {
+        Mode::Input { entered, .. } => Some(*entered),
+        _ => None,
     }
 }
 
-/// True when the step from `before` to `after` on `trigger` enters the Input mode: it ends in
-/// the Input mode, and starts out of it or leaves it.
-pub(super) fn enters_input(before: &Mode, trigger: &Trigger, after: &Mode) -> bool {
-    let into_input = matches!(after, Mode::Input { .. });
+/// True when the step from `before` to `after` leaves the Input mode `before`: the mode after
+/// is no Input, or the Input entered another time (ADR 120, 1).
+pub(super) fn leaves_input(before: &Mode, after: &Mode) -> bool {
+    entered_of(before).is_some_and(|left| entered_of(after) != Some(left))
+}
+
+/// True when the step from `before` to `after` enters the Input mode: it ends in the Input
+/// mode, and starts out of it or leaves it.
+pub(super) fn enters_input(before: &Mode, after: &Mode) -> bool {
     let from_input = matches!(before, Mode::Input { .. });
-    into_input && (!from_input || leaves_input(before, trigger, after))
+    entered_of(after).is_some() && (!from_input || leaves_input(before, after))
+}
+
+/// What is wrong with the number of the time the Input mode was entered, in the step from
+/// `before` on `trigger` to `after` (ADR 120, 1): a step into the Input mode takes
+/// `next_entered`, and the item of the Input mode changes only with it, or by a new id that
+/// the server gave the item (`Renamed`).
+fn broken_entered_rules(
+    before: &Mode,
+    trigger: &Trigger,
+    after: &Mode,
+    next_entered: u64,
+) -> Vec<String> {
+    let mut broken = Vec::new();
+    if enters_input(before, after) && entered_of(after) != Some(next_entered) {
+        broken.push("a step into the Input mode does not take the next number".to_string());
+    }
+    let (Mode::Input { item_id: left, .. }, Mode::Input { item_id, .. }) = (before, after) else {
+        return broken;
+    };
+    let renamed = matches!(trigger, Trigger::Renamed { old, new } if old == left && new == item_id);
+    if !leaves_input(before, after) && item_id != left && !renamed {
+        broken.push("the item of the Input mode changes, but not the number entered".into());
+    }
+    broken
 }
 
 /// What is wrong with the exit action and the entry action of the step from `before` on
-/// `trigger`, by the four rules of ADR 120, 2. Empty for a step that keeps them.
-pub(super) fn broken_action_rules(before: &Mode, trigger: &Trigger, step: &Step) -> Vec<String> {
+/// `trigger`, by the four rules of ADR 120, 2, and with the number of the time the Input mode
+/// was entered, when `next_entered` is the number that a step into it takes. Empty for a step
+/// that keeps them.
+pub(super) fn broken_action_rules(
+    before: &Mode,
+    trigger: &Trigger,
+    step: &Step,
+    next_entered: u64,
+) -> Vec<String> {
     let after = &step.mode;
-    let mut broken = Vec::new();
-    let leaves = leaves_input(before, trigger, after);
+    let mut broken = broken_entered_rules(before, trigger, after, next_entered);
+    let leaves = leaves_input(before, after);
     if leaves && step.exit == Exit::None {
         broken.push("a step out of the Input mode has no exit action".to_string());
     }
     if !leaves && step.exit != Exit::None {
         broken.push("a step that stays in or out of the Input mode has an exit action".into());
     }
-    let enters = enters_input(before, trigger, after);
+    let enters = enters_input(before, after);
     if enters && step.entry != Entry::Focus {
         broken.push("a step into the Input mode does not ask for the focus".into());
     }
@@ -304,7 +348,7 @@ fn every_step_out_of_the_input_mode_exits_and_every_step_into_it_asks_for_the_fo
                 let Some(step) = transition(&mode, &trigger, &context) else {
                     continue;
                 };
-                for rule in broken_action_rules(&mode, &trigger, &step) {
+                for rule in broken_action_rules(&mode, &trigger, &step, NEXT_ENTERED) {
                     broken.push(format!("{mode:?} {trigger:?}: {rule}: {step:?}"));
                 }
             }
@@ -313,11 +357,12 @@ fn every_step_out_of_the_input_mode_exits_and_every_step_into_it_asks_for_the_fo
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 
-// 決定2の決まりを破る遷移は、破れとして見つかる。Inputを出て出口の動作がない、出ないのに出口の動作がある、Inputに入ってFocusがない、ReadでCursorがある。
+// 決定2の決まりを破る遷移は、破れとして見つかる。Inputを出て出口の動作がない、出ないのに出口の動作がある、Inputに入ってFocusがない、ReadでCursorがある。idの付け替えは、同じ項目のInputのままである。
 #[test]
 fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
-    let input = |id: &str| Mode::Input {
+    let entered = |id: &str| Mode::Input {
         item_id: id.to_string(),
+        entered: NEXT_ENTERED,
     };
     let edit_b = Trigger::Edit { item: "b".into() };
     let step = |mode: Mode, exit: Exit, entry: Entry| Step {
@@ -326,49 +371,103 @@ fn a_step_that_breaks_a_rule_of_the_actions_is_found() {
         exit,
         entry,
     };
-    let kept = step(input("b"), Exit::Save, Entry::Focus);
-    assert_eq!(
-        broken_action_rules(&input("a"), &edit_b, &kept),
-        Vec::<String>::new()
-    );
-    let no_exit = step(input("b"), Exit::None, Entry::Focus);
-    assert_eq!(broken_action_rules(&input("a"), &edit_b, &no_exit).len(), 1);
+    let broken = |before: &Mode, trigger: &Trigger, step: &Step| {
+        broken_action_rules(before, trigger, step, NEXT_ENTERED).len()
+    };
+    let kept = step(entered("b"), Exit::Save, Entry::Focus);
+    assert_eq!(broken(&input("a"), &edit_b, &kept), 0);
+    let no_exit = step(entered("b"), Exit::None, Entry::Focus);
+    assert_eq!(broken(&input("a"), &edit_b, &no_exit), 1);
     let exit_kept = step(input("a"), Exit::Save, Entry::None);
     let edit_a = Trigger::Edit { item: "a".into() };
-    assert_eq!(
-        broken_action_rules(&input("a"), &edit_a, &exit_kept).len(),
-        1
-    );
-    let no_focus = step(input("b"), Exit::None, Entry::Cursor);
-    assert_eq!(
-        broken_action_rules(&Mode::Read, &edit_b, &no_focus).len(),
-        1
-    );
+    assert_eq!(broken(&input("a"), &edit_a, &exit_kept), 1);
+    let no_focus = step(entered("b"), Exit::None, Entry::Cursor);
+    assert_eq!(broken(&Mode::Read, &edit_b, &no_focus), 1);
     let cursor_in_read = step(Mode::Read, Exit::None, Entry::Cursor);
-    assert_eq!(
-        broken_action_rules(&Mode::Read, &Trigger::PageUndo, &cursor_in_read).len(),
-        1
-    );
+    assert_eq!(broken(&Mode::Read, &Trigger::PageUndo, &cursor_in_read), 1);
     let renamed = Trigger::Renamed {
         old: "a".into(),
         new: "b".into(),
     };
     let same_item = step(input("b"), Exit::None, Entry::None);
+    assert_eq!(broken(&input("a"), &renamed, &same_item), 0);
+}
+
+// Inputに入る遷移が、Contextの次の番号を取らないこと、Inputの項目が、番号を変えずに（idの付け替えのほかで）変わることは、破れとして見つかる（ADR 120、決定1）。
+#[test]
+fn a_step_that_breaks_a_rule_of_the_number_entered_is_found() {
+    let edit_b = Trigger::Edit { item: "b".into() };
+    let step = |mode: Mode, exit: Exit, entry: Entry| Step {
+        mode,
+        saves: Saves::Keep,
+        exit,
+        entry,
+    };
+    let old_number = |id: &str| Mode::Input {
+        item_id: id.to_string(),
+        entered: ENTERED + 5,
+    };
+    let into_input = step(old_number("b"), Exit::None, Entry::Focus);
     assert_eq!(
-        broken_action_rules(&input("a"), &renamed, &same_item),
-        Vec::<String>::new()
+        broken_action_rules(&Mode::Read, &edit_b, &into_input, NEXT_ENTERED).len(),
+        1
     );
+    let item_changed = step(input("b"), Exit::None, Entry::None);
+    assert_eq!(
+        broken_action_rules(&input("a"), &edit_b, &item_changed, NEXT_ENTERED).len(),
+        1
+    );
+}
+
+// Inputに入る遷移は、Contextの次の番号でInputになり、同じ項目のEdit、Replayed、Cursor、idの付け替えは、入った回の番号を保つ（ADR 120、決定1）。
+#[test]
+fn a_step_into_the_input_mode_takes_the_next_number_and_a_step_within_it_keeps_it() {
+    let state = page();
+    let context = context_of(&state, false, false);
+    let entered = |mode: &Mode, trigger: Trigger| {
+        let step = transition(mode, &trigger, &context).unwrap();
+        entered_of(&step.mode)
+    };
+    let edit = |id: &str| Trigger::Edit { item: id.into() };
+    assert_eq!(entered(&Mode::Read, edit("a")), Some(NEXT_ENTERED));
+    assert_eq!(entered(&input("a"), edit("b")), Some(NEXT_ENTERED));
+    assert_eq!(entered(&input("a"), edit("a")), Some(ENTERED));
+    let replayed = Trigger::Replayed {
+        edit: Some("a".into()),
+    };
+    assert_eq!(entered(&input("a"), replayed), Some(ENTERED));
+    assert_eq!(entered(&input("a"), Trigger::Cursor), Some(ENTERED));
+    let renamed = Trigger::Renamed {
+        old: "a".into(),
+        new: "n".into(),
+    };
+    assert_eq!(entered(&input("a"), renamed), Some(ENTERED));
+}
+
+// カーソルだけを動かすTrigger（決定4）は、Inputでは、モードも保存待ちも変えずにCursorを返し、ReadとSelectでは起きない。
+#[test]
+fn the_cursor_moves_only_in_the_input_mode() {
+    let state = page();
+    let context = context_of(&state, true, true);
+    let step = transition(&input("a"), &Trigger::Cursor, &context);
+    assert_eq!(
+        step,
+        Some(Step {
+            mode: input("a"),
+            saves: Saves::Keep,
+            exit: Exit::None,
+            entry: Entry::Cursor,
+        })
+    );
+    assert_eq!(transition(&Mode::Read, &Trigger::Cursor, &context), None);
 }
 
 // Inputの項目の保存の答え（T31）でReadに出るのは、今の振る舞いを守るために残した仮の行である（ADR 120、D5）。決定6では、保存の答えでモードは変わらない。この行は、4つ目のPRで、保存の番号とともになくす。
 #[test]
 fn a_saved_input_item_leaves_input_only_by_the_provisional_row_kept_for_now() {
     let state = page();
-    let input_a = Mode::Input {
-        item_id: "a".into(),
-    };
     let saved_a = Trigger::Saved { item: "a".into() };
-    let step = transition(&input_a, &saved_a, &context_of(&state, false, false));
+    let step = transition(&input("a"), &saved_a, &context_of(&state, false, false));
     assert_eq!(
         step,
         Some(Step {

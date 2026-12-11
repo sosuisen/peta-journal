@@ -585,6 +585,11 @@ fn undoing_a_paste_into_a_transclusion_root_restores_the_source_item_and_deletes
     assert_eq!(shown(&h), ["top:1=", "root:2=shown", "c:3=child"]);
 }
 
+/// The item that the last focus request asks the shell to focus.
+fn asked_item(h: &Harness) -> Option<String> {
+    h.model.state.focus_request().map(|r| r.item_id.clone())
+}
+
 // トランスクルージョンのルートへの貼り付けのあと、カーソルはルートに置かれる。サーバーの答えは元の項目を指すが、画面にあるのはルートである。
 #[test]
 fn after_a_paste_into_a_transclusion_root_the_cursor_goes_into_the_root() {
@@ -596,7 +601,7 @@ fn after_a_paste_into_a_transclusion_root_the_cursor_goes_into_the_root() {
     );
     paste(&mut h, "root", "X", 5);
     assert_eq!(h.focused_editor_requests(), [Some("root".into())]);
-    assert_eq!(h.model.state.focused_item_id(), Some("root"));
+    assert_eq!(asked_item(&h).as_deref(), Some("root"));
     assert_eq!(h.focus_cursor(), Some(6));
 }
 
@@ -611,7 +616,7 @@ fn the_cursor_goes_to_the_end_of_the_root_when_the_item_it_was_to_go_to_is_not_s
     answer_reload(&mut h, vec![source_item("s", 1, "shownone")]);
     paste(&mut h, "root", "one\n\ntwo", 5);
     assert_eq!(h.focused_editor_requests(), [Some("root".into())]);
-    assert_eq!(h.model.state.focused_item_id(), Some("root"));
+    assert_eq!(asked_item(&h).as_deref(), Some("root"));
     assert_eq!(h.focus_cursor(), Some("shownone".len()));
 }
 

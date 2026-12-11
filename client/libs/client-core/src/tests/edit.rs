@@ -198,13 +198,13 @@ fn an_unclosed_note_alert_waits_for_the_end_of_the_edit_and_is_saved_closed() {
     );
 }
 
-// 引き継ぎがその項目を保存している間は、編集終了が無視される。
+// 編集がほかの項目へ移り、引き継ぎがその項目を保存している間は、その項目の編集終了が無視される。
 #[test]
 fn finish_edit_is_ignored_while_a_handover_is_saving_the_item_itself() {
-    let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.edit_item("a");
-    h.model.edits.edit_handovers = 1;
+    let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
     typed(&mut h, "a", "hello");
+    h.edit_item("b");
+    h.model.edits.edit_handovers = 1;
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
@@ -787,7 +787,6 @@ fn closing_with_nothing_unsaved_is_ready_at_once() {
 fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     h.edit_item("a");
-    h.model.state.set_focused_item("a", None);
     typed(&mut h, "a", "hello");
     h.hold("UpdateItem");
 

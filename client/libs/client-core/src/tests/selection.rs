@@ -68,7 +68,7 @@ fn deleting_the_selection_removes_the_items_as_one_undo_entry_and_keeps_one_item
         "the empty item the server made is shown so the page is not empty"
     );
     assert!(!h.api.called("CreateItem"));
-    assert_eq!(h.model.state.focused_item_id(), Some("new1"));
+    assert_eq!(h.model.state.input_item_id(), Some("new1"));
     assert_eq!(h.model.undo.pop_undo().unwrap().label, "delete-selection");
 }
 

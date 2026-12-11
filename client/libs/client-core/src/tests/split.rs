@@ -267,7 +267,7 @@ fn enter_at_the_end_puts_an_empty_item_below_and_edits_it() {
         ]]
     );
     assert!(h.model.state.is_editing("inserted1"));
-    assert_eq!(h.model.state.focused_item_id(), Some("inserted1"));
+    assert_eq!(h.model.state.input_item_id(), Some("inserted1"));
 }
 
 // カーソルが本文より後ろにあっても、末尾での Enter になる。

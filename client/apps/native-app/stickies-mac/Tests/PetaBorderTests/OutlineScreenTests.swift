@@ -1185,7 +1185,8 @@ final class OutlineScreenTests: XCTestCase {
         look.searching = true
         try await waitUntil("the search box has the cursor") { self.searchField()?.currentEditor() != nil }
         try await waitUntil("the item is not edited") { !self.shell.view.outline.rows[0].isEditing }
-        XCTAssertEqual(shell.view.outline.focusedItemId, shell.view.outline.rows[0].item.id)
+        // No item is edited, so the view names none (ADR 120, decision 11)
+        XCTAssertNil(shell.view.outline.focusedItemId)
 
         // The search field has an editor of its own, above the items
         let item = try XCTUnwrap(editors().first { !$0.isFieldEditor })

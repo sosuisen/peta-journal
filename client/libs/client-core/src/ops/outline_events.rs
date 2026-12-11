@@ -27,14 +27,13 @@ pub fn edit_requested(model: &mut Model, item_id: &str, place: EditPlace) -> Cmd
     let cursor = place_in(model, item_id, place);
     let left = model
         .state
-        .focused_item_id()
+        .input_item_id()
         .filter(|id| *id != item_id)
         .map(str::to_string);
     let edit = Trigger::Edit {
         item: item_id.to_string(),
     };
-    steps::take(model, edit);
-    model.state.set_focused_item(item_id, Some(cursor));
+    steps::take_at(model, edit, Some(cursor));
     match left {
         Some(left) => leave(model, &left),
         None => done(),
@@ -148,8 +147,7 @@ pub fn navigate(model: &mut Model, item_id: &str, cursor: usize, delta: i32) -> 
 /// Moves the edit from one item to another, with the cursor at `cursor` in the new one.
 pub fn switch_editor(model: &mut Model, from_id: &str, to_id: &str, cursor: usize) -> Cmd {
     let (edit, over) = crate::ops::split::edit_moved(to_id, from_id);
-    steps::take(model, edit);
-    model.state.set_focused_item(to_id, Some(cursor));
+    steps::take_at(model, edit, Some(cursor));
     steps::take(model, over);
     done()
 }

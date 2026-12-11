@@ -359,7 +359,6 @@ pub fn show_empty_item(model: &mut Model, created: Vec<Item>) -> Cmd {
     let id = empty.id.clone();
     model.state.add_item(empty, &ItemPosition::First);
     crate::ops::steps::take(model, Trigger::Edit { item: id.clone() });
-    model.state.set_focused_item(&id, None);
     focus_editor(model, Some(id))
 }
 

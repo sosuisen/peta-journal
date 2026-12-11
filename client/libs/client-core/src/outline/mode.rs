@@ -11,8 +11,10 @@ pub enum Mode {
     Read,
     /// One item or more are selected.
     Select(Selection),
-    /// The item takes the keys.
-    Input { item_id: String },
+    /// The item takes the keys. `entered` is the number of the time the Input mode was entered
+    /// (ADR 120, 1): every step into the Input mode, or from one item of it to another, gives a
+    /// new one, and every other step keeps it.
+    Input { item_id: String, entered: u64 },
 }
 
 impl Mode {

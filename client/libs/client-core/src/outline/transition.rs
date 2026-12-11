@@ -64,6 +64,10 @@ pub enum Trigger {
     /// The journal of today may open the new day. It changes nothing: it is taken or not. The
     /// page that opens then is `PageOpened`.
     NewDay,
+    /// Only the cursor moves, in the item of the Input mode (ADR 120, 4): Enter in a block that
+    /// is not closed, and a name picked in the list of the page names. It names no item: it is
+    /// always for the item of the Input mode, and does not happen in Read and in Select.
+    Cursor,
     /// The items are gone from the page.
     ItemsGone { ids: HashSet<String> },
     /// The item `old` has the id `new` now, as the server made it again (ADR 098).
@@ -166,6 +170,9 @@ pub struct Context<'a> {
     /// True when the item of the Input mode has text that needs a save: typed and not saved,
     /// or a body that the save closes or splits (ADR 120, 5).
     pub unsaved: bool,
+    /// The number that a step into the Input mode gives the Input mode (`Mode::Input.entered`,
+    /// ADR 120, 1). `transition` is a pure function, so the outline state counts the numbers.
+    pub next_entered: u64,
 }
 
 /// The step that `trigger` takes from `mode`, or None when it does not happen: the mode has
@@ -182,13 +189,22 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
     };
     // A step that keeps the Input mode as it is, or that neither leaves nor enters it
     let stay = |mode: Mode, saves: Saves| step(mode, saves, Exit::None, Entry::None);
+    // A step that keeps the Input mode, and moves the cursor in its item
+    let cursor = |mode: Mode, saves: Saves| step(mode, saves, Exit::None, Entry::Cursor);
     // A step out of the mode `mode`, into a mode that is no Input
     let out = |saves: Saves, to: Mode| match mode {
         Mode::Input { .. } => step(to, saves, Exit::Save, Entry::None),
         _ => stay(to, saves),
     };
+    // The Input mode entered now
     let input = |item: &str| Mode::Input {
         item_id: item.to_string(),
+        entered: context.next_entered,
+    };
+    // The Input mode on `item`, entered at the time `entered`
+    let kept = |item: &str, entered: &u64| Mode::Input {
+        item_id: item.to_string(),
+        entered: *entered,
     };
     let select = |item: &str, dragging: bool| {
         let ids = selection_group(context.rows, context.items, item);
@@ -204,7 +220,12 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
     match (mode, trigger) {
         // PROVISIONAL(ADR 120, D1): the item left awaits its save whether or not it has text to
         // save; ADR 120, 5 parks it only with `Context.unsaved`
-        (Mode::Input { item_id: before }, Edit { item }) if before != item => step(
+        (
+            Mode::Input {
+                item_id: before, ..
+            },
+            Edit { item },
+        ) if before != item => step(
             input(item),
             Saves::ParkAndRelease {
                 park: before.clone(),
@@ -213,8 +234,10 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
             Exit::Save,
             Entry::Focus,
         ),
-        (Mode::Input { .. }, Edit { item }) => {
-            stay(input(item), Saves::Release(vec![item.clone()]))
+        // The item of the Input mode is edited again, as by a press on its body: the cursor
+        // goes where it was pressed
+        (Mode::Input { entered, .. }, Edit { item }) => {
+            cursor(kept(item, entered), Saves::Release(vec![item.clone()]))
         }
         (_, Edit { item }) => step(
             input(item),
@@ -222,7 +245,7 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
             Exit::None,
             Entry::Focus,
         ),
-        (Mode::Input { item_id }, EditEnded { item }) if item_id == item => {
+        (Mode::Input { item_id, .. }, EditEnded { item }) if item_id == item => {
             let saves = match context.unsaved {
                 true => Saves::Park(item.clone()),
                 false => Saves::Release(vec![item.clone()]),
@@ -235,7 +258,7 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (_, EditEnded { item }) => stay(mode.clone(), Saves::Release(vec![item.clone()])),
         // PROVISIONAL(ADR 120, D5): the answer to the save ends the edit of the item, as the end
         // of its edit did before; ADR 120, 6 says that it changes no mode
-        (Mode::Input { item_id }, Saved { item }) if item_id == item => step(
+        (Mode::Input { item_id, .. }, Saved { item }) if item_id == item => step(
             Mode::Read,
             Saves::Release(vec![item.clone()]),
             Exit::Save,
@@ -246,8 +269,8 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         // PROVISIONAL(ADR 120, D3): `Exit::Discard` when the replay writes the item (ADR 120, 9);
         // the trigger does not tell that yet. The fourth step adds this exception of ADR 120, 9
         // (a discard without leaving the Input mode) to `broken_action_rules` of the tests
-        (Mode::Input { item_id }, Replayed { edit: Some(item) }) if item_id == item => {
-            step(input(item), Saves::ReleaseAll, Exit::None, Entry::Cursor)
+        (Mode::Input { item_id, entered }, Replayed { edit: Some(item) }) if item_id == item => {
+            cursor(kept(item, entered), Saves::ReleaseAll)
         }
         // PROVISIONAL(ADR 120, D2): `Exit::Discard` when the replay writes the item left (ADR
         // 120, 9), and the item left awaits its save with `Context.unsaved` (ADR 120, 5)
@@ -297,7 +320,8 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (Mode::Read | Mode::Select(_), NewDay) if !context.awaiting_save => {
             stay(mode.clone(), Saves::Keep)
         }
-        (Mode::Input { item_id }, ItemsGone { ids }) if ids.contains(item_id) => step(
+        (Mode::Input { .. }, Cursor) => cursor(mode.clone(), Saves::Keep),
+        (Mode::Input { item_id, .. }, ItemsGone { ids }) if ids.contains(item_id) => step(
             Mode::Read,
             Saves::Release(ids.iter().cloned().collect()),
             Exit::Discard,
@@ -306,8 +330,8 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (_, ItemsGone { ids }) => stay(mode.clone(), Saves::Release(ids.iter().cloned().collect())),
         // The ends of a selection keep the old id (ADR 119, what the decision leaves out). The
         // item of the Input mode under a new id is the same: no exit, no entry (ADR 120, 1)
-        (Mode::Input { item_id }, Renamed { old, new }) if item_id == old => stay(
-            input(new),
+        (Mode::Input { item_id, entered }, Renamed { old, new }) if item_id == old => stay(
+            kept(new, entered),
             Saves::Rename {
                 old: old.clone(),
                 new: new.clone(),
@@ -420,8 +444,8 @@ pub const TRANSITIONS: &[Transition] = {
         row("T02", Select, "Edit", Always, Input, "Release").acts(Exit::None, Focus),
         // The item edited before awaits the end of its edit. PROVISIONAL(D1)
         row("T03", Input, "Edit", Always, Input, "ParkAndRelease").acts(Save, Focus),
-        // The item edited already
-        row("T04", Input, "Edit", Always, Input, "Release"),
+        // The item edited already: the cursor goes where it was pressed
+        row("T04", Input, "Edit", Always, Input, "Release").acts(Exit::None, Cursor),
         // The edit of the item that takes the keys ended, with nothing to save
         row("T05", Input, "EditEnded", Always, Read, "Release").acts(Save, Entry::None),
         // The edit of an item awaiting its save ended. PROVISIONAL(D6)
@@ -497,6 +521,8 @@ pub const TRANSITIONS: &[Transition] = {
         row("T32", Read, "Saved", Always, Read, "Release"),
         row("T32", Select, "Saved", Always, Select, "Release"),
         row("T32", Input, "Saved", Always, Input, "Release"),
+        // Only the cursor moves, in the item of the Input mode
+        row("T33", Input, "Cursor", Always, Input, "Keep").acts(Exit::None, Cursor),
     ]
 };
 

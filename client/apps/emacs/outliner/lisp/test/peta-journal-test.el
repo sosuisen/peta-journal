@@ -746,6 +746,91 @@ The shell tells the place in the Markdown with a focus."
     (peta-journal-delete)
     (should (equal peta-journal-test--sent '(("delete_at_end" :id "a"))))))
 
+(defconst peta-journal-test--item-keys
+  '((peta-journal-enter 1 "enter")
+    (peta-journal-backspace 0 "backspace_at_start")
+    (peta-journal-delete 2 "delete_at_end")
+    (peta-journal-kill-line 2 "delete_at_end")
+    (peta-journal-indent 1 "indent")
+    (peta-journal-outdent 1 "outdent")
+    (peta-journal-move-up 1 "move_up")
+    (peta-journal-move-down 1 "move_down")
+    (peta-journal-task-cycle 1 "task_cycle")
+    (peta-journal-collapse-toggle 1 "collapse_toggle")
+    (peta-journal-delete-item 1 "delete_item")
+    (peta-journal-send-to-stash 1 "send_to_stash")
+    (peta-journal-yank 1 "paste")
+    (peta-journal-paste-as-transclusion 1 "paste_as_transclusion")
+    (peta-journal-remove-transclusion 1 "remove_transclusion")
+    (peta-journal-test--insert-image 1 "insert_image"))
+  "Each command that sends a key of the item at the point, with the cursor it is
+pressed at and the type of the line it sends.")
+
+(defun peta-journal-test--insert-image ()
+  "Insert an image file, as the command does once the file is chosen."
+  (peta-journal-insert-image "/nowhere/image.png"))
+
+(defun peta-journal-test--press-after (end command cursor)
+  "Put the point in the item a at CURSOR, end its edit with END, and run COMMAND.
+The lines sent by COMMAND: the first one whole, then the types of all."
+  (peta-journal-test--goto "a" cursor)
+  (funcall end)
+  (setq peta-journal-test--sent nil)
+  (kill-new "a")
+  (cl-letf (((symbol-function 'peta-journal--clipboard-image) #'ignore))
+    (funcall command))
+  (cons (car peta-journal-test--sent) (mapcar #'car peta-journal-test--sent)))
+
+;; 一息ついて編集が閉じたあと、点の項目に向けたキーは、編集を始めてからcoreへ送る。
+;; coreはInputの項目にしかキーを効かせない（ADR 120 の決定 4）。
+(ert-deftest peta-journal-a-key-after-an-idle-moment-starts-the-edit-first ()
+  (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)
+    (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy" :bullet "transclusion"))
+      (should (equal (list command
+                           (peta-journal-test--press-after #'peta-journal--idle command cursor))
+                     (list command
+                           (list (list "edit_requested" :id "a" :cursor cursor)
+                                 "edit_requested" type)))))))
+
+;; 保存のコマンドで編集を閉じたあとも、同じく編集を始めてからキーを送る。
+(ert-deftest peta-journal-a-key-after-saving-starts-the-edit-first ()
+  (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)
+    (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy" :bullet "transclusion"))
+      (let ((end (lambda ()
+                   (peta-journal-save)
+                   (let ((this-command 'peta-journal-save))
+                     (peta-journal--post-command)))))
+        (should (equal (list command (peta-journal-test--press-after end command cursor))
+                       (list command
+                             (list (list "edit_requested" :id "a" :cursor cursor)
+                                   "edit_requested" type))))))))
+
+;; 選択の間のキーは、編集を始めない。選択のモードの間に編集を始めないのは、コマンドのあとと同じである。
+(ert-deftest peta-journal-a-key-while-items-are-selected-starts-no-edit ()
+  (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)
+    (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy" :bullet "transclusion"))
+      (let ((select (lambda ()
+                      (peta-journal--finish-edit)
+                      (peta-journal-selection-mode 1))))
+        (should (equal (list command (cdr (peta-journal-test--press-after select command cursor)))
+                       (list command (list type))))))))
+
+;; 写しでない項目で写しを外そうとすると、編集を始める前に断る。
+(ert-deftest peta-journal-removing-a-transclusion-from-a-plain-item-starts-no-edit ()
+  (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy"))
+    (peta-journal-test--goto "a" 1)
+    (peta-journal--idle)
+    (setq peta-journal-test--sent nil)
+    (should-error (peta-journal-remove-transclusion) :type 'user-error)
+    (should (null peta-journal-test--sent))))
+
+;; 編集の途中のキーは、編集を始め直さない。
+(ert-deftest peta-journal-a-key-during-the-edit-sends-only-the-key ()
+  (pcase-dolist (`(,command ,cursor ,type) peta-journal-test--item-keys)
+    (peta-journal-test--with-rows (list (peta-journal-test--row "a" 1 "xy" :bullet "transclusion"))
+      (should (equal (list command (cdr (peta-journal-test--press-after #'ignore command cursor)))
+                     (list command (list type)))))))
+
 (defmacro peta-journal-test--with-clipboard (text image &rest body)
   "Run BODY with TEXT and the PNG bytes IMAGE in the clipboard of the OS.
 Either can be nil, for a clipboard without it."

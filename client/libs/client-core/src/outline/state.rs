@@ -82,17 +82,17 @@ pub struct OutlineState {
     items: Vec<ItemRef>,
     own_item_ids: OwnItemIds,
     visible: Vec<ItemRef>,
-    focused_item_id: Option<String>,
     /// Read, Select or Input (ADR 119).
     mode: Mode,
+    /// The number of the last time the Input mode was entered (`Mode::Input.entered`, ADR 120,
+    /// 1). It does not count again when another page opens.
+    entered: u64,
     /// The items whose edit ended, but whose save the server has not answered yet (ADR 119).
     /// They show as edited still: the core keeps what the server has not confirmed (ADR 104).
     awaiting_save: HashSet<String>,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
     focus_seq: u64,
-    /// The number of the focus request that focused the focused item.
-    focused_seq: u64,
     focus_order: Option<FocusOrder>,
     transcluded_trees: HashMap<String, Vec<ItemRef>>,
 }
@@ -133,10 +133,6 @@ impl OutlineState {
             })
     }
 
-    pub fn focused_item_id(&self) -> Option<&str> {
-        self.focused_item_id.as_deref()
-    }
-
     /// The items shown as edited: the one that takes the keys, and those awaiting their save.
     pub fn editing_item_ids(&self) -> HashSet<String> {
         let input = self.input_item_id().map(str::to_string);
@@ -155,7 +151,7 @@ impl OutlineState {
     /// The item that takes the keys, while one is edited.
     pub fn input_item_id(&self) -> Option<&str> {
         match &self.mode {
-            Mode::Input { item_id } => Some(item_id),
+            Mode::Input { item_id, .. } => Some(item_id),
             _ => None,
         }
     }
@@ -206,10 +202,15 @@ impl OutlineState {
         self.focus_seq
     }
 
-    /// True when the item is focused, by a request made after the request `seq`: an edit of it
-    /// began since.
-    pub fn focused_after(&self, item_id: &str, seq: u64) -> bool {
-        self.focused_item_id.as_deref() == Some(item_id) && self.focused_seq > seq
+    /// The number of the last time the Input mode was entered (ADR 120, 1).
+    pub fn entered_so_far(&self) -> u64 {
+        self.entered
+    }
+
+    /// True when the item is the item of the Input mode, entered after the time `entered`: an
+    /// edit of it began since.
+    pub fn entered_after(&self, item_id: &str, entered: u64) -> bool {
+        matches!(&self.mode, Mode::Input { item_id: id, entered: e } if id == item_id && *e > entered)
     }
 
     pub fn focus_order(&self) -> Option<&FocusOrder> {
@@ -447,7 +448,7 @@ impl OutlineState {
         self.refresh();
     }
 
-    /// Gives the item `old_id` the id `new_id`, with its focus, as the server made it again
+    /// Gives the item `old_id` the id `new_id`, with its focus request, as the server made it again
     /// under a new id (ADR 098). It keeps its place and its body. Returns the trigger that moves
     /// its edit mark, for `ops::steps` to take (ADR 120, 3).
     #[must_use]
@@ -459,9 +460,6 @@ impl OutlineState {
                 item.id = new_id.to_string();
                 *slot = Arc::new(item);
             }
-        }
-        if self.focused_item_id.as_deref() == Some(old_id) {
-            self.focused_item_id = Some(new_id.to_string());
         }
         if let Some(request) = self.focus_request.as_mut().filter(|r| r.item_id == old_id) {
             request.item_id = new_id.to_string();
@@ -510,11 +508,20 @@ impl OutlineState {
         self.awaiting_save.insert(item_id.to_string());
     }
 
-    /// Focuses an item and records the cursor the next editor of it opens with.
-    pub fn set_focused_item(&mut self, item_id: &str, cursor: Option<usize>) {
-        self.focused_item_id = Some(item_id.to_string());
+    /// Asks the shell to focus the editor of the item of the Input mode, with the cursor that
+    /// it opens with: the entry action of a step (ADR 120, 4). Nothing happens out of the Input
+    /// mode. Only `ops::steps` has the key, so a request goes to no other item.
+    pub fn ask_focus(&mut self, key: &StepKey, cursor: Option<usize>) {
+        if let Some(item_id) = self.input_item_id().map(str::to_string) {
+            self.ask_focus_on(key, &item_id, cursor);
+        }
+    }
+
+    /// Asks the shell to focus the editor of the item, whether or not it is the item of the
+    /// Input mode. PROVISIONAL(ADR 120, paste): only the answer to a paste asks so, until the
+    /// fourth step of ADR 120 makes it a step that moves the Input mode.
+    pub fn ask_focus_on(&mut self, _key: &StepKey, item_id: &str, cursor: Option<usize>) {
         self.focus_seq += 1;
-        self.focused_seq = self.focus_seq;
         self.focus_request = Some(FocusRequest {
             seq: self.focus_seq,
             item_id: item_id.to_string(),
@@ -537,6 +544,10 @@ impl OutlineState {
 
     /// Counts an order to focus the editor of an item. Goes with every `UiOp::FocusEditor`.
     /// Returns the number of the order, which its answer carries back to the core.
+    /// PROVISIONAL(ADR 120, focus order): decision 4 lets the orders go only to the item of the
+    /// Input mode, as the focus requests do. This takes any item, as `ops::edit::focus_editor`,
+    /// `ops::edit::editor_focused` and `ops::moves::focus_moved_at` give it, until the fifth
+    /// step of ADR 120 (decision 8) hands the held keys to the item of the Input mode.
     pub fn order_focus(&mut self, item_id: Option<&str>) -> u64 {
         let number = self.focus_order.as_ref().map_or(0, |order| order.number) + 1;
         self.focus_order = Some(FocusOrder {
@@ -575,6 +586,9 @@ impl OutlineState {
     /// `unsaved` is `Context.unsaved`: whether the item of the Input mode has text to save.
     pub fn apply(&mut self, _key: &StepKey, trigger: Trigger, unsaved: bool) -> Option<Step> {
         let step = transition(&self.mode, &trigger, &self.context(unsaved))?;
+        if let Mode::Input { entered, .. } = step.mode {
+            self.entered = self.entered.max(entered);
+        }
         self.mode = step.mode.clone();
         step.saves.clone().apply_to(&mut self.awaiting_save);
         Some(step)
@@ -592,6 +606,7 @@ impl OutlineState {
             items: &self.items,
             awaiting_save: !self.awaiting_save.is_empty(),
             unsaved,
+            next_entered: self.entered + 1,
         }
     }
 
@@ -689,7 +704,7 @@ fn compute_visible(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::steps::{take_on, take_on_unsaved};
+    use crate::ops::steps::{take_on, take_on_at, take_on_unsaved};
     use crate::outline::transition::Trigger;
     use crate::testing::{item_with, plain_item};
 
@@ -701,9 +716,8 @@ mod tests {
         let mut trees = TranscludedTrees::new();
         trees.insert("old".into(), vec![plain_item("old", 1, "typed")]);
         state.set_transcluded_trees(trees);
-        take_on(&mut state, Trigger::Edit { item: "old".into() });
         take_on(&mut state, Trigger::Edit { item: "a".into() });
-        state.set_focused_item("old", Some(3));
+        take_on_at(&mut state, Trigger::Edit { item: "old".into() }, Some(3));
         state.order_focus(Some("old"));
 
         let renamed = state.rename_item("old", "new");
@@ -715,7 +729,7 @@ mod tests {
         assert_eq!(ids, [("a", "a"), ("new", "typed")]);
         assert_eq!(state.transcluded_trees()["old"][0].id, "new");
         assert!(state.is_editing("new") && state.is_editing("a") && !state.is_editing("old"));
-        assert_eq!(state.focused_item_id(), Some("new"));
+        assert_eq!(state.input_item_id(), Some("new"));
         let request = state.focus_request().unwrap();
         assert_eq!((request.item_id.as_str(), request.cursor), ("new", Some(3)));
         assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("new"));
@@ -751,18 +765,18 @@ mod tests {
         assert_eq!(state.awaiting_save(), &HashSet::from(["b".to_string()]));
     }
 
-    // ほかの項目にフォーカスがあるときは、付け替えてもフォーカスとエディタを開く指示はそのままである。
+    // ほかの項目を編集しているときは、付け替えても、編集中の項目、フォーカスの求め、エディタを開く指示はそのままである。
     #[test]
     fn a_rename_leaves_the_focus_on_another_item() {
         let mut state = OutlineState::default();
         let _ = state.set_items(vec![plain_item("a", 1, "a"), plain_item("old", 1, "")]);
-        state.set_focused_item("a", Some(1));
+        take_on_at(&mut state, Trigger::Edit { item: "a".into() }, Some(1));
         state.order_focus(Some("a"));
 
         let renamed = state.rename_item("old", "new");
         take_on(&mut state, renamed);
 
-        assert_eq!(state.focused_item_id(), Some("a"));
+        assert_eq!(state.input_item_id(), Some("a"));
         assert_eq!(state.focus_request().unwrap().item_id, "a");
         assert_eq!(state.focus_order().unwrap().item_id.as_deref(), Some("a"));
     }
@@ -846,14 +860,15 @@ mod tests {
         assert_eq!(state.get_item_with_children("a").len(), 2);
     }
 
-    // フォーカス要求は set_focused_item のたびに増える連番を持ち、フォーカス中の項目 ID が更新される。
+    // フォーカスの求めは、Inputに入るたびに増える連番を持ち、入った項目に向く。
     #[test]
     fn focus_requests_are_numbered() {
         let mut state = OutlineState::default();
-        state.set_focused_item("a", Some(3));
+        let _ = state.set_items(vec![plain_item("a", 1, ""), plain_item("b", 1, "")]);
+        take_on_at(&mut state, Trigger::Edit { item: "a".into() }, Some(3));
         let first = state.focus_request().unwrap().seq;
-        state.set_focused_item("b", None);
+        take_on_at(&mut state, Trigger::Edit { item: "b".into() }, None);
         assert!(state.focus_request().unwrap().seq > first);
-        assert_eq!(state.focused_item_id(), Some("b"));
+        assert_eq!(state.focus_request().unwrap().item_id, "b");
     }
 }

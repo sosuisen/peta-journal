@@ -616,6 +616,12 @@ fn the_end_of_holding_keys_reaches_emacs() {
 #[test]
 fn enter_inside_an_open_code_fence_adds_a_line_instead_of_a_row() {
     let mut driver = Driver::open(&[item("a", 1, "```\ncode")]);
+    // Emacs starts the edit before it sends a key of the item (ADR 120)
+    driver.send(Inbound::EditRequested {
+        id: "a".into(),
+        cursor: 8,
+    });
+    driver.shell.host.out.clear();
     driver.send(Inbound::Enter {
         id: "a".into(),
         cursor: 8,

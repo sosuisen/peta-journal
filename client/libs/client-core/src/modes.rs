@@ -88,7 +88,8 @@ mod tests {
         assert_eq!(
             shown_mode(&model),
             &Mode::Input {
-                item_id: "a".into()
+                item_id: "a".into(),
+                entered: 1,
             }
         );
         assert_eq!(broken_invariants(&model), []);

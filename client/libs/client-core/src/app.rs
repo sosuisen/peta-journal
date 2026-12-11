@@ -565,8 +565,9 @@ pub enum Event {
         cursor: usize,
     },
     /// The save that ends the edit of an item is over: the item goes to view mode, unless an
-    /// edit of it began after the save did. `since` is the number of the last focus request
-    /// when the save began.
+    /// edit of it began after the save did. `since` is the number of the last time the Input
+    /// mode was entered when the save began (ADR 120, 1). PROVISIONAL(ADR 120, since): the
+    /// number of the save (decision 6) takes its place in the fourth step of ADR 120.
     EditorClosed {
         item_id: String,
         since: u64,
@@ -1712,7 +1713,7 @@ fn dispatch(event: Event, model: &mut Model) -> Cmd {
             // A click, an arrow or an undo may have begun a new edit of the item while the save
             // was on its way: that edit is not the one the save ends. A renamed id was read
             // before (`renamed_ids::read_renamed`)
-            if !model.state.focused_after(&item_id, since) {
+            if !model.state.entered_after(&item_id, since) {
                 ops::steps::take(model, Trigger::Saved { item: item_id });
             }
             done()
