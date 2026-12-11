@@ -365,7 +365,10 @@ mod tests {
         let page = dir.path().join("notes.md");
         fs::write(&page, "- a").unwrap();
         let other = dir.path().join("Notes.md");
-        fs::hard_link(&page, &other).unwrap();
+        // 大文字小文字を区別しないファイルシステム（macOS の APFS、iOS）では、`Notes.md` はもう同じファイルの名前である。守りたい場合そのものなので、そのまま確かめる。区別するファイルシステム（ext4）では、ハードリンクで同じ形を作る
+        if !other.exists() {
+            fs::hard_link(&page, &other).unwrap();
+        }
         assert!(is_same_file(&page, &other));
     }
 
@@ -374,8 +377,13 @@ mod tests {
     fn two_files_with_the_same_content_are_not_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
         let page = dir.path().join("notes.md");
-        let other = dir.path().join("Notes.md");
         fs::write(&page, "- a").unwrap();
+        // 大文字小文字を区別するファイルシステム（ext4）では、大文字小文字だけが違う 2 つの名前で 2 つのファイルを作る。区別しないファイルシステム（macOS の APFS）では、その 2 つの名前は 1 つのファイルにしかなれないので、ほかの文字も違う名前で作る
+        let other = if dir.path().join("Notes.md").exists() {
+            dir.path().join("Notes copy.md")
+        } else {
+            dir.path().join("Notes.md")
+        };
         fs::write(&other, "- a").unwrap();
         assert!(!is_same_file(&page, &other));
     }
