@@ -227,6 +227,72 @@ fn a_key_held_in_read_comes_back_to_the_item_edited_last_under_its_new_id() {
     );
 }
 
+/// The mode as `Read`, `Select` or `Input(item)`.
+fn mode_of(h: &Harness) -> String {
+    let state = &h.model.state;
+    match (state.item_selection_mode(), state.input_item_id()) {
+        (true, _) => "Select".to_string(),
+        (false, Some(item)) => format!("Input({item})"),
+        (false, None) => "Read".to_string(),
+    }
+}
+
+/// Items `a`, `b` and `c`: `c` was edited last, and is gone from the page now, in Read.
+fn edited_last_gone() -> Harness {
+    let mut h = Harness::with_items(vec![
+        item("a", 1, "hello world"),
+        item("b", 1, "body of b"),
+        item("c", 1, "body of c"),
+    ]);
+    h.focus_takes_time = true;
+    h.send(Event::EditRequested {
+        item_id: "c".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    h.take_focus();
+    h.send(Event::EditFinished {
+        item_id: "c".into(),
+    });
+    crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
+    assert_eq!(mode_of(&h), "Read");
+    h.ui.clear();
+    h
+}
+
+// 最後に編集した項目がページから消えたあと、Readに預けたキーは、どこにも渡らない。
+#[test]
+fn a_key_held_in_read_goes_nowhere_when_the_item_edited_last_is_gone() {
+    let mut h = edited_last_gone();
+
+    h.send(Event::KeyHeld(key("x")));
+
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+    assert_eq!(mode_of(&h), "Read");
+}
+
+// 読み直しを追い越されたとき、編集している項目がなく、預かりを始めた項目も、最後に編集した項目も消えていれば、Readのまま、キーはどこにも渡らない。消えた項目のInputに入らない。
+#[test]
+fn keys_held_when_the_origin_and_the_item_edited_last_are_gone_leave_read_as_it_is() {
+    let mut h = edited_last_gone();
+    h.model
+        .key_relay
+        .hold_until_focus(crate::outline::KeyTarget::new("gone", Some(2)));
+    h.send(Event::KeyHeld(key("x")));
+    let asked_at = crate::ops::file_reload::AskedAt::now(&h.model);
+    let before = item("b", 1, "body of b");
+    h.model.undo.begin("body", None);
+    h.model.undo.push_update(&before, &item("b", 1, "changed"));
+    h.model.undo.commit(None, h.now_ms);
+
+    h.send(Event::MovePageReloaded {
+        item_id: "gone".into(),
+        asked_at,
+    });
+
+    assert_eq!(mode_of(&h), "Read");
+    assert!(replayed(&h).is_empty(), "{:?}", replayed(&h));
+}
+
 /// The cursor of the last request to put the cursor in an editor, with its item.
 fn cursor_asked(h: &Harness) -> Option<(String, Option<usize>)> {
     h.model

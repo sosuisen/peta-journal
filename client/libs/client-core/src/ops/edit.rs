@@ -596,7 +596,9 @@ fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
     model
         .state
         .input_item_id()
-        .or_else(|| model.state.edited_last())
+        .or_else(|| {
+            (model.state.edited_last()).filter(|id| model.state.get_item_by_id(id).is_some())
+        })
         .filter(|id| Some(*id) != leaving)
         .map(|id| KeyTarget::new(id, None))
 }
