@@ -577,10 +577,9 @@ pub fn editor_focused(model: &mut Model, item_id: Option<String>, order: u64) ->
 }
 
 /// The shell gave the core a key. While the core holds keys, it keeps it for the next order.
-/// After the hold ended, the key is handed back to the item in the Input mode: the shell learns
+/// After the hold ended, the key is handed back to the item edited (`edited`): the shell learns
 /// that the hold ended only at the next draw, and a key it held before that would be lost
-/// (#1610). In Read and in Select no field takes keys: the key goes, and the log tells so
-/// (ADR 104, 3a; ADR 120, 8).
+/// (#1610). With no such item on the page, the key goes, and the log tells so (ADR 104, 3a).
 pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
     let edited = edited(model, None);
     match model.key_relay.hold(key, edited) {
@@ -590,11 +589,18 @@ pub fn key_held(model: &mut Model, key: DeferredKey) -> Cmd {
 }
 
 /// The editor that is edited now, other than that of `leaving`, with its cursor where it is.
-/// None in Read and in Select: the item edited last is no place for keys (ADR 120, 8).
+/// In Read and in Select, the editor edited last, while its item is on the page: one gone, as
+/// after another page opened, takes no keys (ADR 104, 3a). Why not none in Read and in Select,
+/// as ADR 120, 8 says: the field of the item edited may lose the keyboard while the shell still
+/// holds keys, as a draw moves it, and then the keys would be lost (#1610; the stand-in shell
+/// counted 174 runs in 3000). The developer chose this on 2026-12-11.
 fn edited(model: &Model, leaving: Option<&str>) -> Option<KeyTarget> {
     model
         .state
         .input_item_id()
+        .or_else(|| {
+            (model.state.edited_last()).filter(|id| model.state.get_item_by_id(id).is_some())
+        })
         .filter(|id| Some(*id) != leaving)
         .map(|id| KeyTarget::new(id, None))
 }

@@ -215,3 +215,97 @@ fn the_item_of_the_input_mode_gone_moves_the_edit_to_the_item_above() {
     let (id, cursor, _) = asked(&h).unwrap();
     assert_eq!((id.as_str(), cursor), ("b", Some(5)));
 }
+
+/// The mode, as `Read`, `Select` or `Input(item)`, and the items awaiting their save.
+fn mode_and_awaiting(h: &Harness) -> (String, Vec<String>) {
+    let state = &h.model.state;
+    let mode = match (state.item_selection_mode(), state.input_item_id()) {
+        (true, _) => "Select".to_string(),
+        (false, Some(item)) => format!("Input({item})"),
+        (false, None) => "Read".to_string(),
+    };
+    let mut awaiting: Vec<String> = state.awaiting_save().iter().cloned().collect();
+    awaiting.sort();
+    (mode, awaiting)
+}
+
+/// Whether ↓ / ↑ in Read, Ctrl+Z in Read and a new day of the journal happen now: the three
+/// steps that an item awaiting its save holds back.
+fn read_steps_open(h: &Harness) -> [bool; 3] {
+    let state = &h.model.state;
+    [
+        Trigger::SeenRow { item: "b".into() },
+        Trigger::PageUndo,
+        Trigger::NewDay,
+    ]
+    .map(|trigger| state.allows(&trigger, false))
+}
+
+/// Items `a` and `b`, `a` clicked and typed into, its saves held.
+fn typed_into_a() -> Harness {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "")]);
+    click(&mut h, "a");
+    typed(&mut h, "a", "hello!");
+    h.hold("UpdateItem");
+    h
+}
+
+/// The held save of `a` is answered with a refusal.
+fn refuse_the_save(h: &mut Harness) {
+    h.api.fail_next("UpdateItem", "refused");
+    h.release_held();
+}
+
+fn step(mode: &str, awaiting: &[&str]) -> (String, Vec<String>) {
+    let awaiting = awaiting.iter().map(|id| id.to_string()).collect();
+    (mode.to_string(), awaiting)
+}
+
+// Readで保存を待つ項目aの保存をサーバーが断ると、その答えでaは保存待ちから外れる。そのあとbをクリックし、外をクリックしてReadに戻ると、保存待ちはなく、Readの↓/↑、Ctrl+Z、日誌の新しい日は効く。断られた本文は、送り直されない（#1696）。
+#[test]
+fn a_refused_save_in_read_ends_the_wait_at_its_answer() {
+    let mut h = typed_into_a();
+    blur(&mut h, "a");
+    assert_eq!(mode_and_awaiting(&h), step("Read", &["a"]));
+
+    refuse_the_save(&mut h);
+    assert_eq!(mode_and_awaiting(&h), step("Read", &[]));
+    click(&mut h, "b");
+    assert_eq!(mode_and_awaiting(&h), step("Input(b)", &[]));
+    blur(&mut h, "b");
+
+    assert_eq!(mode_and_awaiting(&h), step("Read", &[]));
+    assert_eq!(read_steps_open(&h), [true; 3]);
+    assert_eq!(h.api.calls_named("UpdateItem").len(), 1);
+}
+
+// Readで保存を待つ項目aがあるときにbをクリックすると、aは保存を待ち続け、その保存が断られた答えで外れる。外をクリックしてReadに戻ると、Readの↓/↑、Ctrl+Z、日誌の新しい日は効く。PR #1863の前は、bのクリックでaが保存待ちから外れていた。
+#[test]
+fn a_refused_save_of_the_item_left_in_read_ends_the_wait_after_a_click() {
+    let mut h = typed_into_a();
+    blur(&mut h, "a");
+    click(&mut h, "b");
+    assert_eq!(mode_and_awaiting(&h), step("Input(b)", &["a"]));
+
+    refuse_the_save(&mut h);
+    assert_eq!(mode_and_awaiting(&h), step("Input(b)", &[]));
+    blur(&mut h, "b");
+
+    assert_eq!(mode_and_awaiting(&h), step("Read", &[]));
+    assert_eq!(read_steps_open(&h), [true; 3]);
+}
+
+// 打った項目aからbをクリックし、aの保存をサーバーが断ると、aは保存を待ったまま残る。外をクリックしてReadに戻っても残り、Readの↓/↑、Ctrl+Z、日誌の新しい日は効かないままである。編集が移るときの保存（`DirtyEdit::save`）は、断られると保存の終わりを知らせないためである。今のmainの事実で、PR #1863の前も同じだった。保存の失敗の扱い（#1696、#1779）を決めたら、このテストを直す。
+#[test]
+fn a_refused_save_of_the_item_left_for_another_keeps_it_awaiting_in_read() {
+    let mut h = typed_into_a();
+    click(&mut h, "b");
+    assert_eq!(mode_and_awaiting(&h), step("Input(b)", &["a"]));
+
+    refuse_the_save(&mut h);
+    assert_eq!(mode_and_awaiting(&h), step("Input(b)", &["a"]));
+    blur(&mut h, "b");
+
+    assert_eq!(mode_and_awaiting(&h), step("Read", &["a"]));
+    assert_eq!(read_steps_open(&h), [false; 3]);
+}

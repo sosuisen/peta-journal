@@ -184,7 +184,8 @@ cd client
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture | grep '^SCENARIO'
 ```
 
-値は、2026-12-10のmain（c990a6de7）のものに、ADR 120の1つ目のPR（#1856。Read と Select で届いた`KeyHeld`のキーを捨てる、Undo の前の破棄を Input の項目に限る）で変わった3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）を入れ替えたものです。
+値は、2026-12-11のmain（f854c24af）に、Read と Select で届いた`KeyHeld`のキーを、最後に編集した項目が今のページにあればその項目へ返す形（#1867）を入れて測ったものです。項目がページにないときに捨てる形と、捨てずに返す形とで、28の筋書きの値は同じでした。
+#1858（ADR 120の1つ目のPR）は、このキーを捨てる形にし、3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）の値を変えました。#1867でその形を戻したので、この3つの値は#1858の前と同じです。ほかの25の筋書きは、#1858で変わっていません。
 
 | 筋書き | 境 | 回 | 破れた回 | 穴（その穴が出た回） | 決まり（その決まりが破れた回） |
 |---|---|---|---|---|---|
@@ -208,9 +209,9 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | x click b, y, save last, late blur, move blur | 広い | 種 3000 | 0 | — | — |
 | x click b, y, save last, late blur, redraw blur | 広い（redraw_blurは誤った穴を出す） | 種 3000 | 333 | new: a late view moves the field 333（最初は12回目） | Letters 333 |
 | x click b, y, any order, late blur, move blur | 広い | 種 3000 | 0 | — | — |
-| x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | #1610 174（最初は45回目）, (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2747, FocusWithoutEdit 1556, LeftOpen 16 |
-| Enter ShiftUp x | 本物 | 種 300 | 271 | L6: keys held over a selection pull the edit back 271（最初は1回目） | Letters 271, FocusWithoutEdit 271 |
-| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 957 | #1610 28（最初は2回目）, #1613 101（最初は5回目）, #1636 28（最初は68回目）, #1716 19（最初は11回目）, L6: keys held over a selection pull the edit back 824（最初は1回目）, new: a late view moves the field 1（最初は652回目） | Letters 957, FocusWithoutEdit 761 |
+| x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2573, FocusWithoutEdit 1556, LeftOpen 16 |
+| Enter ShiftUp x | 本物 | 種 300 | 288 | #1716 17（最初は39回目）, L6: keys held over a selection pull the edit back 288（最初は1回目） | Letters 288, FocusWithoutEdit 288 |
+| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 993 | #1613 107（最初は2回目）, #1636 31（最初は18回目）, #1716 33（最初は11回目）, L6: keys held over a selection pull the edit back 869（最初は1回目）, click in hold: keys after the click follow the move 39（最初は39回目）, new: a late view moves the field 1（最初は652回目） | Letters 991, FocusWithoutEdit 806, LeftOpen 35 |
 | Enter Enter y | 本物 | 種 1000 | 11 | #1716 11（最初は323回目） | Letters 11 |
 | Enter y, click b, z | 本物 | 種 1000 | 777 | 3a: held keys go to the item clicked 78（最初は1回目）, click in hold: keys after the click follow the move 699（最初は2回目） | Letters 764, FocusWithoutEdit 536, LeftOpen 699 |
 | Enter x, click b, y | 本物 | 種 300 | 240 | 3a: held keys go to the item clicked 28（最初は1回目）, click in hold: keys after the click follow the move 212（最初は2回目） | Letters 238, FocusWithoutEdit 157, LeftOpen 212 |
