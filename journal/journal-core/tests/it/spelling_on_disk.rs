@@ -4,7 +4,8 @@
 //! the case. ext4 tells both apart.
 //!
 //! The CI runs these tests on Linux only, where the old spelling is gone after the rename: the
-//! branch for a file found under both spellings is checked on a Mac (or on Windows) only.
+//! branch for a file found under both spellings is checked on a Mac only. It is not tried on
+//! Windows yet, where the spelling the disk holds comes from the final path of the handle.
 
 use std::path::Path;
 
