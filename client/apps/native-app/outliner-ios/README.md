@@ -250,6 +250,16 @@ builds the app and its tests once, `shard` runs the tests of one shard on what w
 floor. A test that fails runs once more, in its shard. The CI runs five shards, each in a job
 of its own (`PETA_IOS_SHARD`, `PETA_IOS_SHARDS`); `shards.mjs` splits the tests (#1524).
 
+When a test of the screen fails, `coverage.sh shard` takes a sample of the threads of the app
+(`sample`, for 3 seconds) before the test ends the app, while the app is still as the failure
+found it: a wait that timed out may mean that the app is stuck (#1813). The test asks for it
+(`UITests/Hangs.swift`): it writes a file into the folder that `TEST_RUNNER_PETA_HANGS` names,
+and waits for the sample, at most 30 seconds. A test that passes waits for nothing. The samples
+are in `build/shards/shard-<n>/hangs/<n>-<class>-<test>.sample.txt`, and the CI keeps them in
+the artifact `outliner-ios-shard-<n>`; the log of the shard names each one. A new class of tests
+of the screen calls `Hangs.watch()` in its `class func setUp()`. Run in Xcode, or without
+`coverage.sh`, the tests take no sample.
+
 The job `outliner-ios` of `scripts/checks.mjs` runs `generate.sh`, the format check, the test of
 `shards.mjs`, `coverage.sh build` and the tests of `swift-shared`. The jobs `outliner-ios-shard`
 and `outliner-ios-coverage` go on with it: they run `coverage.sh shard` and `coverage.sh report`.
