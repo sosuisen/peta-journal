@@ -415,3 +415,29 @@ fn text_typed_into_an_item_out_of_the_input_mode_is_saved_at_once() {
     assert_eq!(update_calls(&h.api), [("a".into(), Some("hello!".into()))]);
     assert!(!h.model.state.awaiting_save().contains_key("a"));
 }
+
+// Inputでないトランスクルージョンのルートに打った文が届くと、元の項目の本文も変わり、その場で元の項目へ保存に出る（ADR 120、決定5）。
+#[test]
+fn text_typed_into_a_transclusion_root_out_of_the_input_mode_goes_to_its_source_at_once() {
+    let root = crate::testing::item_with("r", 1, |i| {
+        i.body = "hello".into();
+        i.transclude_item_id = Some("s".into());
+    });
+    let mut h = Harness::with_items(vec![root, item("b", 1, "body of b")]);
+    let mut trees = crate::model::TranscludedTrees::new();
+    trees.insert("s".into(), vec![item("s", 1, "hello")]);
+    h.model.state.set_transcluded_trees(trees);
+    click(&mut h, "b");
+
+    let now_ms = h.now_ms;
+    h.send(Event::BodyChanged {
+        item_id: "r".into(),
+        body: "hello!".into(),
+        now_ms,
+        told: 1,
+    });
+
+    assert_eq!(h.model.state.transcluded_trees()["s"][0].body, "hello!");
+    assert_eq!(update_calls(&h.api), [("s".into(), Some("hello!".into()))]);
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+}
