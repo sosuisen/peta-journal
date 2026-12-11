@@ -172,10 +172,13 @@ pub fn sha256(content: &str) -> String {
 /// apart on APFS) finds the file at `rel_path` under the other spelling too, after it was
 /// renamed to it: then no other file is there (#1658). The path the system gives back for
 /// each tells the two apart, as it has the spelling that the disk holds (`realpath` on a Mac,
-/// the final path of the handle on Windows). The standard library has no file id on Windows.
+/// the final path of the handle on Windows; not tried on Windows yet). The standard library
+/// has no file id on Windows. When the path of a file there cannot be read, the file counts
+/// as another, as it did before: the page then waits as for a copy.
 pub fn another_file_at(root: &Path, other: &str, rel_path: &str) -> bool {
-    match std::fs::canonicalize(root.join(other)) {
-        Err(_) => false,
+    let other = root.join(other);
+    match std::fs::canonicalize(&other) {
+        Err(_) => other.exists(),
         Ok(found) => std::fs::canonicalize(root.join(rel_path)).map_or(true, |file| file != found),
     }
 }
