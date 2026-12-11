@@ -53,6 +53,20 @@ fn the_view_names_the_item_of_the_input_mode_and_none_in_read() {
     assert_eq!(h.view().outline.focused_item_id, None);
 }
 
+// 編集中の項目から選択を始めると、viewのfocused_item_idはNoneになる。Selectでは、編集中の項目はない（ADR 120、決定11）。
+#[test]
+fn the_view_names_no_item_in_select() {
+    let mut h = Harness::with_items(vec![item("a", 1, "hello"), item("b", 1, "")]);
+    click(&mut h, "a");
+
+    h.send(Event::ShiftSelect {
+        item_id: "a".into(),
+    });
+
+    assert!(h.model.state.item_selection_mode());
+    assert_eq!(h.view().outline.focused_item_id, None);
+}
+
 // 打った項目の入力欄が外れ、保存の答えを待つ間も、viewのfocused_item_idはNoneである。保存待ちの項目は、編集中の項目ではない（ADR 120、決定11）。
 #[test]
 fn the_view_names_no_item_while_the_item_left_awaits_its_save() {
@@ -134,6 +148,26 @@ fn enter_in_an_open_block_of_an_item_out_of_the_input_mode_asks_for_no_focus() {
     assert_eq!(h.bodies(), ["a=```\ncode\n", "b="]);
     assert_eq!(asked(&h), before);
     assert_eq!(h.model.state.input_item_id(), Some("b"));
+}
+
+// Readの項目のコードブロックの中にEnterが届くと、行は足されるが、フォーカスは求めず、Readのままである（ADR 120、決定4。カーソルだけを動かす遷移は、ReadとSelectでは起きない）。入力欄が外れたときの保存が、閉じていないブロックを閉じる。
+#[test]
+fn enter_in_a_code_block_of_an_item_in_read_asks_for_no_focus() {
+    let mut h = Harness::with_items(vec![item("a", 1, "```\ncode")]);
+    click(&mut h, "a");
+    blur(&mut h, "a");
+    let before = asked(&h);
+    let now_ms = h.now_ms;
+
+    h.send(Event::EnterPressed {
+        item_id: "a".into(),
+        cursor: 8,
+        now_ms,
+    });
+
+    assert_eq!(h.bodies(), ["a=```\ncode\n\n```"]);
+    assert_eq!(asked(&h), before);
+    assert_eq!(h.model.state.mode(), &crate::outline::mode::Mode::Read);
 }
 
 // 保存待ちの項目aがあるReadで、ほかの項目bをクリックしても、aは、保存の答えが届くまで保存待ちのままである。aは、編集中の項目ではないので、bの編集はaを離れない。
