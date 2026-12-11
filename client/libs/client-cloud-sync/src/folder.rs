@@ -258,6 +258,8 @@ impl MarkdownFolder {
             };
         }
         let new = dir.join(last);
+        // The spelling that the file system keeps, when it takes the new one for the same name
+        let mut kept = None;
         // The same file under another spelling, as after it was renamed in the cloud
         if let Some(old) = child(&dir, last) {
             if aside {
@@ -267,9 +269,21 @@ impl MarkdownFolder {
             // replaced in one step: it always has a file
             if !is_same_file(&old, &new) {
                 let _ = fs::remove_file(old);
+            } else if old != new {
+                kept = Some(old);
             }
         }
-        fs::rename(part, new)?;
+        fs::rename(part, &new)?;
+        // A rename over a file keeps the spelling that the file system holds (APFS: the case
+        // on a Mac and in the simulator, the composed or apart letters also on an iPhone), and
+        // the page would keep its old name. A second rename gives it the new spelling. The
+        // page has a file all along: the second rename only changes the name of the file that
+        // the first one put. When it fails, the file holds the new content under the old
+        // spelling, as every such download left it before (#1813). The error is not returned,
+        // as for the removal above: the download has put what it brought
+        if let Some(old) = kept {
+            let _ = fs::rename(old, new);
+        }
         Ok(())
     }
 
@@ -322,8 +336,10 @@ fn child(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// True when the two paths name one file: the same path, or two spellings that the file
-/// system takes for one name, as the file system of iOS does with case and with letters
-/// composed or apart. The device and the inode tell it.
+/// system takes for one name. The device and the inode tell it. APFS on an iPhone takes the
+/// letters composed and apart (NFC and NFD) for one name, and tells the case apart; APFS on a
+/// Mac by default, and so in the simulator, takes both for one name (Apple File System Guide,
+/// FAQ: "case-sensitive on iOS", "normalization-insensitive" since iOS 11).
 ///
 /// Why not on other systems: the app runs on Android and iOS only. Elsewhere, two spellings
 /// count as two files, and the old one is deleted before the new one is put.
