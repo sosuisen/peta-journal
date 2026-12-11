@@ -74,8 +74,8 @@ impl KeyRelay {
 
     /// Keeps a key press for the next focused editor. A key that comes when the core holds
     /// none, such as one the shell held before it saw that the hold ended, is handed back to
-    /// the editor of `edited` (ADR 104, 3a): in Read and in Select, the item edited last
-    /// (`ops::edit::key_held`). With no `edited`, the key goes. Returns the editor to order,
+    /// the editor of `edited` (ADR 104, 3a): in Read and in Select, the item edited last, while
+    /// it is on the page (`ops::edit::key_held`). With no `edited`, the key goes. Returns the editor to order,
     /// when the key is handed back.
     pub fn hold(&mut self, key: DeferredKey, edited: Option<KeyTarget>) -> Option<KeyTarget> {
         match &mut self.held {

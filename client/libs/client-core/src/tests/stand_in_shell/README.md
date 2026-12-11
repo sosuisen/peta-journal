@@ -184,7 +184,7 @@ cd client
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture | grep '^SCENARIO'
 ```
 
-値は、2026-12-11のmain（f854c24af）に、Read と Select で届いた`KeyHeld`のキーを最後に編集した項目へ返す形（#1867）を入れて測ったものです。
+値は、2026-12-11のmain（f854c24af）に、Read と Select で届いた`KeyHeld`のキーを、最後に編集した項目が今のページにあればその項目へ返す形（#1867）を入れて測ったものです。項目がページにないときに捨てる形と、捨てずに返す形とで、28の筋書きの値は同じでした。
 #1858（ADR 120の1つ目のPR）は、このキーを捨てる形にし、3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）の値を変えました。#1867でその形を戻したので、この3つの値は#1858の前と同じです。ほかの25の筋書きは、#1858で変わっていません。
 
 | 筋書き | 境 | 回 | 破れた回 | 穴（その穴が出た回） | 決まり（その決まりが破れた回） |

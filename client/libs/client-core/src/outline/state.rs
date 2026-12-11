@@ -93,8 +93,9 @@ pub struct OutlineState {
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
     /// The item of the last focus request to an item (`ask_focus_on`; not `ask_editor`, whose
-    /// editor is no item). It stays after the edit ends: the keys that come in Read and in
-    /// Select go back to it (`ops::edit::key_held`).
+    /// editor is no item). It stays after the edit ends, and after the item is gone: the keys
+    /// that come in Read and in Select go back to it while it is on the page
+    /// (`ops::edit::key_held`).
     edited_last: Option<String>,
     focus_seq: u64,
     focus_order: Option<FocusOrder>,
