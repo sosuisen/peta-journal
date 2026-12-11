@@ -52,13 +52,26 @@ final class Hangs: NSObject, XCTestObservation {
         let done = folder.appendingPathComponent("\(name).done")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            return
+        }
+        // Woken by each change in the folder, as when coverage.sh puts the file of the end
+        // there: a wait for that state, not for a time
+        let place = open(folder.path, O_EVTONLY)
+        guard place >= 0 else { return }
+        let changed = DispatchSemaphore(value: 0)
+        let watch = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: place, eventMask: .write, queue: .global())
+        watch.setEventHandler { changed.signal() }
+        watch.setCancelHandler { close(place) }
+        watch.resume()
+        defer { watch.cancel() }
+        do {
             try "\(testCase.name)\n\(issue.compactDescription)\n".write(to: request, atomically: true, encoding: .utf8)
         } catch {
             return
         }
-        let until = Date().addingTimeInterval(Hangs.wait)
-        while !FileManager.default.fileExists(atPath: done.path), Date() < until {
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        let until = DispatchTime.now() + Hangs.wait
+        while !FileManager.default.fileExists(atPath: done.path), changed.wait(timeout: until) == .success {}
     }
 }
