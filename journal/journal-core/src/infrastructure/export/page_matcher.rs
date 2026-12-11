@@ -1,6 +1,7 @@
 //! Decides which page a markdown file belongs to, and saves pages at the location their file has.
-//! 1. By frontmatter id: same path is the page itself; a new path is a rename, unless the old
-//!    file still exists. The file may be the page moved, with the old file not taken away
+//! 1. By frontmatter id: same path is the page itself; a new path is a rename, unless a file
+//!    is still at the old path under its own spelling (not the same file under another case,
+//!    #1658). The file may be the page moved, with the old file not taken away
 //!    yet, so the caller waits for that first. When a copy is allowed, the file is a copy and
 //!    gets a page of its own.
 //! 2. By path: a file without an id gets ours. A file with another id comes from a device that
@@ -41,8 +42,8 @@ pub struct PageMatch {
 #[derive(Debug, Clone)]
 pub enum Matched {
     Page(PageMatch),
-    /// The file has the id of a page whose file at `other` is still there, and a copy is not
-    /// allowed yet.
+    /// The file has the id of a page whose file at `other` is still there under its own
+    /// spelling, and a copy is not allowed yet.
     Elsewhere {
         other: String,
     },
@@ -99,7 +100,7 @@ impl PageMatcher {
                         write_back: false,
                     }));
                 }
-                if !path_mapper::another_file_at(root, &current_rel, rel_path) {
+                if !path_mapper::spelled_on_disk(root, &current_rel) {
                     tracing::info!("Page {} moved: {current_rel} -> {rel_path}", p.id);
                     return Ok(Matched::Page(PageMatch {
                         page: p,

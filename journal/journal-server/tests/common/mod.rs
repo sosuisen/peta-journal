@@ -374,10 +374,10 @@ pub fn unique_name(prefix: &str) -> String {
     )
 }
 
-/// Creates an empty doc page with a unique title; a new page starts with one empty item.
 /// Writes the file of the page now, and returns when it is written. Not through the export
-/// queue: `process_export_queue` skips while another run goes on, and the export of the
-/// server itself, or a call of another test on the shared server, may hold the page.
+/// queue: `process_export_queue` skips while another run goes on, as the call of another test
+/// on the shared server, which may be writing this page. The test servers run no export of
+/// their own.
 pub fn write_file_of(state: &SharedState, page_id: &str) {
     let id = hmtid::Hmtid::parse(page_id).unwrap();
     state.export.export_page(&id).unwrap();
@@ -385,12 +385,13 @@ pub fn write_file_of(state: &SharedState, page_id: &str) {
 
 /// Looks at the file gone from the folder, as a scan does with each file it knows, and returns
 /// when it is marked missing, if it is gone newly. Not through `scan`: a scan is skipped while
-/// another goes on, and the scan of the server itself, or one of another test on the shared
-/// server, may run.
+/// another goes on, as the scan of another test on the shared server. The test servers run no
+/// scan of their own.
 pub fn find_gone(state: &SharedState, root: &Path, rel_path: &str) {
     state.reconcile.file_gone(root, rel_path);
 }
 
+/// Creates an empty doc page with a unique title; a new page starts with one empty item.
 pub async fn new_doc_page(prefix: &str) -> PageRef {
     let title = unique_name(prefix);
     let (status, resp) = post("/api/pages/doc", json!({ "title": title, "dirPath": "" })).await;

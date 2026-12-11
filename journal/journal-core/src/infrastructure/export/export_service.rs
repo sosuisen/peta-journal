@@ -284,9 +284,9 @@ impl MarkdownExportService {
         self.export_queue.holds(page_id).unwrap_or(false)
     }
 
-    /// Writes every page that waits now, however many they are. A page that cannot be written
-    /// goes back to the queue, and it stays there for the next call. Each batch is skipped
-    /// while another run goes on, which may still be writing a page when this returns.
+    /// Writes the pages that wait now, however many they are, unless another run goes on: each
+    /// batch is skipped then, and that run may still be writing a page when this returns. A
+    /// page that cannot be written goes back to the queue, and it stays there for the next call.
     pub fn process_whole_queue(&self) {
         let waiting = self.export_queue.waiting().unwrap_or(0);
         for _ in 0..waiting.div_ceil(BATCH) {
