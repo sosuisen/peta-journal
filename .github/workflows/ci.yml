@@ -485,6 +485,7 @@ jobs:
         env:
           REPEAT: ${{ inputs.repeat }}
           REPEAT_TIMES: ${{ inputs.repeat_times }}
+          PETA_E2E_SERVER: ${{ github.workspace }}/journal/target/debug/journal-server.exe
         run: pwsh -NoProfile -Command './repeat.ps1 -Filter $env:REPEAT -Times $env:REPEAT_TIMES -Covered'
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),

@@ -15,10 +15,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-# The tests with the journal server are skipped without it, as the checks of stickies-win give it
-if (-not $env:PETA_E2E_SERVER) {
-    $env:PETA_E2E_SERVER = (Resolve-Path "$here/../../../../journal/target/debug/journal-server.exe").Path
-}
+# The tests with the journal server are skipped without it: the step of the CI gives it, as the
+# checks of stickies-win do
+if (-not $env:PETA_E2E_SERVER) { throw 'Give the journal server in PETA_E2E_SERVER, as the checks do' }
 $tests = Get-ChildItem "$here/PetaScreens.Tests/bin/Debug/*/win-x64/PetaScreens.Tests.exe" | Select-Object -First 1
 if (-not $tests) { throw 'The screen tests are not built: run the checks of stickies-win first' }
 $dll = [IO.Path]::ChangeExtension($tests.FullName, '.dll')
