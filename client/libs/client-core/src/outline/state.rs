@@ -544,6 +544,10 @@ impl OutlineState {
 
     /// Counts an order to focus the editor of an item. Goes with every `UiOp::FocusEditor`.
     /// Returns the number of the order, which its answer carries back to the core.
+    /// PROVISIONAL(ADR 120, focus order): decision 4 lets the orders go only to the item of the
+    /// Input mode, as the focus requests do. This takes any item, as `ops::edit::focus_editor`,
+    /// `ops::edit::editor_focused` and `ops::moves::focus_moved_at` give it, until the fifth
+    /// step of ADR 120 (decision 8) hands the held keys to the item of the Input mode.
     pub fn order_focus(&mut self, item_id: Option<&str>) -> u64 {
         let number = self.focus_order.as_ref().map_or(0, |order| order.number) + 1;
         self.focus_order = Some(FocusOrder {

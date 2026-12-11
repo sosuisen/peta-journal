@@ -636,7 +636,8 @@ fn give_back(model: &mut Model, target: Option<KeyTarget>) -> Cmd {
 }
 
 /// Focuses the editor of an item once the next render is done, playing the keys that were
-/// held for it; the first editor on the page when None.
+/// held for it; the first editor on the page when None. PROVISIONAL(ADR 120, focus order): the
+/// item may be one that is not the item of the Input mode (`OutlineState::order_focus`).
 pub fn focus_editor(model: &mut Model, item_id: Option<String>) -> Cmd {
     let order = model.state.order_focus(item_id.as_deref());
     let keys = model.key_relay.hand_over();
