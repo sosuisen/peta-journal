@@ -233,7 +233,8 @@ export const JOBS = {
       // from the injected `Clock` (ADR 106, #1668). clippy only warns of them and passes, so the
       // lint is an error here
       ...rust('--workspace', COVERAGE_IN_CI, '-D clippy::disallowed_methods'),
-      // The apps on a phone build the core without the extensions, a path the server never takes (ADR 058)
+      // The core also builds without the extensions, and then runs no script: a path that neither the
+      // server nor the apps take (ADR 058, ADR 122)
       { does: 'test', run: 'cargo test -p journal-core --no-default-features' },
     ],
   },
