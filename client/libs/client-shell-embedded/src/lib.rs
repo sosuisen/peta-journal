@@ -21,7 +21,9 @@ use client_core_api::effects::{ApiError, ApiOp, ApiOutput, ApiResult, SseEvent};
 use client_core_api::rest::ClientId;
 use client_core_api::Route;
 use client_native_bridge::{Clock, Host, NativeShell, SystemClock};
+use journal_api_types::{ChangeSource, ClientMessage};
 use journal_core::assembly::{CoreHost, CoreSettings, JournalCore};
+use journal_core::events::EventSink;
 use journal_core::infrastructure::export::export_queue_repository::ExportQueueRepository;
 use journal_core::infrastructure::export::reconcile_service::MissingFilesPrompt;
 use journal_core::journal::FolderWatch;
@@ -43,6 +45,39 @@ fn holds_a_copy_set_aside(folder: &std::path::Path) -> bool {
     })
 }
 
+/// Told when a page changed in the app: the sync starts a moment later (ADR 055).
+type OnChange = Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>>;
+
+/// The messages of the journal core, on their way to the frontend core. A page that an
+/// extension changed is a page that changed in the app: the extensions of a tag add write
+/// after their operation has answered, where `Door::call` sees no change (ADR 122).
+struct Messages {
+    queue: Arc<EventQueue>,
+    on_change: OnChange,
+}
+
+impl EventSink for Messages {
+    fn send(&self, message: String) -> bool {
+        if by_an_extension(&message) {
+            if let Some(tell) = &*self.on_change.read().unwrap() {
+                tell();
+            }
+        }
+        self.queue.send(message)
+    }
+}
+
+/// True for the message that an extension changed a page.
+fn by_an_extension(message: &str) -> bool {
+    matches!(
+        serde_json::from_str(message),
+        Ok(ClientMessage::PagesUpdated {
+            source: ChangeSource::Extension,
+            ..
+        })
+    )
+}
+
 /// The app has no watcher, and it asks nothing about missing files: `PetaCore::sync` deletes
 /// their pages (ADR 030).
 struct Quiet;
@@ -62,8 +97,7 @@ struct Door {
     events: Arc<EventQueue>,
     /// The pages that changed in the app and that their files do not hold yet.
     exports: ExportQueueRepository,
-    /// Told when a page changed in the app: the sync starts a moment later (ADR 055).
-    on_change: RwLock<Option<Box<dyn Fn() + Send + Sync>>>,
+    on_change: OnChange,
     /// Held by each operation for reading, and by the take-in of the downloads for writing.
     take_in: RwLock<()>,
 }
@@ -184,6 +218,7 @@ impl PetaCore {
         let config_dir = data_dir.join("config");
         std::fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
         let events = Arc::new(EventQueue::default());
+        let on_change = OnChange::default();
         let core = JournalCore::build(
             &CoreSettings {
                 db_path: data_dir.join("journal.db"),
@@ -195,7 +230,10 @@ impl PetaCore {
                 export_overwrite_wait: Duration::from_secs(60),
             },
             CoreHost {
-                events: events.clone(),
+                events: Arc::new(Messages {
+                    queue: events.clone(),
+                    on_change: Arc::clone(&on_change),
+                }),
                 missing_files: Arc::new(Quiet),
                 folder_watch: Arc::new(Quiet),
                 clock: Arc::new(journal_core::clock::SystemClock),
@@ -214,7 +252,7 @@ impl PetaCore {
             ))),
             events,
             exports: ExportQueueRepository::new(Arc::clone(&core.db)),
-            on_change: RwLock::new(None),
+            on_change,
             take_in: RwLock::new(()),
         });
         let host = Embedded { door: door.clone() };

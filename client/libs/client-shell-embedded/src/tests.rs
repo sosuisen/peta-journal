@@ -376,6 +376,88 @@ fn a_page_that_is_not_there_is_made_when_it_is_opened_to_be_made() {
     assert!(core.open_or_make(String::new()).is_err());
 }
 
+// Markdownフォルダーのsettings/functionsにある拡張関数は、アプリで作ったページに項目を足す。足した項目は、次の取り込みでページのファイルに書かれる（ADR 122）。
+#[test]
+fn an_extension_of_the_markdown_folder_fills_a_page_made_in_the_app() {
+    let app = App::new();
+    let function = app.markdown().join("markdown/settings/functions/fill");
+    std::fs::create_dir_all(&function).unwrap();
+    std::fs::write(function.join("config.json"), r#"{"name":"fill"}"#).unwrap();
+    std::fs::write(
+        function.join("main.js"),
+        "globalThis.onPageCreate = () => {
+            peta.createItem({ position: 'last', level: 1, body: 'from the extension' });
+        };",
+    )
+    .unwrap();
+    let core = app.open(Arc::default());
+
+    core.open_or_make("/pages/work/plan".into()).unwrap();
+
+    wait_until("the item of the extension is in the file", || {
+        core.sync();
+        std::fs::read_to_string(app.markdown().join("markdown/docs/work/plan.md"))
+            .is_ok_and(|text| text.contains("from the extension"))
+    });
+}
+
+// タグを付けたときに拡張関数が足した項目は、アプリで変わったページとして知らされ、同期が始まる。拡張関数は、タグを付ける操作が答えを返したあとに動く（ADR 122）。
+#[test]
+fn the_items_that_an_extension_adds_for_a_tag_start_a_sync() {
+    let app = App::new();
+    let function = app.markdown().join("markdown/settings/functions/tag");
+    std::fs::create_dir_all(&function).unwrap();
+    std::fs::write(function.join("config.json"), r#"{"name":"tag"}"#).unwrap();
+    std::fs::write(
+        function.join("main.js"),
+        "globalThis.onPageTagAdd = () => {
+            peta.createItem({ position: 'last', level: 1, body: 'for the tag' });
+        };",
+    )
+    .unwrap();
+    let core = app.open(Arc::default());
+    let journal = &core.core.journal;
+    let page = journal.get_or_create_doc(Some("notes"), None).unwrap().page;
+    let told = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&told);
+    *core.door.on_change.write().unwrap() = Some(Box::new(move || *count.lock().unwrap() += 1));
+
+    let by = journal_core::journal::ChangedBy::Mcp;
+    journal
+        .set_page_property(
+            page.page.id.as_str(),
+            "tags",
+            Some("tags"),
+            Some("work"),
+            &by,
+        )
+        .unwrap();
+
+    wait_until("the sync is told of the change", || {
+        *told.lock().unwrap() > 0
+    });
+}
+
+// 拡張関数がページを変えたという知らせは、アプリで変わったページとして同期に伝わる。ファイルの取り込みがページを変えたという知らせは、伝わらない（ADR 122）。
+#[test]
+fn a_message_of_a_page_changed_by_an_extension_tells_the_sync() {
+    use journal_core::events::EventSink;
+    let told = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&told);
+    let on_change = crate::OnChange::default();
+    *on_change.write().unwrap() = Some(Box::new(move || *count.lock().unwrap() += 1));
+    let messages = crate::Messages {
+        queue: Arc::default(),
+        on_change,
+    };
+
+    messages.send(r#"{"type":"pagesUpdated","pageId":"p1","source":"file"}"#.into());
+    assert_eq!(*told.lock().unwrap(), 0);
+    messages.send(r#"{"type":"pagesUpdated","pageId":"p1","source":"extension"}"#.into());
+
+    assert_eq!(*told.lock().unwrap(), 1);
+}
+
 // 設定の画面のURLは、ページがなくても開く。
 #[test]
 fn the_url_of_the_settings_opens_without_a_page() {

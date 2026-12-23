@@ -260,6 +260,15 @@ node scripts/checks.mjs run client-native-bridge-android
 This needs the Android NDK (`ANDROID_NDK_HOME`) and the Rust targets `aarch64-linux-android` and
 `x86_64-linux-android`. Add them inside the repository, so that they go to the version in
 `rust-toolchain.toml`: `rustup target add aarch64-linux-android x86_64-linux-android`.
+The build also needs libclang: the extension functions run on QuickJS, and `rquickjs` makes its
+bindings for Android and iOS while it builds (ADR 122). `pack-android.sh` gives it the headers
+of the NDK.
+
+- Linux: the package of the system, as `sudo apt-get install libclang-dev`.
+- Mac: nothing more. The libclang of Xcode is found by itself.
+- Windows: install LLVM once (`winget install LLVM.LLVM`), and set `LIBCLANG_PATH` to its
+  `bin` folder, as `C:\Program Files\LLVM\bin`.
+
 `PETA_ANDROID_ABIS=x86_64` (or `arm64`) builds only that kind. The output is
 `client/libs/client-shell-embedded/dist/android` (the libraries under `jniLibs`, and the class
 that calls the core under `kotlin`) and `client/libs/client-native-bridge/dist/android/kotlin`
