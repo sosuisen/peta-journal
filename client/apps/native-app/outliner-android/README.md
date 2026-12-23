@@ -315,8 +315,8 @@ What each class does:
   beside that makes the page.
 - The search has two results that make a page. "Open Today" is for the journal of today:
   it shows when the word `today` is typed. "New page" has the name that was typed: it shows
-  when no page has that name. A page that is made in the app has no items from a template:
-  the app runs no extension functions.
+  when no page has that name. A page that is made in the app gets the items of its template:
+  the app runs the extension functions of the Markdown folder (ADR 122).
 - An image of the `assets` folder is drawn from its file in the Markdown folder. `ShownText`
   cuts the paragraph at the image, and the screen draws the image between the text before
   and after it. The image is as wide as the page asks with `#w=`, or as wide as it is in its

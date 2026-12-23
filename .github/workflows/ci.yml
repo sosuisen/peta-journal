@@ -778,6 +778,8 @@ jobs:
       # The target of the emulator is not in rust-toolchain.toml: every machine would download it.
       # The CI builds the core only for the emulator (PETA_ANDROID_ABIS below), not for a phone
       - run: rustup target add x86_64-linux-android
+      # rquickjs makes its bindings for Android with libclang (ADR 122)
+      - run: sudo apt-get update && sudo apt-get install -y libclang-dev
       # A pull request reads only its own caches and those of main. The cache of this job is about
       # 1GB: saved by a pull request, it serves that pull request alone, and fills the 10GB that the
       # caches of the repository share. Only main saves it (#1279)
