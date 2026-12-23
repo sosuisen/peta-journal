@@ -178,7 +178,7 @@ mod at_exit {
 }
 
 /// Starts a server of its own. `prepare` gets the config folder before the server starts, to
-/// put what the server reads only at startup there, such as extension functions.
+/// put what the server reads only at startup there.
 pub fn start(prepare: impl FnOnce(&std::path::Path)) -> TestServer {
     start_with(prepare, |_| {})
 }
