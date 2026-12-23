@@ -346,20 +346,33 @@ pub fn take_upload_cursor(model: &mut Model, item_id: &str, pasted_at: usize) ->
     }
 }
 
-/// Puts a link to an uploaded image at the cursor of the body the item has now, as a raw
-/// paste: the update of the item goes in one batch. Text typed while the image was on its
+/// Puts a link to an uploaded file at the cursor of the body the item has now, as a raw
+/// paste: the update of the item goes in one batch. Text typed while the file was on its
 /// way is kept.
 ///
 /// The link shows the name the file came with, and points to the name the server saved it
-/// under. See ADR-022.
+/// under. See ADR-022. An image is drawn in the item; any other file is a link to open.
 pub fn link_image(model: &mut Model, item_id: &str, image: &Uploaded, cursor: usize) -> Cmd {
     let cursor = take_upload_cursor(model, item_id, cursor);
+    let drawn = if is_image(&image.file_name) { "!" } else { "" };
     let markdown = format!(
-        "![{}](../assets/{})",
+        "{drawn}[{}](../assets/{})",
         escape_link_text(&image.original_name),
         image.file_name
     );
     request_paste(model, item_id, markdown, PasteMode::Raw, cursor)
+}
+
+/// The extensions of the images that a browser draws, in lower case.
+const IMAGES: [&str; 10] = [
+    "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "apng", "ico",
+];
+
+/// True for the name of a file that is an image, by its extension in any case.
+fn is_image(file_name: &str) -> bool {
+    file_name
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| IMAGES.contains(&extension.to_lowercase().as_str()))
 }
 
 /// `text` as the text of a Markdown link: a `]` in a file name would end the link early.

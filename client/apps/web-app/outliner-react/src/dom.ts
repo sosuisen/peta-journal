@@ -119,7 +119,7 @@ function mirrorOffsetAtPoint(
     : null;
 }
 
-/** The first image file of a paste or a drop. */
+/** The first image file of a paste. */
 export function imageFile(data: DataTransfer): File | null {
   for (const item of data.items) {
     if (item.type.startsWith('image/')) {
@@ -127,6 +127,17 @@ export function imageFile(data: DataTransfer): File | null {
       if (file !== null) {
         return file;
       }
+    }
+  }
+  return null;
+}
+
+/** The first file of a drop, of any type. What is no file, as text, has none. */
+export function droppedFile(data: DataTransfer): File | null {
+  for (const item of data.items) {
+    const file = item.getAsFile();
+    if (file !== null) {
+      return file;
     }
   }
   return null;
