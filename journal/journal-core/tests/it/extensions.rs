@@ -154,17 +154,60 @@ fn an_extension_without_main_js_is_not_listed() {
 #[test]
 fn an_extension_put_into_the_markdown_folder_after_the_start_fills_a_new_page() {
     let notes = Core::with_extensions(|_| {});
-    install(
-        &notes.root.join("settings"),
-        "s-settings",
-        "globalThis.onPageCreate = () => {
-            peta.createItem({ position: 'last', level: 1, body: 'S1' });
-        };",
-    );
+    install(&notes.root.join("settings"), "s-settings", &one_item("S1"));
 
     let page = notes.open_doc("settings-page");
 
     assert_eq!(bodies(&page["items"]), vec![(1, "S1".to_string())]);
+}
+
+/// An extension that puts one item with the body into every new page.
+fn one_item(body: &str) -> String {
+    format!(
+        "globalThis.onPageCreate = () => {{
+            peta.createItem({{ position: 'last', level: 1, body: '{body}' }});
+        }};"
+    )
+}
+
+// 設定フォルダーのfunctionsに置いた拡張関数は、動かない（ADR 122）。
+#[test]
+fn an_extension_in_the_config_folder_does_not_run() {
+    let notes = Core::with_extensions(|_| {});
+    let config_dir = notes.root.parent().unwrap().join("config");
+    install(&config_dir, "c-config", &one_item("C1"));
+
+    let page = notes.open_doc("config-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, String::new())]);
+}
+
+// Markdownフォルダーを替えると、新しいフォルダーの拡張関数が動き、前のフォルダーのものは動かない。
+#[test]
+fn after_a_change_of_the_markdown_folder_the_extensions_of_the_new_one_run() {
+    let notes = Core::with_extensions(|settings| install(settings, "o-old", &one_item("OLD")));
+    let other = notes.root.parent().unwrap().join("other");
+    install(&other.join("settings"), "n-new", &one_item("NEW"));
+
+    notes.core.config.set_markdown_dir(&other.to_string_lossy());
+    let page = notes.open_doc("moved-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, "NEW".to_string())]);
+}
+
+// Markdownフォルダーを選んでいないコアでは、拡張関数は動かず、空の1項目を持つページができる。
+#[test]
+fn a_core_without_a_markdown_folder_makes_a_page_and_runs_no_extension() {
+    let bare = Core::without_markdown_folder();
+
+    let page = bare
+        .core
+        .journal
+        .get_or_create_doc(Some("bare-page"), Some(""))
+        .unwrap();
+
+    let page = serde_json::to_value(page).unwrap();
+    assert_eq!(bodies(&page["items"]), vec![(1, String::new())]);
 }
 
 fn bodies(items: &Value) -> Vec<(i64, String)> {
