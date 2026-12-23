@@ -438,6 +438,26 @@ fn the_items_that_an_extension_adds_for_a_tag_start_a_sync() {
     });
 }
 
+// 拡張関数がページを変えたという知らせは、アプリで変わったページとして同期に伝わる。ファイルの取り込みがページを変えたという知らせは、伝わらない（ADR 122）。
+#[test]
+fn a_message_of_a_page_changed_by_an_extension_tells_the_sync() {
+    use journal_core::events::EventSink;
+    let told = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&told);
+    let on_change = crate::OnChange::default();
+    *on_change.write().unwrap() = Some(Box::new(move || *count.lock().unwrap() += 1));
+    let messages = crate::Messages {
+        queue: Arc::default(),
+        on_change,
+    };
+
+    messages.send(r#"{"type":"pagesUpdated","pageId":"p1","source":"file"}"#.into());
+    assert_eq!(*told.lock().unwrap(), 0);
+    messages.send(r#"{"type":"pagesUpdated","pageId":"p1","source":"extension"}"#.into());
+
+    assert_eq!(*told.lock().unwrap(), 1);
+}
+
 // 設定の画面のURLは、ページがなくても開く。
 #[test]
 fn the_url_of_the_settings_opens_without_a_page() {
