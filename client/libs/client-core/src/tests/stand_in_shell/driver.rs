@@ -110,6 +110,10 @@ pub fn cause(rule: &Broken, run: &Run) -> &'static str {
         Broken::ServerDiffers => "new: saves overtake",
         Broken::StillHolding if has(NAMED_GIVEN_BACK) => "#1636",
         Broken::StillHolding => "new: still holding",
+        // The refused save is not answered: its item awaits it, and stays edited (ADR 120, 10)
+        Broken::LeftOpen if has("server refuses") => {
+            "#1696: a refused save leaves its item awaiting"
+        }
         Broken::LeftOpen => "(f) an item left stays edited",
         // Only a field given back after the click outside explains an item still edited
         Broken::EditedAfterOutside if has(REFOCUSED) => "new: a late view moves the field",

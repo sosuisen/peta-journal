@@ -381,7 +381,7 @@ fn a_page_read_while_an_item_awaits_its_save_neither_selects_nor_scrolls_to_the_
     h.release_held_of("GetPageById");
 
     assert!(!h.model.state.item_selection_mode());
-    assert!(h.model.state.awaiting_save().contains("i1"));
+    assert!(h.model.state.awaiting_save().contains_key("i1"));
     assert!(!h
         .ui
         .iter()

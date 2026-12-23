@@ -346,6 +346,25 @@ fn after_a_failed_paste_the_text_typed_and_not_saved_yet_is_auto_saved_again() {
     assert_eq!(update_calls(&h.api), [("a".into(), Some("typed".into()))]);
 }
 
+// 貼り付けの失敗が、編集がその項目を出たあとに届くと、入力してまだ保存していない文は、自動保存を待たずにその場で保存に出る（ADR 120、決定5、T34）。
+#[test]
+fn a_paste_that_fails_after_the_edit_left_the_item_saves_its_typed_text_at_once() {
+    let mut h = harness();
+    typed(&mut h, "a", "typed");
+    h.api.fail_next("ApplyBatch", "offline");
+    h.hold("ApplyBatch");
+    paste(&mut h, "a", "X", 5);
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    assert!(update_calls(&h.api).is_empty());
+
+    h.release_held();
+
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("typed".into()))]);
+    assert!(h.pending_timer_ids().is_empty());
+}
+
 // 保存していない文がない項目では、貼り付けに失敗しても何も保存されない。
 #[test]
 fn a_failed_paste_saves_nothing_when_the_item_had_no_unsaved_text() {

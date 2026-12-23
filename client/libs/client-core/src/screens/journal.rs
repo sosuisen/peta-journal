@@ -96,10 +96,11 @@ fn show_journal(model: &mut Model, date: String, title: String, loaded: JournalP
     j.loaded_dates.clear();
     j.loaded_dates.insert(date);
     let focus_item_id = j.focus_item_id.clone();
-    crate::ops::steps::set_items(model, loaded.items);
+    let gone = crate::ops::steps::set_items(model, loaded.items);
     model.state.set_transcluded_trees(loaded.transcluded_trees);
     model.headings_state = LoadState::Loaded;
     let mut cmds = vec![
+        gone,
         navigate::set_title(model, title),
         sidebar::set_current_page(model, Some(loaded.page)),
         page::scroll_to_item(model, focus_item_id),
@@ -347,8 +348,8 @@ pub fn edit_moved_item(model: &mut Model, item_id: &str) -> Cmd {
     let edit = crate::outline::transition::Trigger::Edit {
         item: item_id.to_string(),
     };
-    crate::ops::steps::take(model, edit);
-    focus_editor(model, Some(item_id.to_string()))
+    let step = crate::ops::steps::take(model, edit);
+    Command::all([step, focus_editor(model, Some(item_id.to_string()))])
 }
 
 /// The header text: the date of the top visible item, or the journal's own date.

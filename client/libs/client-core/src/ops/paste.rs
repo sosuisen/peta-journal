@@ -10,7 +10,7 @@ use crate::model::{
 };
 use crate::ops::blocks::{held_place_of, Names, Place};
 use crate::ops::edit::{
-    discard_pending_edit, focus_editor, mark_dirty, record_typing, save_target_id, show_parsed,
+    auto_save_again, discard_pending_edit, focus_editor, mark_dirty, save_target_id, show_parsed,
     typed_body,
 };
 use crate::ops::file_reload::{leave_the_edit, read_again_if_out_of_place, replace_page, AskedAt};
@@ -180,12 +180,12 @@ fn defined_only(
         .collect()
 }
 
-/// Schedules the auto-save of the typed text a failed paste was to carry, as it did not reach
-/// the server.
+/// Puts back the typed text a failed paste was to carry, as it did not reach the server
+/// (`edit::auto_save_again`).
 pub fn paste_failed(model: &mut Model, item_id: &str, unsaved: bool) -> Cmd {
-    match (model.cloned_item(item_id), typed_body(model, item_id)) {
-        (Some(item), Some(typed)) if unsaved => record_typing(model, &item, &typed),
-        _ => done(),
+    match unsaved {
+        true => auto_save_again(model, Some(item_id)),
+        false => done(),
     }
 }
 
@@ -282,13 +282,16 @@ pub fn place_cursor_at(
 
 /// Puts the cursor right after the pasted text and focuses that editor. An item made beside
 /// the source item of a transclusion is not on this page: the cursor then goes to `fallback`.
+/// When the cursor goes into another item than the item of the Input mode, the edit moves
+/// there, and the item pasted into goes out with its save, which is the text the server wrote
+/// (ADR 120, 4 and 5).
 pub fn place_cursor(model: &mut Model, cursor: PasteCursor, fallback: PasteCursor) -> Cmd {
     let cursor = match model.state.get_visible_item(&cursor.item_id) {
         Some(_) => cursor,
         None => fallback,
     };
-    crate::ops::steps::focus_off_input(model, &cursor.item_id, cursor.position);
-    focus_editor(model, Some(cursor.item_id))
+    let placed = crate::ops::steps::place_cursor(model, &cursor.item_id, cursor.position);
+    Command::all([placed, focus_editor(model, Some(cursor.item_id))])
 }
 
 /// An image on its way to the server, and where its link goes.

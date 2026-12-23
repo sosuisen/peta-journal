@@ -18,7 +18,7 @@ use crate::model::{BatchOpInput, Item, ItemPosition, ItemRef};
 use crate::ops::action::confirm_deleting_transcluded;
 use crate::ops::blocks::{held_place_of, Names, Place};
 use crate::ops::edit::keys_back_where_the_hold_started;
-use crate::ops::edit::{record_typing, show_parsed, take_unsaved, typed_body};
+use crate::ops::edit::{auto_save_again, show_parsed, take_unsaved};
 use crate::ops::file_reload::{read_again_if_out_of_place, reload_shown_page};
 use crate::ops::outline_events::edit_requested;
 use crate::ops::paste_plan::locate;
@@ -385,9 +385,10 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         .undo
         .commit(Some(CursorState::new(&focused, cursor)), model.clock_ms);
 
-    let (edit, over) = crate::ops::split::edit_moved(&focused, item_id);
-    crate::ops::steps::take_at(model, edit, Some(cursor));
-    crate::ops::steps::take(model, over);
+    let edit = crate::outline::transition::Trigger::Edit {
+        item: focused.clone(),
+    };
+    let step = crate::ops::steps::take_at(model, edit, Some(cursor));
     let order = model.state.order_focus(Some(&focused));
     let read = match (&after, made.is_empty()) {
         (_, true) => done(),
@@ -395,19 +396,15 @@ pub fn show_merged(model: &mut Model, key: JoinKey, item_id: &str, joined: Joine
         (None, false) => reload_shown_page(model),
     };
     let focus = run(move |api| async move { api.focus_editor(Some(focused), keys, order).await });
-    Command::all([focus, read])
+    Command::all([step, focus, read])
 }
 
-/// Ends the wait for the editor after a join that did not reach the server, and schedules
-/// the auto-save of the typed text the join was to carry.
+/// Ends the wait for the editor after a join that did not reach the server, and puts back the
+/// typed text the join was to carry (`edit::auto_save_again`).
 pub fn merge_failed(model: &mut Model, unsaved: &[String]) -> Cmd {
     let back = keys_back_where_the_hold_started(model);
-    let saves: Vec<Cmd> = unsaved
-        .iter()
-        .filter_map(|id| Some((model.cloned_item(id)?, typed_body(model, id)?)))
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|(item, typed)| record_typing(model, &item, &typed))
+    let saves: Vec<Cmd> = (unsaved.iter())
+        .map(|id| auto_save_again(model, Some(id)))
         .collect();
     Command::all(std::iter::once(back).chain(saves))
 }

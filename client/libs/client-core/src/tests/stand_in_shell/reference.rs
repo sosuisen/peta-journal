@@ -42,6 +42,7 @@ impl Reference {
     pub fn act(&mut self, act: &Act) {
         let len = |items: &Vec<(Option<String>, String)>, n: usize| items[n].1.chars().count();
         if self.out && !matches!(act, Act::Click(_)) {
+            self.on_selection(act);
             return;
         }
         match act {
@@ -105,6 +106,25 @@ impl Reference {
                 }
             }
             Act::Undo => unreachable!("a reference with undo is not made"),
+            // Delete in a field is not modeled: the stand-in shell sends nothing
+            Act::Delete => {}
+        }
+    }
+
+    /// A key while the item left by Shift+Up is selected: a move or a delete changes the
+    /// selected item, and the other keys go nowhere.
+    fn on_selection(&mut self, act: &Act) {
+        match act {
+            Act::MoveDown if self.edited + 1 < self.items.len() => {
+                self.items.swap(self.edited, self.edited + 1);
+                self.edited += 1;
+            }
+            Act::Delete => {
+                self.items.remove(self.edited);
+                self.edited = self.edited.min(self.items.len().saturating_sub(1));
+            }
+            Act::Undo => unreachable!("a reference with undo is not made"),
+            _ => {}
         }
     }
 }

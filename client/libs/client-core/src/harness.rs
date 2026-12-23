@@ -147,11 +147,11 @@ mod mode_check_tests {
 
     // 出来事のあとのモデルがモードの不変条件を破っていると、テストは失敗する。
     #[test]
-    #[should_panic(expected = "AwaitingSaveWhileSelected")]
+    #[should_panic(expected = "InputItemAwaitsSave")]
     fn an_event_that_leaves_an_invariant_of_the_modes_broken_fails_the_test() {
         let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
-        h.take(crate::outline::transition::Trigger::UrlItem { item: "a".into() });
-        h.model.state.force_await_save("b");
+        h.edit_item("a");
+        h.model.state.force_await_save("a");
 
         h.send(Event::SelectionMouseUp);
     }
@@ -774,7 +774,7 @@ impl Harness {
     /// A harness with items on a doc page, like most Angular specs start.
     pub fn with_items(items: Vec<Item>) -> Harness {
         let mut h = Harness::new();
-        crate::ops::steps::set_items(&mut h.model, items);
+        let _ = crate::ops::steps::set_items(&mut h.model, items);
         h.model.screen = crate::app::Screen::Page(crate::app::PageState {
             page_name: "test-page".into(),
             page: Some(Page {
@@ -789,8 +789,10 @@ impl Harness {
     }
 
     /// Takes the step of `trigger` on the outline, as the handler of an event does (ADR 120, 3).
+    /// The command of the actions of the step runs with the next event.
     pub fn take(&mut self, trigger: crate::outline::transition::Trigger) {
-        crate::ops::steps::take(&mut self.model, trigger);
+        let cmd = crate::ops::steps::take(&mut self.model, trigger);
+        self.root.spawn(|ctx| cmd.into_future(ctx));
     }
 
     /// The edit of the item begins: it takes the keys, as after a press on its body, and its
@@ -805,18 +807,8 @@ impl Harness {
     pub fn edit_item_at(&mut self, item_id: &str, cursor: usize) {
         let item = item_id.to_string();
         let edit = crate::outline::transition::Trigger::Edit { item };
-        crate::ops::steps::take_at(&mut self.model, edit, Some(cursor));
-    }
-
-    /// The item is edited no more and awaits no save: its save was answered while it took the
-    /// keys, and the page is back in Read.
-    ///
-    /// PROVISIONAL(ADR 120, D5): this leans on the provisional row T31, where the answer to the
-    /// save of the item of the Input mode ends its edit. ADR 120, 6 says that the answer changes
-    /// no mode; when the fourth step removes T31, these tests need another way out of Input.
-    pub fn saved_and_left(&mut self, item_id: &str) {
-        let item = item_id.to_string();
-        self.take(crate::outline::transition::Trigger::Saved { item });
+        let cmd = crate::ops::steps::take_at(&mut self.model, edit, Some(cursor));
+        self.root.spawn(|ctx| cmd.into_future(ctx));
     }
 
     /// The view model as the shell would get it now.

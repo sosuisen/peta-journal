@@ -206,13 +206,29 @@ fn a_pick_for_an_item_that_is_gone_only_closes_the_popup() {
     offers(&mut h, &["Todo"]);
     typed_in_link(&mut h, "To");
     h.fire_timers();
-    crate::ops::steps::set_items(&mut h.model, vec![]);
+    let _ = crate::ops::steps::set_items(&mut h.model, vec![]);
     h.send(Event::WikiPick {
         title: "Todo".into(),
     });
 
     assert_eq!(h.view().outline.wiki.item_id, None);
     assert!(update_calls(&h.api).is_empty());
+}
+
+// 候補が出ている項目が消えると、Input を出る遷移の出口の動作で、ポップアップが閉じる（ADR 120、決定5）。
+#[test]
+fn the_popup_closes_when_its_item_goes() {
+    let mut h = Harness::with_items(vec![item("a", 1, "[[To]]"), item("b", 1, "")]);
+    h.edit_item("a");
+    offers(&mut h, &["Todo"]);
+    typed_in_link(&mut h, "To");
+    h.fire_timers();
+    assert_eq!(h.view().outline.wiki.item_id.as_deref(), Some("a"));
+
+    let _ = crate::ops::steps::set_items(&mut h.model, vec![item("b", 1, "")]);
+
+    assert_eq!(h.view().outline.wiki.item_id, None);
+    assert_eq!(h.model.state.input_item_id(), None);
 }
 
 // ポップアップが開いているとき、Escape はポップアップを閉じ、本文は変わらない。

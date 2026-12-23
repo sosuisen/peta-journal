@@ -217,7 +217,7 @@ fn a_key_held_in_read_comes_back_to_the_item_edited_last_under_its_new_id() {
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
-    crate::ops::steps::rename_item(&mut h.model, "a", "a2");
+    let _ = crate::ops::steps::rename_item(&mut h.model, "a", "a2");
 
     h.send(Event::KeyHeld(key("x")));
 
@@ -255,7 +255,7 @@ fn edited_last_gone() -> Harness {
         item_id: "c".into(),
     });
     assert_eq!(mode_of(&h), "Read");
-    crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
+    let _ = crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
     assert_eq!(mode_of(&h), "Read");
     h.ui.clear();
     h
@@ -353,7 +353,7 @@ fn a_key_held_in_select_goes_nowhere_when_the_item_edited_last_is_gone() {
     assert_eq!(mode_of(&h), "Read");
     h.take(crate::outline::transition::Trigger::SeenRow { item: "a".into() });
     assert_eq!(mode_of(&h), "Select");
-    crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
+    let _ = crate::ops::steps::delete_items(&mut h.model, &["c".to_string()]);
     assert_eq!(mode_of(&h), "Select");
     h.ui.clear();
 

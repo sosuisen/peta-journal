@@ -198,18 +198,24 @@ fn an_unclosed_note_alert_waits_for_the_end_of_the_edit_and_is_saved_closed() {
     );
 }
 
-// 編集がほかの項目へ移り、引き継ぎがその項目を保存している間は、その項目の編集終了が無視される。
+// 編集がほかの項目へ移ったあとに届いた、出た項目の入力欄の外れは、何もしない。出た項目の保存は、出たときの1回だけで、保存の答えが届くまで、出た項目は保存待ちである（ADR 120、決定5と6）。
 #[test]
-fn finish_edit_is_ignored_while_a_handover_is_saving_the_item_itself() {
+fn the_blur_of_the_item_left_after_the_edit_moved_does_nothing() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
     typed(&mut h, "a", "hello");
-    h.edit_item("b");
-    h.model.edits.edit_handovers = 1;
+    h.hold("UpdateItem");
+    h.send(Event::EditRequested {
+        item_id: "b".into(),
+        place: EditPlace::Unplaced,
+    });
     h.send(Event::EditFinished {
         item_id: "a".into(),
     });
-    assert!(update_calls(&h.api).is_empty());
-    assert!(h.model.state.is_editing("a"));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+    h.release_held();
+    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
+    assert!(!h.model.state.is_editing("a"));
 }
 
 // 別の項目をクリックすると変更中の項目が保存され、クリックされた項目のエディタが開かれる。
@@ -286,7 +292,7 @@ fn clicking_another_item_from_a_clean_one_saves_nothing_and_leaves_no_handover()
     assert!(h.model.state.is_editing("b"));
 }
 
-// 矢印キーでの移動のときの保存が失敗しても、エディタは移動先の項目に移される。
+// 矢印キーでの移動のときの保存が失敗しても、エディタは移動先の項目に移される。出た項目は、クリックで出たときと同じく、保存待ちのまま残る（ADR 120、決定5）。
 #[test]
 fn arrow_navigation_moves_the_editor_even_when_the_save_fails() {
     let mut h = Harness::with_items(vec![item("a", 1, ""), item("b", 1, "")]);
@@ -297,8 +303,8 @@ fn arrow_navigation_moves_the_editor_even_when_the_save_fails() {
         item_id: "a".into(),
         cursor: 3,
     });
-    assert!(h.model.state.is_editing("b"));
-    assert!(!h.model.state.is_editing("a"));
+    assert_eq!(h.model.state.input_item_id(), Some("b"));
+    assert!(h.model.state.awaiting_save().contains_key("a"));
     assert_eq!(h.focus_cursor(), Some(3));
 }
 
@@ -600,20 +606,26 @@ fn an_item_left_during_a_handover_ends_its_edit() {
     assert!(!h.model.state.is_editing("a"));
 }
 
-// 編集中でない項目から移っても、何も保存されない。
+// 閉じていないブロックの項目は、編集を出るときに 1 度だけ閉じて保存される。そのあと Read からほかの項目の編集を始めても、もう一度は保存されない。
 #[test]
-fn leaving_an_item_that_is_not_edited_saves_nothing() {
+fn an_unclosed_block_left_once_is_not_saved_again_by_the_next_edit() {
     let mut h = Harness::with_items(vec![item("a", 1, "~~~\ncode"), item("b", 1, "")]);
     h.send(Event::EditRequested {
         item_id: "a".into(),
         place: EditPlace::Unplaced,
     });
-    h.saved_and_left("a");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
+    let left = update_calls(&h.api);
+    assert_eq!(left, [("a".into(), Some("~~~\ncode\n~~~".into()))]);
+
     h.send(Event::EditRequested {
         item_id: "b".into(),
         place: EditPlace::Unplaced,
     });
-    assert!(update_calls(&h.api).is_empty());
+
+    assert_eq!(update_calls(&h.api), left);
 }
 
 // 開き括弧を打つと、閉じる側が足される（ADR 050、ADR 057）。
@@ -799,31 +811,12 @@ fn closing_saves_the_typed_text_at_once_and_is_ready_after_the_answer() {
     assert_eq!(h.closes, 1);
 }
 
-// エディタが閉じたあとも自動保存を待っている文は、シェルが閉じると伝えたとき、すぐに保存される。閉じてよいという答えは、その保存の答えが届いてから返る。
+// シェルが閉じると伝えたとき、編集中の項目に打った文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
 #[test]
-fn closing_saves_at_once_the_text_that_waits_for_the_auto_save_after_its_editor_closed() {
-    let mut h = Harness::with_items(vec![item("a", 1, "")]);
-    h.edit_item("a");
-    typed(&mut h, "a", "hello");
-    h.saved_and_left("a");
-    h.hold("UpdateItem");
-
-    h.send(Event::Closing);
-
-    assert!(h.timers.is_empty(), "the auto-save timer was cancelled");
-    assert_eq!(h.closes, 0);
-    h.release_held();
-    assert_eq!(update_calls(&h.api), [("a".into(), Some("hello".into()))]);
-    assert_eq!(h.closes, 1);
-}
-
-// シェルが閉じると伝えたとき、自動保存を待っている文が閉じていないブロックで終わるなら、ブロックを閉じて保存する。サーバーは閉じていない本文を受け付けない（ADR 050）。
-#[test]
-fn closing_saves_an_unclosed_block_that_waits_for_the_auto_save_closed() {
+fn closing_saves_the_typed_text_of_an_unclosed_block_closed() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     h.edit_item("a");
     typed(&mut h, "a", ">>>\nabc");
-    h.saved_and_left("a");
 
     h.send(Event::Closing);
 

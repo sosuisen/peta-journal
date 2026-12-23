@@ -147,11 +147,11 @@ pub fn show_page_items(model: &mut Model, page_id: &str, loaded: PageWithItems) 
     if shown_doc_page(model).map(|pg| pg.id.as_str()) != Some(page_id) {
         return done();
     }
-    crate::ops::steps::set_items(model, loaded.items);
+    let gone = crate::ops::steps::set_items(model, loaded.items);
     model.state.set_transcluded_trees(loaded.transcluded_trees);
     model.headings_state = LoadState::Loaded;
     let focus_item_id = page_state(model).and_then(|p| p.focus_item_id.clone());
-    scroll_to_item(model, focus_item_id)
+    Command::all([gone, scroll_to_item(model, focus_item_id)])
 }
 
 /// The server could not answer the page of a path, or its items. The headings of the page
@@ -223,14 +223,18 @@ pub fn scroll_to_item(model: &mut Model, item_id: Option<String>) -> Cmd {
         item: item_id.clone(),
     };
     let gone = model.state.get_visible_item(&item_id).is_none();
-    if gone || crate::ops::steps::take(model, url_item).is_none() {
+    let step = match gone {
+        true => None,
+        false => crate::ops::steps::try_take(model, url_item),
+    };
+    let Some(step) = step else {
         return done();
-    }
-    Command::notify_shell(UiOp::ScrollToItem {
+    };
+    let scroll = Command::notify_shell(UiOp::ScrollToItem {
         item_id,
         smooth: false,
-    })
-    .into()
+    });
+    Command::all([step, scroll.into()])
 }
 
 /// True when the page is an atlas: its `atlas` property is true (ADR 093). Its name does not

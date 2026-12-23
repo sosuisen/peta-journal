@@ -4,34 +4,40 @@
 //!
 //! A trigger is one act. The acts that are the same for the modes are one trigger, wherever
 //! they come from: a press on the body of an item, the answer of a split and the keys given back
-//! to an item all begin the edit of an item (`Trigger::Edit`). A trigger holds ids of items and
-//! bools only, never a selection: `transition` finds the selected items from the context. So
-//! the triggers of a page are finite, and a test can try them all.
+//! to an item all begin the edit of an item (`Trigger::Edit`). A trigger holds ids of items,
+//! bools, and the number of a save (ADR 120, 6), never a selection: `transition` finds the
+//! selected items from the context, and reads of a number only whether it is the one awaited.
+//! So the triggers of a page are finite, and a test can try them all, with a number awaited and
+//! an older one.
 
 use super::mode::Mode;
 use super::selection::Selection;
 use super::tree::{index_of, selection_group};
 use crate::model::ItemRef;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// What changes the mode, the selection or the items awaiting their save.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trigger {
     /// The edit of the item begins: a press on its body, the keys given back to it, the answer
     /// of a split or a merge, the arrow at the edge of the item before it, the window focused
-    /// again. The item edited before awaits the end of its edit.
+    /// again. The item edited before goes out with its save (ADR 120, 5).
     Edit { item: String },
-    /// The edit of the item ended: its editor lost the keyboard, or the edit moved to another
-    /// item. The item of the Input mode goes to Read, and awaits its save when it has text to
-    /// save (`Context.unsaved`). Another item awaits its save no more (ADR 120, the second step;
-    /// the fourth step leaves it as it is).
+    /// The edit of the item ended: its editor lost the keyboard. The item of the Input mode
+    /// goes to Read with its save, and awaits it when it has text to save (`Context.unsaved`).
+    /// Nothing happens for another item (ADR 120, 6).
     EditEnded { item: String },
-    /// The server answered the save of the item (`Event::EditorClosed`): it awaits its save no
-    /// more.
-    Saved { item: String },
+    /// The server answered the save `save` of the item (`Event::EditorClosed`): the item awaits
+    /// its save no more when that is the save it awaits. No mode changes (ADR 120, 6).
+    Saved { item: String, save: u64 },
+    /// The text of an item that is not the item of the Input mode needs a save: it goes to the
+    /// server now, and the item awaits its save while it is on the page (ADR 120, 5). It does
+    /// not happen for the item of the Input mode, whose text stays typed.
+    SaveLeft { item: String },
     /// An undo or a redo was replayed. The cursor goes back into the item `edit`; with None,
-    /// the replay was of the selection, or had no cursor.
-    Replayed { edit: Option<String> },
+    /// the replay was of the selection, or had no cursor. `writes` when the replay writes the
+    /// item of the Input mode: its typed text goes unsaved (ADR 120, 9).
+    Replayed { edit: Option<String>, writes: bool },
     /// Ctrl+Z or Ctrl+Shift+Z on the page in Read. It changes nothing: it is taken or not.
     /// The replay that follows is `Replayed`.
     PageUndo,
@@ -74,30 +80,37 @@ pub enum Trigger {
     Renamed { old: String, new: String },
 }
 
-/// What a transition does to the items awaiting their save.
+/// What a transition does to the items awaiting their save. An item awaits one save at a time,
+/// known by its number (ADR 120, 6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Saves {
     /// Nothing changes.
     Keep,
-    /// The item that took the keys awaits its save now.
+    /// The item awaits its save now, under a new number.
     Park(String),
     /// The items await their saves no longer.
     Release(Vec<String>),
-    /// `park` took the keys and awaits the end of its edit now; `release` awaits it no longer.
+    /// `park` awaits its save now, under a new number; `release` awaits it no longer.
     ParkAndRelease { park: String, release: String },
     /// No item awaits its save.
     ReleaseAll,
-    /// The item awaiting its save under `old` awaits it under `new`.
+    /// No item awaits its save, but `park`, which awaits it now under a new number.
+    ReleaseAllAndPark(String),
+    /// The item awaits its save no longer, when the save it awaits is `save`: the answer to an
+    /// older save does not end the wait for a later one.
+    Settle { item: String, save: u64 },
+    /// The item awaiting its save under `old` awaits it under `new`, with the same number.
     Rename { old: String, new: String },
 }
 
 impl Saves {
-    /// Changes the items awaiting their save as `self` says.
-    pub(super) fn apply_to(self, awaiting: &mut HashSet<String>) {
+    /// Changes the items awaiting their save, with the number of each save, as `self` says. An
+    /// item parked takes the number `save`.
+    pub(super) fn apply_to(self, awaiting: &mut HashMap<String, u64>, save: u64) {
         match self {
             Saves::Keep => {}
             Saves::Park(id) => {
-                awaiting.insert(id);
+                awaiting.insert(id, save);
             }
             Saves::Release(ids) => {
                 for id in ids {
@@ -106,12 +119,24 @@ impl Saves {
             }
             Saves::ParkAndRelease { park, release } => {
                 awaiting.remove(&release);
-                awaiting.insert(park);
+                awaiting.insert(park, save);
             }
             Saves::ReleaseAll => awaiting.clear(),
+            Saves::ReleaseAllAndPark(park) => {
+                awaiting.clear();
+                awaiting.insert(park, save);
+            }
+            Saves::Settle {
+                item,
+                save: answered,
+            } => {
+                if awaiting.get(&item) == Some(&answered) {
+                    awaiting.remove(&item);
+                }
+            }
             Saves::Rename { old, new } => {
-                if awaiting.remove(&old) {
-                    awaiting.insert(new);
+                if let Some(number) = awaiting.remove(&old) {
+                    awaiting.insert(new, number);
                 }
             }
         }
@@ -217,23 +242,28 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         change(&mut selection);
         stay(Mode::Select(selection), Saves::Keep)
     };
+    // The item left awaits its save when it has text to save (ADR 120, 5); `otherwise` is
+    // what the step does to the items awaiting their save then
+    let parked = |left: &str, otherwise: Saves| match context.unsaved {
+        true => Saves::Park(left.to_string()),
+        false => otherwise,
+    };
     match (mode, trigger) {
-        // PROVISIONAL(ADR 120, D1): the item left awaits its save whether or not it has text to
-        // save; ADR 120, 5 parks it only with `Context.unsaved`
         (
             Mode::Input {
                 item_id: before, ..
             },
             Edit { item },
-        ) if before != item => step(
-            input(item),
-            Saves::ParkAndRelease {
-                park: before.clone(),
-                release: item.clone(),
-            },
-            Exit::Save,
-            Entry::Focus,
-        ),
+        ) if before != item => {
+            let saves = match context.unsaved {
+                true => Saves::ParkAndRelease {
+                    park: before.clone(),
+                    release: item.clone(),
+                },
+                false => Saves::Release(vec![item.clone()]),
+            };
+            step(input(item), saves, Exit::Save, Entry::Focus)
+        }
         // The item of the Input mode is edited again, as by a press on its body: the cursor
         // goes where it was pressed
         (Mode::Input { entered, .. }, Edit { item }) => {
@@ -246,44 +276,52 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
             Entry::Focus,
         ),
         (Mode::Input { item_id, .. }, EditEnded { item }) if item_id == item => {
-            let saves = match context.unsaved {
-                true => Saves::Park(item.clone()),
-                false => Saves::Release(vec![item.clone()]),
-            };
+            let saves = parked(item, Saves::Release(vec![item.clone()]));
             step(Mode::Read, saves, Exit::Save, Entry::None)
         }
-        // PROVISIONAL(ADR 120, D6): the end of the edit of another item takes it out of the
-        // items awaiting their saves, as the end of its edit did before; the fourth step of
-        // ADR 120 leaves it there
-        (_, EditEnded { item }) => stay(mode.clone(), Saves::Release(vec![item.clone()])),
-        // PROVISIONAL(ADR 120, D5): the answer to the save ends the edit of the item, as the end
-        // of its edit did before; ADR 120, 6 says that it changes no mode
-        (Mode::Input { item_id, .. }, Saved { item }) if item_id == item => step(
-            Mode::Read,
-            Saves::Release(vec![item.clone()]),
-            Exit::Save,
-            Entry::None,
+        // The answer to a save changes no mode (ADR 120, 6)
+        (_, Saved { item, save }) => stay(
+            mode.clone(),
+            Saves::Settle {
+                item: item.clone(),
+                save: *save,
+            },
         ),
-        (_, Saved { item }) => stay(mode.clone(), Saves::Release(vec![item.clone()])),
-        // The cursor goes back into the item of the Input mode: it stays (ADR 120, 1).
-        // PROVISIONAL(ADR 120, D3): `Exit::Discard` when the replay writes the item (ADR 120, 9);
-        // the trigger does not tell that yet. The fourth step adds this exception of ADR 120, 9
-        // (a discard without leaving the Input mode) to `broken_action_rules` of the tests
-        (Mode::Input { item_id, entered }, Replayed { edit: Some(item) }) if item_id == item => {
-            cursor(kept(item, entered), Saves::ReleaseAll)
+        (Mode::Input { item_id, .. }, SaveLeft { item }) if item_id == item => None,
+        // An item of another page goes to the server, but does not await its save, as when
+        // another page opens (ADR 120, 5)
+        (_, SaveLeft { item }) => match on_page(context, item) {
+            true => stay(mode.clone(), Saves::Park(item.clone())),
+            false => stay(mode.clone(), Saves::Keep),
+        },
+        // The cursor goes back into the item of the Input mode: it stays (ADR 120, 1). The text
+        // typed goes, unsaved, when the replay writes the item (ADR 120, 9)
+        (
+            Mode::Input { item_id, entered },
+            Replayed {
+                edit: Some(item),
+                writes,
+            },
+        ) if item_id == item => {
+            let exit = if *writes { Exit::Discard } else { Exit::None };
+            step(kept(item, entered), Saves::ReleaseAll, exit, Entry::Cursor)
         }
-        // PROVISIONAL(ADR 120, D2): `Exit::Discard` when the replay writes the item left (ADR
-        // 120, 9), and the item left awaits its save with `Context.unsaved` (ADR 120, 5)
-        (Mode::Input { .. }, Replayed { edit: Some(item) }) => {
-            step(input(item), Saves::ReleaseAll, Exit::Save, Entry::Focus)
+        (Mode::Input { item_id: left, .. }, Replayed { edit, writes }) => {
+            let (saves, exit) = replayed_out_of(left, *writes, context.unsaved);
+            match edit {
+                Some(item) => step(input(item), saves, exit, Entry::Focus),
+                None => step(Mode::Read, saves, exit, Entry::None),
+            }
         }
-        (_, Replayed { edit: Some(item) }) => {
-            step(input(item), Saves::ReleaseAll, Exit::None, Entry::Focus)
-        }
+        (
+            _,
+            Replayed {
+                edit: Some(item), ..
+            },
+        ) => step(input(item), Saves::ReleaseAll, Exit::None, Entry::Focus),
         // The selection stays, so that the user can go on with it
-        (Mode::Select(_), Replayed { edit: None }) => stay(mode.clone(), Saves::ReleaseAll),
-        // PROVISIONAL(ADR 120, D2), from Input
-        (_, Replayed { edit: None }) => out(Saves::ReleaseAll, Mode::Read),
+        (Mode::Select(_), Replayed { edit: None, .. }) => stay(mode.clone(), Saves::ReleaseAll),
+        (_, Replayed { edit: None, .. }) => stay(Mode::Read, Saves::ReleaseAll),
         (Mode::Read, PageUndo) if !context.awaiting_save => stay(Mode::Read, Saves::Keep),
         // An item that the user began to edit while the page loaded stays edited (#1839)
         (Mode::Input { .. }, SeenRow { .. } | UrlItem { .. }) => None,
@@ -292,10 +330,21 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         (_, SeenRow { item } | UrlItem { item }) if !context.awaiting_save => {
             stay(select(item, dragging), Saves::Keep)
         }
-        // PROVISIONAL(ADR 120, D4), from Input: the item left awaits its save with
-        // `Context.unsaved` (ADR 120, 10)
-        (_, StartFromEditor { item }) => out(Saves::ReleaseAll, select(item, dragging)),
-        (_, StartDrag { item }) => out(Saves::ReleaseAll, select(item, true)),
+        // The item left awaits its save in Select too (ADR 120, 10)
+        (Mode::Input { item_id: left, .. }, StartFromEditor { item }) => step(
+            select(item, dragging),
+            parked(left, Saves::Keep),
+            Exit::Save,
+            Entry::None,
+        ),
+        (Mode::Input { item_id: left, .. }, StartDrag { item }) => step(
+            select(item, true),
+            parked(left, Saves::Keep),
+            Exit::Save,
+            Entry::None,
+        ),
+        (_, StartFromEditor { item }) => stay(select(item, dragging), Saves::ReleaseAll),
+        (_, StartDrag { item }) => stay(select(item, true), Saves::ReleaseAll),
         (Mode::Select(s), DragTo { item }) if s.is_dragging() => {
             changed(s, &|s| s.extend_drag_to(context.rows, context.items, item))
         }
@@ -346,6 +395,22 @@ pub fn transition(mode: &Mode, trigger: &Trigger, context: &Context) -> Option<S
         ),
         _ => None,
     }
+}
+
+/// What a replay that takes the Input mode off the item `left` does: when it writes the item,
+/// the typed text goes unsaved; else it goes to the server, and the item awaits its save when
+/// it has text to save (ADR 120, 5 and 9). The other items await their saves no more.
+fn replayed_out_of(left: &str, writes: bool, unsaved: bool) -> (Saves, Exit) {
+    match (writes, unsaved) {
+        (true, _) => (Saves::ReleaseAll, Exit::Discard),
+        (false, true) => (Saves::ReleaseAllAndPark(left.to_string()), Exit::Save),
+        (false, false) => (Saves::ReleaseAll, Exit::Save),
+    }
+}
+
+/// True when the item is on the page: on a row, or among its own items.
+fn on_page(context: &Context, item: &str) -> bool {
+    index_of(context.rows, item).is_some() || index_of(context.items, item).is_some()
 }
 
 /// The item of the row before (`down` false) or after the row of `item`, if there is one.
@@ -427,11 +492,9 @@ const fn row(
 
 /// Every transition that `transition` takes, numbered. The state diagram of
 /// `docs/edit-modes-web.md` names its arrows by these numbers (ADR 119). A test tries every
-/// trigger of a page on every mode, and finds each step here. Only the tests read it.
-///
-/// A row marked PROVISIONAL keeps what the code does now, where ADR 120 says otherwise or can
-/// be read in two ways. The mark names the question (D1 and on) of the pull request of the
-/// second step of ADR 120 (#1856).
+/// trigger of a page on every mode, and finds each step here. Only the tests read it. A number
+/// has a row for each mode it starts from, and for each of what it does to the items awaiting
+/// their save and of its actions, as with text to save and without (`Context.unsaved`).
 #[cfg(test)]
 pub const TRANSITIONS: &[Transition] = {
     use Entry::{Cursor, Focus};
@@ -442,42 +505,38 @@ pub const TRANSITIONS: &[Transition] = {
         // The edit of an item begins
         row("T01", Read, "Edit", Always, Input, "Release").acts(Exit::None, Focus),
         row("T02", Select, "Edit", Always, Input, "Release").acts(Exit::None, Focus),
-        // The item edited before awaits the end of its edit. PROVISIONAL(D1)
+        // The item edited before goes out with its save, and awaits it with text to save
+        row("T03", Input, "Edit", Always, Input, "Release").acts(Save, Focus),
         row("T03", Input, "Edit", Always, Input, "ParkAndRelease").acts(Save, Focus),
         // The item edited already: the cursor goes where it was pressed
         row("T04", Input, "Edit", Always, Input, "Release").acts(Exit::None, Cursor),
         // The edit of the item that takes the keys ended, with nothing to save
         row("T05", Input, "EditEnded", Always, Read, "Release").acts(Save, Entry::None),
-        // The edit of an item awaiting its save ended. PROVISIONAL(D6)
-        row("T06", Read, "EditEnded", Always, Read, "Release"),
-        row("T06", Select, "EditEnded", Always, Select, "Release"),
-        row("T06", Input, "EditEnded", Always, Input, "Release"),
         // The edit of the item that takes the keys ended, and its save goes to the server
         row("T07", Input, "EditEnded", Always, Read, "Park").acts(Save, Entry::None),
-        // An undo or a redo puts the cursor back into an item. PROVISIONAL(D2) from Input
+        // An undo or a redo puts the cursor back into an item. From Input, the item left goes
+        // out with its save, or unsaved when the replay writes it (ADR 120, 9)
         row("T08", Read, "Replayed", Always, Input, "ReleaseAll").acts(Exit::None, Focus),
         row("T08", Select, "Replayed", Always, Input, "ReleaseAll").acts(Exit::None, Focus),
         row("T08", Input, "Replayed", Always, Input, "ReleaseAll").acts(Save, Focus),
-        // An undo or a redo of the selection, or with no cursor. PROVISIONAL(D2) from Input
+        row("T08", Input, "Replayed", Always, Input, "ReleaseAllAndPark").acts(Save, Focus),
+        row("T08", Input, "Replayed", Always, Input, "ReleaseAll").acts(Discard, Focus),
+        // An undo or a redo of the selection, or with no cursor
         row("T09", Read, "Replayed", Always, Read, "ReleaseAll"),
         row("T09", Input, "Replayed", Always, Read, "ReleaseAll").acts(Save, Entry::None),
+        row("T09", Input, "Replayed", Always, Read, "ReleaseAllAndPark").acts(Save, Entry::None),
+        row("T09", Input, "Replayed", Always, Read, "ReleaseAll").acts(Discard, Entry::None),
         row("T10", Select, "Replayed", Always, Select, "ReleaseAll"),
         row("T11", Read, "PageUndo", NoSaveAwaited, Read, "Keep"),
         row("T12", Read, "SeenRow", NoSaveAwaited, Select, "Keep"),
         row("T13", Select, "SeenRow", NoSaveAwaited, Select, "Keep"),
         row("T14", Read, "UrlItem", NoSaveAwaited, Select, "Keep"),
         row("T15", Select, "UrlItem", NoSaveAwaited, Select, "Keep"),
-        // PROVISIONAL(D4) from Input
+        // From Input, the item left goes out with its save, and awaits it in Select with text
+        // to save (ADR 120, 10)
         row("T16", Read, "StartFromEditor", Always, Select, "ReleaseAll"),
-        row(
-            "T16",
-            Input,
-            "StartFromEditor",
-            Always,
-            Select,
-            "ReleaseAll",
-        )
-        .acts(Save, Entry::None),
+        row("T16", Input, "StartFromEditor", Always, Select, "Keep").acts(Save, Entry::None),
+        row("T16", Input, "StartFromEditor", Always, Select, "Park").acts(Save, Entry::None),
         // A drag that goes on keeps going
         row(
             "T17",
@@ -487,23 +546,24 @@ pub const TRANSITIONS: &[Transition] = {
             Select,
             "ReleaseAll",
         ),
-        // PROVISIONAL(D4) from Input
         row("T18", Read, "StartDrag", Always, Select, "ReleaseAll"),
         row("T18", Select, "StartDrag", Always, Select, "ReleaseAll"),
-        row("T18", Input, "StartDrag", Always, Select, "ReleaseAll").acts(Save, Entry::None),
+        row("T18", Input, "StartDrag", Always, Select, "Keep").acts(Save, Entry::None),
+        row("T18", Input, "StartDrag", Always, Select, "Park").acts(Save, Entry::None),
         row("T19", Select, "DragTo", Always, Select, "Keep"),
         row("T20", Select, "DragEnd", Always, Select, "Keep"),
         row("T21", Select, "StepSelection", Always, Select, "Keep"),
         row("T22", Select, "ExtendSelection", Always, Select, "Keep"),
         row("T23", Select, "EndSelection", Always, Read, "Keep"),
         row("T24", Select, "ClickOutside", Always, Read, "Keep"),
+        // The save of the item left goes, but it does not await it (ADR 120, 5)
         row("T25", Read, "PageOpened", Always, Read, "ReleaseAll"),
         row("T25", Select, "PageOpened", Always, Read, "ReleaseAll"),
         row("T25", Input, "PageOpened", Always, Read, "ReleaseAll").acts(Save, Entry::None),
         // The page that opens then is T25
         row("T26", Read, "NewDay", NoSaveAwaited, Read, "Keep"),
         row("T26", Select, "NewDay", NoSaveAwaited, Select, "Keep"),
-        // The item that takes the keys is gone
+        // The item that takes the keys is gone: its typed text goes, unsaved
         row("T27", Input, "ItemsGone", Always, Read, "Release").acts(Discard, Entry::None),
         row("T28", Read, "ItemsGone", Always, Read, "Release"),
         row("T28", Select, "ItemsGone", Always, Select, "Release"),
@@ -512,17 +572,26 @@ pub const TRANSITIONS: &[Transition] = {
         row("T29", Select, "Renamed", Always, Select, "Rename"),
         row("T29", Input, "Renamed", Always, Input, "Rename"),
         // An undo or a redo puts the cursor back into the item of the Input mode: the cursor
-        // moves in it. PROVISIONAL(D3): the fourth step adds the discard without leaving the
-        // Input mode (ADR 120, 9) to `broken_action_rules` of the tests
+        // moves in it. When the replay writes the item, its typed text goes, unsaved, though
+        // the Input mode stays (ADR 120, 9)
         row("T30", Input, "Replayed", Always, Input, "ReleaseAll").acts(Exit::None, Cursor),
-        // The answer to the save of the item that takes the keys. PROVISIONAL(D5)
-        row("T31", Input, "Saved", Always, Read, "Release").acts(Save, Entry::None),
-        // The answer to the save of an item awaiting it
-        row("T32", Read, "Saved", Always, Read, "Release"),
-        row("T32", Select, "Saved", Always, Select, "Release"),
-        row("T32", Input, "Saved", Always, Input, "Release"),
+        row("T30", Input, "Replayed", Always, Input, "ReleaseAll").acts(Discard, Cursor),
+        // The answer to a save: the item leaves its wait when it is the save it awaits. No mode
+        // changes (ADR 120, 6)
+        row("T32", Read, "Saved", Always, Read, "Settle"),
+        row("T32", Select, "Saved", Always, Select, "Settle"),
+        row("T32", Input, "Saved", Always, Input, "Settle"),
         // Only the cursor moves, in the item of the Input mode
         row("T33", Input, "Cursor", Always, Input, "Keep").acts(Exit::None, Cursor),
+        // The text of an item that is not the item of the Input mode goes to the server, and
+        // the item awaits its save (ADR 120, 5)
+        row("T34", Read, "SaveLeft", Always, Read, "Park"),
+        row("T34", Select, "SaveLeft", Always, Select, "Park"),
+        row("T34", Input, "SaveLeft", Always, Input, "Park"),
+        // An item of another page does not await its save
+        row("T35", Read, "SaveLeft", Always, Read, "Keep"),
+        row("T35", Select, "SaveLeft", Always, Select, "Keep"),
+        row("T35", Input, "SaveLeft", Always, Input, "Keep"),
     ]
 };
 

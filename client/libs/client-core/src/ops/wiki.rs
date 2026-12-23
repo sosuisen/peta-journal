@@ -186,8 +186,8 @@ pub fn pick(model: &mut Model, title: &str) -> Cmd {
     let new_cursor = char_len(&body[..open_idx + 2]) + char_len(title);
     let item: crate::model::Item = (*item).clone();
     let typing = record_typing(model, &item, &new_body);
-    crate::ops::steps::move_cursor(model, &item.id, new_cursor);
-    Command::all([close_cmd, typing])
+    let moved = crate::ops::steps::move_cursor(model, &item.id, new_cursor);
+    Command::all([close_cmd, typing, moved])
 }
 
 /// The byte indexes of the `[[` and the `]]` of the link being typed: the first `]]` that

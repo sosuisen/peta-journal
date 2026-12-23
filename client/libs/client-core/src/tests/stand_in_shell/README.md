@@ -161,10 +161,10 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | テスト | 境 | mainの穴 |
 |---|---|---|
 | `letters_typed_after_enter_go_into_the_new_item_in_any_order` | 本物 | なし（#1610の形は出ない） |
-| `letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order` | 本物 | #1670 |
+| `letters_typed_after_an_arrow_from_a_typed_item_go_into_the_item_below_in_any_order` | 本物 | なし（ADR 120の4つ目のPRで、#1670の形は出ない） |
 | `an_item_clicked_again_before_its_save_returns_stays_edited_in_any_order` | 本物 | なし（#1699で直った） |
-| `the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order` | 本物 | #1696 |
-| `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_seeded_orders`（種200）と`..._in_any_order`（`--ignored`） | 広い（`ANY_ORDER`） | #1697、#1737 |
+| `the_text_of_an_item_left_is_kept_when_its_save_is_refused_in_any_order` | 本物 | #1696、#1696: a refused save leaves its item awaiting |
+| `an_undo_while_the_save_of_the_item_left_is_on_its_way_leaves_the_server_with_the_shown_text_in_seeded_orders`（種200）と`..._in_any_order`（`--ignored`） | 広い（`ANY_ORDER`） | #1697（#1737は、ADR 120の4つ目のPRで出ない） |
 | `enter_and_a_letter_typed_while_an_item_moves_go_into_a_new_item_in_seeded_orders` | 本物 | なし（#1610と#1636の形は出ない） |
 | `no_item_stays_edited_after_a_click_outside_in_seeded_orders`と`..._in_any_order`（`--ignored`） | 本物 | new: a late view moves the field（#1714） |
 
@@ -184,19 +184,21 @@ cd client
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture | grep '^SCENARIO'
 ```
 
-値は、2026-12-11のmain（f854c24af）に、Read と Select で届いた`KeyHeld`のキーを、最後に編集した項目が今のページにあればその項目へ返す形（#1867）を入れて測ったものです。項目がページにないときに捨てる形と、捨てずに返す形とで、28の筋書きの値は同じでした。
-#1858（ADR 120の1つ目のPR）は、このキーを捨てる形にし、3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）の値を変えました。#1867でその形を戻したので、この3つの値は#1858の前と同じです。ほかの25の筋書きは、#1858で変わっていません。
+値は、2026-12-23に、mainの3602a990eをADR 120の4つ目のPR（出口の動作、保存の番号、矢印ですぐに編集を移す）のブランチへ取り込んだコードで、31の筋書きを測り直したものです。
+このコードは、Read と Select で届いた`KeyHeld`のキーを、最後に編集した項目が今のページにあればその項目へ返します（#1867）。#1858（ADR 120の1つ目のPR）は、このキーを捨てる形にしていました。#1867がその形を戻したので、3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）の値は、捨てる形で測った値ではなくなりました。
+ADR 120の4つ目のPR（出口の動作、保存の番号、矢印ですぐに編集を移す）で変わった7つの筋書き（`x Down y`、`x Down, refused`、`x Down undo`、`x Down undo, in order`、`Enter ShiftUp x, click a, y z`、`Enter y, click b, z`、`Enter x, click b, y`）も、入れ替えました。`x Down undo`は、矢印のあとに保存の答えを待たなくなったので、すべての順の数が減りました。`x Down, refused`の「#1696: a refused save leaves its item awaiting」は、断られた項目が、クリックで出たときと同じく、保存待ちのまま残る形です（ADR 120の決定5と10。失敗の扱いは#1696で決める）。
+同じPRで、保存待ちのまま選択のキー（Undo、移動、削除）を押す3つの筋書き（`x ShiftUp undo`、`x ShiftUp move`、`x ShiftUp delete`）を足しました（決定10の測定）。キーを捨てる形で測ったときは、順の数と破れた回が、278と170、268と108、228と108でした。キーを返す形（#1867）では、返ったキーが編集へ引き戻すので、順の数も破れた回も増えました。
 
 | 筋書き | 境 | 回 | 破れた回 | 穴（その穴が出た回） | 決まり（その決まりが破れた回） |
 |---|---|---|---|---|---|
 | letters only | 本物 | すべての順 33 | 0 | — | — |
 | x Enter y | 本物 | すべての順 482 | 0 | — | — |
-| x Down y | 本物 | すべての順 732 | 590 | #1670 590（最初は1回目） | Letters 590, FocusWithoutEdit 112, LeftOpen 112 |
+| x Down y | 本物 | すべての順 732 | 0 | — | — |
 | x click b, a | 本物 | すべての順 1118 | 0 | — | — |
 | x click b, a, outside | 本物 | すべての順 12233 | 9953 | new: a late view moves the field 9953（最初は1回目） | FocusWithoutEdit 6390, EditedAfterOutside 3563 |
-| x Down, refused | 本物 | すべての順 20 | 10 | #1696 10（最初は2回目） | ServerDiffers 10 |
-| x Down undo | 広い | すべての順 11509 | 4493 | #1697 3025（最初は3回目）, #1737 1959（最初は19回目） | FocusWithoutEdit 1959, ServerDiffers 3025, LeftOpen 1959 |
-| x Down undo, in order | 本物 | すべての順 8484 | 1468 | #1737 1468（最初は12回目） | FocusWithoutEdit 1468, LeftOpen 1468 |
+| x Down, refused | 本物 | すべての順 20 | 10 | #1696 10（最初は2回目）, #1696: a refused save leaves its item awaiting 10（最初は2回目） | ServerDiffers 10, LeftOpen 10 |
+| x Down undo | 広い | すべての順 7960 | 1814 | #1697 1814（最初は2回目） | ServerDiffers 1814 |
+| x Down undo, in order | 本物 | すべての順 6146 | 0 | — | — |
 | move Enter y | 本物 | 種 100 | 0 | — | — |
 | move undo y | 本物 | 種 20 | 0 | — | — |
 | x click b, outside | 本物 | すべての順 492 | 327 | new: a late view moves the field 327（最初は1回目） | FocusWithoutEdit 327 |
@@ -211,12 +213,15 @@ cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocaptu
 | x click b, y, any order, late blur, move blur | 広い | 種 3000 | 0 | — | — |
 | x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2573, FocusWithoutEdit 1556, LeftOpen 16 |
 | Enter ShiftUp x | 本物 | 種 300 | 288 | #1716 17（最初は39回目）, L6: keys held over a selection pull the edit back 288（最初は1回目） | Letters 288, FocusWithoutEdit 288 |
-| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 993 | #1613 107（最初は2回目）, #1636 31（最初は18回目）, #1716 33（最初は11回目）, L6: keys held over a selection pull the edit back 869（最初は1回目）, click in hold: keys after the click follow the move 39（最初は39回目）, new: a late view moves the field 1（最初は652回目） | Letters 991, FocusWithoutEdit 806, LeftOpen 35 |
+| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 993 | #1613 107（最初は2回目）, #1636 30（最初は18回目）, #1716 33（最初は11回目）, L6: keys held over a selection pull the edit back 868（最初は1回目）, click in hold: keys after the click follow the move 39（最初は39回目）, new: a late view moves the field 1（最初は652回目） | Letters 991, FocusWithoutEdit 804, LeftOpen 33 |
 | Enter Enter y | 本物 | 種 1000 | 11 | #1716 11（最初は323回目） | Letters 11 |
-| Enter y, click b, z | 本物 | 種 1000 | 777 | 3a: held keys go to the item clicked 78（最初は1回目）, click in hold: keys after the click follow the move 699（最初は2回目） | Letters 764, FocusWithoutEdit 536, LeftOpen 699 |
-| Enter x, click b, y | 本物 | 種 300 | 240 | 3a: held keys go to the item clicked 28（最初は1回目）, click in hold: keys after the click follow the move 212（最初は2回目） | Letters 238, FocusWithoutEdit 157, LeftOpen 212 |
+| Enter y, click b, z | 本物 | 種 1000 | 775 | 3a: held keys go to the item clicked 78（最初は1回目）, click in hold: keys after the click follow the move 697（最初は2回目） | Letters 762, FocusWithoutEdit 534, LeftOpen 534 |
+| Enter x, click b, y | 本物 | 種 300 | 237 | 3a: held keys go to the item clicked 28（最初は1回目）, click in hold: keys after the click follow the move 209（最初は2回目） | Letters 235, FocusWithoutEdit 154, LeftOpen 154 |
 | Enter Up x | 本物 | 種 300 | 280 | #1704 280（最初は1回目） | Letters 280, FocusWithoutEdit 280, LeftOpen 280 |
 | Enter, Backspace at start, y | 本物 | 種 300 | 0 | — | — |
+| x ShiftUp undo | 本物 | すべての順 6146 | 6146 | L6: keys held over a selection pull the edit back 6146（最初は1回目） | EditedAfterOutside 6146 |
+| x ShiftUp move | 本物 | すべての順 15790 | 15630 | L6: keys held over a selection pull the edit back 15630（最初は1回目） | FocusWithoutEdit 15630 |
+| x ShiftUp delete | 本物 | すべての順 410 | 290 | #1716 290（最初は1回目）, L6: keys held over a selection pull the edit back 290（最初は1回目） | Letters 290, FocusWithoutEdit 290 |
 
 - 1つの回が、2つ以上の穴や決まりに数えられることがあります。そのため、穴ごとの回を足しても、破れた回にはなりません。
 - 「3a: held keys go to the item clicked」は、ADR 104の3aの設計どおりで、穴ではありません。参照のアウトライナーが時刻を知らないために数えられます。

@@ -72,17 +72,26 @@ fn an_edited_item_typed_into_keeps_its_typed_body() {
     assert_eq!(h.bodies(), ["a=typed here", "b=from the file"]);
 }
 
-// 編集を閉じたが保存していない打ちかけの項目も、読み直しで手元の本文を残す。
+// 編集を出て、打った文の保存の答えを待っている項目は、その答えの前の読み直しで、ファイルの古い本文を見せる。保存の答えも、見せている本文が送った本文と違うので、それを書き換えない。サーバーは打った文を持つのに、画面は古い本文のままになる。これは main からある不具合で（PR #1865 の 2026-12-11 の見直しの 1）、このテストは、今の振る舞いを固定している。
 #[test]
-fn an_item_left_with_unsaved_typing_keeps_its_typed_body() {
+fn an_item_left_awaiting_the_save_of_its_typing_shows_the_old_body_of_the_file() {
     let mut h = Harness::with_items(vec![item("a", 1, "")]);
     typed(&mut h, "a", "typed here");
-    h.saved_and_left("a");
+    h.hold("UpdateItem");
+    h.send(Event::EditFinished {
+        item_id: "a".into(),
+    });
     server_has(&mut h, vec![item("a", 1, "from the file")]);
 
     file_changed(&mut h);
+    assert_eq!(h.bodies(), ["a=from the file"]);
+    h.release_held();
 
-    assert_eq!(h.bodies(), ["a=typed here"]);
+    assert_eq!(
+        update_calls(&h.api),
+        [("a".into(), Some("typed here".into()))]
+    );
+    assert_eq!(h.bodies(), ["a=from the file"]);
 }
 
 // 打っていない編集中の項目がサーバーの版で消えていたら、画面から消え、編集の印が外れ、前の項目にフォーカスが移る。
@@ -414,15 +423,14 @@ fn an_edit_requested_with_the_old_id_after_the_new_id_came_edits_the_new_id() {
     assert!(!h.model.state.is_editing("b"));
 }
 
-// 古いidの項目から次の項目へ移ると、新しいidの項目の編集が終わる（#1612）。
+// 古いidの項目から矢印で次の項目へ移ると、新しいidの項目の編集が終わる（#1612）。
 #[test]
-fn an_editor_switched_from_the_old_id_after_the_new_id_came_ends_the_edit_of_the_new_id() {
+fn an_arrow_from_the_old_id_after_the_new_id_came_ends_the_edit_of_the_new_id() {
     let mut h = lost_while_typed("typed here");
     file_changed(&mut h);
 
-    h.send(Event::EditorSwitched {
-        from_id: "b".into(),
-        to_id: "c".into(),
+    h.send(Event::NavigateDown {
+        item_id: "b".into(),
         cursor: 0,
     });
 
@@ -599,7 +607,7 @@ fn a_change_by_another_client_reloads_the_page() {
 fn the_items_of_a_page_drop_the_edit_marks_of_the_items_not_in_it() {
     let (mut h, _) = started_with_a_page();
     h.edit_item("item-of-the-page-left");
-    crate::ops::steps::set_items(&mut h.model, vec![item("a", 1, "")]);
+    let _ = crate::ops::steps::set_items(&mut h.model, vec![item("a", 1, "")]);
     assert!(!h.model.state.is_editing("item-of-the-page-left"));
 
     changed_by(&mut h, &ClientId::new());
