@@ -41,10 +41,7 @@ impl<'a> Downloader<'a> {
     pub fn run(&self, progress: &(dyn Fn(u32, u32) + Sync)) -> Result<(), SyncError> {
         let record = &self.local.record;
         // Without a record, the changes since the cursor would leave most versions unknown
-        let cursor = record
-            .is_kept()
-            .then(|| fs::read_to_string(&self.local.cursor).ok())
-            .flatten();
+        let cursor = record.is_kept().then(|| self.saved_cursor()).flatten();
         let changes = self.cloud.changes(cursor.as_deref())?;
         let mut files = Files::default();
         for change in changes.entries {
@@ -80,8 +77,22 @@ impl<'a> Downloader<'a> {
             record.put(file);
         }
         record.save()?;
-        fs::write(&self.local.cursor, changes.cursor)?;
+        fs::write(&self.local.cursor, Self::rule_mark() + &changes.cursor)?;
         Ok(())
+    }
+
+    /// The cursor of the last download. None when there is none, or when a version of the app
+    /// with another rule of what is kept saved it: the files that the rule passes now were
+    /// left out then, and only the whole list of the cloud brings them (ADR 122).
+    fn saved_cursor(&self) -> Option<String> {
+        let saved = fs::read_to_string(&self.local.cursor).ok()?;
+        saved.strip_prefix(&Self::rule_mark()).map(str::to_string)
+    }
+
+    /// The first line of the file of the cursor: the rule of what is kept that the cursor was
+    /// saved under.
+    fn rule_mark() -> String {
+        format!("kept {}\n", MarkdownFolder::KEPT_RULE)
     }
 
     /// True for a file here whose content the cloud never had. Without a record, every file is

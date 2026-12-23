@@ -58,6 +58,10 @@ impl MarkdownFolder {
         }
     }
 
+    /// The number of the rule of `keeps`. It goes up when `keeps` passes more files, for a
+    /// device to list the whole cloud again and get the files left out before (ADR 122).
+    pub const KEPT_RULE: u32 = 2;
+
     /// True for a file that the app copies from the cloud: a page, an image of a page, the
     /// definitions of the properties, or a file of an extension function. `path` is in lower
     /// case. The cloud holds more, such as the settings of other apps.
