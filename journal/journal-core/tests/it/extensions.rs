@@ -150,6 +150,23 @@ fn an_extension_without_main_js_is_not_listed() {
     assert!(!names.contains(&"k-iframe"), "{names:?}");
 }
 
+// Markdownフォルダーのsettings/functionsに置いた拡張関数が、新しいページに項目を入れる。コアを始めたあとに置いたものでも動く（ADR 122）。
+#[test]
+fn an_extension_put_into_the_markdown_folder_after_the_start_fills_a_new_page() {
+    let notes = Core::with_extensions(|_| {});
+    install(
+        &notes.root.join("settings"),
+        "s-settings",
+        "globalThis.onPageCreate = () => {
+            peta.createItem({ position: 'last', level: 1, body: 'S1' });
+        };",
+    );
+
+    let page = notes.open_doc("settings-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, "S1".to_string())]);
+}
+
 fn bodies(items: &Value) -> Vec<(i64, String)> {
     items
         .as_array()
