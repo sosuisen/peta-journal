@@ -85,8 +85,8 @@ impl Core {
     }
 
     /// A core with a markdown folder and the extension functions that `install` puts into
-    /// its config folder, which the core reads only when it is built. A client listens: it
-    /// gets the questions of the extensions, and the test answers them.
+    /// the `settings` folder of it (ADR 122). A client listens: it gets the questions of the
+    /// extensions, and the test answers them.
     #[cfg(feature = "extensions")]
     pub fn with_extensions(install: impl FnOnce(&Path)) -> Core {
         Core::made(Recorded::listening(), install)
@@ -111,8 +111,11 @@ impl Core {
         let dir = Folder::new();
         let told = Arc::new(told);
         let clock = Arc::new(clock);
-        let core = build(dir.path(), WAIT, told.clone(), clock.clone(), install);
+        let core = build(dir.path(), WAIT, told.clone(), clock.clone());
         let root = start_up_with_markdown_folder(&core, dir.path());
+        let settings = root.join("settings");
+        std::fs::create_dir_all(&settings).unwrap();
+        install(&settings);
         Core {
             core,
             root,
@@ -127,7 +130,7 @@ impl Core {
     pub fn without_markdown_folder() -> Bare {
         let dir = Folder::new();
         let clock = Arc::new(SteppedClock::default());
-        let core = build(dir.path(), WAIT, Arc::new(Quiet), clock, |_| {});
+        let core = build(dir.path(), WAIT, Arc::new(Quiet), clock);
         core.start_up();
         Bare { core, _dir: dir }
     }
@@ -154,7 +157,7 @@ pub fn start(
     events: Arc<dyn EventSink>,
     clock: Arc<SteppedClock>,
 ) -> (JournalCore, PathBuf) {
-    let core = build(dir, wait, events, clock, |_| {});
+    let core = build(dir, wait, events, clock);
     let root = start_up_with_markdown_folder(&core, dir);
     (core, root)
 }
@@ -170,17 +173,14 @@ fn start_up_with_markdown_folder(core: &JournalCore, dir: &Path) -> PathBuf {
 }
 
 /// A core with its data under the folder, without a markdown folder and not started up.
-/// `install` gets the config folder before the core is built.
 fn build(
     dir: &Path,
     wait: Duration,
     events: Arc<dyn EventSink>,
     clock: Arc<SteppedClock>,
-    install: impl FnOnce(&Path),
 ) -> JournalCore {
     let config_dir = dir.join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    install(&config_dir);
     let core = JournalCore::build(
         &CoreSettings {
             db_path: dir.join("data").join("journal.db"),

@@ -12,8 +12,8 @@ use crate::common::pages::by_the_client;
 use crate::common::Core;
 
 /// Installs an extension function: a folder with a `config.json` and a `main.js`.
-fn install(config_dir: &Path, name: &str, main_js: &str) {
-    let dir = config_dir.join("functions").join(name);
+fn install(settings: &Path, name: &str, main_js: &str) {
+    let dir = settings.join("functions").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("config.json"), json!({ "name": name }).to_string()).unwrap();
     std::fs::write(dir.join("main.js"), main_js).unwrap();
@@ -21,9 +21,9 @@ fn install(config_dir: &Path, name: &str, main_js: &str) {
 
 /// A core with the extensions of these tests.
 fn ext_core() -> Core {
-    Core::with_extensions(|config_dir| {
+    Core::with_extensions(|settings| {
         install(
-            config_dir,
+            settings,
             "a-basic",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('basic-')) return;
@@ -32,7 +32,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "b-second",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('basic-')) return;
@@ -41,7 +41,7 @@ fn ext_core() -> Core {
         );
         // Its second item goes after an item that does not exist, which fails when written
         install(
-            config_dir,
+            settings,
             "c-broken",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('broken-')) return;
@@ -50,7 +50,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "d-after-broken",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('broken-')) return;
@@ -58,7 +58,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "e-deep",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('deep-')) return;
@@ -68,7 +68,7 @@ fn ext_core() -> Core {
         );
         // The page name after the prefix is the id of the item to transclude
         install(
-            config_dir,
+            settings,
             "f-transclude",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('tr-')) return;
@@ -76,7 +76,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "g-tag",
             "globalThis.onPageTagAdd = (page, tags) => {
                 if (!tags.includes('tmpl-ext')) return;
@@ -84,7 +84,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "h-confirm",
             "globalThis.onPageTagAdd = (page, tags) => {
                 if (!tags.includes('ask-ext')) return;
@@ -94,7 +94,7 @@ fn ext_core() -> Core {
             };",
         );
         install(
-            config_dir,
+            settings,
             "j-journal",
             "globalThis.onPageCreate = (page) => {
                 if (page.pageType !== 'journal' || !page.fileName.startsWith('2031-')) return;
@@ -103,7 +103,7 @@ fn ext_core() -> Core {
         );
         // Its second item has a heading and a paragraph: two blocks, which the server refuses
         install(
-            config_dir,
+            settings,
             "l-two-blocks",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('blocks-')) return;
@@ -113,7 +113,7 @@ fn ext_core() -> Core {
         );
         // Its second item is below level 1, which the server refuses
         install(
-            config_dir,
+            settings,
             "m-level-zero",
             "globalThis.onPageCreate = (page) => {
                 if (!page.fileName.startsWith('level-zero-')) return;
@@ -122,7 +122,7 @@ fn ext_core() -> Core {
             };",
         );
         // The old form, which ran in an iframe of the frontend: no main.js
-        let old = config_dir.join("functions").join("k-iframe");
+        let old = settings.join("functions").join("k-iframe");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(
             old.join("config.json"),
@@ -138,16 +138,76 @@ fn ext_core() -> Core {
 fn an_extension_without_main_js_is_not_listed() {
     let notes = ext_core();
 
-    let names: Vec<&str> = notes
+    let names: Vec<String> = notes
         .core
         .functions
         .list_functions()
-        .iter()
-        .map(|f| f.dir_name.as_str())
+        .into_iter()
+        .map(|f| f.dir_name)
         .collect();
 
-    assert!(names.contains(&"a-basic"), "{names:?}");
-    assert!(!names.contains(&"k-iframe"), "{names:?}");
+    assert!(names.contains(&"a-basic".to_string()), "{names:?}");
+    assert!(!names.contains(&"k-iframe".to_string()), "{names:?}");
+}
+
+// Markdownフォルダーのsettings/functionsに置いた拡張関数が、新しいページに項目を入れる。コアを始めたあとに置いたものでも動く（ADR 122）。
+#[test]
+fn an_extension_put_into_the_markdown_folder_after_the_start_fills_a_new_page() {
+    let notes = Core::with_extensions(|_| {});
+    install(&notes.root.join("settings"), "s-settings", &one_item("S1"));
+
+    let page = notes.open_doc("settings-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, "S1".to_string())]);
+}
+
+/// An extension that puts one item with the body into every new page.
+fn one_item(body: &str) -> String {
+    format!(
+        "globalThis.onPageCreate = () => {{
+            peta.createItem({{ position: 'last', level: 1, body: '{body}' }});
+        }};"
+    )
+}
+
+// 設定フォルダーのfunctionsに置いた拡張関数は、動かない（ADR 122）。
+#[test]
+fn an_extension_in_the_config_folder_does_not_run() {
+    let notes = Core::with_extensions(|_| {});
+    let config_dir = notes.root.parent().unwrap().join("config");
+    install(&config_dir, "c-config", &one_item("C1"));
+
+    let page = notes.open_doc("config-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, String::new())]);
+}
+
+// Markdownフォルダーを替えると、新しいフォルダーの拡張関数が動き、前のフォルダーのものは動かない。
+#[test]
+fn after_a_change_of_the_markdown_folder_the_extensions_of_the_new_one_run() {
+    let notes = Core::with_extensions(|settings| install(settings, "o-old", &one_item("OLD")));
+    let other = notes.root.parent().unwrap().join("other");
+    install(&other.join("settings"), "n-new", &one_item("NEW"));
+
+    notes.core.config.set_markdown_dir(&other.to_string_lossy());
+    let page = notes.open_doc("moved-page");
+
+    assert_eq!(bodies(&page["items"]), vec![(1, "NEW".to_string())]);
+}
+
+// Markdownフォルダーを選んでいないコアでは、拡張関数は動かず、空の1項目を持つページができる。
+#[test]
+fn a_core_without_a_markdown_folder_makes_a_page_and_runs_no_extension() {
+    let bare = Core::without_markdown_folder();
+
+    let page = bare
+        .core
+        .journal
+        .get_or_create_doc(Some("bare-page"), Some(""))
+        .unwrap();
+
+    let page = serde_json::to_value(page).unwrap();
+    assert_eq!(bodies(&page["items"]), vec![(1, String::new())]);
 }
 
 fn bodies(items: &Value) -> Vec<(i64, String)> {

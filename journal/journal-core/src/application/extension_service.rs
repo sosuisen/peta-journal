@@ -76,10 +76,9 @@ impl ExtensionService {
     /// still run: one broken extension must not keep a page from being made.
     fn dispatch(&self, page: &Page, event: &ExtensionEvent) {
         for function in self.functions.list_functions() {
-            let dir = self.functions.functions_dir().join(&function.dir_name);
             let written = self
                 .runtime
-                .run(&dir, event)
+                .run(&function.dir, event)
                 .and_then(|requests| Ok(self.items.apply_extension_items(&page.id, &requests)?));
             if let Err(e) = written {
                 tracing::warn!(

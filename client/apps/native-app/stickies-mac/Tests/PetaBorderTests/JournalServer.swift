@@ -15,7 +15,8 @@ final class JournalServer {
     private let output: URL
 
     /// Starts the server on a port that is free, and waits until it answers. `functions` are
-    /// the extensions of the server: the `main.js` of each, by its name. With `later`, the
+    /// the extensions of the server: the `main.js` of each, by its name. They go into the
+    /// markdown folder (ADR 122). With `later`, the
     /// server has its address but is not started until `start`.
     init(functions: [String: String] = [:], later: Bool = false) throws {
         guard let program = ProcessInfo.processInfo.environment["PETA_E2E_SERVER"] else {
@@ -33,7 +34,7 @@ final class JournalServer {
         try JSONSerialization.data(withJSONObject: settings)
             .write(to: config.appendingPathComponent("config.json"))
         for (name, mainJs) in functions {
-            let folder = config.appendingPathComponent("functions").appendingPathComponent(name)
+            let folder = markdown.appendingPathComponent("settings/functions").appendingPathComponent(name)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: ["name": name])
                 .write(to: folder.appendingPathComponent("config.json"))

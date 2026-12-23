@@ -20,7 +20,8 @@ internal sealed class JournalServer : IDisposable
 
     /// <summary>
     /// Starts the server and waits until it answers. <paramref name="functions"/> are the
-    /// extensions of the server: the <c>main.js</c> of each, by its name.
+    /// extensions of the server: the <c>main.js</c> of each, by its name. They go into the
+    /// markdown folder (ADR 122).
     /// </summary>
     public JournalServer(int port, IReadOnlyDictionary<string, string>? functions = null)
     {
@@ -39,7 +40,7 @@ internal sealed class JournalServer : IDisposable
         File.WriteAllText(Path.Combine(config, "config.json"), JsonSerializer.Serialize(settings));
         foreach (var (name, mainJs) in functions ?? new Dictionary<string, string>())
         {
-            var folder = Path.Combine(config, "functions", name);
+            var folder = Path.Combine(markdown, "settings", "functions", name);
             Directory.CreateDirectory(folder);
             var described = new Dictionary<string, string> { ["name"] = name };
             File.WriteAllText(

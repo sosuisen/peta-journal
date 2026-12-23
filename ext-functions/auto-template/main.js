@@ -1,7 +1,8 @@
 // Auto Template: puts the items of a template into a new page, or into a page that gets a tag.
 //
-// It runs on the journal server (see ADR 009). The templates are the .md files of this
-// folder. Each has sections of a frontmatter and a body:
+// It runs inside the journal, on the journal server and in the phone apps (see ADR 009 and
+// ADR 122). Its folder goes into settings/functions/ of the markdown folder. The templates
+// are the .md files of this folder. Each has sections of a frontmatter and a body:
 //
 //   ---
 //   pattern: Monday, weekly
