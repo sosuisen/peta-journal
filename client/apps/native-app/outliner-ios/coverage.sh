@@ -16,8 +16,10 @@
 #           fails under the floor
 # The CI runs each shard in a job of its own (.github/workflows/ci.yml, #1524). A test that fails
 # runs once more, in its shard, and passes when it passes then (-retry-tests-on-failure), as on
-# Android. The log names each test that passed only the second time. Which tests ran and passed
-# is read from the result bundle, not from the log, which the app writes into too (#1583).
+# Android. The log names each test that passed only the second time. When a test of the screen
+# fails, a sample of the threads of the app is taken before the test ends it, into the folder
+# hangs/ of the shard (watch_hangs, #1813). Which tests ran and passed is read from the result
+# bundle, not from the log, which the app writes into too (#1583).
 #
 # --device runs in another simulator, as `xcrun simctl list devices` names it. Without it, in
 # "iPhone 18 Pro", or the first iPhone without it.
@@ -144,6 +146,31 @@ busy() {
     grep -m 1 -E "Test Case .*(passed|failed) \(" "$2" | sed 's/^/The first test of the shard: /' || :
 }
 
+# Takes a sample of the threads of the app when a test of the screen asks for it, while the app
+# is still as the failure found it (UITests/Hangs.swift, #1813). A test that fails writes
+# <name>.request into the folder $1, and waits for <name>.done before its tear-down ends the app.
+# The sample goes to <name>.sample.txt beside them, and the CI keeps it with the shard. Only the
+# app in the simulator of the UDID $2: another simulator of the Mac may run the app too. It does
+# nothing while no test fails
+watch_hangs() {
+    while :; do
+        for request in "$1"/*.request; do
+            [ -f "$request" ] || continue
+            name=${request%.request}
+            if [ -f "$name.done" ]; then continue; fi
+            pid=$(pgrep -f "/Devices/$2/.*/PetaJournal\.app/PetaJournal$" | head -n 1)
+            if [ -z "$pid" ]; then
+                echo "No process of the app in the simulator $2" >"$name.sample.txt"
+            elif ! sample "$pid" 3 -file "$name.sample.txt" >"$name.sample.log" 2>&1; then
+                cat "$name.sample.log" >>"$name.sample.txt"
+            fi
+            rm -f "$name.sample.log"
+            : >"$name.done"
+        done
+        sleep 1
+    done
+}
+
 shard() {
     simulator
     # The simulator starts while the rest gets ready: it takes minutes on a new runner
@@ -177,13 +204,21 @@ shard() {
     warm
     watch_busy "$dir/busy.log" &
     watcher=$!
+    hangs=$here/$dir/hangs
+    udid=$(xcrun simctl list devices booted | grep -F "    $device (" | sed -n 's/.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -n 1)
+    watch_hangs "$hangs" "$udid" &
+    sampler=$!
     # A Mac that goes to sleep stops the simulator, and the tests then wait in vain
     tested=0
-    caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
+    # The runner of the tests gets PETA_HANGS from TEST_RUNNER_PETA_HANGS
+    TEST_RUNNER_PETA_HANGS=$hangs caffeinate -dimsu xcodebuild test-without-building -xctestrun "$xctestrun" \
         -destination "platform=iOS Simulator,name=$device" -enableCodeCoverage YES \
         -resultBundlePath "$dir/coverage.xcresult" -retry-tests-on-failure -test-iterations 2 \
         "$@" >"$dir/coverage.log" 2>&1 || tested=$?
-    kill "$watcher" 2>/dev/null || :
+    kill "$watcher" "$sampler" 2>/dev/null || :
+    for taken in "$hangs"/*.sample.txt; do
+        if [ -f "$taken" ]; then echo "A sample of the app, taken when a test failed: $taken"; fi
+    done
     busy "$dir/busy.log" "$dir/coverage.log"
     if [ "$tested" != 0 ]; then
         failures "$dir/coverage.log"

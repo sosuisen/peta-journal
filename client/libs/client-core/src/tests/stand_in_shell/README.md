@@ -184,9 +184,10 @@ cd client
 cargo test -p client-core --lib stand_in_shell::print_the -- --ignored --nocapture | grep '^SCENARIO'
 ```
 
-値は、2026-12-10のmain（c990a6de7）のものに、ADR 120の1つ目のPR（#1856。Read と Select で届いた`KeyHeld`のキーを捨てる、Undo の前の破棄を Input の項目に限る）で変わった3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）を入れ替えたものです。
+値は、2026-12-23に、mainの3602a990eをADR 120の4つ目のPR（出口の動作、保存の番号、矢印ですぐに編集を移す）のブランチへ取り込んだコードで、31の筋書きを測り直したものです。
+このコードは、Read と Select で届いた`KeyHeld`のキーを、最後に編集した項目が今のページにあればその項目へ返します（#1867）。#1858（ADR 120の1つ目のPR）は、このキーを捨てる形にしていました。#1867がその形を戻したので、3つの筋書き（`x Enter, click a, y, move blur`、`Enter ShiftUp x`、`Enter ShiftUp x, click a, y z`）の値は、捨てる形で測った値ではなくなりました。
 ADR 120の4つ目のPR（出口の動作、保存の番号、矢印ですぐに編集を移す）で変わった7つの筋書き（`x Down y`、`x Down, refused`、`x Down undo`、`x Down undo, in order`、`Enter ShiftUp x, click a, y z`、`Enter y, click b, z`、`Enter x, click b, y`）も、入れ替えました。`x Down undo`は、矢印のあとに保存の答えを待たなくなったので、すべての順の数が減りました。`x Down, refused`の「#1696: a refused save leaves its item awaiting」は、断られた項目が、クリックで出たときと同じく、保存待ちのまま残る形です（ADR 120の決定5と10。失敗の扱いは#1696で決める）。
-同じPRで、保存待ちのまま選択のキー（Undo、移動、削除）を押す3つの筋書き（`x ShiftUp undo`、`x ShiftUp move`、`x ShiftUp delete`）を足しました（決定10の測定）。表の値はこのPRのもので、mainでは、順の数と破れた回が、204と110、184と94、159と94です（穴の名前は同じ）。
+同じPRで、保存待ちのまま選択のキー（Undo、移動、削除）を押す3つの筋書き（`x ShiftUp undo`、`x ShiftUp move`、`x ShiftUp delete`）を足しました（決定10の測定）。キーを捨てる形で測ったときは、順の数と破れた回が、278と170、268と108、228と108でした。キーを返す形（#1867）では、返ったキーが編集へ引き戻すので、順の数も破れた回も増えました。
 
 | 筋書き | 境 | 回 | 破れた回 | 穴（その穴が出た回） | 決まり（その決まりが破れた回） |
 |---|---|---|---|---|---|
@@ -210,17 +211,17 @@ ADR 120の4つ目のPR（出口の動作、保存の番号、矢印ですぐに�
 | x click b, y, save last, late blur, move blur | 広い | 種 3000 | 0 | — | — |
 | x click b, y, save last, late blur, redraw blur | 広い（redraw_blurは誤った穴を出す） | 種 3000 | 333 | new: a late view moves the field 333（最初は12回目） | Letters 333 |
 | x click b, y, any order, late blur, move blur | 広い | 種 3000 | 0 | — | — |
-| x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | #1610 174（最初は45回目）, (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2747, FocusWithoutEdit 1556, LeftOpen 16 |
-| Enter ShiftUp x | 本物 | 種 300 | 271 | L6: keys held over a selection pull the edit back 271（最初は1回目） | Letters 271, FocusWithoutEdit 271 |
-| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 957 | #1610 28（最初は2回目）, #1613 101（最初は5回目）, #1636 28（最初は68回目）, #1716 18（最初は11回目）, L6: keys held over a selection pull the edit back 825（最初は1回目）, new: a late view moves the field 1（最初は652回目） | Letters 957, FocusWithoutEdit 761 |
+| x Enter, click a, y, move blur | 本物 | 種 3000 | 2758 | (c) the core does not edit the item of the field 185（最初は45回目）, click in hold: keys after the click follow the move 2573（最初は2回目） | Letters 2573, FocusWithoutEdit 1556, LeftOpen 16 |
+| Enter ShiftUp x | 本物 | 種 300 | 288 | #1716 17（最初は39回目）, L6: keys held over a selection pull the edit back 288（最初は1回目） | Letters 288, FocusWithoutEdit 288 |
+| Enter ShiftUp x, click a, y z | 本物 | 種 1000 | 993 | #1613 107（最初は2回目）, #1636 30（最初は18回目）, #1716 33（最初は11回目）, L6: keys held over a selection pull the edit back 868（最初は1回目）, click in hold: keys after the click follow the move 39（最初は39回目）, new: a late view moves the field 1（最初は652回目） | Letters 991, FocusWithoutEdit 804, LeftOpen 33 |
 | Enter Enter y | 本物 | 種 1000 | 11 | #1716 11（最初は323回目） | Letters 11 |
 | Enter y, click b, z | 本物 | 種 1000 | 775 | 3a: held keys go to the item clicked 78（最初は1回目）, click in hold: keys after the click follow the move 697（最初は2回目） | Letters 762, FocusWithoutEdit 534, LeftOpen 534 |
 | Enter x, click b, y | 本物 | 種 300 | 237 | 3a: held keys go to the item clicked 28（最初は1回目）, click in hold: keys after the click follow the move 209（最初は2回目） | Letters 235, FocusWithoutEdit 154, LeftOpen 154 |
 | Enter Up x | 本物 | 種 300 | 280 | #1704 280（最初は1回目） | Letters 280, FocusWithoutEdit 280, LeftOpen 280 |
 | Enter, Backspace at start, y | 本物 | 種 300 | 0 | — | — |
-| x ShiftUp undo | 本物 | すべての順 278 | 170 | L6: keys held over a selection pull the edit back 170（最初は36回目） | EditedAfterOutside 170 |
-| x ShiftUp move | 本物 | すべての順 268 | 108 | #1610 108（最初は1回目） | Letters 108 |
-| x ShiftUp delete | 本物 | すべての順 228 | 108 | #1610 108（最初は1回目） | Letters 108 |
+| x ShiftUp undo | 本物 | すべての順 6146 | 6146 | L6: keys held over a selection pull the edit back 6146（最初は1回目） | EditedAfterOutside 6146 |
+| x ShiftUp move | 本物 | すべての順 15790 | 15630 | L6: keys held over a selection pull the edit back 15630（最初は1回目） | FocusWithoutEdit 15630 |
+| x ShiftUp delete | 本物 | すべての順 410 | 290 | #1716 290（最初は1回目）, L6: keys held over a selection pull the edit back 290（最初は1回目） | Letters 290, FocusWithoutEdit 290 |
 
 - 1つの回が、2つ以上の穴や決まりに数えられることがあります。そのため、穴ごとの回を足しても、破れた回にはなりません。
 - 「3a: held keys go to the item clicked」は、ADR 104の3aの設計どおりで、穴ではありません。参照のアウトライナーが時刻を知らないために数えられます。

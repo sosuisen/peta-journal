@@ -571,6 +571,29 @@ test('each shard of outliner-ios warms the simulator with the app once before th
   assert.match(warm, /xcrun simctl terminate "\$device" com\.sosuisha\.petajournal/);
 });
 
+// outliner-iosのシャードは、画面のテストが落ちたとき、テストがアプリを終える前に、アプリのスレッドのsampleを取る。待ちの時間切れは、アプリが止まっていたことがあり、止まった所が分からなかった（#1813）。画面のテストのクラスは、どれもそれを頼む。
+test('each shard of outliner-ios samples the app when a test of the screen fails', () => {
+  const dir = 'client/apps/native-app/outliner-ios';
+  const text = read(`${dir}/coverage.sh`);
+  const shard = text.match(/\nshard\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  const startAt = shard.indexOf('    watch_hangs "$hangs" "$udid" &\n');
+  const testAt = shard.indexOf('TEST_RUNNER_PETA_HANGS=$hangs caffeinate -dimsu xcodebuild test-without-building');
+  assert.ok(startAt > 0 && testAt > startAt, shard);
+  assert.ok(shard.indexOf('kill "$watcher" "$sampler"') > testAt, shard);
+  // The samples go with the shard, into the artifact of the CI
+  assert.match(shard, /\n {4}hangs=\$here\/\$dir\/hangs\n/);
+  const watch = text.match(/\nwatch_hangs\(\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(watch, /sample "\$pid" 3 -file "\$name\.sample\.txt"/);
+  assert.match(watch, /: >"\$name\.done"/);
+  const hangs = read(`${dir}/UITests/Hangs.swift`);
+  assert.match(hangs, /environment\["PETA_HANGS"\]/);
+  assert.match(hangs, /\.request"\)/);
+  assert.match(hangs, /\.done"\)/);
+  for (const file of readdirSync(join(ROOT, dir, 'UITests')).filter((f) => f.endsWith('Tests.swift'))) {
+    assert.match(read(`${dir}/UITests/${file}`), /override class func setUp\(\) \{\n {8}super\.setUp\(\)\n {8}Hangs\.watch\(\)\n/, file);
+  }
+});
+
 // Gradleのカバレッジのタスクは、9割未満で失敗し、了解したフォルダーを、JVMのテストと端末のテストの両方で測る。
 test('each gradle coverage task fails under the floor and measures the agreed folder with both kinds of tests', () => {
   for (const [script, expected] of Object.entries(GRADLE)) {
@@ -1225,6 +1248,30 @@ test('the CI runs the jobs that the plan picks, each os when asked, outliner-ios
     const before = PARTS[name] ?? (publishers.length > 0 ? ['plan', ...publishers] : undefined);
     assert.match(block, before ? new RegExp(`\\n {4}needs: \\[${before.join(', ')}\\]\\n`) : /\n {4}needs: plan\n/, name);
   }
+});
+
+// 手で起こすときのrepeatは、stickies-winの画面のテストを、検証のあとに何度も回して、時々落ちる割合を測る（#1301）。
+// stickies-winの検証は、repeatがあってもなくても、いつも回る。繰り返しの段は、手で起こしてrepeatを渡したときだけ回り、
+// 検証と同じくcoverletの下で回す。ジョブは、repeatのときだけrepeat_jobsの数に分かれ、ふだんは1つである。
+test('repeat runs screen tests of stickies-win many times by hand, after its checks, which always run', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const job = ci.split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/).find((block) => block.startsWith('  stickies-win:\n'));
+  assert.match(
+    job,
+    /\n {6}matrix:\n {8}shard: \$\{\{ fromJSON\(github\.event_name == 'workflow_dispatch' && inputs\.repeat != '' && inputs\.repeat_jobs \|\| '\[1\]'\) \}\}\n/,
+  );
+  const steps = job.split('\n    steps:\n')[1].split(/\n(?= {6}- )/);
+  const checks = steps.findIndex((step) => step.split('\n')[0] === '      - run: node scripts/checks.mjs run stickies-win');
+  assert.ok(checks >= 0, 'the checks of stickies-win run with no condition');
+  const repeat = steps.findIndex((step) => /\n {8}run: pwsh [^\n]*repeat\.ps1/.test(step));
+  assert.ok(repeat > checks, 'the repeated runs come after the checks');
+  assert.match(steps[repeat], /^ {6}- if: github\.event_name == 'workflow_dispatch' && inputs\.repeat != ''\n/);
+  assert.match(steps[repeat], / -Covered'(\n|$)/);
+  assert.deepEqual(
+    steps.filter((step) => /^ {6}- if: /.test(step)).length,
+    1,
+    'no other step of the job has a condition',
+  );
 });
 
 // CIのclientとemacs-e2eのジョブは、同じアクションでEmacsを入れ、31であることを確かめてから、検証を回す。
@@ -2451,12 +2498,19 @@ test('the apple bridges publish in their dist, and stickies-mac, outliner-ios an
     assert.equal(JOBS[job].dir, dir, job);
     assert.equal(JOBS[job].publishes, 'dist/apple', job);
     assert.deepEqual(JOBS[job].modules, [], job);
-    // The hook on a Mac runs them, as it ran generate.sh, which built the same before
+    // The hook on a Mac runs them, as it ran generate.sh, which built the same before. The job of
+    // the core with the journal inside also tests journal-core on a disk that takes two
+    // spellings for one name: the journal job runs on Linux only (#1658, 2026-12-11)
+    const tests =
+      job === 'client-shell-embedded-apple'
+        ? [[undefined, 'darwin', undefined, 'journal', undefined, 'cargo test -p journal-core --lib path_mapper && cargo test -p journal-core --test it spelling_on_disk']]
+        : [];
     assert.deepEqual(
       steps(job),
       [
         [true, 'darwin', undefined, undefined, undefined, 'rm -rf dist/apple'],
         [true, 'darwin', undefined, undefined, undefined, run],
+        ...tests,
       ],
       job,
     );

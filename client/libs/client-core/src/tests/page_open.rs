@@ -390,3 +390,53 @@ fn a_page_read_while_an_item_awaits_its_save_neither_selects_nor_scrolls_to_the_
     assert!(!h.model.state.item_selection_mode());
     assert!(h.model.state.awaiting_save().is_empty());
 }
+
+/// The mode as `Read`, `Select` or `Input(item)`.
+fn mode_of(h: &Harness) -> String {
+    let state = &h.model.state;
+    match (state.item_selection_mode(), state.input_item_id()) {
+        (true, _) => "Select".to_string(),
+        (false, Some(item)) => format!("Input({item})"),
+        (false, None) => "Read".to_string(),
+    }
+}
+
+// 項目を編集して終え、ほかのページを開いたあと、Readに預けたキーは、前のページの項目への注文で戻らず、Readのままである（ADR 104、3a「ページを移ったとき」）。
+#[test]
+fn a_key_held_in_read_after_another_page_opened_goes_to_no_item_of_the_page_before() {
+    let mut h = Harness::new();
+    served(&mut h, doc("", "One"), false);
+    with_items(&mut h, doc("", "One"), vec![item("p1", 1, "one")]);
+    visit(&mut h, "One", None);
+    h.send(Event::EditRequested {
+        item_id: "p1".into(),
+        place: crate::app::EditPlace::Unplaced,
+    });
+    assert_eq!(mode_of(&h), "Input(p1)");
+    h.send(Event::EditFinished {
+        item_id: "p1".into(),
+    });
+    assert_eq!(mode_of(&h), "Read");
+    served(&mut h, doc("", "Two"), false);
+    with_items(&mut h, doc("", "Two"), vec![item("q1", 1, "two")]);
+    visit(&mut h, "Two", None);
+    assert_eq!(h.items_ids(), ["q1"]);
+    assert_eq!(mode_of(&h), "Read");
+    h.ui.clear();
+
+    h.send(Event::KeyHeld(crate::model::DeferredKey {
+        key: "x".into(),
+        code: "KeyX".into(),
+        shift_key: false,
+        ctrl_key: false,
+        alt_key: false,
+        meta_key: false,
+    }));
+
+    assert!(
+        !h.ui.iter().any(|op| matches!(op, UiOp::FocusEditor { .. })),
+        "{:?}",
+        h.ui
+    );
+    assert_eq!(mode_of(&h), "Read");
+}

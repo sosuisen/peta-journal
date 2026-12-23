@@ -29,6 +29,12 @@ name: CI
 # ios_only runs the guard, the outliner-ios job and the jobs that publish for it, and no other job,
 # whatever the inputs of the OS say: `gh workflow run CI --ref <branch> -f ios_only=true`. It runs
 # outliner-ios alone, for a change of it made without a Mac that can run the simulator.
+#
+# repeat measures a screen test of stickies-win that fails now and then in the CI (#1301): after
+# its checks, each stickies-win job runs the tests that the filter picks repeat_times times, each
+# in a new process, and counts the runs that failed. repeat_jobs shares the work among jobs:
+# `gh workflow run CI --ref <branch> -f linux=false -f macos=false -f repeat="Name=<test>"
+# -f repeat_times=200 -f repeat_jobs="[1,2,3,4]"`
 on:
   workflow_dispatch:
     inputs:
@@ -48,6 +54,18 @@ on:
         description: Run only the outliner-ios job and the jobs it needs on macOS, and the guard
         type: boolean
         default: false
+      repeat:
+        description: A filter of screen tests of stickies-win to run many times after its checks (repeat.ps1)
+        type: string
+        default: ''
+      repeat_times:
+        description: How many times each job runs them
+        type: number
+        default: 100
+      repeat_jobs:
+        description: The jobs that run them, as a JSON list of names, such as [1,2,3,4]
+        type: string
+        default: '[1]'
   pull_request:
   push:
     branches: [main]
@@ -435,6 +453,11 @@ jobs:
     needs: [plan, client-native-bridge-csharp, client-shell-http-csharp]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'stickies-win') && (github.event_name != 'workflow_dispatch' || inputs.windows) && !inputs.ios_only
     runs-on: windows-latest
+    # By hand with repeat, several jobs can run the tests many times (repeat_jobs); else one job
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.repeat != '' && inputs.repeat_jobs || '[1]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -455,6 +478,15 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: node scripts/checks.mjs run stickies-win
+      # By hand only: runs the screen tests that the repeat input picks, many times, each in a new
+      # process under coverlet as the checks do, and counts the runs that failed (repeat.ps1)
+      - if: github.event_name == 'workflow_dispatch' && inputs.repeat != ''
+        working-directory: client/apps/native-app/stickies-win
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          REPEAT_TIMES: ${{ inputs.repeat_times }}
+          PETA_E2E_SERVER: ${{ github.workspace }}/journal/target/debug/journal-server.exe
+        run: pwsh -NoProfile -Command './repeat.ps1 -Filter $env:REPEAT -Times $env:REPEAT_TIMES -Covered'
 
   # The bridge of the Apple shells publishes the Swift types of the border in its dist/ (ADR 101),
   # and hands it to the jobs of stickies-mac and outliner-ios as an artifact of this run. It is made

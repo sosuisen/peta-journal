@@ -195,13 +195,10 @@ async fn the_status_names_the_folder_and_says_it_is_there() {
 #[tokio::test]
 async fn a_file_gone_from_the_folder_is_listed_on_the_page_that_asks_about_it() {
     let page = new_doc_page("sync-pending").await;
-    let state = &server().state();
-    state.export.process_whole_queue();
-    let file = server()
-        .markdown_dir
-        .join(format!("docs/{}.md", page.title));
-    std::fs::remove_file(&file).unwrap();
-    post_empty("/api/sync/scan").await;
+    write_file_of(&server().state(), &page.id);
+    let rel_path = format!("docs/{}.md", page.title);
+    std::fs::remove_file(server().markdown_dir.join(&rel_path)).unwrap();
+    find_gone(&server().state(), &server().markdown_dir, &rel_path);
 
     let html = client()
         .get(url("/api/sync/pending-deletes"))
@@ -220,13 +217,10 @@ async fn a_file_gone_from_the_folder_is_listed_on_the_page_that_asks_about_it() 
 async fn the_page_of_gone_files_warns_that_the_timing_of_the_sync_may_list_a_file_not_meant_to_be_deleted(
 ) {
     let page = new_doc_page("sync-pending-timing-warning").await;
-    let state = &server().state();
-    state.export.process_whole_queue();
-    let file = server()
-        .markdown_dir
-        .join(format!("docs/{}.md", page.title));
-    std::fs::remove_file(&file).unwrap();
-    post_empty("/api/sync/scan").await;
+    write_file_of(&server().state(), &page.id);
+    let rel_path = format!("docs/{}.md", page.title);
+    std::fs::remove_file(server().markdown_dir.join(&rel_path)).unwrap();
+    find_gone(&server().state(), &server().markdown_dir, &rel_path);
 
     let html = client()
         .get(url("/api/sync/pending-deletes"))

@@ -96,6 +96,11 @@ pub struct OutlineState {
     steps_taken: u64,
     collapsed_item_ids: HashSet<String>,
     focus_request: Option<FocusRequest>,
+    /// The item of the last focus request to an item (`ask_focus_on`; not `ask_editor`, whose
+    /// editor is no item). It stays after the edit ends, and after the item is gone: the keys
+    /// that come in Read and in Select go back to it while it is on the page
+    /// (`ops::edit::key_held`).
+    edited_last: Option<String>,
     focus_seq: u64,
     focus_order: Option<FocusOrder>,
     transcluded_trees: HashMap<String, Vec<ItemRef>>,
@@ -205,6 +210,11 @@ impl OutlineState {
     /// The number of the last focus request: a request made later has a greater one.
     pub fn focus_seq(&self) -> u64 {
         self.focus_seq
+    }
+
+    /// The item of the last focus request to an item, in any mode: the item edited last.
+    pub fn edited_last(&self) -> Option<&str> {
+        self.edited_last.as_deref()
     }
 
     pub fn focus_order(&self) -> Option<&FocusOrder> {
@@ -458,6 +468,9 @@ impl OutlineState {
         if let Some(request) = self.focus_request.as_mut().filter(|r| r.item_id == old_id) {
             request.item_id = new_id.to_string();
         }
+        if self.edited_last.as_deref() == Some(old_id) {
+            self.edited_last = Some(new_id.to_string());
+        }
         let order = self.focus_order.as_mut();
         if let Some(order) = order.filter(|o| o.item_id.as_deref() == Some(old_id)) {
             order.item_id = Some(new_id.to_string());
@@ -510,6 +523,7 @@ impl OutlineState {
             return;
         };
         self.focus_seq += 1;
+        self.edited_last = Some(item_id.to_string());
         self.focus_request = Some(FocusRequest {
             seq: self.focus_seq,
             item_id,

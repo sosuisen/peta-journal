@@ -39,6 +39,7 @@ mod pages;
 mod plain_atlas;
 mod properties;
 mod search;
+mod spelling_on_disk;
 mod stash;
 mod sync_matrix;
 mod tasks;
