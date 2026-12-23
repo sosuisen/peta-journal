@@ -97,6 +97,27 @@ fn the_next_run_asks_for_the_changes_since_the_last_and_downloads_only_those() {
     );
 }
 
+// 取るファイルの決まりが変わる前の版が保存したカーソルは使わず、クラウドのフォルダーの全部を尋ね直す。前からクラウドにある拡張関数のファイルを取るためである（ADR 122）。
+#[test]
+fn a_cursor_saved_before_the_rule_of_what_is_kept_changed_is_not_used() {
+    let sync = Fixture::new();
+    sync.download_first(&[("docs/a.md", "- a")]);
+    std::fs::write(&sync.local.cursor, "c1").unwrap();
+    sync.cloud.forget_downloads();
+    let all = vec![
+        sync.cloud.file("docs/a.md", "- a"),
+        sync.cloud
+            .file("settings/functions/auto-template/main.js", "js"),
+    ];
+    sync.cloud.answer(None, all, "c2", true);
+    sync.download().unwrap();
+    assert_eq!(sync.cloud.asked_with(), vec![None, None]);
+    assert_eq!(
+        sync.cloud.downloaded(),
+        strings(&["settings/functions/auto-template/main.js"])
+    );
+}
+
 // クラウドで消えたファイルは、アプリのフォルダーからも消える。
 #[test]
 fn a_file_that_has_gone_from_the_cloud_is_deleted_here() {
