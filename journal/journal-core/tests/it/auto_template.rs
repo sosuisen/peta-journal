@@ -45,10 +45,10 @@ Director
 /// A core with auto-template installed. Its weeks are numbered as ISO numbers them, as the
 /// server of the tests numbered them.
 fn template_core() -> Core {
-    let notes = Core::with_extensions(|config_dir| {
+    let notes = Core::with_extensions(|settings| {
         let source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ext-functions/auto-template");
-        let dir = config_dir.join("functions").join("auto-template");
+        let dir = settings.join("functions").join("auto-template");
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["config.json", "main.js"] {
             std::fs::copy(source.join(name), dir.join(name)).unwrap();

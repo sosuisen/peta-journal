@@ -209,7 +209,7 @@ impl JournalCore {
             host.missing_files,
             Arc::clone(&search),
         ));
-        let functions = Arc::new(ExtensionFunctionService::load(Arc::clone(&config)));
+        let functions = Arc::new(ExtensionFunctionService::new(Arc::clone(&config)));
         let confirm = Arc::new(ConfirmService::new(messages.clone(), CONFIRM_WAIT));
         let extensions = Arc::new(ExtensionService::new(
             ExtensionRuntime::new(Arc::new(splitter.clone()), Arc::clone(&ids))
