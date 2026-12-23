@@ -64,7 +64,9 @@ function writeConfig(): void {
     join(configDir, 'config.json'),
     JSON.stringify({ weekNumbering: 'iso' }),
   );
-  writeAutoTemplate(join(configDir, 'functions', 'auto-template'));
+  writeAutoTemplate(
+    join(markdownDir, 'settings', 'functions', 'auto-template'),
+  );
 }
 
 /** The pages and the tag the templates of the test server answer. */
