@@ -43,6 +43,8 @@ impl MarkdownFolder {
     const BACKUP: &'static str = ".conflict";
     /// The definitions of the properties, which the core takes in (ADR 046).
     pub const DEFINITIONS: &'static str = "settings/properties.json";
+    /// The folder of the extension functions, which the core runs (ADR 122).
+    const FUNCTIONS: &'static str = "settings/functions/";
 
     /// `root` is the folder the journal core takes the files in from. `temp` is where a file
     /// is written before it is whole. It is not under `root`: the core must never take in
@@ -56,13 +58,14 @@ impl MarkdownFolder {
         }
     }
 
-    /// True for a file that the app copies from the cloud: a page, an image of a page, or the
-    /// definitions of the properties. `path` is in lower case. The cloud holds more, such as
-    /// the settings of other apps.
+    /// True for a file that the app copies from the cloud: a page, an image of a page, the
+    /// definitions of the properties, or a file of an extension function. `path` is in lower
+    /// case. The cloud holds more, such as the settings of other apps.
     pub fn keeps(path: &str) -> bool {
         path.ends_with(Self::MARKDOWN)
             || path.starts_with(Self::ASSETS)
             || path == Self::DEFINITIONS
+            || path.starts_with(Self::FUNCTIONS)
     }
 
     /// Deletes the file, or the folder with all that is in it, but the files that `keep`
