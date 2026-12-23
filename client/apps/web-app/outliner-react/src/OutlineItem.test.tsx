@@ -1221,6 +1221,32 @@ describe('a paste into the editor and an image dropped on it', () => {
   });
 });
 
+// 編集欄に落としたファイル
+describe('a file dropped on the editor', () => {
+  // 画像でないファイルも、落とした位置に入る。
+  test('goes in where it fell, though it is no image', () => {
+    const { wasm } = item(row('a', 'ab', { is_editing: true }));
+    const editor = document.getElementById(
+      'item-editor-a',
+    ) as HTMLTextAreaElement;
+    const file = new File(['x'], 'report.pdf', { type: 'application/pdf' });
+    Object.defineProperty(document, 'caretPositionFromPoint', {
+      configurable: true,
+      value: () => ({ offsetNode: editor, offset: 1 }),
+    });
+
+    const kept = !fireEvent.drop(editor, {
+      dataTransfer: {
+        items: [{ type: 'application/pdf', getAsFile: () => file }],
+      },
+    });
+
+    Reflect.deleteProperty(document, 'caretPositionFromPoint');
+    expect(kept).toBe(true);
+    expect(wasm.pastes).toEqual([{ itemId: 'a', file, cursor: 1 }]);
+  });
+});
+
 // 編集欄の高さ
 describe('the height of the editor', () => {
   // jsdom lays nothing out: the text of an editor is 10px high for each letter
