@@ -11,7 +11,8 @@ crate-type = ["lib", "staticlib", "cdylib"]
 [dependencies]
 client-core-api = { path = "../client-core-api" }
 client-native-bridge = { path = "../client-native-bridge" }
-client-api-embedded = { path = "../client-api-embedded" }
+# With the extension functions: the app runs them as the server does (ADR 122)
+client-api-embedded = { path = "../client-api-embedded", features = ["extensions"] }
 # The sync with Dropbox (ADR 054)
 client-cloud-sync = { path = "../client-cloud-sync" }
 journal-core = { path = "../../../journal/journal-core", default-features = false }
