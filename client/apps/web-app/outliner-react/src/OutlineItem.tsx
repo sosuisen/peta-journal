@@ -381,10 +381,10 @@ function ItemView({ row }: { readonly row: Row }) {
     startDrag(core, id, element, cursor === null ? null : Number(cursor));
   };
 
-  // An image dropped on the drawn item goes at the end of its body: the drawn text and the
+  // A file dropped on the drawn item goes at the end of its body: the drawn text and the
   // Markdown do not line up
   const dropped = (event: React.DragEvent<HTMLDivElement>) => {
-    const file = imageFile(event.dataTransfer);
+    const file = droppedFile(event.dataTransfer);
     if (file === null) {
       return;
     }
