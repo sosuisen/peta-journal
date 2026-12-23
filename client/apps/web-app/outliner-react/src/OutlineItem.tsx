@@ -13,6 +13,7 @@ import { checkWikiLink } from './WikiSuggestions';
 import {
   charsOfUtf16,
   focusWithoutScroll,
+  droppedFile,
   imageFile,
   isImeComposing,
   localTime,
@@ -548,10 +549,10 @@ function ItemEditor({
     });
   };
 
-  // An image dropped on the editor goes in at the drop, as a pasted one at the cursor. Any
+  // A file dropped on the editor goes in at the drop, as a pasted image at the cursor. Any
   // other drop, as of text, is the browser's
   const dropped = (event: React.DragEvent<HTMLTextAreaElement>) => {
-    const file = imageFile(event.dataTransfer);
+    const file = droppedFile(event.dataTransfer);
     if (file === null) {
       return;
     }
