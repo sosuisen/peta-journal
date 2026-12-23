@@ -31,7 +31,8 @@ use std::path::PathBuf;
 pub struct Local {
     pub folder: MarkdownFolder,
     /// The file that keeps the cursor of the last download, for the next one to ask only for
-    /// what changed since.
+    /// what changed since. Its first line names the rule of what is kept that the cursor
+    /// was saved under.
     pub cursor: PathBuf,
     pub record: CloudRecord,
 }
