@@ -16,6 +16,9 @@ client-api-embedded = { path = "../client-api-embedded", features = ["extensions
 # The sync with Dropbox (ADR 054)
 client-cloud-sync = { path = "../client-cloud-sync" }
 journal-core = { path = "../../../journal/journal-core", default-features = false }
+# Reads the messages of the journal core, to know a change that an extension made (ADR 122)
+journal-api-types = { path = "../../../journal/journal-api-types" }
+serde_json = { workspace = true }
 boltffi = "=0.32.1"
 # Reads back the address of a file that the core orders to open (ADR 083)
 percent-encoding = "2.3.2"
@@ -28,4 +31,3 @@ tempfile = "3"
 chrono = "0.4.45"
 # Writes an event as the Kotlin shell does
 crux_core = "=0.20.0"
-serde_json = { workspace = true }

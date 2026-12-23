@@ -21,6 +21,7 @@ use client_core_api::effects::{ApiError, ApiOp, ApiOutput, ApiResult, SseEvent};
 use client_core_api::rest::ClientId;
 use client_core_api::Route;
 use client_native_bridge::{Clock, Host, NativeShell, SystemClock};
+use journal_api_types::{ChangeSource, ClientMessage};
 use journal_core::assembly::{CoreHost, CoreSettings, JournalCore};
 use journal_core::events::EventSink;
 use journal_core::infrastructure::export::export_queue_repository::ExportQueueRepository;
@@ -47,7 +48,9 @@ fn holds_a_copy_set_aside(folder: &std::path::Path) -> bool {
 /// Told when a page changed in the app: the sync starts a moment later (ADR 055).
 type OnChange = Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>>;
 
-/// The messages of the journal core, on their way to the frontend core.
+/// The messages of the journal core, on their way to the frontend core. A page that an
+/// extension changed is a page that changed in the app: the extensions of a tag add write
+/// after their operation has answered, where `Door::call` sees no change (ADR 122).
 struct Messages {
     queue: Arc<EventQueue>,
     on_change: OnChange,
@@ -55,8 +58,24 @@ struct Messages {
 
 impl EventSink for Messages {
     fn send(&self, message: String) -> bool {
+        if by_an_extension(&message) {
+            if let Some(tell) = &*self.on_change.read().unwrap() {
+                tell();
+            }
+        }
         self.queue.send(message)
     }
+}
+
+/// True for the message that an extension changed a page.
+fn by_an_extension(message: &str) -> bool {
+    matches!(
+        serde_json::from_str(message),
+        Ok(ClientMessage::PagesUpdated {
+            source: ChangeSource::Extension,
+            ..
+        })
+    )
 }
 
 /// The app has no watcher, and it asks nothing about missing files: `PetaCore::sync` deletes
