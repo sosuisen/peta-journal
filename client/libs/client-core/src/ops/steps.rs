@@ -10,7 +10,7 @@
 
 use crate::app::{done, Cmd, Model};
 use crate::model::Item;
-use crate::ops::edit;
+use crate::ops::edit::{self, Refused};
 use crate::outline::mode::Mode;
 use crate::outline::transition::{Entry, Exit, Step, Trigger};
 use crate::outline::OutlineState;
@@ -52,13 +52,20 @@ fn try_take_at(model: &mut Model, trigger: Trigger, cursor: Option<usize>) -> Op
         Trigger::SaveLeft { item } => Some(item.clone()),
         _ => None,
     };
+    let refused = match &trigger {
+        Trigger::EditEnded { .. } => Refused::Settles,
+        _ => Refused::Waits,
+    };
     let step = take_on_state(&mut model.state, trigger, unsaved, cursor)?;
     let exit = match left {
-        Some(left) => exit(model, &step, &left),
+        Some(left) => exit(model, &step, &left, refused),
         None => done(),
     };
     let save_left = match saved_left {
-        Some(item) => edit::send_save(model, &item, save_awaited(model, &item)),
+        Some(item) => {
+            let save = save_awaited(model, &item);
+            edit::send_save(model, &item, save, Refused::Waits)
+        }
         None => done(),
     };
     Some(Command::all([exit, save_left]))
@@ -88,13 +95,14 @@ fn enter(state: &mut OutlineState, step: &Step, cursor: Option<usize>) {
 
 /// The exit action of `step` on the item `left`, the item of the Input mode before it (ADR
 /// 120, 5). `Save` sends the text of the item that needs a save, with the number of the save
-/// that it awaits now, if it does. `Discard` drops the typed text, unsaved. The list of the
-/// page names of the item closes when the step leaves the Input mode.
-fn exit(model: &mut Model, step: &Step, left: &str) -> Cmd {
+/// that it awaits now, if it does: `refused` says what a refusal of that save does to the
+/// wait. `Discard` drops the typed text, unsaved. The list of the page names of the item
+/// closes when the step leaves the Input mode.
+fn exit(model: &mut Model, step: &Step, left: &str, refused: Refused) -> Cmd {
     let stays = matches!(&step.mode, Mode::Input { item_id, .. } if item_id == left);
     match step.exit {
         Exit::None => done(),
-        Exit::Save => edit::exit_save(model, left, save_awaited(model, left)),
+        Exit::Save => edit::exit_save(model, left, save_awaited(model, left), refused),
         Exit::Discard => edit::exit_discard(model, left, !stays),
     }
 }

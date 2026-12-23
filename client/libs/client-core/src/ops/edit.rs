@@ -452,13 +452,23 @@ fn gone(item_id: &str) -> Trigger {
     }
 }
 
+/// What the refusal of a save does to the item that awaits it. ADR 120 leaves it as it was
+/// before (#1696 decides it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The item awaits its save no more, as after the blur of its editor (`Trigger::EditEnded`).
+    Settles,
+    /// The item goes on awaiting its save, as after any other way out of its edit.
+    Waits,
+}
+
 /// The exit action `Exit::Save` on the item that the Input mode left (ADR 120, 5): its list of
 /// the page names closes, and the text that needs a save goes to the server, as the save
 /// `save` that it awaits. Nothing goes when nothing needs a save.
-pub fn exit_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
+pub fn exit_save(model: &mut Model, item_id: &str, save: Option<u64>, refused: Refused) -> Cmd {
     let close_wiki = close_wiki_of(model, item_id);
     let send = match needs_save(model, item_id) {
-        true => send_save(model, item_id, save),
+        true => send_save(model, item_id, save, refused),
         false => exit_discard(model, item_id, false),
     };
     Command::all([close_wiki, send])
@@ -494,8 +504,9 @@ fn saved_under(model: &Model, item_id: &str) -> String {
 /// still open is closed (ADR 050), a body of two blocks or more is split into items (ADR 098).
 /// Its typed text and its auto-save go. When the server saved it, the answer comes back as
 /// `Event::EditorClosed` with the number `save` of the save that the item awaits; with None,
-/// the item awaits none, and no answer comes. Nothing goes for an item no longer here.
-pub fn send_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
+/// the item awaits none, and no answer comes. When the server refused it, the answer comes
+/// back the same way only with [`Refused::Settles`]. Nothing goes for an item no longer here.
+pub fn send_save(model: &mut Model, item_id: &str, save: Option<u64>, refused: Refused) -> Cmd {
     let Some(item) = model.cloned_item(item_id) else {
         return done();
     };
@@ -503,12 +514,15 @@ pub fn send_save(model: &mut Model, item_id: &str, save: Option<u64>) -> Cmd {
     let body = left_text(model, &item);
     let split = blocks::plan(model, &item, &body);
     let send = run(move |api| async move {
-        match send_left_text(&api, &item, &body, split).await {
-            Ok(()) => api.send_event(Event::EditorClosed {
+        let sent = send_left_text(&api, &item, &body, split).await;
+        if let Err(e) = &sent {
+            log_error(format!("Failed to save item: {e}"));
+        }
+        if sent.is_ok() || refused == Refused::Settles {
+            api.send_event(Event::EditorClosed {
                 item_id: item.id,
                 save,
-            }),
-            Err(e) => log_error(format!("Failed to save item: {e}")),
+            });
         }
     });
     Command::all([discard, send])
