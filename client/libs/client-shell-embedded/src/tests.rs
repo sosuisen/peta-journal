@@ -376,6 +376,31 @@ fn a_page_that_is_not_there_is_made_when_it_is_opened_to_be_made() {
     assert!(core.open_or_make(String::new()).is_err());
 }
 
+// Markdownフォルダーのsettings/functionsにある拡張関数は、アプリで作ったページに項目を足す。足した項目は、次の取り込みでページのファイルに書かれる（ADR 122）。
+#[test]
+fn an_extension_of_the_markdown_folder_fills_a_page_made_in_the_app() {
+    let app = App::new();
+    let function = app.markdown().join("markdown/settings/functions/fill");
+    std::fs::create_dir_all(&function).unwrap();
+    std::fs::write(function.join("config.json"), r#"{"name":"fill"}"#).unwrap();
+    std::fs::write(
+        function.join("main.js"),
+        "globalThis.onPageCreate = () => {
+            peta.createItem({ position: 'last', level: 1, body: 'from the extension' });
+        };",
+    )
+    .unwrap();
+    let core = app.open(Arc::default());
+
+    core.open_or_make("/pages/work/plan".into()).unwrap();
+
+    wait_until("the item of the extension is in the file", || {
+        core.sync();
+        std::fs::read_to_string(app.markdown().join("markdown/docs/work/plan.md"))
+            .is_ok_and(|text| text.contains("from the extension"))
+    });
+}
+
 // 設定の画面のURLは、ページがなくても開く。
 #[test]
 fn the_url_of_the_settings_opens_without_a_page() {
