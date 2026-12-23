@@ -697,6 +697,30 @@ fn an_image_is_uploaded_and_its_link_is_pasted_at_the_cursor_with_one_request() 
     assert_eq!(h.focused_editor_requests(), [Some("a".to_string())]);
 }
 
+// アップロードしたファイルが画像でなければ、画像のリンクではなく、ふつうのリンクが入る。画像かどうかは、保存した名前の拡張子で決まり、大文字でもよい。
+#[test]
+fn a_file_that_is_no_image_gets_a_plain_link_by_the_extension_of_its_saved_name() {
+    let link_of = |saved: &str| {
+        let mut h = harness();
+        h.send(Event::ImageUploaded {
+            item_id: "z".into(),
+            image: Uploaded {
+                file_name: saved.into(),
+                original_name: "the file".into(),
+            },
+            cursor: 0,
+        });
+        let body = h.model.state.get_item_by_id("z").unwrap().body.clone();
+        body.trim_end_matches("body of z").to_string()
+    };
+
+    assert_eq!(link_of("1_A.pdf"), "[the file](../assets/1_A.pdf)");
+    assert_eq!(link_of("1_A.docx"), "[the file](../assets/1_A.docx)");
+    assert_eq!(link_of("1_A"), "[the file](../assets/1_A)");
+    assert_eq!(link_of("1_A.png"), "![the file](../assets/1_A.png)");
+    assert_eq!(link_of("1_A.JPG"), "![the file](../assets/1_A.JPG)");
+}
+
 // リンクの文字は元の名前で、リンク先はサーバーが保存した名前である。
 // 元の名前の`[`、`]`、`\`は、リンクを壊さないように、前に`\`を付ける。
 #[test]
