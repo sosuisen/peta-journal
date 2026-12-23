@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   charsOfUtf16,
+  droppedFile,
   focusWithoutScroll,
   imageFile,
   isImeComposing,
@@ -239,6 +240,26 @@ describe('the image of a paste or a drop', () => {
   // 画像がなければ、何も答えない。
   test('nothing without an image', () => {
     expect(imageFile(data({ type: 'text/plain', file: null }))).toBeNull();
+  });
+
+  // 落としたものからは、種類を問わず、最初のファイルを答える。ファイルのないものは飛ばす。
+  test('the first file of a drop, of any type, past what has no file', () => {
+    const report = new File(['x'], 'report.pdf', { type: 'application/pdf' });
+
+    const found = droppedFile(
+      data(
+        { type: 'text/plain', file: null },
+        { type: 'application/pdf', file: report },
+        { type: 'image/png', file: new File(['x'], 'b.png') },
+      ),
+    );
+
+    expect(found).toBe(report);
+  });
+
+  // 落としたものにファイルがなければ、何も答えない。
+  test('nothing for a drop without a file', () => {
+    expect(droppedFile(data({ type: 'text/plain', file: null }))).toBeNull();
   });
 });
 

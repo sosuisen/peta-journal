@@ -732,8 +732,8 @@ describe('the links of the drawn body', () => {
   });
 });
 
-// 描いた本文に落とした画像
-describe('an image dropped on the drawn body', () => {
+// 描いた本文に落としたファイル
+describe('a file dropped on the drawn body', () => {
   function dropped(type: string) {
     const file = new File(['x'], 'image.png', { type });
     return { dataTransfer: { items: [{ type, getAsFile: () => file }] }, file };
@@ -753,13 +753,31 @@ describe('an image dropped on the drawn body', () => {
     expect(wasm.pastes).toEqual([{ itemId: 'a', file, cursor: 2 }]);
   });
 
-  // 画像でないものは、ブラウザに任せる。
-  test('anything else is left to the browser', () => {
+  // 画像でないファイルも、本文の末尾に入る。
+  test('a file that is no image goes in at the end too', () => {
+    const { wasm } = item(row('a', 'one'));
+    const { dataTransfer, file } = dropped('application/pdf');
+
+    const kept = !fireEvent.drop(
+      box('a').querySelector('app-item-view .item-content') as Element,
+      { dataTransfer },
+    );
+
+    expect(kept).toBe(true);
+    expect(wasm.pastes).toEqual([{ itemId: 'a', file, cursor: 3 }]);
+  });
+
+  // ファイルでないもの（文字など）は、ブラウザに任せる。
+  test('what is no file, as text, is left to the browser', () => {
     const { wasm } = item(row('a', 'one'));
 
     const kept = !fireEvent.drop(
       box('a').querySelector('app-item-view .item-content') as Element,
-      dropped('text/plain'),
+      {
+        dataTransfer: {
+          items: [{ type: 'text/plain', getAsFile: () => null }],
+        },
+      },
     );
 
     expect(kept).toBe(false);
@@ -1187,6 +1205,16 @@ describe('a paste into the editor and an image dropped on it', () => {
     const left = raw();
 
     expect([held, letGo, left]).toEqual([true, false, false]);
+  });
+
+  // 貼ったものが画像でないファイルなら、アップロードしない。貼り付けは、画像だけを受ける。
+  test('a pasted file that is no image is not uploaded', () => {
+    const { wasm, editor } = editing();
+    const file = new File(['x'], 'report.pdf', { type: 'application/pdf' });
+
+    fireEvent.paste(editor, clipboard('', '', file));
+
+    expect(wasm.pastes).toEqual([]);
   });
 
   // 貼った画像は、カーソルの位置に入る。
