@@ -44,6 +44,27 @@ fn the_file_of_the_property_definitions_is_downloaded() {
     assert_eq!(sync.texts(), texts(&[("settings/properties.json", "{}")]));
 }
 
+// settings/functionsの下のファイルは、Markdownでなくても取る。拡張関数を、ほかの端末から受け取るためである（ADR 122）。settingsのほかのファイルは取らない。
+#[test]
+fn the_files_of_the_extension_functions_are_downloaded() {
+    let sync = Fixture::new();
+    sync.download_first(&[
+        ("settings/functions/auto-template/main.js", "js"),
+        ("settings/functions/auto-template/config.json", "{}"),
+        ("settings/functions/auto-template/templates/day.txt", "- a"),
+        ("settings/functions.json", "{}"),
+        ("settings/other/main.js", "js"),
+    ]);
+    assert_eq!(
+        sync.texts(),
+        texts(&[
+            ("settings/functions/auto-template/main.js", "js"),
+            ("settings/functions/auto-template/config.json", "{}"),
+            ("settings/functions/auto-template/templates/day.txt", "- a"),
+        ])
+    );
+}
+
 // assetsの外にある、Markdownでないファイルは取らない。
 #[test]
 fn a_file_that_is_neither_markdown_nor_an_asset_is_not_downloaded() {
