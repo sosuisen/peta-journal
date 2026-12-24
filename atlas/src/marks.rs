@@ -53,7 +53,7 @@ const LINK_BLOB_COLOR: Color = Color::rgb(0xFF, 0xD8, 0xA8);
 /// The line around the blob of a published page: red, so it stands out, in pixels of the
 /// card whatever the SVG is stretched to.
 const BLOB_LINE: &str =
-    r##" stroke="#E53935" stroke-width="5" vector-effect="non-scaling-stroke""##;
+    r##" stroke="#E53935" stroke-width="2.5" vector-effect="non-scaling-stroke""##;
 /// The space kept around an outlined blob, as a share of its size, so its line is not cut off
 /// at the edges of the SVG
 const BLOB_LINE_MARGIN: f64 = 0.09;
