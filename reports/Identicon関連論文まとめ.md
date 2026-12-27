@@ -10,11 +10,11 @@ Identiconそのものを提案・主題とする査読論文は、今回の調�
 
 Identiconは、ブログのコメント投稿者のIPアドレスから派生値を作り、9ブロックの画像として名前の横に表示する機能として登場した ([Wikipedia: Identicon](https://en.wikipedia.org/wiki/Identicon))。同じ2007年のうちに MonsterID、Wavatars、WP-Identicon が続き、その後も Vash、RoboHash、GitHub Identicon、Blockies、Jazzicon、LifeHash と派生が続いたが、いずれもソフトウェアかブログ記事である ([awesome-identicons](https://github.com/drhus/awesome-identicons))。GitHub は2013年8月に、Gravatar未設定ユーザ向けの5×5ピクセルのIdenticon自動生成を始めた ([GitHub Blog](https://github.blog/news-insights/company-news/identicons/))。
 
-さらに古い系譜として、1996年ごろに Hal Finney がメーリングリストで「visual hash」を提起し、Raph Levien が PGP Snowflake として実装した経緯がある ([levien.com](https://levien.com/snowflake-explain.html))。これも論文ではない。つまりIdenticonを引用する場合、一次資料は Park のブログとリポジトリであり、学術的根拠としては次節の Perrig & Song (1999) を併記するのが妥当である。
+さらに古い系譜として、1996年ごろに Hal Finney がメーリングリストで「visual hash」を提起し、Raph Levien が PGP Snowflake として実装した経緯がある ([levien.com](https://levien.com/snowflake-explain.html))。これも論文ではない。Park の記事は、動的IPでは画像が変わる問題に触れ、SHA1(CIDR(IP) + salt) に変える案も挙げている。名前の第一候補は identicon だったが他で使われていたため identiglyph も検討した、という追記もある。各ブロックの形、回転、色の決め方はこの記事には書かれていない。つまりIdenticonを引用する場合、一次資料は Park のブログとリポジトリであり、学術的根拠としては次節の Perrig & Song (1999) を併記するのが妥当である。
 
 | 作者(年) | 題名・名称 | 区分 | URL | 概要 | 検証 |
 |---|---|---|---|---|---|
-| Don Park (2007-01-18) | Visual Security: 9-block IP Identification | ブログ | [原URL](http://www.docuverse.com/blog/donpark/2007/01/18/visual-security-9-block-ip-identification)、[Web Archive](https://web.archive.org/web/20080703155519/http://www.docuverse.com/blog/donpark/2007/01/18/visual-security-9-block-ip-identification)、[冒頭の転載](https://scrapbox.io/lookdev/Identicon) | IPアドレス由来の値を9ブロック画像で表示する機能の発表。Identiconの起源 | 一部未確認(原URLとアーカイブの存在は確認したが、記事本文は開けておらず、題名と日付は本文と未照合) |
+| Don Park (2007-01-18) | Visual Security: 9-block IP Identification | ブログ | [原URL](http://www.docuverse.com/blog/donpark/2007/01/18/visual-security-9-block-ip-identification)、[Web Archive](https://web.archive.org/web/20080703155519/http://www.docuverse.com/blog/donpark/2007/01/18/visual-security-9-block-ip-identification)、[冒頭の転載](https://scrapbox.io/lookdev/Identicon) | ブログ「Don Park's Daily Habit」の2007/01/18付記事。投稿者のIPアドレスから SHA1(IP + salt) の先頭4バイトを取り、その32ビット値から9ブロックの画像を作って名前の横に表示する。Identiconの起源 | 原典照合済(Web Archive のスナップショットで題名、日時、本文を確認) |
 | Don Park (2007) | Identicon(原実装) | ソフトウェア | [github.com/donpark/identicon](https://github.com/donpark/identicon) | 原実装のソースコード | 確認済(一覧サイト経由) |
 | Phil Haack (2007-01-22) | Identicons as Visual Fingerprints | ブログ | [haacked.com](https://haacked.com/archive/2007/01/22/Identicons_as_Visual_Fingerprints.aspx) | 実IPを明かさず投稿者を識別する手段として紹介した最初期の反応 | 確認済 |
 | Andreas Gohr (2007) | MonsterID | ソフトウェア | [GitHub](https://github.com/splitbrain/monsterID)、[記事](https://www.splitbrain.org/blog/2007-01/20_monsterid_as_gravatar_fallback) | モンスター画像型の派生 | 確認済 |
@@ -174,8 +174,16 @@ Tan et al. (2017) の Table 3 は、基本8条件(両方を同時に表示して
 
 探索したが見つからなかった主題も記録しておく。Park型Identicon、GitHub Identicon、Blockies、Jazzicon、MonsterID、Wavatar、RoboHash を対象とするユーザ実験や攻撃分析の査読論文は見つからなかった。Telegram の絵文字フィンガープリントや Matrix の絵文字SAS を評価したユーザスタディ、色覚特性を考慮した視覚ハッシュの評価、WaveFunctionCollapse を用いた生成方式、Secure Scuttlebutt などのP2Pシステムでの利用を扱う論文も同様である。「T-Flash」という方式名は確認できず、T-Flag の誤記とみられる。"Action Needed! Helping Users Find and Complete the Authentication Ceremony in Signal" は裏付けが取れなかったため一覧から除外した。arXiv 2107.09015(Brehmer ほか "Generative Design Inspiration for Glyphs with Diatoms")と 2403.05594(Chen ほか "An Image-based Typology for Visualization")は題名と著者を確認したが、どちらもハッシュ由来の図形を扱わず、関連はない。Herzberg と Leibowitz による4アプリのユーザ調査は、二次文献で言及されるだけで題名を確認できていない ([Alatawi & Saxena SoK](https://nsaxena.engr.tamu.edu/wp-content/uploads/sites/238/2023/10/3558482.3581773.pdf))。
 
+### 追加検索で見つかった候補(本文未確認)
+
+Google Scholar の代わりに、Semantic Scholar と OpenAlex の検索APIで補足調査を行った。Identicon、Blockies、Jazzicon の図形を直接評価・分析した論文は、この範囲でも見つからなかった。ただし Google Scholar の被引用内検索ができていないので、存在しないとは言えない。以下は題名だけを確認した候補であり、Identiconをどう扱うかは本文未確認である。
+
+- **Tan et al. (2017) を引用する文献(81件中)**: "Interface Illusions: Uncovering the Rise of Visual Scams in Cryptocurrency Wallets" (2024)。ブラジルのグループによる "hashify: Uma Ferramenta para Visualização de Hashes com Animações" (2020)、"Análise de Desempenho de uma Ferramenta para Visualização de Hashes em Dispositivos Móveis" (2021)、"Utilização de Animações para Comparação de Hashes em Votação Eletrônica via Internet" (2022)。
+- **題名または要旨に identicon を含む文献(OpenAlex、2007年以降、4件)**: 前掲の Yasuda ほか (2025) と Miyazaki & Tamada (2019) のほかは、Zenodo の作品記録 (DOI 10.5281/zenodo.18879926) と、デザイン分野の博士論文 (2024, DOI 10.25916/sut.26294128) だけだった。
+- **全文に identicon を含む文献(OpenAlex、42件)**: 大半は無関係か、Identiconを道具として使うだけに見える。強化学習・意思決定の心理実験の論文群(例: "The functional form of value normalization in human reinforcement learning", 2023, DOI 10.7554/elife.83891)は、Identiconを実験刺激に使っている可能性がある。ほかに "Quantifying the Effects of Age-Related Stereotypes on Online Social Conformity" (2021, DOI 10.1007/978-3-030-85610-6_26)、博士論文 "Image-based Authentication" (2019, DOI 10.25148/etd.fidc007073)、Terrell らの系統の "Are Code Review Processes Influenced by the Genders of the Participants?" (2021, arXiv 2108.07774) がある。前掲の arXiv:2210.00139 は "Code reviews in open source projects: how do gender biases affect participation and outcomes?" (2023, DOI 10.1007/s10664-023-10324-9) として出版されている。
+
 ## Conclusion
 
 この文献群が示すのは、Identiconという名前が学術的にはほぼ空白地帯だということである。区別可能なビット数、近似衝突の生成コスト、人による見逃し率という三つの指標は、CEAL と Tan et al. によって測定の枠組みが整っている。それを Blockies、Jazzicon、GitHub Identicon に当てはめた研究は存在しない。アドレスポイズニングの被害が計測され、類似 Blockies の総当たり生成が実務者によって実証済みである以上、この組み合わせは最も実りの見込める研究課題である。絵文字フィンガープリントと色覚アクセシビリティも、実装が研究に先行している。
 
-文献リストとして使う際は、次の順で補強するのが効率的である。まず Perrig & Song (1999)、Hsiao et al. (2009)、Tan et al. (2017)、VisualIDs (2004) の被引用文献を Google Scholar か Semantic Scholar でたどる。次に J-STAGE、情報処理学会電子図書館、CiNii で SCIS や CSS の予稿を直接検索する。本レポートで「一部未確認」とした項目、とくに Don Park の原記事の本文は、引用の前に原典で照合する必要がある。Google Scholar での被引用文献の調査も未実施のままである。
+文献リストとして使う際は、次の順で補強するのが効率的である。まず Perrig & Song (1999)、Hsiao et al. (2009)、Tan et al. (2017)、VisualIDs (2004) の被引用文献を Google Scholar か Semantic Scholar でたどる。次に J-STAGE、情報処理学会電子図書館、CiNii で SCIS や CSS の予稿を直接検索する。本レポートで「一部未確認」とした項目は、引用の前に原典で照合する必要がある。Google Scholar での被引用文献の調査は、自動アクセス検知に阻まれて完了していない(Perrig & Song 1999 の被引用数が384件であることだけ確認した)。
