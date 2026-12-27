@@ -80,6 +80,19 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 | Flag Extension | 98% | 88% | 62.7% | 3.93 / 4.02 |
 | Random Art | 98% | 94% | 60% | 4.77 / 3.21 |
 
+Tan et al. (2017) の Table 3 は、基本8条件(両方を同時に表示して一致を確認する方式、2^60 の攻撃)の結果を次のように報告している ([著者PDF](https://joshktan.com/papers/chi17.pdf))。画像方式は比較が速いが、見逃し率は unicorn の54%から OpenSSH の10%まで開く。unicorn は Vash (p=.003) と OpenSSH Visual Host Key (p<.001) より有意に悪かった。追加条件では、16進の compare-and-select が見逃し率72%で最悪だった。攻撃を 2^80 に強めると、OpenSSH の見逃し率は25%、16進は37%に上がった。
+
+| 方式 | 攻撃を見逃した割合 | 比較時間の中央値(秒) | 参加者数 |
+|---|---|---|---|
+| 16進(大文字) | 21% | 8.03 | 42 |
+| 数字 | 35% | 8.09 | 43 |
+| 母音子音交互 | 17% | 8.71 | 40 |
+| 単語 | 14% | 6.70 | 42 |
+| 文 | 6% | 7.57 | 33 |
+| OpenSSH Visual Host Key | 10% | 5.51 | 42 |
+| unicorn | 54% | 2.04 | 39 |
+| Vash | 12% | 2.17 | 33 |
+
 2017年ごろを境に、メッセージング研究の重心は表現形式の優劣から、利用者がそもそもセレモニーに到達できるかへ移った。Vaziripour et al. では、**認証セレモニーを見つけて完了できた割合は平均14%にとどまり、説明を加えると79%に上がった** ([USENIX](https://www.usenix.org/conference/soups2017/technical-sessions/presentation/vaziripour))。Shirvanian et al. は遠隔検証で Telegram の画像コードが SUS 45.53、WhatsApp の数字コードが 53.78 と、どちらも低い評価だったと報告した ([arXiv](https://arxiv.org/pdf/1707.05285))。視覚表現を改良するだけでは実利用の安全性は上がりにくい。
 
 ブロックチェーン分野では、先頭と末尾の文字が一致する偽アドレスを使うアドレスポイズニングが計測され、**6,633件の被害で少なくとも8,380万ドルの損失**が報告されている ([Tsuchiya et al. 2025](https://www.usenix.org/conference/usenixsecurity25/presentation/tsuchiya))。これは部分プリイメージの脅威モデルが現実化した例である。しかしIdenticonがこの攻撃を防ぐのか、かえって助長するのかを測った研究はない。ウォレットベンダの「入力ミスを減らす」という説明は製品資料であって検証結果ではない ([AirGap](https://support.airgap.it/airgap-wallet/identicons))。
@@ -87,7 +100,7 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 | 著者(年) | 題名 | 区分・掲載先 | DOI/URL | 要旨 | 検証 |
 |---|---|---|---|---|---|
 | Sergej Dechand, Dominik Schürmann, Karoline Busse, Yasemin Acar, Sascha Fahl, Matthew Smith (2016) | An Empirical Study of Textual Key-Fingerprint Representations | 査読。25th USENIX Security Symposium, pp. 193–208 | [USENIX](https://www.usenix.org/conference/usenixsecurity16/technical-sessions/presentation/dechand) | 1,047人で6種のテキスト表現を比較。文ベースが攻撃検知率と主観評価で最良。画像方式は対象外 | 確認済 |
-| Joshua Tan, Lujo Bauer, Joseph Bonneau, Lorrie Faith Cranor, Jeremy Thomas, Blase Ur (2017) | Can Unicorns Help Users Compare Crypto Key Fingerprints? | 査読。CHI 2017, pp. 3787–3798 | [10.1145/3025453.3025733](https://dl.acm.org/doi/10.1145/3025453.3025733)、[著者PDF](https://joshktan.com/papers/chi17.pdf) | 661人の被験者間実験で、16進、randomart、Vash、unicorn など8種を模擬攻撃下で比較 | 確認済(書誌は Crossref で照合。方式別の見逃し率は著者PDFを開けず未取得) |
+| Joshua Tan, Lujo Bauer, Joseph Bonneau, Lorrie Faith Cranor, Jeremy Thomas, Blase Ur (2017) | Can Unicorns Help Users Compare Crypto Key Fingerprints? | 査読。CHI 2017, pp. 3787–3798 | [10.1145/3025453.3025733](https://dl.acm.org/doi/10.1145/3025453.3025733)、[著者PDF](https://joshktan.com/papers/chi17.pdf) | 661人の被験者間実験で、16進、randomart、Vash、unicorn など8種を模擬攻撃下で比較 | 原典照合済(書誌は Crossref、方式別の数値は著者PDFの Table 3 で確認) |
 | Lee Livsey, Helen Petrie, Siamak F. Shahandashti, Aidan Fray (2021) | Performance and Usability of Visual and Verbal Verification of Word-based Key Fingerprints | 査読。HAISA 2021 (IFIP AICT vol. 613), pp. 199–210 | [arXiv:2106.01131](https://arxiv.org/pdf/2106.01131)、[White Rose](https://eprints.whiterose.ac.uk/174948) | 62人で単語ベースのフィンガープリントを目視比較と口頭比較で評価。目視は誤り検出に強く、口頭は負荷が低い | 確認済 |
 | Lee Livsey (2023) | 題名未確認(上記を発展させた博士論文、University of York) | 学位 | [White Rose eTheses](https://etheses.whiterose.ac.uk/33714) | 目視検証のほうが効率的でユーザビリティが高いと報告 | 一部未確認(題名) |
 | Turner, Shahandashti, Petrie (2023) | The Effect of Length on Key Fingerprint Verification Security and Usability | 査読。ARES 2023 | [arXiv:2306.04574](https://arxiv.org/html/2306.04574v2) | 162人で数字フィンガープリントの長さの影響を調査。Signal と WhatsApp の実効的な安全性は意図より低いと報告 | 一部未確認(著者のフルネーム) |
@@ -121,7 +134,7 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 
 セキュリティ応用では、Random Art が Déjà Vu を経て Dynamic Security Skins に受け継がれた。サーバが取引ごとに抽象画像を生成してブラウザの外観に反映させ、利用者がサーバの正当性を目で確かめる方式である ([著者PDF](https://people.eecs.berkeley.edu/~tygar/papers/Phishing/Battle_against_phishing.pdf))。一方、パスワード欄の視覚ハッシュである Chroma-Hash と HashMask を評価した査読論文は見つからなかった。
 
-ソーシャルコンピューティングでは、Identiconは独立変数ではなく観測上の手がかりとして使われている。Terrell et al. は GitHub のプルリクエスト受理率を分析する際、Identiconを使っていることを「ジェンダー中立なプロフィール」の判定条件の一つにした ([arXiv:2210.00139 内の記述](https://arxiv.org/pdf/2210.00139))。Ford et al. は42名の視線計測で、アバター画像などの社会的シグナルが本人の自覚より多く注視されていることを示した ([Microsoft Research](https://www.microsoft.com/en-us/research/publication/beyond-the-code-itself-how-programmers-really-look-at-pull-requests/))。デフォルトのIdenticonのままの利用者が信頼されにくいかを検証した査読研究は見つからなかった。
+ソーシャルコンピューティングでは、Identiconは独立変数ではなく観測上の手がかりとして使われている。Terrell et al. は GitHub のプルリクエスト受理率を分析する際、Identiconを使っていることを「ジェンダー中立なプロフィール」の判定条件の一つにした ([本文PDFのミラー](https://huang.isis.vanderbilt.edu/cs8395/paper/genderpull.pdf))。画像のファイルサイズ、寸法、色深度などからIdenticonを機械的に判別し、プルリクエストを1回以上行った利用者のうち213,882人がプロフィール画像、104,648人がIdenticonだった。ジェンダー中立なプロフィールは、Identiconを使い、名前からも判定者パネルからも性別を推測できないものと定義されている。外部の貢献者では、性別が識別可能な場合に女性の受理率が12.0%、男性が3.8%下がった。Ford et al. は42名の視線計測で、アバター画像などの社会的シグナルが本人の自覚より多く注視されていることを示した ([Microsoft Research](https://www.microsoft.com/en-us/research/publication/beyond-the-code-itself-how-programmers-really-look-at-pull-requests/))。デフォルトのIdenticonのままの利用者が信頼されにくいかを検証した査読研究は見つからなかった。
 
 プライバシーについては、査読論文ではなく発表とブログが主な記録である。Gravatar はメールアドレスのソルトなしMD5を検索キーにするため逆引きでき、Bongard は**ハッシュの45%をメールアドレスに復元**してみせた ([Wordfence](https://www.wordfence.com/blog/2016/12/gravatar-advisory-protect-email-address-identity/))。2020年にはスクレイピングで1億6700万件が収集され、うち1億1400万件のハッシュが解読された ([Have I Been Pwned](https://haveibeenpwned.com/breach/gravatar))。問題の本質は画像からの逆算ではなく、入力空間の小さい識別子をソルトなしでハッシュすることにある。IPv4アドレス由来のIdenticonにも同じ懸念が指摘されているが、これは Wikipedia のトークページ上の議論であり、確立した研究結果ではない ([Talk:Identicon](https://en.wikipedia.org/wiki/Talk:Identicon))。
 
@@ -133,7 +146,7 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 | E. Keogh, L. Wei, X. Xi, S. Lonardi, J. Shieh, S. Sirowy (2006) | Intelligent Icons: Integrating Lite-Weight Data Mining and Visualization into GUI Operating Systems | 査読。IEEE ICDM 2006, pp. 912–916 | [BibTeX](https://www.cs.ucr.edu/~stelo/bibitems/KWXLSS06.bib) | DNA、テキスト、心電図、テレメトリで有用性を示した内容由来アイコン | 確認済(著者順は予稿集と未照合) |
 | R. Dhamija, J. D. Tygar (2005) | The Battle Against Phishing: Dynamic Security Skins | 査読。SOUPS 2005, pp. 77–88 | [PDF](https://people.eecs.berkeley.edu/~tygar/papers/Phishing/Battle_against_phishing.pdf)、[書誌](https://researchr.org/publication/DhamijaT05) | 取引ごとに生成する抽象画像でサーバを認証するアンチフィッシング方式 | 一部未確認(DOI。評価の数値は未取得) |
 | R. Dhamija, J. D. Tygar (2005) | Phish and HIPs: Human Interactive Proofs to Detect Phishing Attacks | 査読。HIP 2005, LNCS 3517 | 10.1007/11427896_9、[PDF](https://www.cs.berkeley.edu/~tygar/papers/Phishing/Phish_and_HIPs.pdf) | アンチフィッシングHIPの5基準を挙げ、Dynamic Security Skins が満たすと論じる | 確認済 |
-| J. Terrell, A. Kofink, J. Middleton, C. Rainear, E. Murphy-Hill, C. Parnin, J. Stallings (2017) | Gender differences and bias in open source: pull request acceptance of women versus men | 査読(ジャーナル)。PeerJ Computer Science 3:e111 | [peerj.com](https://peerj.com/articles/cs-111) | 受理率は女性78.7%、男性74.6%。Identicon使用をジェンダー中立の判定条件に使用 | 一部未確認(著者7名と DOI 10.7717/peerj-cs.111 は Crossref で照合済。Identiconの使い方は本文と未照合) |
+| J. Terrell, A. Kofink, J. Middleton, C. Rainear, E. Murphy-Hill, C. Parnin, J. Stallings (2017) | Gender differences and bias in open source: pull request acceptance of women versus men | 査読(ジャーナル)。PeerJ Computer Science 3:e111 | [peerj.com](https://peerj.com/articles/cs-111) | 受理率は女性78.7%、男性74.6%。Identicon使用をジェンダー中立の判定条件に使用 | 原典照合済(著者7名と DOI 10.7717/peerj-cs.111 は Crossref、Identiconの使い方は本文PDFのミラーで確認) |
 | D. Ford, M. Behroozi, A. Serebrenik, C. Parnin (2019) | Beyond the Code Itself: How Programmers Really Look at Pull Requests | 査読。ICSE 2019 (Software Engineering in Society) | [Microsoft Research](https://www.microsoft.com/en-us/research/publication/beyond-the-code-itself-how-programmers-really-look-at-pull-requests/)、[PDF](https://par.nsf.gov/servlets/purl/10086703) | 42名の視線計測。注視はコード57%、技術シグナル32% | 確認済(Identiconを条件として分けたかは未確認) |
 | 著者未確認 | Code Reviews in Open Source Projects: How Do Gender Biases Affect Participation and Outcomes? | プレプリント | [arXiv:2210.00139](https://arxiv.org/pdf/2210.00139) | Terrell らの知見を一部支持するが、データセット間で一様ではないと報告 | 一部未確認(著者と掲載誌) |
 | Wertz(年未確認) | Proteus meets Eris? Understanding the influence of pseudonymous self-representation on instant messenger discussions(関連論文題名) | 学位(博士論文, Boston University) | [OpenBU](https://open.bu.edu/items/69953134-33dc-45bb-aad5-7741ab8c4820) | 割り当てたユーザ名とアバターが政治的討議の攻撃性に与える影響を測定 | 一部未確認(著者フルネーム、年、掲載先。アバターがIdenticonかは未確認) |
@@ -147,11 +160,14 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 
 ## 日本語文献は1件のみで、多くの領域が未踏のまま残る
 
-日本語で「identicon」を題名に含む文献は、FIT2025 の1件だけが確認できた。本文によれば、identicon を「文字列から変換されたハッシュ値を色とドットパターンに対応付けた5×5ドットのアイコン」と定義し、GitHub のブログを引いている。identicon-model はそれを人型の3Dモデルに拡張したものである。ただし実験のアバタはハッシュから生成したものではなく、参加者がパーツと色を選んで作成した。つまり Identicon の形式を借りたパーツ組み合わせ型アバタである。J-STAGE、情報処理学会電子図書館、CiNii で「アイデンティコン」「ハッシュ可視化」「視覚的ハッシュ」に該当する論文は見つからず、検索に現れたのは別概念の知覚ハッシュ研究と、Qiita などの実装解説だった ([Qiita](https://qiita.com/pira/items/dd4057ef499154968f69))。英語論文では Hsiao et al. (2009) の共著者に Hiroaki Kikuchi が含まれる。
+「identicon」を題名に含む日本の研究は、名古屋工業大学の安田・佐久間・加藤による一連の発表(情報処理学会全国大会 2024、FIT2025、IEEE GCCE 2025)だけが確認できた。以下は FIT2025 の内容である。本文によれば、identicon を「文字列から変換されたハッシュ値を色とドットパターンに対応付けた5×5ドットのアイコン」と定義し、GitHub のブログを引いている。identicon-model はそれを人型の3Dモデルに拡張したものである。ただし実験のアバタはハッシュから生成したものではなく、参加者がパーツと色を選んで作成した。つまり Identicon の形式を借りたパーツ組み合わせ型アバタである。追加で行ったサイト内検索では、J-STAGE は「identicon」「アイデンティコン」「ハッシュ可視化」「ビジュアルハッシュ」がいずれも0件、CiNii Research は「identicon」が3件(下表)で「アイデンティコン」「視覚的ハッシュ」「ビジュアルハッシュ」が0件、情報処理学会電子図書館は「アイデンティコン」「ビジュアルハッシュ」「視覚的ハッシュ」「ハッシュ可視化」が0件だった。CiNii の「ハッシュ可視化」、J-STAGE の「視覚的ハッシュ」、情報処理学会電子図書館の「identicon」は結果を確認できていない。一般のWeb検索に現れたのは別概念の知覚ハッシュ研究と、Qiita などの実装解説だった ([Qiita](https://qiita.com/pira/items/dd4057ef499154968f69))。英語論文では Hsiao et al. (2009) の共著者に Hiroaki Kikuchi が含まれる。
 
 | 著者(年) | 題名 | 区分・掲載先 | URL | 要旨 | 検証 |
 |---|---|---|---|---|---|
-| 安田隆哉, 佐久間拓人, 加藤昇平 (2025) | identicon-modelアバタの個人嗜好性の分析 | 会議発表。第24回情報科学技術フォーラム (FIT2025), CJ-001, 第3分冊 pp. 59–62 | [PDF](https://www.ieice.org/publications/conference-FIT-DVDs/FIT2025/data/html/program/pdf/CJ-001.pdf) | 大学生11名が作成したアバタを分析し、条件をまたぐ嗜好・自己表象の一貫性を検証。前報は同著者「identicon-modelを用いたアバタ作成のための探索的デザイン補助キャラクター作成インタフェース」(情報処理学会 第86回全国大会, 2024, pp. 149–150) | 原典照合済(定義、著者、参加者数を本文で確認。前報は参考文献欄の記載による) |
+| 安田隆哉, 佐久間拓人, 加藤昇平 (2025) | identicon-modelアバタの個人嗜好性の分析 | 会議発表。第24回情報科学技術フォーラム (FIT2025), CJ-001, 第3分冊 pp. 59–62 | [PDF](https://www.ieice.org/publications/conference-FIT-DVDs/FIT2025/data/html/program/pdf/CJ-001.pdf) | 大学生11名が作成したアバタを分析し、条件をまたぐ嗜好・自己表象の一貫性を検証。前報は同著者「identicon-modelを用いたアバタ作成のための探索的デザイン補助キャラクター作成インタフェース」(情報処理学会 第86回全国大会, 2024, pp. 149–150) | 原典照合済(定義、著者、参加者数を本文で確認) |
+| 安田隆哉, 佐久間拓人, 加藤昇平 (2024) | identicon-modelを用いたアバタ作成のための探索的デザイン補助キャラクター作成インタフェース | 会議発表。情報処理学会 第86回全国大会講演論文集 2024(1), pp. 149–150 | [情報処理学会電子図書館](https://ipsj.ixsq.nii.ac.jp/records/236689) | FIT2025 の前報。identicon-model によるアバタ作成インタフェース | 確認済(CiNii の書誌。本文未確認) |
+| Ryuya Yasuda, Takuto Sakuma, Shohei Kato (2025) | Analysis of Personal Color and Shape Preferences in Identicon-Model Avatars | 会議発表。2025 IEEE 14th Global Conference on Consumer Electronics (GCCE), pp. 1442–1443 | 10.1109/gcce65946.2025.11274825、[CiNii](https://cir.nii.ac.jp/crid/1871434918599707392) | identicon-model アバタの色と形の嗜好の分析(英語発表) | 確認済(CiNii の書誌。本文未確認) |
+| Ko Miyazaki, Haruaki Tamada (2019) | Identifying Users in the Bridging Service Between Two Different Chat Services Using User Icons | Springer 刊(掲載書名は未確認) | 10.1007/978-3-030-22219-2_29、[CiNii](https://cir.nii.ac.jp/crid/1874242817985529472) | 2つのチャットサービスの橋渡しで、ユーザアイコンにより利用者を識別する | 一部未確認(掲載書名。Identiconとの関わり方は本文未確認) |
 | 同グループとされる (2025) | 性格印象空間における自己表象キャラクターの分布傾向 | 会議発表(査読なし)。第30回日本バーチャルリアリティ学会大会, 1F1-09 | [PDF](https://conference.vrsj.org/ac2025/program/doc/1F1-09.pdf) | 髪型と髪色で生成したキャラクター画像の印象評価と自己表象の対応づけ | 一部未確認(著者。identicon の語は確認できず) |
 | 著者未確認 | A Study on the Impression that the Default Profile Icon of the SNS Application Gives to User | CiNii Research 収録 | [CiNii](https://cir.nii.ac.jp/crid/1390001288151244288?lang=en) | SNSのデフォルトプロフィールアイコンが与える印象の研究 | 一部未確認(英語題名のみ確認。日本語題名、著者、年、掲載誌) |
 | 著者未確認 (1993) | The Dynamic-Icon For the Purpose Of User Recognition (1)(2) | 会議発表。情報処理学会 全国大会 | [CiNii](https://cir.nii.ac.jp/crid/1050011097141136768) | 動的アイコンの試作と評価。Identiconとは無関係の周辺文献 | 一部未確認(著者) |
@@ -162,4 +178,4 @@ Hsiao et al. (2009) の Table V は、方式別の平均正答率と平均所要
 
 この文献群が示すのは、Identiconという名前が学術的にはほぼ空白地帯だということである。区別可能なビット数、近似衝突の生成コスト、人による見逃し率という三つの指標は、CEAL と Tan et al. によって測定の枠組みが整っている。それを Blockies、Jazzicon、GitHub Identicon に当てはめた研究は存在しない。アドレスポイズニングの被害が計測され、類似 Blockies の総当たり生成が実務者によって実証済みである以上、この組み合わせは最も実りの見込める研究課題である。絵文字フィンガープリントと色覚アクセシビリティも、実装が研究に先行している。
 
-文献リストとして使う際は、次の順で補強するのが効率的である。まず Perrig & Song (1999)、Hsiao et al. (2009)、Tan et al. (2017)、VisualIDs (2004) の被引用文献を Google Scholar か Semantic Scholar でたどる。次に J-STAGE、情報処理学会電子図書館、CiNii で SCIS や CSS の予稿を直接検索する。本レポートで「一部未確認」とした項目、とくに Tan et al. の方式別の見逃し率、Terrell et al. でのIdenticonの使い方、Don Park の原記事の本文は、引用の前に原典で照合する必要がある。
+文献リストとして使う際は、次の順で補強するのが効率的である。まず Perrig & Song (1999)、Hsiao et al. (2009)、Tan et al. (2017)、VisualIDs (2004) の被引用文献を Google Scholar か Semantic Scholar でたどる。次に J-STAGE、情報処理学会電子図書館、CiNii で SCIS や CSS の予稿を直接検索する。本レポートで「一部未確認」とした項目、とくに Don Park の原記事の本文は、引用の前に原典で照合する必要がある。Google Scholar での被引用文献の調査も未実施のままである。
